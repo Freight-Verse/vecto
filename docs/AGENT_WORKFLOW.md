@@ -42,9 +42,8 @@ Rule of thumb: Claude decides *what and why*, Claude Code decides *how within th
 - **Cursor** (contributors): Cursor Settings → Git & Pull Requests → turn **off** "Commit Attribution"
   and "PR Attribution"; for Cursor CLI set `attribution.attributeCommitsToAgent: false` in
   `~/.cursor/cli-config.json`.
-- Settings can be missed, so two backstops:
-  - **Local:** a `commit-msg` git hook that strips those trailers.
-  - **CI:** a check that fails the PR if any commit carries an attribution trailer or a bot author.
+- Settings can be missed, so CI is the backstop: a check fails the PR if any commit carries an
+  attribution trailer or a bot author (#3). There is no local `commit-msg` hook by design.
 - **No reviewers requested:** no CODEOWNERS file, no auto-assigned reviewers, no team review
   requests, no "required approvals" rule (the maintainer can't approve their own PR).
 - **Claude GitHub App:** review workflow posts comments only (`contents: read`,
@@ -73,7 +72,6 @@ Rule of thumb: Claude decides *what and why*, Claude Code decides *how within th
 - [ ] Install the Claude Code extension; open the repo root (the bench app folder) as the workspace.
   It loads `CLAUDE.md` (which imports `AGENTS.md`), `.claude/settings.json` and `.claude/rules/`.
 - [ ] Check attribution is off: make a test commit on a scratch branch and confirm no trailer.
-- [ ] Install the `commit-msg` hook backstop.
 - [ ] Connect the dev site's Frappe MCP server in **local** scope (never committed):
       `claude mcp add --transport http vecto-dev https://<dev-site>/api/v2/mcp`, then authenticate via
       OAuth from `/mcp`, or add `--header "Authorization: token <api_key>:<api_secret>"`.

@@ -1138,7 +1138,7 @@ Keep these out of core until the load file ships. Prefer a later phase or a sepa
 ## Development Workflow
 
 ### Per-feature cycle
-1. Branch off `develop`: `git checkout -b feat/<phase>-<short-description>`
+1. Branch off `develop`: `git checkout -b feat/NNNN-<slug>` for a task brief, otherwise `feat/<issue>-<slug>` or `fix/<issue>-<slug>` (`docs/<slug>`, `chore/<slug>` for docs and tooling; see `CONTRIBUTING.md`).
 2. If new doctypes: add JSON under `vecto/vecto/doctype/` (or create in Desk with Developer Mode) → commit schema JSON.
 3. For Roles / Workspace / Print Formats: list in `hooks.py` `fixtures`, then `bench --site localhost.v16 export-fixtures --app vecto`.
 4. Implement controller, client script, API endpoints in Claude Code.
