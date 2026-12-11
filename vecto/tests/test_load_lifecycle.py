@@ -303,6 +303,12 @@ class TestLoadApi(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self.load = make_load()
+		# Audit rows go to the background queue; keep tests from queueing real jobs.
+		self._enqueue = patch("vecto.mcp.registry.frappe.enqueue")
+		self._enqueue.start()
+
+	def tearDown(self):
+		self._enqueue.stop()
 
 	def test_dry_run_is_the_default(self):
 		result = load_api.transition(self.load.name, status_in("Planning"))

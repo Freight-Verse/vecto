@@ -1,0 +1,98 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Vecto tools through Frappe's built-in /api/v2/mcp (ADR-0007). These requests commit; tearDown cleans up."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.mcp.test_utils import McpTestCase
+
+from vecto.mcp import registry
+from vecto.services.status import category_of, default_status
+from vecto.tests.test_load_lifecycle import make_load
+
+
+class TestVectoToolsOverMcp(McpTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.get_doc("User", self.user).add_roles("Dispatcher")
+		self.mcp_was = frappe.db.get_single_value("System Settings", "enable_mcp")
+		frappe.db.set_single_value("System Settings", "enable_mcp", 1)
+		self.load = make_load(po_number="_TMCP-1")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		self.audit = []
+		self._enqueue = patch.object(registry.frappe, "enqueue", side_effect=self._capture)
+		self._enqueue.start()
+
+	def _capture(self, method, *args, **kwargs):
+		if method == "vecto.mcp.registry.write_audit":
+			self.audit.append(kwargs["row"])
+
+	def tearDown(self):
+		self._enqueue.stop()
+		frappe.set_user("Administrator")
+		frappe.db.set_single_value("System Settings", "enable_mcp", self.mcp_was)
+		frappe.delete_doc("Load Order", self.load.name, force=True, ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep
+		super().tearDown()
+
+	def tool(self, name, **arguments):
+		response = self.request(
+			{
+				"jsonrpc": "2.0",
+				"id": 1,
+				"method": "tools/call",
+				"params": {"name": name, "arguments": arguments},
+			}
+		)
+		self.assertEqual(response.status_code, 200, response.data)
+		result = response.json["result"]
+		self.assertFalse(result.get("isError"), result)
+		return result["structuredContent"]
+
+	def call(self, method, **args):
+		return self.tool("call_method", method=method, args=args)["result"]
+
+	def test_search_methods_lists_vecto_tools(self):
+		from frappe.api import discovery
+
+		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
+		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
+		for method in ("allowed_transitions", "transition"):
+			self.assertIn(f"vecto.api.load.{method}", found)
+
+	def test_read_call_is_audited_despite_rollback(self):
+		result = self.call("vecto.api.load.allowed_transitions", load=self.load.name)
+		self.assertIn("Planning", {row["category"] for row in result})
+		self.assertEqual(len(self.audit), 1)
+		row = self.audit[0]
+		self.assertEqual(
+			(row["tool"], row["source"], row["status"], row["user"]),
+			("vecto_load_allowed_transitions", "mcp", "Success", self.user),
+		)
+		# The row travels outside the rolled-back request; the job then inserts it.
+		frappe.set_user("Administrator")
+		name = registry.write_audit(row)
+		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "source"), "mcp")
+		frappe.db.rollback()
+
+	def test_transition_preview_then_commit(self):
+		planning = default_status("Planning")
+		preview = self.call("vecto.api.load.transition", load=self.load.name, to_status=planning)
+		self.assertTrue(preview["ok"] and preview["dry_run"])
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", self.load.name, "status")), "Draft")
+
+		done = self.call(
+			"vecto.api.load.transition",
+			load=self.load.name,
+			to_status=planning,
+			dry_run=False,
+			idempotency_key="mcp-1",
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "status"), planning)
+		self.assertEqual(frappe.db.get_value("Load Status Log", done["status_log"], "source"), "MCP")
+		self.assertEqual([r["source"] for r in self.audit], ["mcp", "mcp"])
+		self.assertEqual(self.audit[1]["idempotency_key"], "mcp-1")
