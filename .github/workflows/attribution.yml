@@ -1,0 +1,52 @@
+name: Attribution
+
+# Fails a PR whose commits, title or body carry agent or bot attribution (AGENTS.md §1).
+
+on:
+  pull_request:
+    types: [opened, synchronize, edited, reopened]
+    branches: [develop, main]
+
+concurrency:
+  group: attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  attribution:
+    name: Attribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      # Run the target branch's copy of the script so a PR can't weaken the check that judges it.
+      # Falls back to the PR's copy only when the target branch has none yet (the PR that adds it).
+      - name: Use the target branch's script
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE"
+          if git cat-file -e "origin/$BASE:.github/scripts/check_attribution.py" 2>/dev/null; then
+            git show "origin/$BASE:.github/scripts/check_attribution.py" > .github/scripts/check_attribution.py
+          else
+            echo "::notice::$BASE has no check_attribution.py yet; using the PR's copy."
+          fi
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Fetch PR commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api --paginate --slurp "repos/${{ github.repository }}/pulls/$PR/commits" | jq 'add' > "$RUNNER_TEMP/commits.json"
+
+      - name: Check
+        run: python .github/scripts/check_attribution.py --commits "$RUNNER_TEMP/commits.json" --event "$GITHUB_EVENT_PATH"
