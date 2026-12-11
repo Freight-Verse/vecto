@@ -15,7 +15,12 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		self.origin = self._ensure(
 			"TMS Location",
 			"_Test Origin P2",
-			{"location_name": "_Test Origin P2", "location_type": "Warehouse", "city": "Chicago", "state": "IL"},
+			{
+				"location_name": "_Test Origin P2",
+				"location_type": "Warehouse",
+				"city": "Chicago",
+				"state": "IL",
+			},
 		)
 		self.destination = self._ensure(
 			"TMS Location",
