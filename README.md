@@ -8,6 +8,7 @@
 
   <p>
     <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
+    <a href="https://github.com/Freight-Verse/vecto/actions/workflows/ci.yml?query=branch%3Adevelop"><img alt="CI" src="https://github.com/Freight-Verse/vecto/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
     <img alt="Frappe v16" src="https://img.shields.io/badge/Frappe-v16.54%2B-0089FF.svg">
     <img alt="ERPNext v16" src="https://img.shields.io/badge/ERPNext-v16-0089FF.svg">
     <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-3776AB.svg">
@@ -155,8 +156,19 @@ pre-commit install                                   # ruff, prettier, basic che
 
 bench --site your-site.localhost set-config allow_tests true
 bench --site your-site.localhost run-tests --app vecto
-ruff check vecto && ruff format --check vecto
 ```
+
+**Run the CI checks locally** before you push (CI uses ruff 0.14.10, the same version as Frappe v16):
+
+```bash
+pip install ruff==0.14.10 pytest
+ruff check vecto .github/scripts && ruff format --check vecto .github/scripts
+pytest -q .github/scripts                            # attribution check unit tests
+bench --site your-site.localhost migrate             # what CI runs on a fresh site
+```
+
+CI tracks the latest Frappe and ERPNext `version-16` branches, so upstream breakage shows up early.
+Every PR runs **Lint**, **Server tests** and **Attribution**; all three must pass.
 
 Work happens on `develop`; `main` only receives releases. Each change starts from a task brief in
 [`docs/tasks/`](docs/tasks/) and lands as one small, squash-merged PR.

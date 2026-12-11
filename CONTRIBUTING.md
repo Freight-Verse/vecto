@@ -217,8 +217,8 @@ Keep the PR as a draft until all of the above hold.
 
 ## Review and merge
 
-1. **Checks.** Automated checks (lint, format, tests, migrate on a fresh site, attribution) are being added in
-   [#3](../../issues/3). Until they land, run the commands in [Testing](#testing) yourself.
+1. **Checks.** Every PR runs **Lint** (ruff check and format), **Server tests** (fresh site with ERPNext and
+   Vecto, `migrate`, `run-tests`) and **Attribution**. All three must pass before review.
 2. **Review.** The maintainer reviews against [`docs/REVIEW_CHECKLIST.md`](docs/REVIEW_CHECKLIST.md).
    Blocking items must be fixed before merge; non-blocking comments are suggestions.
 3. **Changes.** Push new commits to the same branch. Don't force-push after review starts unless asked.
@@ -236,8 +236,8 @@ AI coding tools (Claude Code, Cursor, Copilot and others) are welcome, under the
 - **Commit in your own git identity.** Agents never appear as author, co-author or reviewer.
 - **No attribution trailers:** no `Co-authored-by:`, `Reviewed-by:`, `Made-with:`, `Generated-by:` or similar,
   and no tool links or signatures in PR titles or bodies. Turn off your tool's commit and PR attribution
-  setting ([how](docs/AGENT_WORKFLOW.md#authorship-and-reviewers--humans-only)). An automated check will
-  reject them once [#3](../../issues/3) lands.
+  setting ([how](docs/AGENT_WORKFLOW.md#authorship-and-reviewers--humans-only)). The **Attribution**
+  check rejects them.
 - Agents read [`AGENTS.md`](AGENTS.md); Claude Code also reads [`CLAUDE.md`](CLAUDE.md) and
   [`.claude/rules/`](.claude/rules/), and Cursor reads [`.cursor/rules/`](.cursor/rules/).
 - Never paste secrets, customer data or private material into prompts.
