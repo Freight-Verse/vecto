@@ -7,7 +7,7 @@ says what is built in which sequence. One row = one task brief in `docs/tasks/` 
 `docs/PHASE_SPEC.md`, so briefs 0001–0003 overlap it. Next briefs start from the "Known Gaps" list there
 (status category + lifecycle service + guards first), then continue with 0004–0008 below.
 
-**Open decision that blocks work:** ADR-0004 (frontend stack). MCP: Frappe's built-in server only (ADR-0007, accepted).
+Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in server only (ADR-0007, accepted).
 
 ## M0 Foundation
 
@@ -15,14 +15,15 @@ says what is built in which sequence. One row = one task brief in `docs/tasks/` 
 |---|---|---|---|---|
 | 0001 | App skeleton, roles, settings, base masters | — | `vecto` installs on Frappe ≥ 16.54 + ERPNext v16 | written |
 | 0002 | Load data model + configurable statuses | 0001 | Shipment Order, Load, stops, commodities, charges | written |
-| 0003 | Configurable load lifecycle | 0002 | `services/load_lifecycle.py`, transitions, Tracking Event | written |
-| 0004 | CI and repo guardrails | 0001 | ruff, eslint, `run-tests`, `migrate` on fresh site, attribution check | to write |
+| 0003 | Status categories + load lifecycle service | — | category on Load Status, `services/load_lifecycle.py` with category guards, direct-edit guard, no hard-coded status names | re-cut 2026-12-11 |
+| 0004 | CI and repo guardrails | — | ruff, `run-tests`, `migrate` on fresh site, attribution check | written |
 | 0005 | Tool registry + first Vecto methods | 0002 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | to write |
 | 0006 | Write-tool framework | 0003, 0005 | `dry_run` previews, idempotency key store, first write method `vecto.api.load.transition` | to write |
 | 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, insert-only event/audit DocTypes, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | to write |
-| 0008 | SPA shell + design system at `/vecto` | ADR-0004 | tokens, layout (nav · workspace · chat panel), auth, routing | to write |
+| 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing | to write |
+| 0009 | Per-role and per-user SPA layout | 0008 | `Vecto Layout` (app → Frappe Role → user, admin locks), saved on the server | written |
 
-0004 can run in parallel with 0002–0003. 0008 can run in parallel with 0005–0007 once ADR-0004 is accepted.
+0004 can run in parallel with everything. 0008 can run in parallel with 0005–0007.
 
 **M0 exit check.** In Claude Desktop connected to the site's `/api/v2/mcp`: find and call Vecto methods
 (search, get); move a load with preview → confirm; a direct `update_document` on `Load.status` is rejected;
