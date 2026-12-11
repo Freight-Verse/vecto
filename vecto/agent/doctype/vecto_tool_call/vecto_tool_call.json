@@ -1,0 +1,160 @@
+{
+ "name": "Vecto Tool Call",
+ "doctype": "DocType",
+ "module": "Agent",
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "track_changes": 1,
+ "in_create": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "title_field": "tool",
+ "search_fields": "tool,user,status",
+ "description": "Audit of every Vecto tool call (chat, /api/v2/mcp, REST). Insert-only.",
+ "field_order": [
+  "tool",
+  "method",
+  "source",
+  "column_break_1",
+  "user",
+  "status",
+  "error_code",
+  "call_section",
+  "dry_run",
+  "idempotency_key",
+  "column_break_2",
+  "duration_ms",
+  "payload_section",
+  "args",
+  "result_summary"
+ ],
+ "fields": [
+  {
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "label": "Tool",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Data",
+   "label": "Method",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "chat\nmcp\napi",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Success\nError",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "call_section",
+   "fieldtype": "Section Break",
+   "label": "Call"
+  },
+  {
+   "fieldname": "dry_run",
+   "fieldtype": "Check",
+   "label": "Dry Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_section",
+   "fieldtype": "Section Break",
+   "label": "Payload"
+  },
+  {
+   "fieldname": "args",
+   "fieldtype": "JSON",
+   "label": "Args",
+   "read_only": 1,
+   "description": "Secrets redacted; truncated to 10 KB."
+  },
+  {
+   "fieldname": "result_summary",
+   "fieldtype": "Small Text",
+   "label": "Result Summary",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Desk User",
+   "read": 1,
+   "report": 1,
+   "if_owner": 0
+  }
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-12 01:29:20.000000",
+ "modified": "2026-12-12 01:29:20.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}
