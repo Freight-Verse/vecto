@@ -6,6 +6,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, now_datetime
 
 from vecto.api.v1.loads import tender_load
+from vecto.services.status import category_of
 from vecto.tasks import expire_pending_tenders
 
 
@@ -65,12 +66,12 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 
 	def test_totals_and_status_log_on_create(self):
 		load = self._make_load()
-		self.assertEqual(load.status, "Draft")
+		self.assertEqual(category_of(load.status), "Draft")
 		self.assertEqual(load.total_sell, 1050)
 		self.assertEqual(load.total_buy, 840)
 		self.assertEqual(load.margin, 210)
 		self.assertTrue(load.status_log)
-		self.assertEqual(load.status_log[0].status, "Draft")
+		self.assertEqual(load.status_log[0].status, load.status)
 
 	def test_submit_requires_stop(self):
 		load = self._make_load(with_stop=False)
@@ -86,16 +87,16 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		load.submit()
 		result = tender_load(load.name, self.carrier.name, offered_rate=750)
 		self.assertTrue(frappe.db.exists("Tender", result["tender"]))
-		self.assertEqual(frappe.db.get_value("Load Order", load.name, "status"), "Tendered")
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Tendering")
 
 		tender = frappe.get_doc("Tender", result["tender"])
 		tender.status = "Accepted"
 		tender.save(ignore_permissions=True)
 
 		load.reload()
-		self.assertEqual(load.status, "Confirmed")
+		self.assertEqual(category_of(load.status), "Covered")
 		self.assertEqual(load.assigned_carrier, self.carrier.name)
-		self.assertTrue(any(row.status == "Confirmed" for row in load.status_log))
+		self.assertTrue(any(row.status == load.status for row in load.status_log))
 
 	def test_expire_pending_tenders(self):
 		load = self._make_load()

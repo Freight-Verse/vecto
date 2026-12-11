@@ -7,6 +7,8 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import add_to_date, now_datetime
 
+from vecto.services.load_lifecycle import move_to_category
+
 
 class Tender(Document):
 	def validate(self):
@@ -27,7 +29,11 @@ def sync_load_order_status(doc, method=None):
 
 	load = frappe.get_doc("Load Order", doc.load_order)
 	load.assigned_carrier = doc.carrier
-	load.status = "Confirmed"
 	if doc.offered_rate and not load.rate_override:
 		load.buy_rate = doc.offered_rate
+	# Unchanged from Phase 2; removing ignore_permissions belongs to the tender brief (PHASE_SPEC Known Gaps).
 	load.save(ignore_permissions=True)
+
+	moved = move_to_category(load.name, "Covered", source="System")
+	if not moved["ok"]:
+		frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
