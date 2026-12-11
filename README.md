@@ -59,6 +59,26 @@ Vecto is in **early development** (milestone M0 / Phase 2). It is not production
 - **Dispatch board:** a Kanban view of loads by status in Desk (`/app/dispatch`).
 - **Roles:** TMS Admin, Dispatcher, Carrier Manager, TMS Finance, plus portal roles for shippers and carriers.
 
+<p align="center">
+  <img alt="Dispatch board: loads in Kanban columns by status, each card showing shipper, lane and carrier" src=".github/assets/screenshot-dispatch-board.png" width="100%">
+  <br><sub>Dispatch board in Desk. Columns are your Load Statuses.</sub>
+</p>
+
+<details>
+<summary><b>More screenshots</b></summary>
+<br>
+
+**Load Orders**: filter by status, shipper, load type, dispatcher or carrier.
+
+<img alt="Load Order list with shipper, status, pickup date, origin and destination columns" src=".github/assets/screenshot-load-order-list.png" width="100%">
+
+**Load Order form**: status, shipper, dates, freight and lane, then stops, carrier, rates and margin below.
+
+<img alt="Load Order form showing status, shipper, load type, dates, commodity and lane" src=".github/assets/screenshot-load-order-form.png" width="100%">
+
+<sub>Screenshots use made-up demo data on Desk. The Vecto SPA at `/vecto` comes with M0.</sub>
+</details>
+
 **In progress (M0):** status categories and the lifecycle service, CI, the `@vecto_tool` registry and
 first MCP methods, dry-run/idempotency for writes, and the Vue SPA at `/vecto`. Progress is tracked in the
 [M0 milestone](../../milestone/1) and in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
@@ -76,8 +96,8 @@ bench --site your-site.localhost install-app erpnext vecto
 bench --site your-site.localhost migrate
 ```
 
-Open `http://your-site.localhost:8000/app/vecto` and sign in. The Vecto workspace links to every master,
-Load Orders and the dispatch board.
+Open `http://your-site.localhost:8000/app/vecto` and sign in. The Vecto workspace links to the masters
+and TMS Settings; Load Orders are at `/app/load-order` and the dispatch board at `/app/dispatch`.
 
 > A one-command Docker setup is planned ([#69](../../issues/69)).
 
