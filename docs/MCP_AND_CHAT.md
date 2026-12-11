@@ -64,7 +64,8 @@ Maintained here as tools land.
 
 | Method | Chat tool | R/W | Purpose | Service |
 |---|---|---|---|---|
-| _(empty — filled per PR)_ | | | | |
+| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` (registered in 0005) | R | Statuses a Load Order can move to now, for the current user | `load_lifecycle.allowed_transitions` |
+| `vecto.api.load.transition` | `vecto_load_transition` (registered in 0005) | W | Move a Load Order to another status; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 
