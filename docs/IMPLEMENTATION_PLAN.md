@@ -15,9 +15,9 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 |---|---|---|---|---|
 | 0001 | App skeleton, roles, settings, base masters | — | `vecto` installs on Frappe ≥ 16.54 + ERPNext v16 | written |
 | 0002 | Load data model + configurable statuses | 0001 | Shipment Order, Load, stops, commodities, charges | written |
-| 0003 | Status categories + load lifecycle service | — | category on Load Status, `services/load_lifecycle.py` with category guards, direct-edit guard, no hard-coded status names | re-cut 2026-12-11 |
-| 0004 | CI and repo guardrails | — | ruff, `run-tests`, `migrate` on fresh site, attribution check | written |
-| 0005 | Tool registry + first Vecto methods | 0002 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | to write |
+| 0003 | Status categories + load lifecycle service | — | category on Load Status, `services/load_lifecycle.py` with category guards, direct-edit guard, no hard-coded status names | done (#94–#96) |
+| 0004 | CI and repo guardrails | — | ruff, `run-tests`, `migrate` on fresh site, attribution check | done (#93) |
+| 0005 | Tool registry + first Vecto methods | 0003 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | written |
 | 0006 | Write-tool framework | 0003, 0005 | `dry_run` previews, idempotency key store, first write method `vecto.api.load.transition` | to write |
 | 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, insert-only event/audit DocTypes, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | to write |
 | 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing | to write |
