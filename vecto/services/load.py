@@ -1,8 +1,9 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Load Order helpers — totals and status log. Not whitelisted."""
+"""Load Order helpers: totals and status log. Not whitelisted."""
 
+import frappe
 from frappe.utils import flt, now_datetime
 
 
@@ -30,14 +31,19 @@ def compute_load_totals(doc):
 		doc.margin_pct = 0
 
 
-def append_status_log(doc, notes=None):
-	"""Append a read-only Load Status Log row for the current status."""
-	doc.append(
-		"status_log",
-		{
-			"timestamp": now_datetime(),
-			"status": doc.status,
-			"updated_by": doc.modified_by or doc.owner,
-			"notes": notes,
-		},
-	)
+def status_log_row(doc) -> dict:
+	"""Values for a Load Status Log row for the current status, with the lifecycle's notes and source."""
+	change = doc.flags.get("status_change") or {}
+	return {
+		"timestamp": now_datetime(),
+		"status": doc.status,
+		"updated_by": frappe.session.user,
+		"notes": change.get("notes"),
+		"source": change.get("source") or "User",
+		"idempotency_key": change.get("idempotency_key"),
+	}
+
+
+def append_status_log(doc):
+	"""Append a read-only Load Status Log row for the current status (draft documents)."""
+	doc.append("status_log", status_log_row(doc))

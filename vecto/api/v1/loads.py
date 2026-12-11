@@ -6,6 +6,9 @@
 import frappe
 from frappe import _
 
+from vecto.services.load_lifecycle import move_to_category
+from vecto.services.status import category_of
+
 
 @frappe.whitelist()
 def tender_load(load_order, carrier, offered_rate=None):
@@ -33,10 +36,9 @@ def tender_load(load_order, carrier, offered_rate=None):
 	)
 	tender.insert(ignore_permissions=False)
 
-	status = frappe.db.get_value("Load Order", load_order, "status")
-	if status in ("Draft", "Quoting"):
-		load = frappe.get_doc("Load Order", load_order)
-		load.status = "Tendered"
-		load.save(ignore_permissions=False)
+	if category_of(frappe.db.get_value("Load Order", load_order, "status")) in ("Draft", "Planning"):
+		moved = move_to_category(load_order, "Tendering", source="API")
+		if not moved["ok"]:
+			frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
 
 	return {"tender": tender.name, "load": load_order, "status": "Pending"}
