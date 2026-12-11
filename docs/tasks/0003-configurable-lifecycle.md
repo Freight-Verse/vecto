@@ -1,120 +1,143 @@
-# Task 0003: Configurable load lifecycle
-Issue: #6 · Branch: `feat/0003-load-lifecycle` · Phase: M0 · Module: Vecto + Tracking
-Depends on: task 0002 merged.
+# Task 0003: Status categories and the load lifecycle service
+Issue: #6 · Branch: `feat/0003-load-lifecycle` · Phase: M0 · Module: Vecto
+Depends on: nothing new (builds on the Phase 1–2 code on `develop`).
+
+> Re-cut 2026-12-11 against `develop`. Uses the canonical names in `docs/PHASE_SPEC.md` (Load Order,
+> Load Status Log, TMS Settings). Configurable transition rows (`Load Status Transition`) move to a
+> follow-up brief; this one enforces the fixed category guards only, as PHASE_SPEC allows.
 
 ## Goal
-Load status changes happen only through one service that enforces user-configured transitions plus
-fixed category guards, records a Tracking Event for every change, and supports dry-run and
-idempotent retries (ADR-0003, ADR-0006).
+Every change to `Load Order.status` goes through `vecto/services/load_lifecycle.py`, which applies the fixed
+category guards (ADR-0006) and writes a Load Status Log row. Code never compares status names. A direct
+edit of `status` from Desk, REST or `/api/v2/mcp` `update_document` is rejected.
 
 ## In scope
-- DocTypes: Load Status Transition (+ child Load Status Transition Role, Load Status Transition Field), Tracking Event.
-- `vecto/services/load_lifecycle.py` with the functions below.
-- A whitelisted REST method and a Desk button that call the service.
-- Default transitions (idempotent installer + patch). Tests.
+- **Load Status** fields: `category`, `is_default_for_category`, `customer_label`, `carrier_label`,
+  `billable_cancellation` (per PHASE_SPEC "Phase 2 → Load Status").
+- `vecto/services/status.py` and `vecto/services/load_lifecycle.py`.
+- Move `vecto/utils/load.py` to `vecto/services/load.py` (totals + status log); delete `vecto/utils/load.py`.
+- Remove hard-coded status names from `api/v1/loads.py`, `doctype/tender/tender.py`, `doctype/load_order/load_order.py`.
+- Seed statuses from `install.py` plus a patch; **drop** `fixtures/load_status.json` and its `hooks.py` entry.
+- Guard against direct `status` edits on Load Order.
+- `vecto.api.load.transition` and `vecto.api.load.allowed_transitions` (plain `@frappe.whitelist`, thin).
+- Desk "Change Status" button on Load Order.
 
 ## Out of scope (do NOT build)
-- MCP tool registration (task for #7 wraps this service later; keep the signature tool-friendly).
-- Notifications, EDI 214 output, portal updates (auto-actions are stored but only `create_tracking_event` runs now).
-- Required documents check (documents epic); keep the field, skip enforcement with a TODO linked to the issue.
+- `Load Status Transition` rows (roles, required fields, conditions, mode/customer scope): follow-up brief.
+- `@vecto_tool` registration and MCP audit (brief 0005/0006 wrap this service).
+- Tender fixes from Known Gaps (second accept overwrites carrier, `ignore_permissions` in `tender.py`,
+  "Do Not Use" carrier check, expiry leaving the load in Tendering, `db.set_value` in `expire_pending_tenders`)
+  and guards on `assigned_carrier` / `buy_rate`: separate brief. This brief only replaces the status names they use.
+- Load Event / Tracking Event DocType (Phase 6). Status changes write Load Status Log rows.
+- Notifications, EDI 214, portal updates.
 
 ## Design
 
-### Fixed category order (constant in `vecto/services/status.py`)
-`Draft → Planning → Tendering → Covered → Dispatched → In Transit → Delivered → Billing → Closed`;
-`Cancelled` is a side branch.
-Guards that apply even if a transition row allows otherwise:
-1. Forward moves may skip at most one category. Billing and Closed can only be reached from
-   Delivered or Billing respectively — the single exception is guard 3's TONU path (Cancelled → Billing).
-2. Backward moves are allowed only from Tendering → Planning (rejected or expired tender) and
-   Covered → Planning (carrier fell off).
-3. Cancelled is reachable only from categories before In Transit; nothing leaves Cancelled except
-   Cancelled → Billing for a status flagged `billable_cancellation` (TONU).
-4. Moves within the same category (e.g. Dispatched → At Pickup) are always allowed if a transition row exists.
-
-Add `billable_cancellation` Check to **Load Status** (default 0; set 1 on the default "TONU" record via the installer).
-
-### Load Status Transition (module Vecto, autoname hash, `track_changes`)
-| Field | Type | Notes |
+### Load Status: new fields
+| fieldname | fieldtype | notes |
 |---|---|---|
-| from_status | Link Load Status | required |
-| to_status | Link Load Status | required; ≠ from_status |
-| mode | Link Mode | optional: applies only to this mode |
-| customer | Link Customer | optional: applies only to this customer |
-| allowed_roles | Table MultiSelect → **Load Status Transition Role** (`role` Link Role) | empty = any role with write on Load |
-| required_fields | Table → **Load Status Transition Field** (`fieldname` Data, validated against Load meta) | e.g. carrier fields later |
-| requires_reason | Check | |
-| condition | Code (Python expression) | optional; evaluated with `frappe.safe_eval` against `{"load": load.as_dict()}` only |
-| enabled | Check | default 1 |
-Validation: the row itself must pass the fixed guards (reject saving an illegal transition).
-Uniqueness: one row per (from_status, to_status, mode, customer).
+| category | Select | `Draft\nPlanning\nTendering\nCovered\nDispatched\nIn Transit\nDelivered\nBilling\nClosed\nCancelled`; required |
+| is_default_for_category | Check | at most one active row per category (validate) |
+| customer_label | Data | defaults to `status_name` on save |
+| carrier_label | Data | defaults to `status_name` on save |
+| billable_cancellation | Check | only allowed when category = Cancelled |
 
-**Resolution order** when finding transitions for a load: rows matching customer → rows matching
-mode → rows with neither. The first non-empty level wins.
+Controller validation (shape only): one default per category; the last active status of a category can't be
+disabled; `billable_cancellation` only on Cancelled.
 
-### Tracking Event (module Tracking, naming `TE-.YYYY.-.######`, not editable after insert)
-`load` Link Load (required) · `event_type` Select `Status Change\nCheck Call\nException\nNote` ·
-`from_status` Link Load Status · `to_status` Link Load Status · `occurred_at` Datetime (required) ·
-`source` Select `User\nAPI\nMCP\nAssistant\nIntegration` · `reason` Small Text · `note` Text ·
-`idempotency_key` Data (unique when set) · `actor` Link User.
-Indexes: (`load`, `occurred_at`), `idempotency_key`.
+### `vecto/services/status.py`
+```python
+STATUS_CATEGORIES = ("Draft", "Planning", "Tendering", "Covered", "Dispatched",
+                     "In Transit", "Delivered", "Billing", "Closed", "Cancelled")
 
-### Service: `vecto/services/load_lifecycle.py`
+def category_of(status: str) -> str: ...
+def default_status(category: str) -> str:
+    """Name of the active default status for a category; raises STATUS_NOT_CONFIGURED if none."""
+def check_category_move(from_cat: str, to_cat: str, *, to_status: str) -> dict | None:
+    """None if allowed, else {code: "CATEGORY_GUARD", message, hint}."""
+```
+Fixed guards (PHASE_SPEC "Load Lifecycle — Status Categories"):
+1. Forward move skips at most one category. Billing only from Delivered, or from Cancelled into a
+   `billable_cancellation` status. Closed only from Billing.
+2. Backward only Tendering → Planning and Covered → Planning.
+3. Cancelled only from categories before In Transit; nothing leaves Cancelled except the TONU path in rule 1.
+4. Same-category moves are allowed (no transition rows yet).
+
+### `vecto/services/load_lifecycle.py`
 ```python
 def allowed_transitions(load_name: str) -> list[dict]:
-    """Statuses the current user can move this load to: [{status, category, requires_reason, missing_fields}]."""
+    """[{status, category, color}] the current user can move this load to (active statuses passing the guards)."""
 
 def transition(load_name: str, to_status: str, *, reason: str | None = None,
                dry_run: bool = False, idempotency_key: str | None = None,
                source: str = "User") -> dict:
-    """Validate and apply a status change. Returns
-    {ok, dry_run, load, from_status, to_status, from_category, to_category, tracking_event, errors: [{code, message, hint}]}."""
+    """Returns {ok, dry_run, load, from_status, to_status, from_category, to_category,
+    status_log, errors: [{code, message, hint}]}."""
+
+def move_to_category(load_name: str, category: str, **kwargs) -> dict:
+    """For internal callers (tendering, tender accept): resolve default_status(category), then transition()."""
 ```
-Behaviour:
-1. Permission: user must have write on the Load (`frappe.has_permission`) and, if `allowed_roles` is set, one of them.
-2. Find the transition row (resolution order above); none → error `TRANSITION_NOT_ALLOWED`.
-3. Apply fixed guards → `CATEGORY_GUARD`; check `required_fields` → `MISSING_FIELDS` (hint lists them);
-   `requires_reason` → `REASON_REQUIRED`; `condition` false → `CONDITION_FAILED`.
-4. `dry_run=True`: return the result without writing anything.
-5. Idempotency: if a Tracking Event with this `idempotency_key` exists for this load and the same
-   to_status, return its result unchanged (no second write); same key with a different to_status → `IDEMPOTENCY_CONFLICT`.
-6. Apply: set `status` with a flag that lets Load.validate accept the change only from this service
-   (e.g. `load.flags.via_lifecycle = True`), save, insert Tracking Event, all in one transaction.
-7. Never compare status names; only categories and transition rows.
+Behaviour of `transition`:
+1. `frappe.has_permission("Load Order", "write", load_name)` (and `submit` rights are not required; status is `allow_on_submit`).
+2. `to_status` must exist and be active → `STATUS_NOT_FOUND` / `STATUS_INACTIVE`.
+3. Same status → `NO_CHANGE`. Guard check → `CATEGORY_GUARD`. Cancelled category requires `reason` → `REASON_REQUIRED`.
+4. `dry_run=True`: return the result; write nothing.
+5. Idempotency: if a Load Status Log row on this load has the same `idempotency_key` and `status`, return the
+   earlier result with no write; same key with another status → `IDEMPOTENCY_CONFLICT`.
+6. Apply: set `load.flags.via_lifecycle = True`, set `status`, append the log row (`notes` = reason, plus
+   `source` and `idempotency_key`), save. One transaction; any error rolls back.
 
-REST: `vecto.api.load.transition` (whitelisted, POST) and `vecto.api.load.allowed_transitions` (GET) —
-thin wrappers that call the service and return its dict.
+### Load Status Log: new fields
+`source` Select `User\nAPI\nMCP\nAssistant\nSystem` · `idempotency_key` Data (indexed). Both read-only.
 
-Desk: on the Load form, a "Change status" button listing `allowed_transitions`, asking for a reason
-when required, calling the REST method with `dry_run=1` first (show what will change), then for real.
+### Direct-edit guard
+`LoadOrder.validate`: on insert, set `status` to `default_status("Draft")` (replacing the literal `"Draft"`).
+On update, if `status` changed and `not self.flags.via_lifecycle` → throw `frappe.ValidationError` with
+code `USE_LIFECYCLE` and a hint naming `vecto.api.load.transition`. Same check in `before_update_after_submit`.
 
-### Default transitions (inserted if missing, no mode/customer)
-Draft→Planned · Planned→Tendered · Tendered→Covered · Tendered→Planned (reason) · Covered→Dispatched ·
-Covered→Planned (reason) · Dispatched→At Pickup · At Pickup→Loaded · Loaded→In Transit ·
-In Transit→At Delivery · At Delivery→Delivered · Delivered→POD Received · POD Received→Invoiced ·
-Invoiced→Settled · Settled→Closed · Draft/Planned/Tendered→Cancelled (reason) ·
-Covered/Dispatched/At Pickup→TONU (reason) · TONU→Invoiced.
-Installer looks statuses up **by category and default flag** where possible; the default names are
-only used to locate the records it created itself in task 0002.
+### Callers to change
+- `api/v1/loads.tender_load`: if the load's category is Draft or Planning → `move_to_category(load, "Tendering", source="API")`.
+- `tender.sync_load_order_status`: `move_to_category(load, "Covered", source="System")`; keep its carrier/rate
+  copy as it is today (its fixes are in the tender brief).
+- `tasks.expire_pending_tenders`: unchanged here.
 
-### Patches
-- `vecto.patches.v0_1.create_default_transitions`; `vecto.patches.v0_1.set_tonu_billable`.
+### API (`vecto/api/load.py`, thin)
+`transition(load, to_status, reason=None, dry_run=0, idempotency_key=None)` (POST) and
+`allowed_transitions(load)` (GET). Parse, call the service with `source="API"`, return its dict.
+`vecto/api/v1/loads.py` stays where it is for now.
+
+### Desk
+"Change Status" button on a submitted Load Order: lists `allowed_transitions`, asks for a reason for Cancelled,
+calls `transition` with `dry_run=1`, shows from → to, then calls again for real.
+
+### Seeding (install + patch, insert if missing, never overwrite)
+Existing defaults get categories: Draft→Draft, Quoting→Planning, Tendered→Tendering, Confirmed→Covered,
+In Transit→In Transit, Delivered→Delivered, Invoiced→Billing, Cancelled→Cancelled (each default for its category).
+Add: Dispatched (Dispatched), Closed (Closed), TONU (Cancelled, `billable_cancellation`, not default).
+- `vecto.patches.v0_1.set_load_status_categories`: for existing rows **with no category**, set it from the
+  list above by name (the only place names are used: matching records the installer created). Rows it can't
+  match get `Planning` and a message in the migrate log.
+- Remove `{"dt": "Load Status"}` from `hooks.fixtures`; delete `vecto/fixtures/load_status.json`.
 
 ## Acceptance criteria
-- [ ] Every default transition works; a non-listed transition returns `TRANSITION_NOT_ALLOWED`.
-- [ ] Each fixed guard blocks an illegal row at save time and at transition time.
-- [ ] Customer-specific rows override mode rows, which override defaults.
-- [ ] Dry-run writes nothing (no Load change, no Tracking Event).
-- [ ] Repeating a call with the same idempotency key returns the same result and writes once.
-- [ ] Changing `status` by editing the Load directly is rejected.
-- [ ] Renamed statuses keep working.
-- [ ] Desk button shows only allowed transitions and asks for a reason when required.
+- [ ] Every allowed category move works; each guard blocks its illegal move with `CATEGORY_GUARD`.
+- [ ] Editing `status` directly via Desk form save, `frappe.client.set_value` and `/api/v2/mcp` `update_document` fails with `USE_LIFECYCLE`.
+- [ ] Dry run writes nothing (no status change, no log row).
+- [ ] Same idempotency key twice → one log row, same result; same key + other status → `IDEMPOTENCY_CONFLICT`.
+- [ ] Renaming "Confirmed" to "Booked" keeps tender accept working (category lookup).
+- [ ] A user without write on the load gets a permission error.
+- [ ] `grep -rn '"Draft"\|"Quoting"\|"Tendered"\|"Confirmed"' vecto --include=*.py` finds only `install.py` and the patch.
+- [ ] Migrate on a site that has the old fixture rows sets their categories and keeps user edits.
 
 ## Tests to write
-- `vecto/vecto/tests/test_load_lifecycle.py`: every guard; resolution order; required fields; reason; condition;
-  dry-run; idempotent replay and conflict; permission and role restrictions; rename safety; transaction rollback on failure.
-- `vecto/tracking/doctype/tracking_event/test_tracking_event.py`: not editable after insert; unique idempotency key.
+- `vecto/tests/test_load_lifecycle.py`: each guard; dry run; idempotency replay and conflict; reason required;
+  permission denied; direct-edit rejection (form save and `frappe.client.set_value`); rename safety;
+  rollback when save fails.
+- `vecto/vecto/doctype/load_status/test_load_status.py`: one default per category; last active can't be disabled;
+  `billable_cancellation` only on Cancelled.
+- Update `test_phase2.py` where it sets `status` directly.
 
 ## Notes for the implementer
-- `frappe.safe_eval` only, with a minimal context; never `eval`.
-- The returned dict is the future MCP tool output — keep keys stable and documented in the docstring.
+- Keep the returned dict stable: it becomes the MCP tool output in 0006.
+- The guard flag is set only inside `transition`; don't expose a way to set it from REST.
+- Diff budget: < 400 lines excluding DocType JSON. If it grows, split the Desk button into its own PR.
