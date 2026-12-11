@@ -2,11 +2,13 @@
 # For license information, please see license.txt
 
 from itertools import pairwise
+from typing import ClassVar
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from vecto.api import load as load_api
 from vecto.api.v1.loads import tender_load
 from vecto.services.load_lifecycle import allowed_transitions, move_to_category, transition
 from vecto.services.status import STATUS_CATEGORIES, category_of, check_category_move, default_status
@@ -280,3 +282,51 @@ class TestLoadLifecycle(FrappeTestCase):
 		tender.status = "Accepted"
 		tender.save(ignore_permissions=True)
 		self.assertEqual(self._status(load), booked.name)
+
+
+class TestLoadApi(FrappeTestCase):
+	"""Contract for vecto.api.load: input handling and output shape."""
+
+	KEYS: ClassVar[set[str]] = {
+		"ok",
+		"dry_run",
+		"replayed",
+		"load",
+		"from_status",
+		"to_status",
+		"from_category",
+		"to_category",
+		"status_log",
+		"errors",
+	}
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.load = make_load()
+
+	def test_dry_run_is_the_default(self):
+		result = load_api.transition(self.load.name, status_in("Planning"))
+		self.assertEqual(set(result), self.KEYS)
+		self.assertTrue(result["dry_run"])
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", self.load.name, "status")), "Draft")
+
+	def test_commit_requires_idempotency_key(self):
+		result = load_api.transition(self.load.name, status_in("Planning"), dry_run="0")
+		self.assertFalse(result["ok"])
+		self.assertEqual(result["errors"][0]["code"], "IDEMPOTENCY_KEY_REQUIRED")
+		self.assertEqual(set(result["errors"][0]), {"code", "message", "hint"})
+
+	def test_commit_with_key(self):
+		result = load_api.transition(
+			self.load.name, status_in("Planning"), dry_run="false", idempotency_key="api-1"
+		)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Load Status Log", result["status_log"], ["source", "idempotency_key"]),
+			("API", "api-1"),
+		)
+
+	def test_allowed_transitions_shape(self):
+		rows = load_api.allowed_transitions(self.load.name)
+		self.assertTrue(rows)
+		self.assertEqual(set(rows[0]), {"status", "category", "color", "requires_reason"})

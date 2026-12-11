@@ -67,7 +67,7 @@ class LoadOrder(Document):
 
 def throw_use_lifecycle(message: str):
 	frappe.throw(
-		message + " " + _("Status changes go through the load lifecycle service."),
+		message + " " + _("Use vecto.api.load.transition or the Change Status button."),
 		UseLifecycleError,
 		title=_("Use the lifecycle (USE_LIFECYCLE)"),
 	)
