@@ -60,23 +60,30 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
-		for method in ("allowed_transitions", "transition"):
+		for method in ("search", "get", "allowed_transitions", "transition"):
 			self.assertIn(f"vecto.api.load.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
-		result = self.call("vecto.api.load.allowed_transitions", load=self.load.name)
-		self.assertIn("Planning", {row["category"] for row in result})
+		result = self.call("vecto.api.load.search", query="_TMCP-1")
+		self.assertEqual([i["name"] for i in result["items"]], [self.load.name])
 		self.assertEqual(len(self.audit), 1)
 		row = self.audit[0]
 		self.assertEqual(
 			(row["tool"], row["source"], row["status"], row["user"]),
-			("vecto_load_allowed_transitions", "mcp", "Success", self.user),
+			("vecto_load_search", "mcp", "Success", self.user),
 		)
 		# The row travels outside the rolled-back request; the job then inserts it.
 		frappe.set_user("Administrator")
 		name = registry.write_audit(row)
 		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "source"), "mcp")
 		frappe.db.rollback()
+
+	def test_get_and_allowed_transitions(self):
+		summary = self.call("vecto.api.load.get", load=self.load.name)
+		self.assertEqual(summary["name"], self.load.name)
+		self.assertEqual(summary["status_category"], "Draft")
+		allowed = self.call("vecto.api.load.allowed_transitions", load=self.load.name)
+		self.assertIn("Planning", {row["category"] for row in allowed})
 
 	def test_transition_preview_then_commit(self):
 		planning = default_status("Planning")

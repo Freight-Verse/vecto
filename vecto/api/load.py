@@ -3,13 +3,91 @@
 
 """Load tools: REST, Frappe's /api/v2/mcp `call_method`, the in-app chat and Desk. Thin adapters only."""
 
+from typing import Literal
+
 import frappe
 from frappe import _
 from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
-from vecto.services import load_lifecycle
+from vecto.services import load_lifecycle, load_query
 from vecto.services.status import error
+
+StatusCategory = Literal[
+	"Draft",
+	"Planning",
+	"Tendering",
+	"Covered",
+	"Dispatched",
+	"In Transit",
+	"Delivered",
+	"Billing",
+	"Closed",
+	"Cancelled",
+]
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def search(
+	query: str | None = None,
+	status_category: StatusCategory | None = None,
+	shipper: str | None = None,
+	carrier: str | None = None,
+	pickup_from: str | None = None,
+	pickup_to: str | None = None,
+	limit: int = 20,
+	cursor: str | None = None,
+) -> dict:
+	"""READ: find Load Orders the user can see, newest change first.
+
+	Use to answer "which loads…" questions or to get a load name before calling vecto.api.load.get.
+	Filter by status category, not status name: status names are renamed per company. For one known
+	load, call vecto.api.load.get instead.
+
+	Args:
+		query: Text matched against the load name, PO number, shipper, origin and destination.
+		status_category: Fixed lifecycle category, e.g. "In Transit".
+		shipper: Shipper name.
+		carrier: Assigned Carrier name.
+		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
+		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
+		limit: Page size, 1 to 50. Defaults to 20.
+		cursor: next_cursor from the previous page.
+
+	Returns:
+		{items: [{name, status, status_category, shipper, origin, destination, pickup_date, delivery_date,
+		assigned_carrier, url}], next_cursor, has_more}.
+	"""
+	return load_query.search_loads(
+		query=query,
+		status_category=status_category,
+		shipper=shipper,
+		carrier=carrier,
+		pickup_from=pickup_from,
+		pickup_to=pickup_to,
+		limit=limit,
+		cursor=cursor,
+	)
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def get(load: str) -> dict:
+	"""READ: one Load Order as a summary a person can act on.
+
+	Use after search, or when the user names a load. Includes the allowed next statuses, so you don't need
+	a separate allowed_transitions call before suggesting a status change.
+
+	Args:
+		load: Load Order name, e.g. LOAD-2026-00007.
+
+	Returns:
+		{name, status, status_category, shipper, origin, destination, pickup_date, delivery_date,
+		assigned_carrier, url, docstatus, load_type, commodity, weight, pieces, po_number, stops,
+		total_sell, total_buy, margin, currency, recent_status_log, allowed_transitions}.
+	"""
+	return load_query.get_load(load)
 
 
 @frappe.whitelist(methods=["GET"])

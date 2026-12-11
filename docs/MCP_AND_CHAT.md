@@ -64,8 +64,10 @@ Maintained here as tools land.
 
 | Method | Chat tool | R/W | Purpose | Service |
 |---|---|---|---|---|
-| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` (registered in 0005) | R | Statuses a Load Order can move to now, for the current user | `load_lifecycle.allowed_transitions` |
-| `vecto.api.load.transition` | `vecto_load_transition` (registered in 0005) | W | Move a Load Order to another status; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
+| `vecto.api.load.search` | `vecto_load_search` | R | Find Load Orders by text, status category, shipper, carrier, pickup dates; limit ≤ 50, cursor | `load_query.search_loads` |
+| `vecto.api.load.get` | `vecto_load_get` | R | One Load Order summary: lane, stops, totals, recent status log, allowed transitions, url | `load_query.get_load` |
+| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` | R | Statuses a Load Order can move to now, for the current user | `load_lifecycle.allowed_transitions` |
+| `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 

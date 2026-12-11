@@ -1,0 +1,105 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.exceptions import VectoError
+from vecto.services import load_query
+from vecto.services.load_lifecycle import transition
+from vecto.services.status import default_status
+from vecto.tests.test_load_lifecycle import make_load
+
+
+class TestLoadQuery(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.prefix = f"TQ{frappe.generate_hash(length=6)}"
+		self.loads = [make_load(po_number=f"{self.prefix}-{i}") for i in range(3)]
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_query_matches_po_number(self):
+		result = load_query.search_loads(query=f"{self.prefix}-1")
+		self.assertEqual([i["name"] for i in result["items"]], [self.loads[1].name])
+		item = result["items"][0]
+		self.assertEqual(item["status_category"], "Draft")
+		self.assertTrue(item["url"].endswith(f"/load-order/{self.loads[1].name}"))
+
+	def test_like_wildcards_are_literal(self):
+		self.assertEqual(load_query.search_loads(query="T_" + self.prefix[2:])["items"], [])
+		self.assertEqual(load_query.search_loads(query="%")["items"], [])
+
+	def test_category_filter_uses_categories_not_names(self):
+		quoting2 = frappe.get_doc(
+			{
+				"doctype": "Load Status",
+				"status_name": "_Test Quoting 2",
+				"category": "Planning",
+				"sequence": 22,
+			}
+		).insert(ignore_permissions=True)
+		moved = transition(self.loads[0].name, quoting2.name)
+		self.assertTrue(moved["ok"], moved["errors"])
+		names = [
+			i["name"] for i in load_query.search_loads(status_category="Planning", query=self.prefix)["items"]
+		]
+		self.assertEqual(names, [self.loads[0].name])
+		self.assertEqual(load_query.search_loads(status_category="Delivered", query=self.prefix)["items"], [])
+
+	def test_unknown_category(self):
+		with self.assertRaises(VectoError) as ctx:
+			load_query.search_loads(status_category="Teleported")
+		self.assertEqual(ctx.exception.code, "UNKNOWN_CATEGORY")
+
+	def test_cursor_paging_returns_each_load_once(self):
+		first = load_query.search_loads(query=self.prefix, limit=2)
+		self.assertEqual(len(first["items"]), 2)
+		self.assertTrue(first["has_more"])
+		second = load_query.search_loads(query=self.prefix, limit=2, cursor=first["next_cursor"])
+		self.assertFalse(second["has_more"])
+		self.assertIsNone(second["next_cursor"])
+		names = [i["name"] for i in first["items"] + second["items"]]
+		self.assertEqual(sorted(names), sorted(load.name for load in self.loads))
+
+	def test_limit_is_capped_at_50(self):
+		with patch.object(load_query.frappe, "get_list", return_value=[]) as get_list:
+			load_query.search_loads(limit=500)
+		self.assertEqual(get_list.call_args_list[0].kwargs["limit_page_length"], 51)
+
+	def test_invalid_cursor(self):
+		with self.assertRaises(VectoError) as ctx:
+			load_query.search_loads(cursor="not-a-cursor")
+		self.assertEqual(ctx.exception.code, "INVALID_CURSOR")
+
+	def test_get_summary(self):
+		load = self.loads[0]
+		out = load_query.get_load(load.name)
+		for key in (
+			"stops",
+			"total_sell",
+			"margin",
+			"currency",
+			"recent_status_log",
+			"allowed_transitions",
+			"url",
+		):
+			self.assertIn(key, out)
+		self.assertEqual(out["status"], default_status("Draft"))
+		self.assertEqual(out["recent_status_log"][0]["status"], out["status"])
+		self.assertIn("Planning", {t["category"] for t in out["allowed_transitions"]})
+
+	def test_permission_scoping(self):
+		email = "_test_tq_norole@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{"doctype": "User", "email": email, "first_name": "No Role", "send_welcome_email": 0}
+			).insert(ignore_permissions=True)
+		frappe.set_user(email)
+		self.assertRaises(frappe.PermissionError, load_query.get_load, self.loads[0].name)
+		self.assertRaises(frappe.PermissionError, load_query.search_loads, query=self.prefix)
+		frappe.set_user("Administrator")
+		self.assertRaises(frappe.DoesNotExistError, load_query.get_load, "LOAD-NOPE")

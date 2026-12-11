@@ -10,9 +10,10 @@ from frappe.tests.utils import FrappeTestCase
 
 from vecto.exceptions import VectoError
 from vecto.mcp import registry
-from vecto.tests.test_load_lifecycle import make_load
 
 TOOLS = {
+	"vecto_load_search": ("vecto.api.load.search", ["GET"]),
+	"vecto_load_get": ("vecto.api.load.get", ["GET"]),
 	"vecto_load_allowed_transitions": ("vecto.api.load.allowed_transitions", ["GET"]),
 	"vecto_load_transition": ("vecto.api.load.transition", ["POST"]),
 }
@@ -67,13 +68,25 @@ class TestRegistry(FrappeTestCase):
 
 	def test_schema_snapshot(self):
 		tools = {t["name"]: t for t in registry.get_tools()}
+		search = tools["vecto_load_search"]["input_schema"]
+		self.assertEqual(
+			list(search["properties"]),
+			["query", "status_category", "shipper", "carrier", "pickup_from", "pickup_to", "limit", "cursor"],
+		)
+		self.assertNotIn("required", search)
+		self.assertIn("In Transit", search["properties"]["status_category"]["enum"])
+		self.assertEqual(
+			search["properties"]["limit"],
+			{"type": "integer", "description": "Page size, 1 to 50. Defaults to 20.", "default": 20},
+		)
+
 		transition = tools["vecto_load_transition"]["input_schema"]
 		self.assertEqual(transition["required"], ["load", "to_status"])
 		self.assertEqual(transition["properties"]["dry_run"]["type"], "boolean")
 		self.assertIs(transition["properties"]["dry_run"]["default"], True)
 		self.assertTrue(tools["vecto_load_transition"]["annotations"]["idempotentHint"])
 		self.assertTrue(tools["vecto_load_transition"]["description"].startswith("WRITE:"))
-		self.assertNotIn("Args:", tools["vecto_load_allowed_transitions"]["description"])
+		self.assertNotIn("Args:", tools["vecto_load_get"]["description"])
 
 	def test_docstring_prefix_is_enforced(self):
 		def no_prefix(x: str) -> dict:
@@ -91,9 +104,9 @@ class TestRegistry(FrappeTestCase):
 			self.assertEqual(registry.current_source(), "mcp")
 			self.assertEqual(registry.service_source(), "MCP")
 		with CapturedAudit() as audit:
-			registry.call_tool("vecto_load_allowed_transitions", {"load": make_load().name})
+			registry.call_tool("vecto_load_search", {"limit": 1})
 		self.assertEqual(audit.rows[0]["source"], "chat")
-		self.assertEqual(audit.rows[0]["tool"], "vecto_load_allowed_transitions")
+		self.assertEqual(audit.rows[0]["tool"], "vecto_load_search")
 		self.assertEqual(audit.rows[0]["status"], "Success")
 
 	def test_read_tool_error_raises_validation_error(self):
@@ -133,8 +146,8 @@ class TestRegistry(FrappeTestCase):
 
 	def test_audit_failure_does_not_fail_the_call(self):
 		with patch.object(registry.frappe, "enqueue", side_effect=ConnectionError("redis down")):
-			result = registry.call_tool("vecto_load_allowed_transitions", {"load": make_load().name})
-		self.assertTrue(result)
+			result = registry.call_tool("vecto_load_search", {"limit": 1})
+		self.assertIn("items", result)
 
 	def test_redaction_and_truncation(self):
 		text = registry.redact(
