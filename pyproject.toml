@@ -4,11 +4,11 @@ authors = [
     { name = "Freightverse", email = "tech@freightverse.io"}
 ]
 description = "A modern Transportation Management System built on Frappe — manage freight, shipments, carriers, and logistics operations end to end."
-requires-python = ">=3.10"
+requires-python = ">=3.14,<3.15"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
-    # "frappe~=15.0.0" # Installed and managed by bench.
+    # "frappe>=16.54.0,<17"  # Installed and managed by bench; documents the supported range (ADR-0007).
 ]
 
 [build-system]
@@ -21,7 +21,7 @@ build-backend = "flit_core.buildapi"
 
 [tool.ruff]
 line-length = 110
-target-version = "py310"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = [

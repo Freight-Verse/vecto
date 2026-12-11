@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Phase 1–2 install hooks — roles and default masters."""
+"""Phase 1-2 install hooks — roles and default masters."""
 
 import frappe
 
