@@ -31,7 +31,6 @@ fixtures = [
 		],
 	},
 	{"dt": "Workspace", "filters": [["module", "=", "Vecto"]]},
-	{"dt": "Load Status"},
 ]
 
 # Includes in <head>
