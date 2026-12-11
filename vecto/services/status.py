@@ -9,6 +9,8 @@ Status names are user data and can be renamed; code only knows these categories.
 import frappe
 from frappe import _
 
+from vecto.exceptions import VectoError
+
 STATUS_CATEGORIES = (
 	"Draft",
 	"Planning",
@@ -28,17 +30,8 @@ _BACKWARD_ALLOWED = {("Tendering", "Planning"), ("Covered", "Planning")}
 _CANCELLABLE_FROM = {"Draft", "Planning", "Tendering", "Covered", "Dispatched"}
 
 
-class LifecycleError(frappe.ValidationError):
-	"""A lifecycle rule failed. `code` and `hint` feed the {code, message, hint} error shape."""
-
-	def __init__(self, code: str, message: str, hint: str | None = None):
-		super().__init__(message)
-		self.code = code
-		self.message = message
-		self.hint = hint
-
-	def as_dict(self) -> dict:
-		return error(self.code, self.message, self.hint)
+class LifecycleError(VectoError):
+	"""A lifecycle rule failed."""
 
 
 def error(code: str, message: str, hint: str | None = None) -> dict:

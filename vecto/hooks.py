@@ -47,6 +47,15 @@ fixtures = [
 # Document Events
 # ---------------
 # Do not auto-create Tender on Load Order submit — use tender_load / Desk action.
+# Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
+permission_query_conditions = {
+	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
+}
+
+has_permission = {
+	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
+}
+
 doc_events = {
 	"Tender": {
 		"on_update": "vecto.vecto.doctype.tender.tender.sync_load_order_status",
