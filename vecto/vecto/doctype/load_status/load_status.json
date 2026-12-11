@@ -9,10 +9,17 @@
  "engine": "InnoDB",
  "field_order": [
   "status_name",
+  "category",
+  "is_default_for_category",
   "sequence",
   "column_break_1",
   "is_active",
   "color",
+  "billable_cancellation",
+  "labels_section",
+  "customer_label",
+  "column_break_2",
+  "carrier_label",
   "description"
  ],
  "fields": [
@@ -23,6 +30,23 @@
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Draft\nPlanning\nTendering\nCovered\nDispatched\nIn Transit\nDelivered\nBilling\nClosed\nCancelled",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Fixed lifecycle category. Rules use the category, never the status name."
+  },
+  {
+   "fieldname": "is_default_for_category",
+   "fieldtype": "Check",
+   "label": "Is Default For Category",
+   "default": "0",
+   "description": "Used when the system moves a load into this category (e.g. on tender accept). One per category."
   },
   {
    "fieldname": "sequence",
@@ -51,13 +75,42 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "billable_cancellation",
+   "fieldtype": "Check",
+   "label": "Billable Cancellation",
+   "default": "0",
+   "depends_on": "eval:doc.category=='Cancelled'",
+   "description": "A cancelled load in this status can still be billed (e.g. TONU)."
+  },
+  {
+   "fieldname": "labels_section",
+   "fieldtype": "Section Break",
+   "label": "Labels"
+  },
+  {
+   "fieldname": "customer_label",
+   "fieldtype": "Data",
+   "label": "Customer Label",
+   "description": "Shown on the customer portal. Defaults to the status name."
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "carrier_label",
+   "fieldtype": "Data",
+   "label": "Carrier Label",
+   "description": "Shown on the carrier portal. Defaults to the status name."
+  },
+  {
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
   }
  ],
  "links": [],
- "modified": "2026-09-16 00:00:00.000000",
+ "modified": "2026-12-12 00:47:04.000000",
  "modified_by": "Administrator",
  "module": "Vecto",
  "name": "Load Status",

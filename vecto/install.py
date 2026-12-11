@@ -14,15 +14,26 @@ TMS_ROLES = [
 	"TMS Carrier Portal",
 ]
 
+# Defaults per category (ADR-0006). Users rename, add and hide statuses freely; these names are used only
+# to find the rows this installer created. A category that already has any status gets no new default.
 DEFAULT_LOAD_STATUSES = [
-	{"status_name": "Draft", "sequence": 10, "color": "Gray"},
-	{"status_name": "Quoting", "sequence": 20, "color": "Blue"},
-	{"status_name": "Tendered", "sequence": 30, "color": "Cyan"},
-	{"status_name": "Confirmed", "sequence": 40, "color": "Purple"},
-	{"status_name": "In Transit", "sequence": 50, "color": "Orange"},
-	{"status_name": "Delivered", "sequence": 60, "color": "Green"},
-	{"status_name": "Invoiced", "sequence": 70, "color": "Yellow"},
-	{"status_name": "Cancelled", "sequence": 90, "color": "Red"},
+	{"status_name": "Draft", "category": "Draft", "sequence": 10, "color": "Gray", "default": 1},
+	{"status_name": "Quoting", "category": "Planning", "sequence": 20, "color": "Blue", "default": 1},
+	{"status_name": "Tendered", "category": "Tendering", "sequence": 30, "color": "Cyan", "default": 1},
+	{"status_name": "Confirmed", "category": "Covered", "sequence": 40, "color": "Purple", "default": 1},
+	{"status_name": "Dispatched", "category": "Dispatched", "sequence": 45, "color": "Blue", "default": 1},
+	{"status_name": "In Transit", "category": "In Transit", "sequence": 50, "color": "Orange", "default": 1},
+	{"status_name": "Delivered", "category": "Delivered", "sequence": 60, "color": "Green", "default": 1},
+	{"status_name": "Invoiced", "category": "Billing", "sequence": 70, "color": "Yellow", "default": 1},
+	{"status_name": "Closed", "category": "Closed", "sequence": 80, "color": "Gray", "default": 1},
+	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 90, "color": "Red", "default": 1},
+	{
+		"status_name": "TONU",
+		"category": "Cancelled",
+		"sequence": 95,
+		"color": "Pink",
+		"billable_cancellation": 1,
+	},
 ]
 
 
@@ -54,17 +65,24 @@ def create_tms_roles():
 
 
 def create_default_load_statuses():
-	"""Seed standard Load Status rows used as Link targets on Load Order."""
+	"""Insert missing default Load Statuses. Never overwrites or re-creates rows users renamed."""
 	if not frappe.db.exists("DocType", "Load Status"):
 		return
 
 	for row in DEFAULT_LOAD_STATUSES:
 		if frappe.db.exists("Load Status", row["status_name"]):
 			continue
+		if row.get("default") and frappe.db.exists("Load Status", {"category": row["category"]}):
+			continue
+		if row.get("billable_cancellation") and frappe.db.exists("Load Status", {"billable_cancellation": 1}):
+			continue
 		frappe.get_doc(
 			{
 				"doctype": "Load Status",
 				"status_name": row["status_name"],
+				"category": row["category"],
+				"is_default_for_category": row.get("default", 0),
+				"billable_cancellation": row.get("billable_cancellation", 0),
 				"sequence": row["sequence"],
 				"color": row["color"],
 				"is_active": 1,
