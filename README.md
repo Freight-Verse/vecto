@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/vecto-readme-header-dark.svg">
-    <img alt="Vecto — the open-source TMS, built on Frappe and ERPNext" src=".github/assets/vecto-readme-header-light.svg" width="480">
+    <img alt="Vecto — the open-source TMS, built on Frappe and ERPNext" src=".github/assets/vecto-readme-header-light.svg" width="420">
   </picture>
 
   <h3>The open-source Transportation Management System you can run by form, by API, or by conversation.</h3>
