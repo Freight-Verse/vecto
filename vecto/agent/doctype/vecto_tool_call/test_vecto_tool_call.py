@@ -4,6 +4,9 @@
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+# The tests create their own users; don't let Frappe walk User's links into apps this site lacks.
+IGNORE_TEST_RECORD_DEPENDENCIES = ["User"]
+
 
 def make_user(email, *roles):
 	if not frappe.db.exists("User", email):
