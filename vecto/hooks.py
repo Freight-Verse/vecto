@@ -54,6 +54,7 @@ permission_query_conditions = {
 
 has_permission = {
 	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
+	"Vecto Idempotency Key": "vecto.agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
 }
 
 doc_events = {
@@ -66,6 +67,7 @@ doc_events = {
 # ---------------
 scheduler_events = {
 	"hourly": ["vecto.tasks.expire_pending_tenders"],
+	"daily": ["vecto.services.idempotency.delete_expired"],
 }
 
 # scheduler_events_template = {
