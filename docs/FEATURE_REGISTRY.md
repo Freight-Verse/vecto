@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified against `develop` at `14ee21e` on 2026-12-12: 110 tests in 14 modules, CI green.
+Verified against `develop` at `f162d6c` on 2026-12-12: 110 tests in 14 modules, CI green.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -28,7 +28,7 @@ Verified against `develop` at `14ee21e` on 2026-12-12: 110 tests in 14 modules, 
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
 | F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
-| F-017 | SPA shell at `/vecto` | UI | P0 | Planned | v0.1.0 |
+| F-017 | SPA shell at `/vecto` | UI | P0 | In Progress | v0.1.0 |
 | F-018 | Per-role and per-user SPA layouts | UI | P1 | Planned | — |
 | F-019 | Setup wizard and demo data | Vecto | P1 | Proposed | — |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
@@ -133,9 +133,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
 - **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
 
-### F-017 SPA shell — Planned
-- Tokens, layout (nav · workspace · chat panel), auth, routing at `/vecto`. Brief 0008 **not written**.
-  ADR-0004 (accepted). Issue #9.
+### F-017 SPA shell — In Progress
+- Shell, brand tokens, three regions, routing, boot, load list and load page with preview → confirm, Frontend
+  CI job. Brief 0008 merged (#109). ADR-0004 (accepted). Issue #9.
 
 ### F-018 Per-role and per-user layouts — Planned
 - Brief 0009 merged (app → Frappe Role → user, admin locks, saved on the server). Depends on F-017.
