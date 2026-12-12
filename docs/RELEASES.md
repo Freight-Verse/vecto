@@ -25,3 +25,6 @@ change that existing sites need ships with a patch (AGENTS.md §4).
 ## Rules
 - Never describe planned functionality as available, in release notes, the README or anywhere else.
 - Every release states the supported Frappe/ERPNext versions (v16, minimum 16.54).
+
+## First 90 days (January–March 2027)
+Run adoption, development, feedback-driven improvement and community/knowledge work in parallel, not as sequential gates. Knowledge repository work is currently on hold. Track preview feedback and upgrade reliability; do not promise stable release dates. See [product strategy](PRODUCT_STRATEGY.md).

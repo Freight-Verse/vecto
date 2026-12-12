@@ -11,8 +11,8 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 | Q11 | Desk sidebar lists only masters; Frappe v16 configures it apart from the workspace. Fix in a small follow-up? | Found in #108 | — |
 | Q5 | ADR for business types and feature enablement, incl. the hybrid broker + carrier load model | `IMPLEMENTATION_PLAN.md` → Later | carrier features (M1) |
 | Q7 | What must v0.1.0 (2027-01-01) contain? Proposal: (a) M0 complete incl. SPA shell, demoable by form and MCP; or (b) (a) plus a thin M1 slice: carriers with FMCSA check, tender → dispatch, Sales/Purchase Invoice. Pick one | Release target set, scope not | release plan |
-| Q8 | Knowledge base: who writes it, which first topics (terminology, US freight basics, FMCSA), and is it in this repo or the docs site (#70)? | Principle stated, nothing started | — |
-| Q9 | Telemetry: what is collected (if anything), opt-in mechanism, where it's sent | Principle "optional, privacy-first" stated, no design | — |
+| Q8 | Knowledge base: contributor ownership and initial topic order; separate repository agreed, work on hold. | Separate repository initialized; see PRODUCT_STRATEGY | — |
+| Q9 | Telemetry: exact schema, consent mechanism, destination, retention and aggregation thresholds | Default-off opt-in and permitted aggregate metric categories agreed; design pending | — |
 
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |

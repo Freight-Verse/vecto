@@ -43,3 +43,6 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-12 | Layouts (0009): desk users only; one layout per user per page; the shell is page `shell` with `{version, nav, chat}` | Default (Q3) | `services/layout.py` |
 | 2026-12-12 | Vecto Layout uses UUID IDs and is seeded by install/migrate, not `hash` and a patch as brief 0009 says (ADR-0008, no-patch rule) | Default | `vecto_layout`, `install.py` |
 | 2026-12-12 | Shared project memory lives in the repo (`AGENTS.md` entry point, `docs/AI_CONTEXT.md`, registry, handover) | Confirmed | this file |
+
+| 2026-12-12 | Independent logistics knowledge repository; product docs stay with Vecto until independent publishing is justified | Confirmed | PRODUCT_STRATEGY.md |
+| 2026-12-12 | Default-off opt-in telemetry; customization governance is a v1 requirement; first 90 days run parallel workstreams | Confirmed | PRODUCT_STRATEGY.md |

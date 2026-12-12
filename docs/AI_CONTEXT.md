@@ -1,7 +1,6 @@
 # Vecto — context for anyone joining
 
-Read this first, then [`HANDOVER.md`](HANDOVER.md) for what's happening now. Everything here is verified
-against `develop`; anything planned is marked as planned. Last checked: 2026-12-12 (`develop` at `14ee21e`).
+Read this first, then [`HANDOVER.md`](HANDOVER.md) for what's happening now. Implementation status follows [`HANDOVER.md`](HANDOVER.md) and the feature registry; plans are marked as planned.
 
 ## What Vecto is
 An open-source Transportation Management System (TMS) built as a Frappe app (`vecto`) on **ERPNext v16**,
@@ -16,17 +15,17 @@ one service function, exposed the same way to Desk, REST and AI agents over Frap
 - Customization-first and metadata-driven: upgrade-safe customisations, configurable vocabulary (ADR-0006),
   routine configuration without developers.
 - Role-based permissions and interfaces.
-- Optional, privacy-first product telemetry (not designed yet).
-- A logistics knowledge base for users and agents (not started).
+- Optional, privacy-first product telemetry: default off; design pending.
+- Independent logistics knowledge base for users and agents; repository initialized, content work on hold.
 - Sustainable development: no overengineering (see [`AGENTS.md`](../AGENTS.md) §8).
 
 ## Stack
 Frappe Framework and ERPNext **v16** (minimum Frappe 16.54), Python 3.14, MariaDB (10.6+ supported; CI uses
-11.8), Redis, Node 24. Planned SPA: Vue 3 + TypeScript + Frappe UI (ADR-0004); `frontend/` doesn't exist yet.
+11.8), Redis, Node 24. SPA: Vue 3 + TypeScript + Frappe UI (ADR-0004); shell exists in `frontend/` (PRs #111–112 per handover).
 CI on GitHub Actions: Lint, Server tests, Attribution.
 
 ## Where we are
-- **Stage:** milestone **M0 Foundation**, backend done; the SPA shell (brief 0008) is next. No release yet;
+- **Stage:** milestone **M0 Foundation**, backend and SPA shell merged; layout brief 0009 in progress per handover. No release yet;
   target **v0.1.0 Public Preview on 2027-01-01** ([`RELEASES.md`](RELEASES.md)).
 - **Built:** masters, Load Order, configurable statuses with the lifecycle service, tendering, trips, a Desk
   dispatch board, the tool registry with audit, four load tools, the write-tool framework, guards on every
@@ -46,7 +45,7 @@ CI on GitHub Actions: Lint, Server tests, Attribution.
 Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [`PHASE_SPEC.md`](PHASE_SPEC.md).
 
 ## Current priorities
-1. Brief and build the SPA shell at `/vecto` (0008), then per-role/per-user layouts (0009).
+1. Complete per-role/per-user layouts (0009); SPA shell (0008) is merged.
 2. Remaining M0 gaps: Load Status transition rows, tender fixes, missing roles ([`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)).
 3. M1 broker flow: chat, carriers and FMCSA compliance, rating, tendering, dispatch, tracking, documents,
    billing ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).
@@ -76,3 +75,5 @@ Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [
 | Releases and changes | [`RELEASES.md`](RELEASES.md), [`CHANGELOG.md`](../CHANGELOG.md) |
 | Security | [`SECURITY.md`](../SECURITY.md) |
 | Brand | [`BRAND.md`](BRAND.md) |
+
+Product strategy and planned governance: [`PRODUCT_STRATEGY.md`](PRODUCT_STRATEGY.md).
