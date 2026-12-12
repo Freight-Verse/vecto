@@ -1,13 +1,13 @@
 {
  "name": "Load Order",
- "autoname": "naming_series:",
- "naming_rule": "By \"Naming Series\" field",
- "title_field": "shipper",
+ "autoname": "",
+ "naming_rule": "By script",
+ "title_field": "load_number",
  "is_submittable": 1,
  "allow_import": 1,
- "search_fields": "shipper,origin,destination,po_number,status",
+ "search_fields": "load_number,po_number,shipper,origin,destination,status",
  "field_order": [
-  "naming_series",
+  "load_number",
   "status",
   "column_break_1",
   "shipper",
@@ -56,13 +56,16 @@
  ],
  "fields": [
   {
-   "fieldname": "naming_series",
-   "fieldtype": "Select",
-   "label": "Series",
-   "options": "LOAD-.YYYY.-",
-   "reqd": 1,
-   "set_only_once": 1,
-   "no_copy": 1
+   "fieldname": "load_number",
+   "fieldtype": "Data",
+   "label": "Load Number",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "bold": 1,
+   "description": "Set on save from the format in TMS Settings → Document Numbers."
   },
   {
    "fieldname": "status",
@@ -392,7 +395,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-12 00:47:04.000000",
+ "modified": "2026-12-12 14:59:19.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",
@@ -400,5 +403,6 @@
  "doctype": "DocType",
  "sort_field": "modified",
  "sort_order": "DESC",
- "track_changes": 1
+ "track_changes": 1,
+ "show_title_field_in_link": 1
 }

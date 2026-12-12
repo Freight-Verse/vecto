@@ -5,6 +5,8 @@
 
 import frappe
 
+from vecto.services.numbering import ensure_sequences
+
 TMS_ROLES = [
 	"TMS Admin",
 	"Dispatcher",
@@ -38,12 +40,14 @@ DEFAULT_LOAD_STATUSES = [
 
 
 def after_install():
+	ensure_sequences()
 	create_tms_roles()
 	create_default_load_statuses()
 	frappe.db.commit()
 
 
 def after_migrate():
+	ensure_sequences()
 	create_tms_roles()
 	create_default_load_statuses()
 

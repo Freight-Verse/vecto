@@ -5,6 +5,9 @@
 
 from frappe.model.document import Document
 
+from vecto.services.numbering import new_id
+
 
 class TMSLocation(Document):
-	pass
+	def autoname(self):
+		self.name = new_id()

@@ -47,3 +47,10 @@ def status_log_row(doc) -> dict:
 def append_status_log(doc):
 	"""Append a read-only Load Status Log row for the current status (draft documents)."""
 	doc.append("status_log", status_log_row(doc))
+
+
+def resolve_load(ref: str | None) -> str | None:
+	"""A Load Order ID from its ID or its load number (people and agents quote the number)."""
+	if not ref or frappe.db.exists("Load Order", ref):
+		return ref
+	return frappe.db.get_value("Load Order", {"load_number": ref}, "name") or ref

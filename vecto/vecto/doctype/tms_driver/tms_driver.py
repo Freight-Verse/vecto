@@ -8,8 +8,13 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import add_days, getdate, today
 
+from vecto.services.numbering import new_id
+
 
 class TMSDriver(Document):
+	def autoname(self):
+		self.name = new_id()
+
 	def validate(self):
 		self.warn_license_expiry()
 

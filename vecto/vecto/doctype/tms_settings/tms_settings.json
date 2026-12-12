@@ -6,8 +6,9 @@
   "default_company",
   "default_currency",
   "column_break_1",
-  "load_number_prefix",
   "fsc_update_frequency",
+  "numbers_section",
+  "number_formats",
   "accounts_section",
   "default_freight_income_account",
   "column_break_2",
@@ -44,17 +45,23 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "load_number_prefix",
-   "fieldtype": "Data",
-   "label": "Load Number Prefix",
-   "default": "LOAD"
-  },
-  {
    "fieldname": "fsc_update_frequency",
    "fieldtype": "Select",
    "label": "FSC Update Frequency",
    "options": "Daily\nWeekly\nManual",
    "default": "Manual"
+  },
+  {
+   "fieldname": "numbers_section",
+   "fieldtype": "Section Break",
+   "label": "Document Numbers",
+   "description": "How Load, Tender and Trip numbers look. Records keep a UUID as their ID; this number is what people read. Changes apply to new documents."
+  },
+  {
+   "fieldname": "number_formats",
+   "fieldtype": "Table",
+   "label": "Number Formats",
+   "options": "TMS Number Format"
   },
   {
    "fieldname": "accounts_section",
@@ -176,7 +183,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-12 14:30:08.000000",
+ "modified": "2026-12-12 14:57:39.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

@@ -8,6 +8,7 @@ from frappe import _
 from frappe.model.document import Document
 
 from vecto.services.load import append_status_log, compute_load_totals, status_log_row
+from vecto.services.numbering import new_id, next_number
 from vecto.services.status import category_of, default_status
 
 
@@ -18,6 +19,12 @@ class UseLifecycleError(frappe.ValidationError):
 
 
 class LoadOrder(Document):
+	def autoname(self):
+		self.name = new_id()
+
+	def before_insert(self):
+		self.load_number = self.load_number or next_number("Load Order")
+
 	def validate(self):
 		self.guard_status()
 		compute_load_totals(self)

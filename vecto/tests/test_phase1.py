@@ -1,6 +1,8 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
+from uuid import UUID
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -69,7 +71,9 @@ class TestPhase1Foundation(FrappeTestCase):
 			}
 		).insert(ignore_permissions=True)
 
-		self.assertEqual(carrier.name, "_Test Carrier Phase1")
+		# IDs are UUIDs (ADR-0008); the name shows as the title.
+		self.assertEqual(str(UUID(carrier.name)), carrier.name)
+		self.assertEqual(frappe.get_meta("Carrier").title_field, "carrier_name")
 		self.assertEqual(driver.carrier, carrier.name)
 
 		driver.delete()
@@ -101,12 +105,6 @@ class TestPhase1Foundation(FrappeTestCase):
 				"freight_class": "70",
 			}
 		).insert(ignore_permissions=True)
-
-		settings = frappe.get_single("TMS Settings")
-		settings.load_number_prefix = "LOAD"
-		settings.save(ignore_permissions=True)
-
-		self.assertEqual(frappe.db.get_single_value("TMS Settings", "load_number_prefix"), "LOAD")
 
 		commodity.delete()
 		location.delete()

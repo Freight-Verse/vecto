@@ -8,6 +8,7 @@ from frappe.utils import add_to_date, now_datetime
 from vecto.api.v1.loads import tender_load
 from vecto.services.status import category_of
 from vecto.tasks import expire_pending_tenders
+from vecto.tests.test_load_lifecycle import ensure
 
 
 class TestPhase2LoadDispatch(FrappeTestCase):
@@ -34,16 +35,12 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 			{"carrier_name": "_Test Carrier P2", "status": "Active"},
 		)
 
-	def _ensure(self, doctype, name, values):
-		if frappe.db.exists(doctype, name):
-			return frappe.get_doc(doctype, name)
-		values["doctype"] = doctype
-		return frappe.get_doc(values).insert(ignore_permissions=True)
+	def _ensure(self, doctype, title, values):
+		return ensure(doctype, title, values)
 
 	def _make_load(self, with_stop=True, **kwargs):
 		payload = {
 			"doctype": "Load Order",
-			"naming_series": "LOAD-.YYYY.-",
 			"shipper": self.shipper.name,
 			"origin": self.origin.name,
 			"destination": self.destination.name,
@@ -104,7 +101,6 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		tender = frappe.get_doc(
 			{
 				"doctype": "Tender",
-				"naming_series": "TNDR-.YYYY.-",
 				"load_order": load.name,
 				"carrier": self.carrier.name,
 				"status": "Pending",
@@ -130,7 +126,6 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		trip = frappe.get_doc(
 			{
 				"doctype": "Trip",
-				"naming_series": "TRIP-.YYYY.-",
 				"driver": driver.name,
 				"vehicle": vehicle.name,
 				"trip_date": now_datetime().date(),

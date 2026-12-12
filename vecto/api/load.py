@@ -10,6 +10,7 @@ from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
 from vecto.services import load_lifecycle, load_query
+from vecto.services.load import resolve_load
 
 StatusCategory = Literal[
 	"Draft",
@@ -44,7 +45,8 @@ def search(
 	load, call vecto.api.load.get instead.
 
 	Args:
-		query: Text matched against the load name, PO number, shipper, origin and destination.
+		query: Text matched against the load number, PO number and the shipper, origin, destination and
+			carrier names.
 		status_category: Fixed lifecycle category, e.g. "In Transit".
 		shipper: Shipper name.
 		carrier: Assigned Carrier name.
@@ -54,8 +56,9 @@ def search(
 		cursor: next_cursor from the previous page.
 
 	Returns:
-		{items: [{name, status, status_category, shipper, origin, destination, pickup_date, delivery_date,
-		assigned_carrier, url}], next_cursor, has_more}.
+		{items: [{name, load_number, status, status_category, shipper, shipper_title, origin, origin_title,
+		destination, destination_title, pickup_date, delivery_date, assigned_carrier, assigned_carrier_title,
+		url}], next_cursor, has_more}. `name` is the record ID (UUID); show people the load number and titles.
 	"""
 	return load_query.search_loads(
 		query=query,
@@ -78,14 +81,14 @@ def get(load: str) -> dict:
 	a separate allowed_transitions call before suggesting a status change.
 
 	Args:
-		load: Load Order name, e.g. LOAD-2026-00007.
+		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
-		{name, status, status_category, shipper, origin, destination, pickup_date, delivery_date,
-		assigned_carrier, url, docstatus, load_type, commodity, weight, pieces, po_number, stops,
+		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
+		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), url, docstatus, load_type, commodity, weight, pieces, po_number, stops,
 		total_sell, total_buy, margin, currency, recent_status_log, allowed_transitions}.
 	"""
-	return load_query.get_load(load)
+	return load_query.get_load(resolve_load(load))
 
 
 @frappe.whitelist(methods=["GET"])
@@ -97,12 +100,12 @@ def allowed_transitions(load: str) -> list[dict]:
 	order are left out.
 
 	Args:
-		load: Load Order name, e.g. LOAD-2026-00007.
+		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
 		[{status, category, color, requires_reason}] in Load Status sequence order.
 	"""
-	return load_lifecycle.allowed_transitions(load)
+	return load_lifecycle.allowed_transitions(resolve_load(load))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -121,7 +124,7 @@ def transition(
 	second change. Don't use this to edit other load fields.
 
 	Args:
-		load: Load Order name.
+		load: Load Order ID or load number, e.g. L-00042.
 		to_status: Load Status name to move to (see allowed_transitions).
 		reason: Why. Required when moving to a Cancelled-category status.
 		dry_run: Preview only; nothing is written. Defaults to true.
@@ -134,7 +137,7 @@ def transition(
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return load_lifecycle.transition(
-		load,
+		resolve_load(load),
 		to_status,
 		reason=reason,
 		dry_run=sbool(dry_run),

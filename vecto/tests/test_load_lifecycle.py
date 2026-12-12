@@ -22,9 +22,11 @@ def tonu():
 	return frappe.db.get_value("Load Status", {"billable_cancellation": 1, "is_active": 1}, "name")
 
 
-def ensure(doctype, name, values):
-	if frappe.db.exists(doctype, name):
-		return frappe.get_doc(doctype, name)
+def ensure(doctype, title, values):
+	"""Reuse a record by its display name (masters have UUID IDs, ADR-0008), else create it."""
+	existing = frappe.db.get_value(doctype, {frappe.get_meta(doctype).title_field: title})
+	if existing:
+		return frappe.get_doc(doctype, existing)
 	return frappe.get_doc({"doctype": doctype, **values}).insert(ignore_permissions=True)
 
 
@@ -39,7 +41,6 @@ def make_load(submit=False, **kwargs):
 	doc = frappe.get_doc(
 		{
 			"doctype": "Load Order",
-			"naming_series": "LOAD-.YYYY.-",
 			"shipper": shipper.name,
 			"origin": origin.name,
 			"destination": destination.name,

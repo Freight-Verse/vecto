@@ -7,8 +7,13 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from vecto.services.numbering import new_id
+
 
 class VectoIdempotencyKey(Document):
+	def autoname(self):
+		self.name = new_id()
+
 	def validate(self):
 		if not self.flags.via_idempotency_service:
 			frappe.throw(_("Vecto Idempotency Keys are written by the system only."), frappe.PermissionError)

@@ -6,10 +6,15 @@
 import frappe
 from frappe.model.document import Document
 
+from vecto.services.numbering import new_id
+
 AUDITORS = {"System Manager", "TMS Admin"}
 
 
 class VectoToolCall(Document):
+	def autoname(self):
+		self.name = new_id()
+
 	def validate(self):
 		if not self.is_new():
 			frappe.throw(frappe._("Vecto Tool Call rows can't be changed."), frappe.PermissionError)
