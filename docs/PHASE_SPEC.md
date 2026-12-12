@@ -55,7 +55,7 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 - **ERPNext is the ledger:** reuse Customer, Supplier, Address, Contact, Item, UOM, Currency, Sales/Purchase Invoice, Payment Entry, Company, Cost Center. Don't duplicate them.
 - **Human in the loop:** writes coming from chat/MCP default to `dry_run=True` and accept an `idempotency_key` (ADR-0003, #8). Errors are structured as `{code, message, hint}` (e.g. `TRANSITION_NOT_ALLOWED`, `CARRIER_NOT_COMPLIANT`).
 - **Everything is an event:** status changes, tender responses and check calls are immutable rows; status fields are projections of them.
-- **Configurable vocabulary (ADR-0006):** anything a user might rename (statuses, modes, equipment types, stop types, reasons, document types) is a DocType, and code never compares its names. Defaults are inserted by `install.py`, and by a patch for existing sites. Insert only if missing; never overwrite user edits; **never ship them as fixtures**. Fixtures are for config only (roles, workspace, print formats).
+- **Configurable vocabulary (ADR-0006):** anything a user might rename (statuses, modes, equipment types, stop types, reasons, document types) is a DocType, and code never compares its names. Defaults are inserted by `install.py`, and by a patch for existing sites. Insert only if missing; never overwrite user edits; **never ship them as fixtures**. Fixtures are for config only (roles, print formats). Workspaces are module JSON in `vecto/<module>/workspace/`, synced on migrate.
 - **Money:** `Currency` fields plus an explicit currency; use `flt(x, precision)` for totals in Python.
 - **Time & UOM:** datetimes are stored in system time as Frappe does; stops carry the location's time zone; weight/dimensions are always stored as value + UOM.
 - **Secrets:** Password fields on TMS Settings or `site_config`; never in code or fixtures.
@@ -117,7 +117,7 @@ This project is built through a combination of three modes — understand which 
 | API endpoints (`api/v1/*.py`) | **Claude Code** |
 | Business logic (`services/*.py`) | **Claude Code** |
 | Bench commands (migrate, export-fixtures, install) | **Manual** (terminal) |
-| Workspace / Dashboard JSON | **Manual** (Frappe Desk UI → export) |
+| Workspace / Dashboard JSON | **Manual** (Desk with developer mode writes the module JSON; bump `modified` when editing by hand) |
 | Print Format HTML/Jinja | **Claude Code** |
 | Test files (`tests/test_*.py`) | **Claude Code** |
 | Architecture decisions (ADRs), task briefs, phase specs, code review | **Claude** (architect/reviewer): see `docs/AGENT_WORKFLOW.md` |
@@ -126,7 +126,7 @@ This project is built through a combination of three modes — understand which 
 
 **Frappe doctype / fixture workflow:**
 1. **DocType JSON** — create under `vecto/vecto/doctype/<name>/` (Cursor) **or** in Desk with Developer Mode on; Frappe writes/updates the JSON on save. Do **not** use `export-fixtures` for DocType schema.
-2. **Fixtures** (Roles, Workspace, Print Formats, etc.) — list them in `hooks.py` `fixtures`, then run `bench --site <site> export-fixtures --app vecto`.
+2. **Fixtures** (Roles, Print Formats, etc.; not workspaces) — list them in `hooks.py` `fixtures`, then run `bench --site <site> export-fixtures --app vecto`.
 3. Open the JSON + `<name>.py` in Claude Code and implement the controller / client script.
 4. `bench --site <site> migrate` after any schema change.
 
@@ -1110,24 +1110,20 @@ vecto_regional/
 
 ## Known Gaps: develop vs this file
 
-The current code doesn't yet match the merged rules. Fix these in small PRs, each with a brief:
+Reviewed 2026-12-12. The live list, with IDs and next steps, is **`docs/OPEN_QUESTIONS.md` → Known gaps**; keep
+this section in sync or shorter. Fixed since 2026-11-23: status categories and seeding (0003), no hard-coded
+status names, `services/` package, lifecycle service and status guard, patches, Frappe version range, tests for
+failure paths, plus the guards and naming from 0005–0007 and ADR-0008.
 
-- `Load Status` has no `category`, `is_default_for_category`, labels or `billable_cancellation`; it is seeded via `fixtures/load_status.json` as well as `install.py`. Move seeding to `install.py` plus a patch and drop the fixture.
-- Hard-coded status names: `api/v1/loads.py` (`"Draft"`, `"Quoting"`, `"Tendered"`), `doctype/tender/tender.py` (`"Confirmed"`), `doctype/load_order/load_order.py` (`"Draft"`). Replace them with category lookups.
-- No `services/` package yet. Move `utils/load.py` into it and add `services/load_lifecycle.py` and `services/status.py`.
-- No `dry_run` / `idempotency_key` / `{code, message, hint}` errors on `tender_load`.
-- Missing roles: Account Manager, Tracking Rep, Vecto Agent.
-- No `patches/` for schema/data changes.
-- `Load Order.status`, `assigned_carrier` and `buy_rate` are `allow_on_submit` with no guard, so Desk, REST and
-  Frappe's `/api/v2/mcp` `update_document` can set any status or rate directly (ADR-0006, ADR-0007 §6).
-- Accepting a second Tender silently replaces the carrier and buy rate on an already-confirmed load; the load
-  save in `tender.py` uses `ignore_permissions=True`.
-- `tender_load` does not check the Carrier's status, so a "Do Not Use" carrier can be tendered.
-- When every tender on a load expires, the load stays in its Tendering-category status; `expire_pending_tenders`
-  uses `db.set_value`, which skips hooks and the change log.
-- `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (ADR-0001).
-- No Frappe version pin in `pyproject.toml` (`frappe >=16.54.0,<17`, ADR-0007).
-- Tests cover only happy paths: add permission-denied, illegal-transition and double-accept cases.
+Still open:
+- Roles Account Manager, Tracking Rep, Vecto Agent are missing (G1).
+- Tendering: a second accept replaces the carrier and buy rate; the accept saves with `ignore_permissions=True`;
+  "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering and expiry uses
+  `db.set_value`; `tender_load` has no `dry_run` / `idempotency_key` (G2).
+- Load Status Transition rows (roles, required fields, conditions) are not built (G3).
+- `Load Order.assigned_carrier` is `allow_on_submit` with no guard (G4).
+- `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5).
+- Load Order money has no explicit currency field (G6).
 
 ---
 
@@ -1150,7 +1146,7 @@ Keep these out of core until the load file ships. Prefer a later phase or a sepa
 ### Per-feature cycle
 1. Branch off `develop`: `git checkout -b feat/NNNN-<slug>` for a task brief, otherwise `feat/<issue>-<slug>` or `fix/<issue>-<slug>` (`docs/<slug>`, `chore/<slug>` for docs and tooling; see `CONTRIBUTING.md`).
 2. If new doctypes: add JSON under `vecto/vecto/doctype/` (or create in Desk with Developer Mode) → commit schema JSON.
-3. For Roles / Workspace / Print Formats: list in `hooks.py` `fixtures`, then `bench --site localhost.v16 export-fixtures --app vecto`.
+3. For Roles / Print Formats: list in `hooks.py` `fixtures`, then `bench --site localhost.v16 export-fixtures --app vecto`. Workspaces live in the module folder.
 4. Implement controller, client script, API endpoints in Claude Code.
 5. `bench --site localhost.v16 migrate` after any schema change.
 6. Test manually in browser; run `bench --site localhost.v16 run-tests --app vecto` before PR.
@@ -1165,7 +1161,7 @@ bench --site localhost.v16 install-app vecto
 # Apply migrations after schema changes
 bench --site localhost.v16 migrate
 
-# Export hooked fixtures (Roles, Workspace, etc.) — not DocType schema
+# Export hooked fixtures (Roles, etc.) — not DocType schema or workspaces
 bench --site localhost.v16 export-fixtures --app vecto
 
 # Open Python console (test frappe.db calls interactively)
