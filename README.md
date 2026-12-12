@@ -102,11 +102,16 @@ and TMS Settings; Load Orders are at `/app/load-order` and the dispatch board at
 
 > A one-command Docker setup is planned ([#69](../../issues/69)).
 
-### Connect an AI client (preview)
+### Connect an AI client
 
-Frappe v16 serves an MCP endpoint at `https://<your-site>/api/v2/mcp`. Point Claude Desktop, Claude Code or
-any MCP client at it and sign in with OAuth or an API key; the agent acts as that user and sees only what
-the user may see. Vecto-specific tools (`vecto.api.*`) arrive with M0; a full guide follows with them.
+Frappe v16 serves an MCP endpoint at `https://<your-site>/api/v2/mcp`. Turn on **System Settings → AI Agents →
+Enable MCP**, then add the URL to Claude Desktop, Claude Code or any MCP client and sign in with OAuth or an
+API key. The agent acts as that user, finds Vecto methods with `search_methods`, previews every write before
+committing, and every call is audited. Full steps: [`docs/CONNECT_AI_CLIENT.md`](docs/CONNECT_AI_CLIENT.md).
+
+```bash
+claude mcp add --transport http vecto https://<your-site>/api/v2/mcp
+```
 
 ## How it is built
 
