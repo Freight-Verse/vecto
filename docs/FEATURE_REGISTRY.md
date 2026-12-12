@@ -28,7 +28,7 @@ Verified against `develop` at `f162d6c` on 2026-12-12: 110 tests in 14 modules, 
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
 | F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
-| F-017 | SPA shell at `/vecto` | UI | P0 | In Progress | v0.1.0 |
+| F-017 | SPA shell at `/vecto` | UI | P0 | Implemented | v0.1.0 |
 | F-018 | Per-role and per-user SPA layouts | UI | P1 | Planned | — |
 | F-019 | Setup wizard and demo data | Vecto | P1 | Proposed | — |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
@@ -133,9 +133,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
 - **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
 
-### F-017 SPA shell — In Progress
-- Shell, brand tokens, three regions, routing, boot, load list and load page with preview → confirm, Frontend
-  CI job. Brief 0008 merged (#109). ADR-0004 (accepted). Issue #9.
+### F-017 SPA shell — Implemented
+- **Objective:** Vecto's own app at `/vecto`: brand tokens (light/dark), regions `nav` · `workspace` · `chat`,
+  routing, Home (counts per status category), load list, load page with Change Status (preview → confirm).
+- **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0), `vecto/www/vecto.py` (login redirect,
+  Desk-only, boot data), `website_route_rules` in `hooks.py`. **Tests:** `frontend/src/*.test.ts` (Vitest),
+  `vecto/tests/test_spa_page.py`; Frontend CI job (lint, format, type check, tests, build). Manual walkthrough in
+  headless Chrome. Brief 0008, ADR-0004, issue #9.
+- **Limitations:** chat panel is an empty state; no carrier/tender/trip screens yet; built assets aren't committed
+  (`yarn build` / `bench build`); Home counts use one `frappe.client.get_count` per category.
 
 ### F-018 Per-role and per-user layouts — Planned
 - Brief 0009 merged (app → Frappe Role → user, admin locks, saved on the server). Depends on F-017.
