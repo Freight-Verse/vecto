@@ -17,8 +17,8 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 | 0002 | Load data model + configurable statuses | 0001 | Shipment Order, Load, stops, commodities, charges | written |
 | 0003 | Status categories + load lifecycle service | — | category on Load Status, `services/load_lifecycle.py` with category guards, direct-edit guard, no hard-coded status names | done (#94–#96) |
 | 0004 | CI and repo guardrails | — | ruff, `run-tests`, `migrate` on fresh site, attribution check | done (#93) |
-| 0005 | Tool registry + first Vecto methods | 0003 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | written |
-| 0006 | Write-tool framework | 0003, 0005 | `dry_run` previews, idempotency key store, first write method `vecto.api.load.transition` | to write |
+| 0005 | Tool registry + first Vecto methods | 0003 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | done (#98–#100) |
+| 0006 | Write-tool framework | 0003, 0005 | `dry_run` previews, idempotency key store, first write method `vecto.api.load.transition` | written |
 | 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, insert-only event/audit DocTypes, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | to write |
 | 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing | to write |
 | 0009 | Per-role and per-user SPA layout | 0008 | `Vecto Layout` (app → Frappe Role → user, admin locks), saved on the server | written |
@@ -46,6 +46,32 @@ tests → tool catalog row** in `docs/MCP_AND_CHAT.md`.
 9. **Chat UI** — panel, ⌘K, result cards, ConfirmCard; grows with each epic once 0008 lands.
 10. **End-to-end acceptance** — full broker flow via forms, via chat, and via Claude Desktop on
     `/api/v2/mcp`, plus the bypass checks.
+
+## Later: business types, setup wizard, demo data (proposed 2026-12-12)
+
+Not started. Each item needs an ADR or brief first; the ADR is Anupam's decision.
+
+1. **ADR: business types and feature enablement.**
+   - Business types (Broker, Carrier, Shipper, 3PL first) are checkboxes **per Company**, not site-wide,
+     and can be combined (e.g. broker + carrier).
+   - They decide what is shown (workspaces, menus, default roles, setup steps, default role layouts from
+     0009), never the data model or permissions: turning on a type later needs no migration.
+   - **Hybrid broker + carrier load model:** one Load Order is either brokered (outside carrier, Purchase
+     Invoice) or run on own trucks (own driver and truck, driver settlement). Candidate: a Carrier record
+     flagged "own fleet", execution type derived from the assigned carrier. Decide before carrier features.
+   - Scope: core Vecto = broker, carrier (asset), shipper/3PL. Freight forwarding, intermodal, last-mile
+     and 4PL become separate apps on the same core (e.g. `vecto_forwarding`), in line with the PHASE_SPEC
+     backlog.
+   - Reuse ERPNext/Frappe for organisation, contacts, addresses, payments, expenses, accounting, users,
+     roles, workflow, notifications and reports (AGENTS.md §2).
+   - Gaps to cover in the feature map: claims (OS&D), EDI, portals, regional compliance (ADR-0005),
+     receiving tenders as a carrier; brokers do record carrier drivers and dispatch.
+2. **Setup wizard (#74).** Vecto stages after ERPNext's company setup: business types, operating region
+   (compliance, units, documents), load number prefix, first users and roles, "Load demo data?". The same
+   steps as a "Vecto Setup" page for existing sites, where the wizard has already run.
+3. **Demo data (#74).** A generator that follows the chosen business types and region, tags every record
+   it creates, and a "Clear demo data" action that removes exactly those. Data, never fixtures (ADR-0006).
+   The fictional set on the dev site (`DEMO-*` loads) is a prototype.
 
 ## Notes
 - Brief numbers here and in `docs/GITHUB_PLAN.md` match (renumbered 2026-11-07).
