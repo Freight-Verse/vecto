@@ -12,7 +12,8 @@ One brief in `docs/tasks/` → one branch `feat/NNNN-<slug>` from `develop` → 
    tests. For anything touching more than one module, wait for Anupam's OK on the plan.
 3. Implement only what the brief asks. Anything else goes under "Open questions" in the PR description.
 4. Run the tests (commands below) and paste the summary in the PR.
-5. Update the docs the brief names — usually the tool catalog in `docs/MCP_AND_CHAT.md`.
+5. Update the docs the brief names — usually the tool catalog in `docs/MCP_AND_CHAT.md` — and follow the
+   definition of done in AGENTS.md §8 (feature registry, changelog, handover).
 6. Open the PR with `.github/pull_request_template.md`. Don't merge, approve or request reviewers.
 
 ## Names and field specs

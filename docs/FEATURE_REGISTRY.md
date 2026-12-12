@@ -1,0 +1,153 @@
+# Feature registry
+
+The single list of features and their real status. **A status needs evidence:** code paths for Implemented,
+automated tests passing in CI for Tested, a tagged release for Released. Product scope by phase lives in
+[`FEATURE_MAP.md`](FEATURE_MAP.md); build order in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+
+**Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
+Released · Deferred · Deprecated. Nothing is Released yet (no tag).
+
+Verified against `develop` at `14ee21e` on 2026-12-12: 110 tests in 14 modules, CI green.
+
+## Summary
+| ID | Feature | Module | Priority | Status | Target |
+|---|---|---|---|---|---|
+| F-001 | App skeleton, roles, settings | Vecto | P0 | Partially Implemented | v0.1.0 |
+| F-002 | Master data (shipper, carrier, location, commodity, driver, vehicle) | Vecto | P0 | Implemented | v0.1.0 |
+| F-003 | Load Order (stops, rates, totals, margin) | Vecto | P0 | Tested | v0.1.0 |
+| F-004 | Configurable load statuses with categories | Vecto | P0 | Tested | v0.1.0 |
+| F-005 | Load lifecycle service and Change Status | Vecto | P0 | Tested | v0.1.0 |
+| F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
+| F-007 | Tendering (offer, accept, expiry) | Vecto | P0 | Partially Implemented | v0.1.0 |
+| F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
+| F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
+| F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
+| F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, get, allowed transitions, transition | Vecto | P0 | Tested | v0.1.0 |
+| F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
+| F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
+| F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
+| F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
+| F-017 | SPA shell at `/vecto` | UI | P0 | Planned | v0.1.0 |
+| F-018 | Per-role and per-user SPA layouts | UI | P1 | Planned | — |
+| F-019 | Setup wizard and demo data | Vecto | P1 | Proposed | — |
+| F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
+| F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
+| F-022 | Carrier compliance: FMCSA (US) | Carrier | P0 (M1) | Planned | — |
+| F-023 | Rating and quotes | Rating | P0 (M1) | Planned | — |
+| F-024 | Dispatch: assign carrier/driver/equipment, rate confirmation | Vecto | P0 (M1) | Planned | — |
+| F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
+| F-026 | Load documents (BOL, POD) | Vecto | P0 (M1) | Planned | — |
+| F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Planned | — |
+
+M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
+`FEATURE_MAP.md` until it is planned.
+
+## Details
+
+### F-001 App skeleton, roles, settings — Partially Implemented
+- **Objective:** `vecto` installs on Frappe ≥ 16.54 + ERPNext v16 with roles, settings and a workspace.
+- **Code:** `vecto/hooks.py`, `vecto/install.py`, `vecto/fixtures/role.json`, `vecto/vecto/workspace/vecto/`,
+  TMS Settings. **Tests:** `vecto/tests/test_phase1.py`, `test_install.py`.
+- **Limitations:** roles Account Manager, Tracking Rep, Vecto Agent missing (PHASE_SPEC Known Gaps); workspace
+  has no links to Load Order or the dispatch board; Frappe version range is a comment in `pyproject.toml`, not
+  `[tool.bench.frappe-dependencies]` (ADR-0007 §1). **Decisions:** ADR-0001. Issue #4.
+
+### F-002 Master data — Implemented
+- **Objective:** TMS profiles on top of ERPNext parties: Shipper (→ Customer), Carrier (→ Supplier) with
+  equipment types, TMS Location, Commodity, TMS Driver, TMS Vehicle.
+- **Code:** `vecto/vecto/doctype/{shipper,carrier,tms_location,commodity,tms_driver,tms_vehicle}/`.
+  **Tests:** creation only (`test_phase1.py`); duplicate names (`test_numbering.py`).
+- **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be
+  billed; no compliance data yet. **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).
+
+### F-003 Load Order — Tested
+- **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,
+  automatic totals and margin, status history.
+- **Code:** `vecto/vecto/doctype/load_order/`, `vecto/services/load.py`. **Tests:** `test_phase2.py`.
+- **Limitations:** currency fields have no explicit currency field (AGENTS.md §4) and Buy Rate shows no symbol;
+  the list badge shows docstatus, not Load Status; no Shipment Order (deferred, PHASE_SPEC).
+
+### F-004 Configurable load statuses — Tested
+- **Objective:** users rename and add statuses; code relies on ten fixed categories.
+- **Code:** Load Status DocType, `vecto/services/status.py`, `install.py`, patch `v0_1.set_load_status_categories`.
+  **Tests:** `test_load_status.py`, `TestCategoryGuards`. **Decisions:** ADR-0006. Briefs 0003. PRs #94.
+
+### F-005 Load lifecycle — Tested
+- **Objective:** every status change goes through one service with category guards, dry run and idempotent retries.
+- **Code:** `vecto/services/load_lifecycle.py`, Load Order guard, Desk "Change Status" (`load_order.js`).
+  **Tests:** `test_load_lifecycle.py`. Desk flow checked manually (headless Chrome), no automated UI test.
+- **Limitations:** Draft → TONU is allowed by the guards (transition rows will narrow it). Issue #6 still open.
+  PRs #95, #96.
+
+### F-006 Configurable status transitions — Planned
+- Load Status Transition rows (allowed roles, required fields, conditions, mode/customer scope). Deferred out of
+  0003; needs its own brief. Depends on F-005.
+
+### F-007 Tendering — Partially Implemented
+- **Code:** Tender DocType, `vecto/api/v1/loads.py::tender_load`, `tender.sync_load_order_status`,
+  `vecto/tasks.py::expire_pending_tenders`. **Tests:** `test_phase2.py`, `test_load_lifecycle.py` (category-based accept).
+- **Limitations (PHASE_SPEC Known Gaps):** second accept replaces carrier and rate; accept saves with
+  `ignore_permissions`; "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering;
+  expiry uses `db.set_value`; `tender_load` isn't a `@vecto_tool` (no dry run or idempotency).
+
+### F-008 Trips — Implemented
+- **Code:** Trip, Trip Sheet Detail. **Tests:** total miles (`test_phase2.py`).
+
+### F-009 Dispatch board — Implemented
+- **Code:** `vecto/vecto/page/dispatch/`. **Tests:** none automated; checked manually.
+- **Limitations:** read-only (no drag and drop); Desk page, not yet the SPA.
+
+### F-010 CI and guardrails — Implemented
+- **Code:** `.github/workflows/ci.yml`, `attribution.yml`, `.github/scripts/check_attribution.py`.
+  **Tests:** 26 unit tests for the attribution script; every PR runs the checks. Branch protection requires
+  Lint, Server tests, Attribution. Brief 0004, PR #93.
+
+### F-011 Tool registry with audit — Tested
+- **Code:** `vecto/mcp/registry.py`, Vecto Tool Call (insert-only), `vecto/exceptions.py`.
+  **Tests:** `vecto/mcp/test_registry.py`, `test_vecto_tool_call.py`, `test_mcp_contract.py` (real `/api/v2/mcp`).
+- **Limitations:** audit rows go through RQ (about 1 s lag; lost if Redis is down; logged). `docs/MCP_AND_CHAT.md`
+  still says the decorator whitelists; in fact `@frappe.whitelist` is written above it. Brief 0005, PRs #98–#100.
+
+### F-012 Load tools — Tested
+- **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/titles.py`.
+  **Tests:** `test_load_query.py`, `test_mcp_contract.py`, `test_numbering.py`.
+- **Limitations:** search cursor is offset-based (opaque, can change).
+
+### F-013 Write-tool framework — Tested
+- **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,
+  `vecto/services/preview.py`. **Tests:** `test_idempotency.py`, `test_vecto_idempotency_key.py`,
+  `TestWriteContract`, MCP double-commit test. **Decisions:** ADR-0003. Brief 0006, PR #102.
+
+### F-014 Guards on every path — Tested
+- **Code:** `vecto/services/guards.py`, Load Order / Tender / Trip controllers.
+  **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6. Brief 0007, PR #106.
+- **Limitations:** money lock covers Billing and Closed only; no admin unlock; guards for future event tables
+  come with them.
+
+### F-015 Agent setup — Tested
+- **Code:** `vecto/mcp/instructions.py`, `docs/CONNECT_AI_CLIENT.md`. **Tests:** `test_install.py`. ADR-0007 §7.
+
+### F-016 UUID IDs and document numbers — Tested
+- **Code:** `vecto/services/numbering.py`, TMS Number Format, controllers' `autoname()`.
+  **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
+- **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
+
+### F-017 SPA shell — Planned
+- Tokens, layout (nav · workspace · chat panel), auth, routing at `/vecto`. Brief 0008 **not written**.
+  ADR-0004 (accepted). Issue #9.
+
+### F-018 Per-role and per-user layouts — Planned
+- Brief 0009 merged (app → Frappe Role → user, admin locks, saved on the server). Depends on F-017.
+  Three open questions in the brief.
+
+### F-019 Setup wizard and demo data — Proposed
+- Issue #74; outline in `IMPLEMENTATION_PLAN.md` → Later. A fictional demo set exists only on the dev site.
+
+### F-020 Business types and feature enablement — Proposed
+- Per-company business types controlling what is shown; hybrid broker + carrier load model. Needs an ADR.
+  Outline in `IMPLEMENTATION_PLAN.md` → Later.
+
+### F-021 – F-027 M1 broker flow — Planned
+- Order and recipe in `IMPLEMENTATION_PLAN.md` → M1. Carrier compliance follows ADR-0005 and
+  `docs/integrations/CARRIER_COMPLIANCE.md`. No briefs yet.

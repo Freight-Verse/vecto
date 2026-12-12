@@ -1,0 +1,27 @@
+# Releases
+
+## Plan
+| When | Release | Meaning |
+|---|---|---|
+| 2027-01-01 | **v0.1.0 Public Preview** | First tagged release. Try it, give feedback; not for production freight yet. |
+| Jan–Mar 2027 | 0.x releases | Adoption, development, continuous improvement, knowledge base and community. |
+| When mature | **v1.0.0 Stable** | Decided by demonstrated maturity (real users, upgrade path proven), not a date. |
+
+What v0.1.0 must contain is still open (OPEN_QUESTIONS Q7).
+
+## Versioning
+[Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version (0.**x**.0) may contain breaking changes;
+each is listed under **Breaking** in the changelog with migration steps. From v0.1.0 on, every schema or data
+change that existing sites need ships with a patch (AGENTS.md §4).
+
+## How a release is cut
+1. `develop` is green and `CHANGELOG.md` → *Unreleased* is complete and accurate.
+2. The maintainer opens a PR `develop` → `main` and merges it.
+3. Tag `vX.Y.Z` on `main`; move the changelog section under the version with the date.
+4. GitHub release notes: highlights, **Breaking** changes with migration steps, upgrade command
+   (`bench update` / `bench --site <site> migrate`), known limitations.
+5. Update [`HANDOVER.md`](HANDOVER.md) and statuses in [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md) (Tested → Released).
+
+## Rules
+- Never describe planned functionality as available, in release notes, the README or anywhere else.
+- Every release states the supported Frappe/ERPNext versions (v16, minimum 16.54).

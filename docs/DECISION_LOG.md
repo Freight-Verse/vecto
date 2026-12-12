@@ -1,0 +1,43 @@
+# Decision log
+
+Index of decisions. Significant architecture decisions get an ADR in [`adr/`](adr/); smaller ones that agents
+and contributors still need to know are recorded here with where they apply. Superseded decisions stay listed.
+
+**Confirmed** = the maintainer decided explicitly. **Default** = applied by the implementer with the
+maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)).
+
+## Architecture Decision Records
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0001](adr/0001-frappe-app-on-erpnext.md) | Frappe app on ERPNext; reuse ERPNext masters and ledger | Accepted | 2026-10-28 |
+| [0002](adr/0002-mcp-first-shared-tool-registry.md) | MCP-first with one shared tool registry (amended by 0007) | Accepted | 2026-10-28 |
+| [0003](adr/0003-human-confirmation-for-writes.md) | Dry-run preview and confirmation for agent writes | Accepted | 2026-10-28 |
+| [0004](adr/0004-frontend-stack.md) | Vue 3 + TypeScript + Frappe UI for SPA, portals, chat | Accepted | 2026-10-26 |
+| [0005](adr/0005-regional-carrier-compliance.md) | Regional carrier compliance framework, FMCSA first | Accepted | 2026-10-28 |
+| [0006](adr/0006-configurable-statuses-and-master-data.md) | Configurable statuses, transitions and vocabulary | Accepted | 2026-10-28 |
+| [0007](adr/0007-frappe-builtin-mcp.md) | Frappe's built-in MCP server; no Vecto MCP endpoint | Accepted | 2026-11-07 |
+| [0008](adr/0008-document-naming.md) | UUID record IDs and sequence-based document numbers | Accepted | 2026-12-12 |
+
+## Other decisions
+| Date | Decision | Kind | Applies in |
+|---|---|---|---|
+| 2026-11-23 | `develop` is the working branch; `main` only receives releases | Confirmed | AGENTS.md §1a |
+| 2026-12-11 | Repo: squash merge only, auto-delete branches; `develop` and `main` require a PR plus Lint, Server tests, Attribution; no required approvals; admins may bypass | Confirmed | GitHub settings |
+| 2026-12-11 | Branch names: `feat/NNNN-<slug>` for briefs, `feat\|fix/<issue>-<slug>`, `docs/`, `chore/` | Confirmed | CONTRIBUTING.md, PHASE_SPEC |
+| 2026-12-11 | Contributions are AGPL-3.0 inbound = outbound; no DCO or CLA | Confirmed | CONTRIBUTING.md |
+| 2026-12-11 | No local `commit-msg` hook; the CI Attribution check is the only backstop | Confirmed | AGENT_WORKFLOW.md |
+| 2026-12-11 | SPA layouts: app → Frappe Role → user, admins can lock parts; separate brief after 0008 | Confirmed | brief 0009 |
+| 2026-12-11 | Large briefs ship as stacked PRs that each pass CI alone | Confirmed 2026-12-12 | 0003, 0005 |
+| 2026-12-11 | New Load Orders must start in a Draft-category status | Confirmed 2026-12-12 | `load_order.py` (0003) |
+| 2026-12-11 | Write methods default to `dry_run=true`; commit needs `idempotency_key` (rules files over brief 0003 text) | Confirmed 2026-12-12 | `vecto/api/load.py`, registry |
+| 2026-12-12 | Tool audit rows are written by an RQ job (survive MCP read-only rollback) | Confirmed | registry (0005) |
+| 2026-12-12 | Desk calls are recorded with source `api` (no `desk` source) | Confirmed | registry (0005) |
+| 2026-12-12 | Tools write `@frappe.whitelist(methods=[…])` above `@vecto_tool` (Frappe discovery reads source); the registry checks it | Default (forced by Frappe) | registry, tests |
+| 2026-12-12 | Load search cursor is offset-based, opaque | Confirmed 2026-12-12 | `load_query.py` |
+| 2026-12-12 | Idempotency keys kept 24 h (TMS Settings); dry runs not stored under the key | Confirmed 2026-12-12 | 0006 |
+| 2026-12-12 | Money locks at Billing and Closed; no admin unlock yet | Confirmed 2026-12-12 | `guards.py` (0007) |
+| 2026-12-12 | No data patches while nobody runs Vecto in production; dev sites reset when needed | Confirmed | ADR-0008 |
+| 2026-12-12 | Business types, setup wizard and demo data go to the later plan, not M0 | Confirmed | IMPLEMENTATION_PLAN → Later |
+| 2026-12-12 | Release target: v0.1.0 Public Preview on 2027-01-01; SemVer; v1.0.0 on maturity | Confirmed | RELEASES.md |
+| 2026-12-12 | Write brief 0008 (SPA shell) next; scope proposed in the brief for review | Confirmed | IMPLEMENTATION_PLAN |
+| 2026-12-12 | Shared project memory lives in the repo (`AGENTS.md` entry point, `docs/AI_CONTEXT.md`, registry, handover) | Confirmed | this file |

@@ -183,7 +183,12 @@ Work happens on `develop`; `main` only receives releases. Each change starts fro
 | Start here | What it is |
 |---|---|
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose and build a change, with or without AI tools |
-| [`AGENTS.md`](AGENTS.md) | Hard rules for every coding agent (and a good summary for humans) |
+| [`AGENTS.md`](AGENTS.md) | Entry point and hard rules for every agent and human |
+| [`docs/AI_CONTEXT.md`](docs/AI_CONTEXT.md) | Vecto in one page: product, stack, stage, priorities, doc map |
+| [`docs/HANDOVER.md`](docs/HANDOVER.md) | What's happening now and what's next |
+| [`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md) | Every feature's real status, with evidence |
+| [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md) | ADR index and smaller decisions |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed, release by release |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, data model, lifecycle, roles |
 | [`docs/PHASE_SPEC.md`](docs/PHASE_SPEC.md) | DocType names and field specs; known gaps |
 | [`docs/MCP_AND_CHAT.md`](docs/MCP_AND_CHAT.md) | Tool contract rules, tool catalog, chat UX |
