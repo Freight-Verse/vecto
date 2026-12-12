@@ -1,0 +1,67 @@
+// One door to the server. Reads are GET (Vecto read tools are whitelisted for GET only), writes are POST.
+// Errors come back as ApiError with Vecto's {code, message, hint} shape (docs/MCP_AND_CHAT.md rule 8).
+
+export type VectoError = { code: string; message: string; hint?: string | null }
+
+export class ApiError extends Error {
+	errors: VectoError[]
+	constructor(errors: VectoError[]) {
+		super(errors[0]?.message || "Request failed")
+		this.errors = errors
+	}
+}
+
+type Args = Record<string, unknown>
+
+export function get<T>(method: string, args: Args = {}): Promise<T> {
+	const query = new URLSearchParams()
+	for (const [key, value] of Object.entries(args)) {
+		if (value === undefined || value === null || value === "") continue
+		query.set(key, typeof value === "string" ? value : JSON.stringify(value))
+	}
+	return send<T>(`/api/method/${method}?${query}`, { method: "GET" })
+}
+
+export function post<T>(method: string, args: Args = {}): Promise<T> {
+	return send<T>(`/api/method/${method}`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": window.csrf_token || "" },
+		body: JSON.stringify(args),
+	})
+}
+
+async function send<T>(url: string, init: RequestInit): Promise<T> {
+	const response = await fetch(url, { ...init, headers: { Accept: "application/json", ...init.headers } })
+	const data = await response.json().catch(() => ({}))
+	if (!response.ok) throw new ApiError(parseFrappeError(data, response.status))
+	const message = (data as { message?: unknown }).message
+	if (isFailure(message)) throw new ApiError(message.errors)
+	return message as T
+}
+
+function isFailure(value: unknown): value is { ok: false; errors: VectoError[] } {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(value as { ok?: unknown }).ok === false &&
+		Array.isArray((value as { errors?: unknown }).errors)
+	)
+}
+
+/** Turn a Frappe error response into Vecto errors. Read tools raise "CODE: message (hint)". */
+export function parseFrappeError(data: Record<string, unknown>, status: number): VectoError[] {
+	let text = ""
+	try {
+		const messages = JSON.parse(String(data._server_messages || "[]")) as string[]
+		text = messages.map((m) => JSON.parse(m).message as string).join(" ")
+	} catch {
+		text = ""
+	}
+	if (!text && typeof data.exception === "string") text = data.exception.split(": ").slice(1).join(": ")
+	if (!text) text = status === 403 ? "You don't have permission to do this." : "Something went wrong."
+	text = text.replace(/<[^>]+>/g, "").trim()
+	const coded = text.match(/^([A-Z][A-Z_]+): (.*?)(?: \((.*)\))?$/)
+	if (coded) return [{ code: coded[1], message: coded[2], hint: coded[3] ?? null }]
+	const type = typeof data.exc_type === "string" ? data.exc_type : `HTTP_${status}`
+	return [{ code: type, message: text, hint: null }]
+}

@@ -1,0 +1,31 @@
+<template>
+	<ErrorState v-if="error" :error="error" class="m-8" />
+	<AppShell v-else-if="ready">
+		<RouterView />
+	</AppShell>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from "vue"
+import AppShell from "@/layouts/AppShell.vue"
+import ErrorState from "@/components/ErrorState.vue"
+import { useSession } from "@/stores/session"
+import { ApiError } from "@/api"
+
+const session = useSession()
+const ready = ref(false)
+const error = ref<ApiError | null>(null)
+
+onMounted(async () => {
+	try {
+		await session.load()
+		if (session.boot?.user === "Guest") {
+			window.location.href = `/login?redirect-to=${encodeURIComponent(window.location.pathname)}`
+			return
+		}
+		ready.value = true
+	} catch (e) {
+		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+	}
+})
+</script>

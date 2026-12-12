@@ -1,0 +1,41 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Serves the Vecto SPA at /vecto/* (brief 0008). The built page is vecto/www/vecto.html (from `frontend/`)."""
+
+from urllib.parse import quote
+
+import frappe
+
+import vecto
+
+no_cache = 1
+
+
+def get_context(context):
+	if frappe.session.user == "Guest":
+		frappe.local.flags.redirect_location = "/login?redirect-to=" + quote(frappe.request.path)
+		raise frappe.Redirect
+	if frappe.get_cached_value("User", frappe.session.user, "user_type") != "System User":
+		raise frappe.PermissionError(frappe._("Vecto is for Desk users. Portals come later."))
+	csrf_token = frappe.sessions.get_csrf_token()
+	frappe.db.commit()  # nosemgrep: a new CSRF token must be stored before the page uses it
+	# Each key becomes a window global in the built page (frappe-ui jinjaBootData).
+	context.boot = {"csrf_token": csrf_token, "vecto_boot": get_boot()}
+	return context
+
+
+def get_boot() -> dict:
+	"""What the SPA needs before its first call. No business data."""
+	user = frappe.session.user
+	return {
+		"user": user,
+		"full_name": frappe.utils.get_fullname(user),
+		"roles": frappe.get_roles(user),
+		"site_name": frappe.local.site,
+		"vecto_version": vecto.__version__,
+		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
+		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
+		"currency": frappe.db.get_default("currency"),
+		"number_format": frappe.db.get_default("number_format") or "#,###.##",
+	}

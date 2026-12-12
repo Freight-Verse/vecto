@@ -1,0 +1,95 @@
+/* Brand tokens from docs/BRAND.md, light and dark. Components use tokens, never literal hex. */
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "frappe-ui/style.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+[data-theme="light"] {
+	--v-paper: #f4f4f2;
+	--v-surface: #fafaf9;
+	--v-raised: #ffffff;
+	--v-overlay: #ffffff;
+	--v-line: #e4e4e0;
+	--v-line-strong: #d2d2cc;
+	--v-ink: #111318;
+	--v-ink-secondary: #55585f;
+	--v-ink-muted: #6b6e75;
+	--v-primary: #111318;
+	--v-on-primary: #ffffff;
+	--v-signal: #f05a1a;
+	--v-signal-text: #c2410c;
+	--v-signal-tint: #fdebe2;
+	--v-signal-tint-ink: #9a3412;
+	--v-success: #1f9d55;
+	--v-success-tint: #e3f3e8;
+	--v-success-ink: #166534;
+	--v-warning: #e5b400;
+	--v-warning-tint: #fff5cc;
+	--v-warning-ink: #7a5a00;
+	--v-danger: #d92d20;
+	--v-danger-tint: #fdecea;
+	--v-danger-ink: #b42318;
+	--v-info: #2563eb;
+	--v-info-tint: #e8effd;
+	--v-info-ink: #1d4ed8;
+}
+
+[data-theme="dark"] {
+	--v-paper: #0e0f12;
+	--v-surface: #16181c;
+	--v-raised: #1c1f24;
+	--v-overlay: #23262c;
+	--v-line: #2a2d33;
+	--v-line-strong: #3a3e45;
+	--v-ink: #f2f2f0;
+	--v-ink-secondary: #a9acb3;
+	--v-ink-muted: #868a92;
+	--v-primary: #f2f2f0;
+	--v-on-primary: #111318;
+	--v-signal: #ff6a2b;
+	--v-signal-text: #ff8a57;
+	--v-signal-tint: #3a1c10;
+	--v-signal-tint-ink: #ffb08c;
+	--v-success: #3fbf73;
+	--v-success-tint: #12301f;
+	--v-success-ink: #6ee7a1;
+	--v-warning: #f2c200;
+	--v-warning-tint: #3a3110;
+	--v-warning-ink: #f7d35c;
+	--v-danger: #f04438;
+	--v-danger-tint: #3e1715;
+	--v-danger-ink: #ff8a80;
+	--v-info: #6c9bff;
+	--v-info-tint: #162545;
+	--v-info-ink: #8ab4ff;
+}
+
+/* Frappe UI's semantic variables follow the brand (docs/BRAND.md → Frappe UI mapping). */
+[data-theme="light"],
+[data-theme="dark"] {
+	--surface-base: var(--v-paper);
+	--surface-gray-1: var(--v-surface);
+	--surface-elevation-1: var(--v-raised);
+	--surface-elevation-2: var(--v-overlay);
+	--ink-gray-9: var(--v-ink);
+	--ink-gray-7: var(--v-ink-secondary);
+	--ink-gray-5: var(--v-ink-muted);
+	--outline-gray-1: var(--v-line);
+	--outline-gray-2: var(--v-line-strong);
+}
+
+body {
+	background: var(--v-paper);
+	color: var(--v-ink);
+	font-family: Inter, system-ui, sans-serif;
+}
+
+:focus-visible {
+	outline: 2px solid var(--v-signal);
+	outline-offset: 2px;
+}

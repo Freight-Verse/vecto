@@ -46,6 +46,9 @@ fixtures = [
 # Document Events
 # ---------------
 # Do not auto-create Tender on Load Order submit — use tender_load / Desk action.
+# The SPA (brief 0008): every /vecto/* path renders vecto/www/vecto.html.
+website_route_rules = [{"from_route": "/vecto/<path:app_path>", "to_route": "vecto"}]
+
 # Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
 permission_query_conditions = {
 	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",

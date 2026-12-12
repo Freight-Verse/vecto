@@ -1,0 +1,44 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.www import vecto as page
+
+
+class TestSpaPage(FrappeTestCase):
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_guest_is_sent_to_login_with_return_path(self):
+		frappe.set_user("Guest")
+		with patch.object(page.frappe, "request", SimpleNamespace(path="/vecto/loads/L-00042"), create=True):
+			self.assertRaises(frappe.Redirect, page.get_context, frappe._dict())
+		self.assertEqual(frappe.local.flags.redirect_location, "/login?redirect-to=/vecto/loads/L-00042")
+
+	def test_website_user_is_refused(self):
+		email = "_test_spa_portal@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": email,
+					"first_name": "Portal",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			).insert(ignore_permissions=True)
+		frappe.set_user(email)
+		self.assertRaises(frappe.PermissionError, page.get_context, frappe._dict())
+
+	def test_desk_user_gets_boot_and_csrf(self):
+		context = page.get_context(frappe._dict())
+		boot = context.boot["vecto_boot"]
+		self.assertTrue(context.boot["csrf_token"])
+		self.assertEqual(boot["user"], "Administrator")
+		for key in ("full_name", "roles", "site_name", "vecto_version", "date_format", "currency"):
+			self.assertIn(key, boot)

@@ -1,0 +1,31 @@
+import { defineStore } from "pinia"
+import type { Boot } from "@/env"
+import { get } from "@/api"
+
+type StatusRow = { name: string; color: string | null; category: string }
+
+// Who is signed in, plus Load Status colours for badges. Boot data comes from the www page.
+export const useSession = defineStore("session", {
+	state: () => ({ boot: (window.vecto_boot || null) as Boot | null, statuses: [] as StatusRow[] }),
+	getters: {
+		statusColor: (state) => (status: string) =>
+			(state.statuses.find((s) => s.name === status)?.color || "Gray").toLowerCase(),
+		statusesIn: (state) => (category: string) =>
+			state.statuses.filter((s) => s.category === category).map((s) => s.name),
+	},
+	actions: {
+		async load() {
+			if (!this.boot) {
+				// `yarn dev` has no server-rendered boot data.
+				const user = await get<string>("frappe.auth.get_logged_user")
+				this.boot = { user, full_name: user, roles: [] } as unknown as Boot
+			}
+			const rows = await get<StatusRow[]>("frappe.client.get_list", {
+				doctype: "Load Status",
+				fields: ["name", "color", "category"],
+				limit_page_length: 0,
+			})
+			this.statuses = rows
+		},
+	},
+})

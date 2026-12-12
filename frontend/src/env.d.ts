@@ -1,0 +1,26 @@
+/// <reference types="vite/client" />
+
+export type Boot = {
+	user: string
+	full_name: string
+	roles: string[]
+	site_name: string
+	vecto_version: string
+	date_format: string
+	time_format: string
+	currency: string | null
+	number_format: string
+}
+
+declare global {
+	interface Window {
+		vecto_boot?: Boot
+		csrf_token?: string
+	}
+}
+
+declare module "*.vue" {
+	import type { DefineComponent } from "vue"
+	const component: DefineComponent<object, object, unknown>
+	export default component
+}

@@ -175,6 +175,17 @@ bench --site your-site.localhost migrate             # what CI runs on a fresh s
 CI tracks the latest Frappe and ERPNext `version-16` branches, so upstream breakage shows up early.
 Every PR runs **Lint**, **Server tests** and **Attribution**; all three must pass.
 
+**The SPA** (`frontend/`, Vue 3 + Frappe UI) is served at `/vecto`. Needs Node 24:
+
+```bash
+cd ~/frappe-bench/apps/vecto/frontend
+yarn install
+yarn dev        # http://<your-site>:8086/vecto, proxied to the bench web server
+yarn build      # writes vecto/public/frontend and vecto/www/vecto.html (both gitignored)
+yarn lint && yarn format && yarn typecheck && yarn test
+```
+`bench build --app vecto` runs the same build on deploy.
+
 Work happens on `develop`; `main` only receives releases. Each change starts from a task brief in
 [`docs/tasks/`](docs/tasks/) and lands as one small, squash-merged PR.
 
