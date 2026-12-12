@@ -1,5 +1,5 @@
 # ADR-0008: UUID record IDs and sequence-based document numbers
-Status: **Proposed** (2026-12-12) · Decider: Anupam
+Status: **Accepted** (2026-12-12) · Proposed: 2026-12-12 · Decider: Anupam
 
 **Context.**
 - Frappe's naming series (`getseries()` in `frappe/model/naming.py`) reads `tabSeries` with

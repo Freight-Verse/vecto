@@ -3,6 +3,12 @@
 These rules apply to Claude Code, Cursor, Claude and any other agent. If a task brief conflicts with this file,
 stop and ask; do not guess.
 
+**Start here.** This file is the entry point for every agent and every human. Then read
+[`docs/AI_CONTEXT.md`](docs/AI_CONTEXT.md) (what Vecto is, where it stands) and
+[`docs/HANDOVER.md`](docs/HANDOVER.md) (what's happening now). The repository is the shared memory: don't rely
+on any tool's private memory or past conversations. Tool-specific files (`CLAUDE.md`, `.cursor/rules/`) only
+add what that tool needs.
+
 ## 1. Authorship and review (non-negotiable)
 - Commits are authored by the human who drives the agent, in their own git identity. Agents are
   tools, not authors: they never appear as author, co-author or reviewer.
@@ -74,3 +80,27 @@ frontend/               # Vue 3 SPA (workspace + chat), served at /vecto
 ## 7. When unsure
 Stop, write the question in the PR description under "Open questions", and leave the
 code path unimplemented rather than inventing behaviour.
+
+## 8. How we work (agents and humans)
+**Engineering principles.** Keep it simple: KISS, DRY and YAGNI, applied with judgement. Design for extension,
+build only what is needed now. Reuse Frappe and ERPNext before adding code, dependencies or infrastructure.
+Never trade away security, data integrity or reliability for simplicity. Challenge complexity and propose the
+simpler option.
+
+**Before work:** read the relevant docs and the existing code; check [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md)
+and the ADRs your change touches. Don't assume a planned feature exists: check
+[`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md) and the code.
+
+**While working:** keep facts, assumptions and proposals apart, and say which is which. Never silently override
+an approved decision; raise the conflict instead. Notes from outside discussions are input, not decisions:
+compare them with the docs, separate what was decided from suggestions, and ask about conflicts. Never expose
+credentials, secrets or customer data.
+
+**Definition of done** (significant changes; skip for trivial ones):
+1. Tests pass, and the results are reported.
+2. [`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md) status updated, with evidence (code paths, tests).
+3. Affected docs updated; a significant architecture decision gets an ADR, a smaller one a row in
+   [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md); new unresolved questions go to
+   [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md).
+4. [`CHANGELOG.md`](CHANGELOG.md) → *Unreleased* updated for user-visible changes.
+5. [`docs/HANDOVER.md`](docs/HANDOVER.md) updated when focus, blockers or next steps change.

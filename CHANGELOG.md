@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/). Release process: [`docs/RELEASES.md`](docs/RELEASES.md).
+
+## [Unreleased]
+Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production yet, so schema changes before
+v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
+
+### Added
+- Masters on top of ERPNext: Shipper, Carrier (with equipment types), TMS Location, Commodity, TMS Driver,
+  TMS Vehicle, TMS Settings.
+- Load Order with stops, rates, fuel surcharge, accessorials, totals and margin; Tender; Trip; Desk dispatch board.
+- Configurable Load Statuses with ten fixed categories, and a lifecycle service with category guards, dry run,
+  idempotent retries and a Change Status button.
+- Tool registry (`@vecto_tool`): one definition for REST, Frappe's `/api/v2/mcp` and the in-app chat; every
+  call audited in Vecto Tool Call.
+- Load tools: `vecto.api.load.search`, `get`, `allowed_transitions`, `transition`.
+- Write-tool framework: previews by default, idempotency key store with replay and conflict detection,
+  `Idempotency-Key` header.
+- Guards on every path: status only via the lifecycle, append-only status log, fixed document numbers, money lock
+  at Billing, insert-only audit tables.
+- Default Agent Instructions for MCP clients; `docs/CONNECT_AI_CLIENT.md`.
+- Configurable document numbers (TMS Settings → Document Numbers).
+- CI: lint, server tests on a fresh site with migrate, attribution check.
+
+### Changed
+- Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
+- Load Status seeding moved from fixtures to install and migrate.
