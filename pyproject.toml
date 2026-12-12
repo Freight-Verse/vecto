@@ -8,12 +8,16 @@ requires-python = ">=3.14,<3.15"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
-    # "frappe>=16.54.0,<17"  # Installed and managed by bench; documents the supported range (ADR-0007).
+    # Frappe and ERPNext are installed and managed by bench; see [tool.bench.frappe-dependencies].
 ]
 
 [build-system]
 requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
+
+# Supported Frappe range (ADR-0007): bench checks it when the app is installed.
+[tool.bench.frappe-dependencies]
+frappe = ">=16.54.0,<17.0.0"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]

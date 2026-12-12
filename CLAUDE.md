@@ -43,7 +43,8 @@ Asked to review a PR? Use a fresh session (not the one that wrote the code) and 
 Run from the bench root (`~/develop/frappe-v16/`); local site `localhost.v16`.
 - Tests: `bench --site localhost.v16 run-tests --app vecto` (or `--module <module>`)
 - Schema/data changes: `bench --site localhost.v16 migrate`
-- Fixtures (roles, workspace only): `bench --site localhost.v16 export-fixtures --app vecto`
+- Fixtures (roles only): `bench --site localhost.v16 export-fixtures --app vecto`. The workspace is the module JSON in
+  `vecto/vecto/workspace/` (synced on migrate), not a fixture.
 - Lint: `ruff check vecto && ruff format --check vecto`
 
 ## Scoped rules
