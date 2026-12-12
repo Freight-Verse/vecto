@@ -52,11 +52,13 @@ website_route_rules = [{"from_route": "/vecto/<path:app_path>", "to_route": "vec
 # Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
 permission_query_conditions = {
 	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
+	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.get_permission_query_conditions",
 }
 
 has_permission = {
 	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto Idempotency Key": "vecto.agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
+	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.has_permission",
 }
 
 doc_events = {
