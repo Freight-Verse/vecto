@@ -6,6 +6,8 @@
 import frappe
 from frappe.utils import getdate
 
+from vecto.services.titles import add_titles
+
 
 @frappe.whitelist()
 def get_dispatch_board(from_date=None, to_date=None, dispatcher=None, carrier=None, load_type=None):
@@ -30,6 +32,7 @@ def get_dispatch_board(from_date=None, to_date=None, dispatcher=None, carrier=No
 		filters=filters,
 		fields=[
 			"name",
+			"load_number",
 			"status",
 			"shipper",
 			"origin",
@@ -49,6 +52,7 @@ def get_dispatch_board(from_date=None, to_date=None, dispatcher=None, carrier=No
 		order_by="sequence asc",
 	)
 
+	add_titles(loads)
 	by_status = {row.status: [] for row in statuses}
 	for load in loads:
 		by_status.setdefault(load.status, []).append(load)

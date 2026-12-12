@@ -105,13 +105,13 @@ function render_board(page, data) {
 		`);
 		const $cards = $col.find(".vecto-dispatch-cards");
 		(col.loads || []).forEach((load) => {
-			const lane = [load.origin, load.destination].filter(Boolean).join(" → ");
+			const lane = [load.origin_title, load.destination_title].filter(Boolean).join(" → ");
 			const $card = $(`
 				<div class="frappe-card" style="padding:10px;margin-bottom:8px;cursor:pointer;">
-					<div class="bold">${frappe.utils.escape_html(load.name)}</div>
-					<div>${frappe.utils.escape_html(load.shipper || "")}</div>
+					<div class="bold">${frappe.utils.escape_html(load.load_number || "")}</div>
+					<div>${frappe.utils.escape_html(load.shipper_title || "")}</div>
 					<div class="text-muted">${frappe.utils.escape_html(lane)}</div>
-					<div>${frappe.utils.escape_html(load.assigned_carrier || "")}</div>
+					<div>${frappe.utils.escape_html(load.assigned_carrier_title || "")}</div>
 				</div>
 			`);
 			$card.on("click", () => frappe.set_route("Form", "Load Order", load.name));

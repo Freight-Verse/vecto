@@ -6,7 +6,15 @@
 from frappe.model.document import Document
 from frappe.utils import flt
 
+from vecto.services.numbering import new_id, next_number
+
 
 class Trip(Document):
+	def autoname(self):
+		self.name = new_id()
+
+	def before_insert(self):
+		self.trip_number = self.trip_number or next_number("Trip")
+
 	def validate(self):
 		self.total_miles = sum(flt(row.miles) for row in self.get("loads") or [])

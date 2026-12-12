@@ -132,7 +132,7 @@ function preview_and_apply(frm, values) {
 			if (!preview.ok) return show_errors(preview);
 			frappe.confirm(
 				__("Move {0} from {1} ({2}) to {3} ({4})?", [
-					frm.doc.name,
+					frm.doc.load_number || frm.doc.name,
 					preview.from_status,
 					preview.from_category,
 					preview.to_status,

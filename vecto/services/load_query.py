@@ -13,10 +13,12 @@ from frappe.utils import cint, get_url_to_form, getdate
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
 from vecto.services.status import STATUS_CATEGORIES
+from vecto.services.titles import add_titles, ids_matching
 
 MAX_LIMIT = 50
 SEARCH_FIELDS = [
 	"name",
+	"load_number",
 	"status",
 	"shipper",
 	"origin",
@@ -63,7 +65,16 @@ def search_loads(
 	or_filters = []
 	if query:
 		like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-		or_filters = [[f, "like", like] for f in ("name", "po_number", "shipper", "origin", "destination")]
+		or_filters = [["load_number", "like", like], ["po_number", "like", like], ["name", "=", query]]
+		shippers = ids_matching("Shipper", "shipper_name", query)
+		locations = ids_matching("TMS Location", "location_name", query)
+		carriers = ids_matching("Carrier", "carrier_name", query)
+		if shippers:
+			or_filters.append(["shipper", "in", shippers])
+		if locations:
+			or_filters += [["origin", "in", locations], ["destination", "in", locations]]
+		if carriers:
+			or_filters.append(["assigned_carrier", "in", carriers])
 
 	rows = frappe.get_list(
 		"Load Order",
@@ -76,8 +87,9 @@ def search_loads(
 	)
 	has_more = len(rows) > limit
 	categories = _categories()
+	rows = add_titles(rows[:limit])
 	return {
-		"items": [_item(row, categories) for row in rows[:limit]],
+		"items": [_item(row, categories) for row in rows],
 		"next_cursor": _encode_cursor(offset + limit) if has_more else None,
 		"has_more": has_more,
 	}
@@ -91,7 +103,7 @@ def get_load(name: str) -> dict:
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(name))
 
 	doc = frappe.get_doc("Load Order", name)
-	out = _item(doc, _categories())
+	out = _item(add_titles([doc.as_dict()])[0], _categories())
 	out.update(
 		{
 			"docstatus": doc.docstatus,
@@ -125,16 +137,22 @@ def get_load(name: str) -> dict:
 
 
 def _item(row, categories: dict) -> dict:
+	"""IDs plus display names: agents and people read the `*_title` fields and the load number."""
 	return {
 		"name": row.name,
+		"load_number": row.load_number,
 		"status": row.status,
 		"status_category": categories.get(row.status),
 		"shipper": row.shipper,
+		"shipper_title": row.shipper_title,
 		"origin": row.origin,
+		"origin_title": row.origin_title,
 		"destination": row.destination,
+		"destination_title": row.destination_title,
 		"pickup_date": row.pickup_date,
 		"delivery_date": row.delivery_date,
 		"assigned_carrier": row.assigned_carrier,
+		"assigned_carrier_title": row.assigned_carrier_title,
 		"url": get_url_to_form("Load Order", row.name),
 	}
 

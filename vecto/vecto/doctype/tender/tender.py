@@ -8,9 +8,16 @@ from frappe.model.document import Document
 from frappe.utils import add_to_date, now_datetime
 
 from vecto.services.load_lifecycle import move_to_category
+from vecto.services.numbering import new_id, next_number
 
 
 class Tender(Document):
+	def autoname(self):
+		self.name = new_id()
+
+	def before_insert(self):
+		self.tender_number = self.tender_number or next_number("Tender")
+
 	def validate(self):
 		if not self.expiry_datetime:
 			self.expiry_datetime = add_to_date(now_datetime(), hours=2)
