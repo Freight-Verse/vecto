@@ -7,7 +7,7 @@ What's happening now. Keep it short and current; Git history is the record of th
 M0 Foundation: backend complete, SPA not started. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
-1. Build 0008: SPA shell at `/vecto` (brief merged, #109).
+1. Merge the 0008 PRs (shell, then load screens).
 2. Then 0009 (per-role/per-user layouts).
 
 ## Recently completed (merged to `develop`)
@@ -23,7 +23,7 @@ M0 Foundation: backend complete, SPA not started. No release yet; target v0.1.0 
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- 0008 SPA shell (`feat/0008-spa-shell`).
+- 0008 in two stacked PRs: shell, then load screens.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
@@ -39,6 +39,8 @@ No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUE
 - The dev site holds fictional demo data (`DEMO-*` PO numbers, `demo.dispatcher@example.com`); keep it.
 - Test runs on the dev site draw from the document-number sequences, so dev numbers jump (expected).
 - Local MariaDB is 10.6.20; CI uses 11.8.
+- SPA: `cd frontend && yarn install && yarn build` (Node 24 via nvm), then open `/vecto`. After changing
+  `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
 1. Pick the v0.1.0 scope (Q7).

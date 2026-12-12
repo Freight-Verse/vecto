@@ -22,7 +22,9 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   at Billing, insert-only audit tables.
 - Default Agent Instructions for MCP clients; `docs/CONNECT_AI_CLIENT.md`.
 - Configurable document numbers (TMS Settings → Document Numbers).
-- CI: lint, server tests on a fresh site with migrate, attribution check.
+- CI: lint, server tests on a fresh site with migrate, attribution check, and a Frontend job.
+- Vecto SPA at `/vecto`: brand light/dark themes, navigation, assistant panel (placeholder), Home with counts per
+  status category, load list with search and category filter, load page with Change Status (preview → confirm).
 
 ### Changed
 - Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
