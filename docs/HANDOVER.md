@@ -1,18 +1,19 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-12 · `develop` at `f162d6c` · CI green.
+**Updated:** 2026-12-12 · `develop` at `8801b7d` · CI green.
 
 ## Status
-M0 Foundation: backend complete, SPA not started. No release yet; target v0.1.0 Public Preview on 2027-01-01.
+M0 Foundation: complete once the 0009 PR merges. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
-1. Merge the 0008 PRs (shell, then load screens).
-2. Then 0009 (per-role/per-user layouts).
+1. Merge the 0009 PR (per-role/per-user layouts). That closes M0.
+2. Decide v0.1.0 scope (Q7), then the next briefs (tender fixes, transition rows, skeleton cleanup).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #111–#112 | SPA at `/vecto`: shell, tokens, Home, load list, load page with Change Status (0008) |
 | #107–#109 | Shared project memory docs (ADR-0008 accepted); status badge, single workspace source, Frappe range; brief 0008 |
 | #106 | Guards on every path (append-only status log, fixed numbers, money lock at Billing), default Agent Instructions, `CONNECT_AI_CLIENT.md` |
 | #103 | UUIDv7 record IDs and configurable document numbers from DB sequences (ADR-0008, accepted) |
@@ -23,7 +24,7 @@ M0 Foundation: backend complete, SPA not started. No release yet; target v0.1.0 
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- 0008 in two stacked PRs: shell, then load screens.
+- 0009 per-role/per-user layouts (`feat/0009-spa-layout`).
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
@@ -31,7 +32,7 @@ M0 Foundation: backend complete, SPA not started. No release yet; target v0.1.0 
 - M1 epics after M0 (IMPLEMENTATION_PLAN → M1).
 
 ## Blockers and unresolved decisions
-No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUESTIONS), Q2, Q3, Q5, Q8–Q11. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md).
+No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUESTIONS), Q2, Q5, Q8–Q11. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md).
 
 ## Environment notes
 - Dev site `localhost.v16` (default site via `bench use`). Running `bench start` processes were started with an
@@ -44,5 +45,5 @@ No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUE
 
 ## Recommended next steps
 1. Pick the v0.1.0 scope (Q7).
-2. Implement 0008, then 0009.
+2. Merge 0009.
 3. Briefs for tender fixes and transition rows before M1 tendering work.

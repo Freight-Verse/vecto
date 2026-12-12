@@ -40,4 +40,6 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-12 | Business types, setup wizard and demo data go to the later plan, not M0 | Confirmed | IMPLEMENTATION_PLAN → Later |
 | 2026-12-12 | Release target: v0.1.0 Public Preview on 2027-01-01; SemVer; v1.0.0 on maturity | Confirmed | RELEASES.md |
 | 2026-12-12 | Write brief 0008 (SPA shell) next; scope proposed in the brief for review | Confirmed | IMPLEMENTATION_PLAN |
+| 2026-12-12 | Layouts (0009): desk users only; one layout per user per page; the shell is page `shell` with `{version, nav, chat}` | Default (Q3) | `services/layout.py` |
+| 2026-12-12 | Vecto Layout uses UUID IDs and is seeded by install/migrate, not `hash` and a patch as brief 0009 says (ADR-0008, no-patch rule) | Default | `vecto_layout`, `install.py` |
 | 2026-12-12 | Shared project memory lives in the repo (`AGENTS.md` entry point, `docs/AI_CONTEXT.md`, registry, handover) | Confirmed | this file |

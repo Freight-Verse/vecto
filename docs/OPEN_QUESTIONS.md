@@ -7,7 +7,6 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 | # | Question | Context | Blocks |
 |---|---|---|---|
 | Q2 | Update `docs/MCP_AND_CHAT.md` "the decorator whitelists it" to "`@frappe.whitelist` is written above `@vecto_tool`, which checks it"? | Rules section agents don't edit; behaviour changed in #99 | — |
-| Q3 | Brief 0009: do portal roles get layouts? One layout per user per page? (The region IDs and `LayoutState` shape are fixed by brief 0008.) | Open questions in the brief | F-018 |
 | Q10 | Brief 0008: Home shows counts per status category, or "my loads today"? Make `/vecto` the default landing page now or after M1? (Defaults used: counts; after M1; yarn.) | Open questions in the brief | — |
 | Q11 | Desk sidebar lists only masters; Frappe v16 configures it apart from the workspace. Fix in a small follow-up? | Found in #108 | — |
 | Q5 | ADR for business types and feature enablement, incl. the hybrid broker + carrier load model | `IMPLEMENTATION_PLAN.md` → Later | carrier features (M1) |
