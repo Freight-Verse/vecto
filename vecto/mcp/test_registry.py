@@ -123,12 +123,12 @@ class TestRegistry(FrappeTestCase):
 		self.assertEqual((audit.rows[0]["status"], audit.rows[0]["error_code"]), ("Error", "BROKEN"))
 
 	def test_write_tool_error_returns_error_shape(self):
-		def failing_write(x: str = "a", dry_run: bool = True) -> dict:
+		def failing_write(x: str = "a", dry_run: bool = True, idempotency_key: str | None = None) -> dict:
 			"""WRITE: always fails."""
 			raise VectoError("BROKEN", "It broke")
 
 		with CapturedAudit() as audit:
-			result = self._temp_tool(False, failing_write)(x="a", dry_run=False)
+			result = self._temp_tool(False, failing_write)(x="a", dry_run=False, idempotency_key="k-err")
 		self.assertEqual(
 			result, {"ok": False, "errors": [{"code": "BROKEN", "message": "It broke", "hint": None}]}
 		)
@@ -171,3 +171,74 @@ class TestRegistry(FrappeTestCase):
 			}
 		)
 		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "source"), "mcp")
+
+
+class TestWriteContract(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.calls = []
+
+	def tearDown(self):
+		for name in [n for n in registry._REGISTRY if n.startswith("vecto_test_")]:
+			registry._REGISTRY.pop(name)
+
+	def _tool(self):
+		calls = self.calls
+
+		def record(x: str = "a", dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
+			"""WRITE: records its calls."""
+			calls.append((x, dry_run, idempotency_key))
+			return {"ok": True, "x": x}
+
+		return registry.vecto_tool(read_only=False, name="vecto_test_record")(record)
+
+	def test_write_signature_is_enforced(self):
+		def no_key(dry_run: bool = True) -> dict:
+			"""WRITE: no key."""
+
+		def commits_by_default(dry_run: bool = False, idempotency_key: str | None = None) -> dict:
+			"""WRITE: unsafe default."""
+
+		for fn in (no_key, commits_by_default):
+			self.assertRaises(TypeError, registry.vecto_tool(read_only=False, name="vecto_test_bad"), fn)
+
+	def test_dry_run_is_default_and_audited(self):
+		with CapturedAudit() as audit:
+			self.assertEqual(self._tool()(x="b"), {"ok": True, "x": "b"})
+		self.assertEqual(self.calls, [("b", True, None)])
+		self.assertEqual(audit.rows[0]["dry_run"], 1)
+
+	def test_commit_requires_a_key(self):
+		with CapturedAudit() as audit:
+			result = self._tool()(x="b", dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "IDEMPOTENCY_KEY_REQUIRED")
+		self.assertEqual(self.calls, [])
+		self.assertEqual(audit.rows[0]["error_code"], "IDEMPOTENCY_KEY_REQUIRED")
+
+	def test_idempotency_key_header_is_used(self):
+		request = SimpleNamespace(path="/api/method/x", headers={})
+		with (
+			CapturedAudit() as audit,
+			patch.object(registry.frappe.local, "request", request, create=True),
+			patch.object(registry.frappe, "get_request_header", return_value="hdr-1"),
+		):
+			self._tool()(x="b", dry_run="0")
+		self.assertEqual(self.calls, [("b", "0", "hdr-1")])
+		self.assertEqual(audit.rows[0]["idempotency_key"], "hdr-1")
+
+	def test_retry_replays_and_is_audited(self):
+		tool, key = self._tool(), f"k-{frappe.generate_hash(length=8)}"
+		with CapturedAudit() as audit:
+			first = tool(x="b", dry_run=False, idempotency_key=key)
+			again = tool(x="b", dry_run=False, idempotency_key=key)
+		self.assertEqual(len(self.calls), 1)
+		self.assertEqual(again, {**first, "replayed": True})
+		self.assertEqual([r["replayed"] for r in audit.rows], [0, 1])
+
+	def test_same_key_other_args_conflicts(self):
+		tool, key = self._tool(), f"k-{frappe.generate_hash(length=8)}"
+		with CapturedAudit():
+			tool(x="b", dry_run=False, idempotency_key=key)
+			result = tool(x="c", dry_run=False, idempotency_key=key)
+		self.assertEqual(result["errors"][0]["code"], "IDEMPOTENCY_CONFLICT")
+		self.assertEqual(len(self.calls), 1)

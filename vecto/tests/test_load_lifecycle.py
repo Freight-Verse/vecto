@@ -297,6 +297,7 @@ class TestLoadApi(FrappeTestCase):
 		"from_category",
 		"to_category",
 		"status_log",
+		"preview",
 		"errors",
 	}
 

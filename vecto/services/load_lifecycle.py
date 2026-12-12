@@ -10,6 +10,7 @@ moves are allowed. The returned dicts are the future MCP tool output: keep their
 import frappe
 from frappe import _
 
+from vecto.services.preview import field_change, preview
 from vecto.services.status import (
 	LifecycleError,
 	check_category_move,
@@ -93,6 +94,7 @@ def transition(
 		"from_category": current.category if current else None,
 		"to_category": target.category if target else None,
 		"status_log": None,
+		"preview": None,
 		"errors": [],
 	}
 
@@ -101,6 +103,7 @@ def transition(
 		if prior and prior.status == to_status:
 			result.update(ok=True, replayed=True, status_log=prior.name, from_status=prior.from_status)
 			result["from_category"] = (get_status(prior.from_status) or {}).get("category")
+			result["preview"] = _preview(load.name, prior.from_status, to_status)
 			return result
 		if prior:
 			result["errors"].append(
@@ -116,6 +119,7 @@ def transition(
 	if errors:
 		result["errors"] = errors
 		return result
+	result["preview"] = _preview(load.name, load.status, to_status)
 	if dry_run:
 		result["ok"] = True
 		return result
@@ -137,6 +141,10 @@ def transition(
 	return result
 
 
+def _preview(load_name: str, from_status: str | None, to_status: str) -> dict:
+	return preview(changes=[field_change("Load Order", load_name, "status", from_status, to_status)])
+
+
 def move_to_category(load_name: str, category: str, **kwargs) -> dict:
 	"""Move a load to the default status of `category`. Used by tendering and tender accept.
 
@@ -155,6 +163,7 @@ def move_to_category(load_name: str, category: str, **kwargs) -> dict:
 			"from_category": category,
 			"to_category": category,
 			"status_log": None,
+			"preview": None,
 			"errors": [],
 		}
 	try:

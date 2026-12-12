@@ -1,0 +1,102 @@
+{
+ "name": "Vecto Idempotency Key",
+ "doctype": "DocType",
+ "module": "Agent",
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "track_changes": 1,
+ "in_create": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "title_field": "idempotency_key",
+ "search_fields": "scope,user",
+ "description": "Committed results of Vecto write tools, so a retry with the same key replays instead of acting twice. Written by the service only.",
+ "field_order": [
+  "user",
+  "scope",
+  "idempotency_key",
+  "column_break_1",
+  "payload_hash",
+  "expires_at",
+  "response_section",
+  "response"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "scope",
+   "fieldtype": "Data",
+   "label": "Scope",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Tool method, e.g. vecto.api.load.transition"
+  },
+  {
+   "fieldname": "idempotency_key",
+   "fieldtype": "Data",
+   "label": "Idempotency Key",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "payload_hash",
+   "fieldtype": "Data",
+   "label": "Payload Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Datetime",
+   "label": "Expires At",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "response_section",
+   "fieldtype": "Section Break",
+   "label": "Response"
+  },
+  {
+   "fieldname": "response",
+   "fieldtype": "JSON",
+   "label": "Response",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-12 14:30:08.000000",
+ "modified": "2026-12-12 14:30:08.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}
