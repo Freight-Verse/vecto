@@ -1,0 +1,26 @@
+{
+ "name": "Vecto Layout Lock",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "path"
+ ],
+ "fields": [
+  {
+   "fieldname": "path",
+   "fieldtype": "Data",
+   "label": "Path",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Dotted key path in the layout JSON, e.g. chat.open. Users can't change a locked value."
+  }
+ ],
+ "permissions": [],
+ "engine": "InnoDB",
+ "creation": "2026-12-12 18:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}
