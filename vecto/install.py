@@ -5,6 +5,7 @@
 
 import frappe
 
+from vecto.mcp.instructions import set_default_agent_instructions
 from vecto.services.numbering import ensure_sequences
 
 TMS_ROLES = [
@@ -41,6 +42,7 @@ DEFAULT_LOAD_STATUSES = [
 
 def after_install():
 	ensure_sequences()
+	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()
 	frappe.db.commit()
@@ -48,6 +50,7 @@ def after_install():
 
 def after_migrate():
 	ensure_sequences()
+	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()
 
