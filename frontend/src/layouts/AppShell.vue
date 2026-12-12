@@ -24,10 +24,13 @@
 			</RouterLink>
 			<div class="mt-auto p-2">
 				<button
-					class="w-full rounded-md px-2 py-1.5 text-left text-sm text-vecto-ink-muted hover:bg-vecto-raised"
+					class="w-full rounded-md px-2 py-1.5 text-left text-sm text-vecto-ink-muted hover:bg-vecto-raised disabled:cursor-not-allowed disabled:opacity-60"
 					:aria-label="layout.nav.collapsed ? 'Expand navigation' : 'Collapse navigation'"
-					@click="layout.nav.collapsed = !layout.nav.collapsed"
+					:disabled="layout.locked('nav.collapsed')"
+					:title="layout.locked('nav.collapsed') ? LOCKED_HINT : undefined"
+					@click="layout.set('nav.collapsed', !layout.nav.collapsed)"
 				>
+					<span v-if="layout.locked('nav.collapsed')" aria-hidden="true">🔒 </span>
 					{{ layout.nav.collapsed ? "»" : "« Collapse" }}
 				</button>
 			</div>
@@ -52,8 +55,13 @@
 					/>
 					<Button
 						variant="ghost"
-						:label="layout.chat.open ? 'Hide assistant' : 'Assistant'"
-						@click="layout.chat.open = !layout.chat.open"
+						:label="
+							(layout.locked('chat.open') ? '🔒 ' : '') +
+							(layout.chat.open ? 'Hide assistant' : 'Assistant')
+						"
+						:disabled="layout.locked('chat.open')"
+						:title="layout.locked('chat.open') ? LOCKED_HINT : undefined"
+						@click="layout.set('chat.open', !layout.chat.open)"
 					/>
 					<Dropdown :options="userMenu">
 						<Button variant="ghost" :label="session.boot?.full_name || 'Account'" />
@@ -81,8 +89,13 @@
 				<Button
 					class="ml-auto"
 					variant="ghost"
-					:label="layout.chat.fullScreen ? 'Exit full screen' : 'Full screen'"
-					@click="layout.chat.fullScreen = !layout.chat.fullScreen"
+					:label="
+						(layout.locked('chat.fullScreen') ? '🔒 ' : '') +
+						(layout.chat.fullScreen ? 'Exit full screen' : 'Full screen')
+					"
+					:disabled="layout.locked('chat.fullScreen')"
+					:title="layout.locked('chat.fullScreen') ? LOCKED_HINT : undefined"
+					@click="layout.set('chat.fullScreen', !layout.chat.fullScreen)"
 				/>
 			</div>
 			<EmptyState
@@ -114,7 +127,9 @@ const navItems = [
 	{ to: "/", label: "Home", icon: "⌂", exact: true },
 	{ to: "/loads", label: "Loads", icon: "▤", exact: false },
 ]
+const LOCKED_HINT = "Set by your role's layout"
 const userMenu = [
+	{ label: "Reset layout to role default", onClick: () => layout.reset() },
 	{ label: "Open Desk", onClick: () => (window.location.href = "/app/vecto") },
 	{ label: "Log out", onClick: () => (window.location.href = "/api/method/logout") },
 ]

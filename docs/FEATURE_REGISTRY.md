@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified against `develop` at `f162d6c` on 2026-12-12: 110 tests in 14 modules, CI green.
+Verified on branch `feat/0009-spa-layout` on 2026-12-12: 133 server tests, 13 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -28,8 +28,8 @@ Verified against `develop` at `f162d6c` on 2026-12-12: 110 tests in 14 modules, 
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
 | F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
-| F-017 | SPA shell at `/vecto` | UI | P0 | Implemented | v0.1.0 |
-| F-018 | Per-role and per-user SPA layouts | UI | P1 | Planned | — |
+| F-017 | SPA shell at `/vecto` | UI | P0 | Tested | v0.1.0 |
+| F-018 | Per-role and per-user SPA layouts | UI | P1 | Tested | v0.1.0 |
 | F-019 | Setup wizard and demo data | Vecto | P1 | Proposed | — |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
 | F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
@@ -133,7 +133,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
 - **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
 
-### F-017 SPA shell — Implemented
+### F-017 SPA shell — Tested
 - **Objective:** Vecto's own app at `/vecto`: brand tokens (light/dark), regions `nav` · `workspace` · `chat`,
   routing, Home (counts per status category), load list, load page with Change Status (preview → confirm).
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0), `vecto/www/vecto.py` (login redirect,
@@ -143,9 +143,16 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** chat panel is an empty state; no carrier/tender/trip screens yet; built assets aren't committed
   (`yarn build` / `bench build`); Home counts use one `frappe.client.get_count` per category.
 
-### F-018 Per-role and per-user layouts — Planned
-- Brief 0009 merged (app → Frappe Role → user, admin locks, saved on the server). Depends on F-017.
-  Three open questions in the brief.
+### F-018 Per-role and per-user layouts — Tested
+- **Objective:** each user gets back the layout they left, on any device; new users start from their role's
+  layout; admins lock paths users can't change. UI state only: never grants or hides data.
+- **Code:** Vecto Layout (+ Vecto Layout Lock), `vecto/services/layout.py`, `vecto/api/layout.py`
+  (`get`, `save`, `reset`; plain whitelisted, not tools), App layout `shell` seeded by `install.py`,
+  `frontend/src/layoutSync.ts`, `stores/layout.ts`. **Tests:** `test_vecto_layout.py` (resolve order, priority,
+  locks, reset, validation, cross-user denial via `frappe.client` and `/api/v2/mcp`, API contract),
+  `layoutSync.test.ts`. Manual: save in one session, read in a fresh login. Brief 0009.
+- **Limitations:** only the shell regions (nav, chat) are stored; desk users only; one layout per user per
+  page; locks only on Role layouts; no admin layout editor beyond the Desk form.
 
 ### F-019 Setup wizard and demo data — Proposed
 - Issue #74; outline in `IMPLEMENTATION_PLAN.md` → Later. A fictional demo set exists only on the dev site.

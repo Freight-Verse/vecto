@@ -9,10 +9,12 @@
 import { onMounted, ref } from "vue"
 import AppShell from "@/layouts/AppShell.vue"
 import ErrorState from "@/components/ErrorState.vue"
+import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
 import { ApiError } from "@/api"
 
 const session = useSession()
+const layout = useLayout()
 const ready = ref(false)
 const error = ref<ApiError | null>(null)
 
@@ -23,6 +25,7 @@ onMounted(async () => {
 			window.location.href = `/login?redirect-to=${encodeURIComponent(window.location.pathname)}`
 			return
 		}
+		await layout.load()
 		ready.value = true
 	} catch (e) {
 		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
