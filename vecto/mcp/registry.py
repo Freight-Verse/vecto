@@ -12,9 +12,11 @@ A Vecto tool is a thin function in `vecto/api/<noun>.py` with two decorators:
 `@frappe.whitelist` must be written out: Frappe's `/api/v2/mcp` `search_methods` finds methods by
 reading source for that decorator. `@vecto_tool` registers the function for the in-app chat as
 `vecto_<noun>_<verb>`, maps `VectoError` to `{code, message, hint}`, audits every call in a Vecto Tool Call
-row, and checks the whitelist matches `read_only` (GET for reads, POST for writes).
+row. `check_whitelist` (run by the tests) verifies the whitelist line matches `read_only`: GET for
+reads, POST for writes.
 """
 
+import ast
 import functools
 import inspect
 import json
@@ -119,12 +121,31 @@ def get_tools() -> list[dict]:
 
 
 def check_whitelist(spec: ToolSpec) -> None:
-	"""The module attribute must be whitelisted for GET (reads) or POST (writes) only."""
+	"""The source must read `@frappe.whitelist(methods=[GET or POST])` directly above `@vecto_tool`.
+
+	Checked in the source, as Frappe's discovery reads it, not by function identity: test runners
+	re-import modules, which makes identity checks against `frappe.whitelisted` unreliable.
+	"""
 	expected = ["GET"] if spec.read_only else ["POST"]
-	public = frappe.get_attr(spec.method)
-	allowed = frappe.allowed_http_methods_for_whitelisted_func.get(public)
-	if public not in frappe.whitelisted or list(allowed or []) != expected:
+	node = _function_node(inspect.getsourcefile(spec.fn), spec.fn.__name__)
+	names = [_decorator_name(d) for d in node.decorator_list] if node else []
+	if "frappe.whitelist" not in names or names.index("frappe.whitelist") + 1 >= len(names):
 		raise TypeError(f"{spec.method}: put @frappe.whitelist(methods={expected}) above @vecto_tool")
+	position = names.index("frappe.whitelist")
+	call = node.decorator_list[position]
+	methods = next((k.value for k in getattr(call, "keywords", []) if k.arg == "methods"), None)
+	if names[position + 1] != "vecto_tool" or not methods or ast.literal_eval(methods) != expected:
+		raise TypeError(f"{spec.method}: put @frappe.whitelist(methods={expected}) above @vecto_tool")
+
+
+def _function_node(path: str, name: str) -> ast.FunctionDef | None:
+	tree = ast.parse(open(path).read(), filename=path)
+	return next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+
+
+def _decorator_name(decorator: ast.expr) -> str:
+	target = decorator.func if isinstance(decorator, ast.Call) else decorator
+	return ast.unparse(target)
 
 
 def call_tool(name: str, args: dict | None = None) -> Any:
@@ -165,9 +186,6 @@ def _load_api_modules():
 	for module in pkgutil.iter_modules(api_pkg.__path__):
 		if not module.ispkg:
 			importlib.import_module(f"vecto.api.{module.name}")
-	for spec in _REGISTRY.values():
-		if not spec.name.startswith("vecto_test_"):
-			check_whitelist(spec)
 
 
 # --- call, error mapping, audit ----------------------------------------------------------------------

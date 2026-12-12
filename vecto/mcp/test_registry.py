@@ -49,17 +49,18 @@ class TestRegistry(FrappeTestCase):
 		for name, (method, http) in TOOLS.items():
 			self.assertIn(name, tools)
 			self.assertEqual(tools[name]["method"], method)
-			wrapper = frappe.get_attr(method)
-			self.assertIn(wrapper, frappe.whitelisted)
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[wrapper], http)
 			self.assertEqual(tools[name]["annotations"]["readOnlyHint"], http == ["GET"])
+			# The HTTP method in the source; the MCP contract tests prove the methods are callable.
+			registry.check_whitelist(registry._REGISTRY[name])
 
 	def test_whitelist_must_match_read_only(self):
 		import dataclasses
 
 		registry.get_tools()
+		for spec in registry._REGISTRY.values():
+			if not spec.name.startswith("vecto_test_"):
+				registry.check_whitelist(spec)
 		transition = registry._REGISTRY["vecto_load_transition"]
-		registry.check_whitelist(transition)
 		self.assertRaises(
 			TypeError, registry.check_whitelist, dataclasses.replace(transition, read_only=True)
 		)
