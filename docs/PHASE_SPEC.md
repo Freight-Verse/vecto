@@ -253,9 +253,9 @@ def get_load_status(load):
 - Never commit directly to `frappe.db` from client-side JS — always call a whitelisted Python method.
 
 ### Doctype Design
-- Every non-Single, non-child doctype must have a `naming_series` field **or** use `autoname = "field:..."`.
-- Phase 1 masters use `autoname = "field:<title_field>"`. Transactional doctypes (Phase 2+) use naming series (`autoname = "naming_series:"`, `set_only_once` on the series field).
-- Naming series convention: `LOAD-.YYYY.-.#####` (prefix varies by doctype — see per-doctype rules below).
+- Naming follows **Naming (ADR-0008)** below: UUIDv7 IDs set in `autoname()`, a read-only `<doc>_number` title
+  for documents, the name field as title for masters. Never `naming_series`; `field:` only for small
+  configuration lists (Load Status, Commodity).
 - All submittable doctypes set `is_submittable: 1` and have an `amended_from` Link.
 - Use `Link` fields (not `Data`) for all foreign-key references. `fetch_from` is for display copies only.
 - Never reuse reserved fieldnames: `name`, `owner`, `creation`, `modified`, `modified_by`, `parent`, `parenttype`, `parentfield`, `docstatus`, `idx`.
@@ -306,17 +306,27 @@ Define permissions on each doctype JSON — do not use `frappe.set_user_permissi
 
 ---
 
-## Naming Series
+## Naming (ADR-0008)
 
-| Doctype | Series |
-|---|---|
-| Load Order | `LOAD-.YYYY.-.#####` |
-| Trip | `TRIP-.YYYY.-.#####` |
-| Tender | `TNDR-.YYYY.-.#####` |
-| Quote | `QT-.YYYY.-.#####` |
-| Freight Invoice | `FINV-.YYYY.-.#####` |
-| Carrier Settlement | `CSTL-.YYYY.-.#####` |
-| Rate Sheet | `RS-.YYYY.-.#####` |
+Record IDs are **UUIDv7** strings set by the controller (`autoname()` → `vecto.services.numbering.new_id()`,
+`naming_rule: "By script"`). No Frappe naming series: its `tabSeries` row lock is held until commit, which
+queues and deadlocks concurrent inserts. What people read is a separate number or the title.
+
+| Doctype | ID | What people see |
+|---|---|---|
+| Load Order | UUID | `load_number` (title), default `L-00042` |
+| Tender | UUID | `tender_number` (title), default `T-00042` |
+| Trip | UUID | `trip_number` (title), default `TR-00042` |
+| Quote, Rate Sheet, Freight Invoice, Carrier Settlement (later) | UUID | `<doc>_number` (title), same pattern |
+| Carrier, Shipper, TMS Driver, TMS Vehicle, TMS Location | UUID | their name field as title, shown in links; duplicates allowed |
+| Vecto Tool Call, Vecto Idempotency Key, later event tables | UUID | — |
+| Load Status, Commodity | `field:<name>` | the name |
+| Child tables | Frappe default | — |
+
+Numbers come from a MariaDB SEQUENCE per doctype (`vecto.services.numbering.next_number`), created on install
+and migrate. Format per doctype in **TMS Settings → Document Numbers** (prefix, digits, suffix; tokens
+`{YYYY}`, `{YY}`, `{MM}`). A rolled-back insert leaves a gap; numbers never repeat. Sales and Purchase
+Invoices keep ERPNext's own numbering.
 
 ---
 
@@ -346,7 +356,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 
 **ERPNext dependency:** `required_apps = ["erpnext"]` in `hooks.py`. Links to Company, Account, Payment Terms, UOM, Customer, and Supplier require ERPNext.
 
-**Carrier** (`carrier`) — autoname: `field:carrier_name`
+**Carrier** (`carrier`) — ID: UUID; title: `carrier_name` (ADR-0008)
 | fieldname | fieldtype | label | options / notes |
 |---|---|---|---|
 | carrier_name | Data | Carrier Name | required, title_field, unique |
@@ -367,7 +377,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 | erpnext_supplier | Link | Supplier | optional; filled/created in Phase 5 settlements |
 | notes | Text | Notes | |
 
-**TMS Driver** (`tms_driver`) — autoname: `field:driver_name`  
+**TMS Driver** (`tms_driver`) — ID: UUID; title: `driver_name` (ADR-0008)  
 *(named TMS Driver to avoid collision with ERPNext `Driver`)*
 | fieldname | fieldtype | options / notes |
 |---|---|---|
@@ -382,7 +392,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 | hazmat_endorsement | Check | |
 | status | Select | Active\nInactive\nTerminated | default Active |
 
-**TMS Vehicle** (`tms_vehicle`) — autoname: `field:plate_number`  
+**TMS Vehicle** (`tms_vehicle`) — ID: UUID; title: `plate_number` (ADR-0008)  
 *(named TMS Vehicle to avoid collision with ERPNext `Vehicle`)*
 | fieldname | fieldtype | options / notes |
 |---|---|---|
@@ -395,7 +405,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 | model | Data | |
 | status | Select | Active\nInactive\nIn Repair | default Active |
 
-**Shipper** (`shipper`) — autoname: `field:shipper_name`
+**Shipper** (`shipper`) — ID: UUID; title: `shipper_name` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
 | shipper_name | Data | title_field, required, unique |
@@ -416,7 +426,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 | credit_limit | Currency | |
 | payment_terms | Link | Payment Terms Template | ERPNext doctype |
 
-**TMS Location** (`tms_location`) — autoname: `field:location_name`  
+**TMS Location** (`tms_location`) — ID: UUID; title: `location_name` (ADR-0008)  
 *(named TMS Location to avoid collision with ERPNext `Location`)*
 | fieldname | fieldtype | options / notes |
 |---|---|---|
@@ -491,10 +501,10 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 
 **Default seeded statuses (sequence → category):** Draft (10 → Draft), Quoting (20 → Planning), Tendered (30 → Tendering), Confirmed (40 → Covered), In Transit (50 → In Transit), Delivered (60 → Delivered), Invoiced (70 → Billing), Cancelled (90 → Cancelled). Each is the default for its category. Dispatched, Closed and TONU defaults are added with #6. Seed through `install.py` plus a patch, not fixtures.
 
-**Load Order** (`load_order`) — submittable, naming: `LOAD-.YYYY.-.#####`
+**Load Order** (`load_order`) — submittable, ID: UUID; number: `load_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | LOAD-.YYYY.-.##### |
+| load_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | status | Link | Load Status | required; default Draft |
 | shipper | Link | Shipper | required |
 | load_type | Select | FTL\nLTL\nPartial |
@@ -546,10 +556,10 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 | updated_by | Link / User |
 | notes | Small Text |
 
-**Tender** (`tender`) — naming: `TNDR-.YYYY.-.#####`
+**Tender** (`tender`) — ID: UUID; number: `tender_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | TNDR-.YYYY.-.##### |
+| tender_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | load_order | Link | Load Order | required |
 | carrier | Link | Carrier | required |
 | offered_rate | Currency | buy rate offered to carrier |
@@ -559,10 +569,10 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 | responded_by | Data | carrier contact name |
 | notes | Text | |
 
-**Trip** (`trip`) — naming: `TRIP-.YYYY.-.#####`
+**Trip** (`trip`) — ID: UUID; number: `trip_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | TRIP-.YYYY.-.##### |
+| trip_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | driver | Link | TMS Driver | required |
 | vehicle | Link | TMS Vehicle | required |
 | trip_date | Date | required |
@@ -611,10 +621,10 @@ scheduler_events = {
 ### Phase 3 — Rate Engine & Quoting
 **Goal:** Auto-calculate customer sell rate and carrier buy rate when a load is created or quoted.
 
-**Rate Sheet** (`rate_sheet`) — naming: `RS-.YYYY.-.#####`
+**Rate Sheet** (`rate_sheet`) — ID: UUID; number: `rate_sheet_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | RS-.YYYY.-.##### |
+| rate_sheet_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | rate_sheet_name | Data | title_field |
 | party_type | Select | Customer\nCarrier |
 | shipper | Link | Shipper | shown if party_type = Customer |
@@ -672,10 +682,10 @@ scheduler_events = {
 | total | Currency | qty × rate |
 | billable_to | Select | Customer\nCarrier\nBoth |
 
-**Quote** (`quote`) — naming: `QT-.YYYY.-.#####`
+**Quote** (`quote`) — ID: UUID; number: `quote_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | QT-.YYYY.-.##### |
+| quote_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | shipper | Link | Shipper | required |
 | origin | Link | TMS Location | |
 | destination | Link | TMS Location | |
@@ -821,10 +831,10 @@ Implement in `vecto/tasks.py`: update all carrier scores + set certificate statu
 ### Phase 5 — Billing, Invoicing & Settlements
 **Goal:** One-click invoice generation from a delivered load; carrier settlements create ERPNext Purchase Invoices.
 
-**Freight Invoice** (`freight_invoice`) — submittable, naming: `FINV-.YYYY.-.#####`
+**Freight Invoice** (`freight_invoice`) — submittable, ID: UUID; number: `freight_invoice_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | FINV-.YYYY.-.##### |
+| freight_invoice_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | load_order | Link | Load Order | required |
 | shipper | Link | Shipper | auto-filled from Load Order |
 | invoice_date | Date | default: today |
@@ -848,10 +858,10 @@ Implement in `vecto/tasks.py`: update all carrier scores + set certificate statu
 | rate | Currency | |
 | amount | Currency | qty × rate, read-only |
 
-**Carrier Settlement** (`carrier_settlement`) — submittable, naming: `CSTL-.YYYY.-.#####`
+**Carrier Settlement** (`carrier_settlement`) — submittable, ID: UUID; number: `carrier_settlement_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| naming_series | Series | CSTL-.YYYY.-.##### |
+| carrier_settlement_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
 | load_order | Link | Load Order | required |
 | carrier | Link | Carrier | auto-filled |
 | settlement_date | Date | default: today |
