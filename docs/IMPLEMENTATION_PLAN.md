@@ -19,8 +19,8 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 | 0004 | CI and repo guardrails | — | ruff, `run-tests`, `migrate` on fresh site, attribution check | done (#93) |
 | 0005 | Tool registry + first Vecto methods | 0003 | `@vecto_tool` decorator, Vecto Tool Call audit, `vecto.api.load.search` / `.get`, contract tests incl. via `/api/v2/mcp` | done (#98–#100) |
 | 0006 | Write-tool framework | 0003, 0005 | `dry_run` previews, idempotency key store, first write method `vecto.api.load.transition` | done (#102) |
-| 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, append-only status log, fixed numbers, money lock at Billing, insert-only audit, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | written |
-| 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing | to write |
+| 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, append-only status log, fixed numbers, money lock at Billing, insert-only audit, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | done (#106) |
+| 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing, load list and load page, Frontend CI job | written |
 | 0009 | Per-role and per-user SPA layout | 0008 | `Vecto Layout` (app → Frappe Role → user, admin locks), saved on the server | written |
 
 0004 can run in parallel with everything. 0008 can run in parallel with 0005–0007.
