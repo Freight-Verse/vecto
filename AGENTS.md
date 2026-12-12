@@ -62,9 +62,9 @@ frontend/               # Vue 3 SPA (workspace + chat), served at /vecto
   Rules use the fixed status *category*; everything users can rename lives in a DocType (ADR-0006).
 - Writes that come from the chat/MCP path must support `dry_run=True` and accept an `idempotency_key`.
 - Secrets: never in code or fixtures. Use Password fields on a Settings DocType or site_config.
-- New DocTypes: add `track_changes`, a naming series or meaningful autoname, and proper permissions
+- New DocTypes: add `track_changes`, UUIDv7 text IDs and configurable document numbers where needed (ADR-0008); never naming_series, and proper permissions
   per role (see roles in ARCHITECTURE).
-- Patches for every schema/data change that existing sites need. Fixtures only for config, never data.
+- Before the first public release, dev sites may be reset without data patches; from v0.1.0 onward, patches are required for schema/data changes existing sites need. Fixtures only for config, never data.
 
 ## 5. Every PR must include
 - Link to the issue and the task brief in `docs/tasks/`.
