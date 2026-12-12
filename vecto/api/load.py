@@ -1,24 +1,23 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Load methods for REST, Frappe's /api/v2/mcp `call_method`, and the Desk form. Thin adapters only.
-
-Brief 0005 registers these with @vecto_tool; until then they are plain whitelisted methods.
-"""
+"""Load tools: REST, Frappe's /api/v2/mcp `call_method`, the in-app chat and Desk. Thin adapters only."""
 
 import frappe
 from frappe import _
 from frappe.utils import sbool
 
+from vecto.mcp.registry import service_source, vecto_tool
 from vecto.services import load_lifecycle
 from vecto.services.status import error
 
 
 @frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
 def allowed_transitions(load: str) -> list[dict]:
 	"""READ: statuses this Load Order can move to now, for the current user.
 
-	Use before `vecto.api.load.transition` to offer valid choices. Statuses that break the fixed category
+	Use before vecto.api.load.transition to offer valid choices. Statuses that break the fixed category
 	order are left out.
 
 	Args:
@@ -31,6 +30,7 @@ def allowed_transitions(load: str) -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
 def transition(
 	load: str,
 	to_status: str,
@@ -40,9 +40,9 @@ def transition(
 ) -> dict:
 	"""WRITE: move a Load Order to another status, through the lifecycle rules.
 
-	Call with dry_run=true first to preview; then call again with dry_run=false and an idempotency_key.
-	Retrying with the same key returns the first result without a second change. Don't use this to edit
-	other load fields.
+	Call with dry_run=true first and show the preview to the user; after they confirm, call again with
+	dry_run=false and an idempotency_key. Retrying with the same key returns the first result without a
+	second change. Don't use this to edit other load fields.
 
 	Args:
 		load: Load Order name.
@@ -76,5 +76,5 @@ def transition(
 		reason=reason,
 		dry_run=dry_run,
 		idempotency_key=idempotency_key,
-		source="API",
+		source=service_source(),
 	)

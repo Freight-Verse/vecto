@@ -1,0 +1,355 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""One definition, two doors (ADR-0002, ADR-0007).
+
+A Vecto tool is a thin function in `vecto/api/<noun>.py` with two decorators:
+
+	@frappe.whitelist(methods=["GET"])  # POST for writes
+	@vecto_tool(read_only=True)
+	def search(...): ...
+
+`@frappe.whitelist` must be written out: Frappe's `/api/v2/mcp` `search_methods` finds methods by
+reading source for that decorator. `@vecto_tool` registers the function for the in-app chat as
+`vecto_<noun>_<verb>`, maps `VectoError` to `{code, message, hint}`, audits every call in a Vecto Tool Call
+row. `check_whitelist` (run by the tests) verifies the whitelist line matches `read_only`: GET for
+reads, POST for writes.
+"""
+
+import ast
+import functools
+import inspect
+import json
+import re
+import time
+import types
+import typing
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import frappe
+
+from vecto.exceptions import VectoError
+
+MCP_PATH = "/api/v2/mcp"
+SOURCES = ("chat", "mcp", "api")
+# Load Status Log / service `source` values for each tool source.
+SERVICE_SOURCE = {"chat": "Assistant", "mcp": "MCP", "api": "API"}
+SECRET_KEY = re.compile(r"password|secret|token|api_key|authorization", re.IGNORECASE)
+MAX_ARGS_BYTES = 10 * 1024
+MAX_SUMMARY_CHARS = 500
+
+
+@dataclass
+class ToolSpec:
+	name: str
+	method: str
+	fn: Callable
+	read_only: bool
+	destructive: bool
+	idempotent: bool
+	description: str
+	input_schema: dict
+	signature: inspect.Signature
+	wrapper: Callable | None = field(default=None, repr=False)
+
+	def as_dict(self) -> dict:
+		return {
+			"name": self.name,
+			"method": self.method,
+			"description": self.description,
+			"input_schema": self.input_schema,
+			"annotations": {
+				"readOnlyHint": self.read_only,
+				"destructiveHint": self.destructive,
+				"idempotentHint": self.idempotent,
+			},
+		}
+
+
+_REGISTRY: dict[str, ToolSpec] = {}
+
+
+def vecto_tool(
+	*, read_only: bool, destructive: bool = False, idempotent: bool = False, name: str | None = None
+):
+	"""Register a function in `vecto/api/<noun>.py` as a Vecto tool. See the module docstring."""
+
+	def decorator(fn: Callable) -> Callable:
+		doc = inspect.getdoc(fn) or ""
+		prefix = "READ:" if read_only else "WRITE:"
+		if not doc.startswith(prefix):
+			raise TypeError(f"{fn.__module__}.{fn.__name__}: docstring must start with {prefix!r}")
+
+		spec = ToolSpec(
+			name=name or chat_name(fn.__module__, fn.__name__),
+			method=f"{fn.__module__}.{fn.__name__}",
+			fn=fn,
+			read_only=read_only,
+			destructive=destructive,
+			idempotent=idempotent,
+			description=_summary(doc),
+			input_schema=input_schema(fn, doc),
+			signature=inspect.signature(fn),
+		)
+
+		@functools.wraps(fn)
+		def wrapper(*args, **kwargs):
+			return _run(spec, args, kwargs)
+
+		spec.wrapper = wrapper
+		_REGISTRY[spec.name] = spec
+		return wrapper
+
+	return decorator
+
+
+def chat_name(module: str, fn_name: str) -> str:
+	"""vecto.api.load + transition -> vecto_load_transition."""
+	noun = module.rsplit(".", 1)[-1]
+	return f"vecto_{noun}_{fn_name}"
+
+
+# --- registry API for the in-app chat ---------------------------------------------------------------
+
+
+def get_tools() -> list[dict]:
+	"""Every registered tool: {name, method, description, input_schema, annotations}."""
+	_load_api_modules()
+	return [spec.as_dict() for spec in sorted(_REGISTRY.values(), key=lambda s: s.name)]
+
+
+def check_whitelist(spec: ToolSpec) -> None:
+	"""The source must read `@frappe.whitelist(methods=[GET or POST])` directly above `@vecto_tool`.
+
+	Checked in the source, as Frappe's discovery reads it, not by function identity: test runners
+	re-import modules, which makes identity checks against `frappe.whitelisted` unreliable.
+	"""
+	expected = ["GET"] if spec.read_only else ["POST"]
+	node = _function_node(inspect.getsourcefile(spec.fn), spec.fn.__name__)
+	names = [_decorator_name(d) for d in node.decorator_list] if node else []
+	if "frappe.whitelist" not in names or names.index("frappe.whitelist") + 1 >= len(names):
+		raise TypeError(f"{spec.method}: put @frappe.whitelist(methods={expected}) above @vecto_tool")
+	position = names.index("frappe.whitelist")
+	call = node.decorator_list[position]
+	methods = next((k.value for k in getattr(call, "keywords", []) if k.arg == "methods"), None)
+	if names[position + 1] != "vecto_tool" or not methods or ast.literal_eval(methods) != expected:
+		raise TypeError(f"{spec.method}: put @frappe.whitelist(methods={expected}) above @vecto_tool")
+
+
+def _function_node(path: str, name: str) -> ast.FunctionDef | None:
+	tree = ast.parse(open(path).read(), filename=path)
+	return next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
+
+
+def _decorator_name(decorator: ast.expr) -> str:
+	target = decorator.func if isinstance(decorator, ast.Call) else decorator
+	return ast.unparse(target)
+
+
+def call_tool(name: str, args: dict | None = None) -> Any:
+	"""Run a tool in-process as the current user, audited with source `chat`."""
+	_load_api_modules()
+	spec = _REGISTRY.get(name)
+	if not spec:
+		raise VectoError("UNKNOWN_TOOL", f"No Vecto tool named {name}")
+	previous = frappe.flags.get("vecto_tool_source")
+	frappe.flags.vecto_tool_source = "chat"
+	try:
+		return frappe.get_attr(spec.method)(**frappe.get_newargs(spec.fn, args or {}))
+	finally:
+		frappe.flags.vecto_tool_source = previous
+
+
+def current_source() -> str:
+	"""`chat` inside call_tool, `mcp` for requests to /api/v2/mcp, else `api`."""
+	if frappe.flags.get("vecto_tool_source") in SOURCES:
+		return frappe.flags.vecto_tool_source
+	request = getattr(frappe.local, "request", None)
+	path = (getattr(request, "path", "") or "").rstrip("/")
+	return "mcp" if path == MCP_PATH else "api"
+
+
+def service_source() -> str:
+	"""The source value services record (e.g. Load Status Log): Assistant, MCP or API."""
+	return SERVICE_SOURCE[current_source()]
+
+
+def _load_api_modules():
+	"""Import vecto/api modules so their decorators have registered."""
+	import importlib
+	import pkgutil
+
+	import vecto.api as api_pkg
+
+	for module in pkgutil.iter_modules(api_pkg.__path__):
+		if not module.ispkg:
+			importlib.import_module(f"vecto.api.{module.name}")
+
+
+# --- call, error mapping, audit ----------------------------------------------------------------------
+
+
+def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
+	started = time.monotonic()
+	source = current_source()
+	bound = _bound_args(spec, args, kwargs)
+	status, error_code, summary = "Success", None, None
+	try:
+		result = spec.fn(*args, **kwargs)
+		if isinstance(result, dict) and result.get("ok") is False and result.get("errors"):
+			status, error_code = "Error", result["errors"][0].get("code")
+		summary = result
+		return result
+	except VectoError as e:
+		status, error_code = "Error", e.code
+		if spec.read_only:
+			summary = e.message
+			raise frappe.ValidationError(_error_text(e)) from None
+		summary = {"ok": False, "errors": [e.as_dict()]}
+		return summary
+	except Exception as e:
+		status, error_code, summary = "Error", type(e).__name__, str(e)
+		raise
+	finally:
+		_audit(
+			{
+				"tool": spec.name,
+				"method": spec.method,
+				"source": source,
+				"user": frappe.session.user,
+				"status": status,
+				"error_code": error_code,
+				"dry_run": 1 if bound.get("dry_run") in (True, 1, "1", "true", "True") else 0,
+				"idempotency_key": bound.get("idempotency_key"),
+				"duration_ms": int((time.monotonic() - started) * 1000),
+				"args": redact(bound),
+				"result_summary": _summarise(summary),
+			}
+		)
+
+
+def _error_text(e: VectoError) -> str:
+	text = f"{e.code}: {e.message}"
+	return f"{text} ({e.hint})" if e.hint else text
+
+
+def _bound_args(spec: ToolSpec, args: tuple, kwargs: dict) -> dict:
+	try:
+		return dict(spec.signature.bind_partial(*args, **kwargs).arguments)
+	except TypeError:
+		return dict(kwargs)
+
+
+def redact(values: dict) -> str:
+	"""JSON of the args with secret-looking keys masked, truncated to 10 KB."""
+
+	def mask(value):
+		if isinstance(value, dict):
+			return {k: "***" if SECRET_KEY.search(str(k)) else mask(v) for k, v in value.items()}
+		if isinstance(value, list):
+			return [mask(v) for v in value]
+		return value
+
+	text = json.dumps(mask(values), default=str)
+	if len(text.encode()) > MAX_ARGS_BYTES:
+		text = json.dumps({"truncated": text.encode()[: MAX_ARGS_BYTES - 64].decode(errors="ignore")})
+	return text
+
+
+def _summarise(value) -> str | None:
+	if value is None:
+		return None
+	text = value if isinstance(value, str) else json.dumps(value, default=str)
+	return text[:MAX_SUMMARY_CHARS]
+
+
+def _audit(row: dict) -> None:
+	"""Write the audit row outside the request transaction.
+
+	Frappe's /api/v2/mcp rolls back everything a GET-only method writes, and failed calls roll back too,
+	so the row goes through the `short` queue instead of the current transaction (brief 0005).
+	"""
+	try:
+		frappe.enqueue("vecto.mcp.registry.write_audit", queue="short", row=row)
+	except Exception:
+		frappe.logger("vecto").error(f"Vecto Tool Call audit not queued: {row.get('tool')}", exc_info=True)
+
+
+def write_audit(row: dict) -> str:
+	"""Background job: insert one Vecto Tool Call row."""
+	# ignore_permissions: Vecto Tool Call is insert-only and no role may create it by hand (ADR-0007 §6).
+	doc = frappe.get_doc({"doctype": "Vecto Tool Call", **row}).insert(ignore_permissions=True)
+	return doc.name
+
+
+# --- JSON Schema from type hints and the docstring ---------------------------------------------------
+
+
+def input_schema(fn: Callable, doc: str) -> dict:
+	hints = typing.get_type_hints(fn)
+	descriptions = _arg_descriptions(doc)
+	properties, required = {}, []
+	for param in inspect.signature(fn).parameters.values():
+		if param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+			continue
+		prop = _type_schema(hints.get(param.name, Any))
+		if param.name in descriptions:
+			prop["description"] = descriptions[param.name]
+		if param.default is inspect.Parameter.empty:
+			required.append(param.name)
+		elif param.default is not None:
+			prop["default"] = param.default
+		properties[param.name] = prop
+	schema = {"type": "object", "properties": properties}
+	if required:
+		schema["required"] = required
+	return schema
+
+
+def _type_schema(hint) -> dict:
+	origin = typing.get_origin(hint)
+	if origin in (typing.Union, types.UnionType):
+		options = [a for a in typing.get_args(hint) if a is not type(None)]
+		if bool in options:
+			return {"type": "boolean"}  # bool | str: form posts send "0"/"1"
+		if len(options) == 1:
+			return _type_schema(options[0])
+		return {"anyOf": [_type_schema(a) for a in options]}
+	if origin is typing.Literal:
+		return {"type": "string", "enum": list(typing.get_args(hint))}
+	if origin in (list, tuple, set):
+		item = typing.get_args(hint)
+		return {"type": "array", "items": _type_schema(item[0]) if item else {}}
+	if origin is dict or hint is dict:
+		return {"type": "object"}
+	return {
+		str: {"type": "string"},
+		int: {"type": "integer"},
+		float: {"type": "number"},
+		bool: {"type": "boolean"},
+	}.get(hint, {})
+
+
+def _summary(doc: str) -> str:
+	return re.split(r"\n\s*(Args|Returns):", doc, maxsplit=1)[0].strip()
+
+
+def _arg_descriptions(doc: str) -> dict:
+	match = re.search(r"\n\s*Args:\s*\n(.*?)(\n\s*\n\s*\w+:\s*\n|\Z)", doc, re.DOTALL)
+	if not match:
+		return {}
+	out, current, base = {}, None, None
+	for line in match.group(1).splitlines():
+		if not line.strip():
+			continue
+		indent = len(line) - len(line.lstrip())
+		base = indent if base is None else base
+		head = re.match(r"\s*(\w+)(?:\s*\([^)]*\))?:\s*(.*)", line)
+		if head and indent == base:
+			current = head.group(1)
+			out[current] = head.group(2).strip()
+		elif current and line.strip():
+			out[current] += " " + line.strip()
+	return out
