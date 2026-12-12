@@ -6,12 +6,10 @@
 from typing import Literal
 
 import frappe
-from frappe import _
 from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
 from vecto.services import load_lifecycle, load_query
-from vecto.services.status import error
 
 StatusCategory = Literal[
 	"Draft",
@@ -131,28 +129,15 @@ def transition(
 
 	Returns:
 		{ok, dry_run, replayed, load, from_status, to_status, from_category, to_category, status_log,
-		errors: [{code, message, hint}]}. Codes: STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE,
-		CATEGORY_GUARD, REASON_REQUIRED, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
+		preview: {changes, money, notifications}, errors: [{code, message, hint}]}. Codes:
+		STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD, REASON_REQUIRED, IDEMPOTENCY_CONFLICT,
+		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
-	dry_run = sbool(dry_run)
-	if not dry_run and not (idempotency_key or "").strip():
-		return {
-			"ok": False,
-			"dry_run": False,
-			"load": load,
-			"errors": [
-				error(
-					"IDEMPOTENCY_KEY_REQUIRED",
-					_("idempotency_key is required when dry_run is false"),
-					_("Send a unique string, and reuse it if you retry the same change."),
-				)
-			],
-		}
 	return load_lifecycle.transition(
 		load,
 		to_status,
 		reason=reason,
-		dry_run=dry_run,
+		dry_run=sbool(dry_run),
 		idempotency_key=idempotency_key,
 		source=service_source(),
 	)

@@ -35,6 +35,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.set_single_value("System Settings", "enable_mcp", self.mcp_was)
 		frappe.delete_doc("Load Order", self.load.name, force=True, ignore_permissions=True)
+		frappe.db.delete("Vecto Idempotency Key", {"user": self.user})
 		frappe.db.commit()  # nosemgrep
 		super().tearDown()
 
@@ -103,3 +104,21 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(frappe.db.get_value("Load Status Log", done["status_log"], "source"), "MCP")
 		self.assertEqual([r["source"] for r in self.audit], ["mcp", "mcp"])
 		self.assertEqual(self.audit[1]["idempotency_key"], "mcp-1")
+
+	def test_commit_twice_with_one_key_acts_once(self):
+		planning = default_status("Planning")
+		args = {
+			"load": self.load.name,
+			"to_status": planning,
+			"dry_run": False,
+			"idempotency_key": "mcp-twice",
+		}
+		first = self.call("vecto.api.load.transition", **args)
+		again = self.call("vecto.api.load.transition", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertFalse(first["replayed"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(again["status_log"], first["status_log"])
+		self.assertEqual(first["preview"]["changes"][0]["to"], planning)
+		logs = frappe.get_all("Load Status Log", filters={"parent": self.load.name, "status": planning})
+		self.assertEqual(len(logs), 1)

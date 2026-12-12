@@ -29,8 +29,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import frappe
+from frappe.utils import sbool
 
 from vecto.exceptions import VectoError
+from vecto.services import idempotency
 
 MCP_PATH = "/api/v2/mcp"
 SOURCES = ("chat", "mcp", "api")
@@ -81,6 +83,8 @@ def vecto_tool(
 		prefix = "READ:" if read_only else "WRITE:"
 		if not doc.startswith(prefix):
 			raise TypeError(f"{fn.__module__}.{fn.__name__}: docstring must start with {prefix!r}")
+		if not read_only:
+			_check_write_signature(fn)
 
 		spec = ToolSpec(
 			name=name or chat_name(fn.__module__, fn.__name__),
@@ -197,7 +201,7 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 	bound = _bound_args(spec, args, kwargs)
 	status, error_code, summary = "Success", None, None
 	try:
-		result = spec.fn(*args, **kwargs)
+		result = _call(spec, args, kwargs, bound)
 		if isinstance(result, dict) and result.get("ok") is False and result.get("errors"):
 			status, error_code = "Error", result["errors"][0].get("code")
 		summary = result
@@ -221,8 +225,9 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"user": frappe.session.user,
 				"status": status,
 				"error_code": error_code,
-				"dry_run": 1 if bound.get("dry_run") in (True, 1, "1", "true", "True") else 0,
+				"dry_run": 1 if "dry_run" in bound and sbool(bound["dry_run"]) else 0,
 				"idempotency_key": bound.get("idempotency_key"),
+				"replayed": 1 if isinstance(summary, dict) and summary.get("replayed") else 0,
 				"duration_ms": int((time.monotonic() - started) * 1000),
 				"args": redact(bound),
 				"result_summary": _summarise(summary),
@@ -236,10 +241,56 @@ def _error_text(e: VectoError) -> str:
 
 
 def _bound_args(spec: ToolSpec, args: tuple, kwargs: dict) -> dict:
+	"""Arguments by name, with the function's defaults filled in."""
 	try:
-		return dict(spec.signature.bind_partial(*args, **kwargs).arguments)
+		bound = spec.signature.bind_partial(*args, **kwargs)
 	except TypeError:
 		return dict(kwargs)
+	bound.apply_defaults()
+	return dict(bound.arguments)
+
+
+# --- write contract (ADR-0003, brief 0006) ----------------------------------------------------------
+
+
+def _check_write_signature(fn: Callable) -> None:
+	"""Write tools must take `dry_run` defaulting to True and an optional `idempotency_key`."""
+	params = inspect.signature(fn).parameters
+	dry_run, key = params.get("dry_run"), params.get("idempotency_key")
+	if dry_run is None or dry_run.default is not True or key is None or key.default is not None:
+		raise TypeError(
+			f"{fn.__module__}.{fn.__name__}: write tools need `dry_run: bool | str = True` and "
+			"`idempotency_key: str | None = None`"
+		)
+
+
+def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
+	"""Reads and dry runs call through; commits need a key and run once per (user, tool, key)."""
+	if spec.read_only or sbool(bound.get("dry_run", True)):
+		return spec.fn(*args, **kwargs)
+	key = (bound.get("idempotency_key") or _header_key() or "").strip()
+	if not key:
+		return {
+			"ok": False,
+			"dry_run": False,
+			"errors": [
+				{
+					"code": "IDEMPOTENCY_KEY_REQUIRED",
+					"message": "idempotency_key is required when dry_run is false",
+					"hint": "Send a unique string (argument or Idempotency-Key header), and reuse it to retry.",
+				}
+			],
+		}
+	bound["idempotency_key"] = key
+	payload = {k: v for k, v in bound.items() if k not in ("dry_run", "idempotency_key")}
+	call_args = dict(bound)
+	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args))
+
+
+def _header_key() -> str | None:
+	if not getattr(frappe.local, "request", None):
+		return None
+	return frappe.get_request_header("Idempotency-Key")
 
 
 def redact(values: dict) -> str:
