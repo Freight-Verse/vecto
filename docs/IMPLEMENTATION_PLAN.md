@@ -47,6 +47,32 @@ tests → tool catalog row** in `docs/MCP_AND_CHAT.md`.
 10. **End-to-end acceptance** — full broker flow via forms, via chat, and via Claude Desktop on
     `/api/v2/mcp`, plus the bypass checks.
 
+## Later: business types, setup wizard, demo data (proposed 2026-12-12)
+
+Not started. Each item needs an ADR or brief first; the ADR is Anupam's decision.
+
+1. **ADR: business types and feature enablement.**
+   - Business types (Broker, Carrier, Shipper, 3PL first) are checkboxes **per Company**, not site-wide,
+     and can be combined (e.g. broker + carrier).
+   - They decide what is shown (workspaces, menus, default roles, setup steps, default role layouts from
+     0009), never the data model or permissions: turning on a type later needs no migration.
+   - **Hybrid broker + carrier load model:** one Load Order is either brokered (outside carrier, Purchase
+     Invoice) or run on own trucks (own driver and truck, driver settlement). Candidate: a Carrier record
+     flagged "own fleet", execution type derived from the assigned carrier. Decide before carrier features.
+   - Scope: core Vecto = broker, carrier (asset), shipper/3PL. Freight forwarding, intermodal, last-mile
+     and 4PL become separate apps on the same core (e.g. `vecto_forwarding`), in line with the PHASE_SPEC
+     backlog.
+   - Reuse ERPNext/Frappe for organisation, contacts, addresses, payments, expenses, accounting, users,
+     roles, workflow, notifications and reports (AGENTS.md §2).
+   - Gaps to cover in the feature map: claims (OS&D), EDI, portals, regional compliance (ADR-0005),
+     receiving tenders as a carrier; brokers do record carrier drivers and dispatch.
+2. **Setup wizard (#74).** Vecto stages after ERPNext's company setup: business types, operating region
+   (compliance, units, documents), load number prefix, first users and roles, "Load demo data?". The same
+   steps as a "Vecto Setup" page for existing sites, where the wizard has already run.
+3. **Demo data (#74).** A generator that follows the chosen business types and region, tags every record
+   it creates, and a "Clear demo data" action that removes exactly those. Data, never fixtures (ADR-0006).
+   The fictional set on the dev site (`DEMO-*` loads) is a prototype.
+
 ## Notes
 - Brief numbers here and in `docs/GITHUB_PLAN.md` match (renumbered 2026-11-07).
 - If task 0001 is already implemented, remove the `enable_mcp` field from Vecto Settings in task 0005 (Frappe's switch replaces it).
