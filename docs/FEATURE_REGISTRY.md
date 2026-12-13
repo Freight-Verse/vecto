@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `fix/ui-alignment` on 2026-12-14: 133 server tests, 15 frontend tests.
+Verified on branch `feat/0010-shell-to-canvas` on 2026-12-14: 133 server tests, 30 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -134,23 +134,27 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
 
 ### F-017 SPA shell — Tested
-- **Objective:** Vecto's own app at `/vecto`: brand tokens (light/dark), regions `nav` · `workspace` · `chat`,
-  routing, Home (counts per status category), load list, load page with Change Status (preview → confirm).
-  Works down to tablet (768 px): below 1024 px the sidebar starts collapsed and side panels open over the
-  content (`frontend/src/viewport.ts`). Labels in Title Case.
-- **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0), `vecto/www/vecto.py` (login redirect,
-  Desk-only, boot data), `website_route_rules` in `hooks.py`. **Tests:** `frontend/src/*.test.ts` (Vitest),
-  `vecto/tests/test_spa_page.py`; Frontend CI job (lint, format, type check, tests, build). Manual walkthrough in
-  headless Chrome. Brief 0008, ADR-0004, issue #9.
-- **Limitations:** chat panel is an empty state; screens predate the Design canvas boards and will be redone
-  from them; no carrier/tender/trip screens yet; built assets aren't committed
-  (`yarn build` / `bench build`); Home counts use one `frappe.client.get_count` per category.
+- **Objective:** Vecto's own app at `/vecto`, framed as on the Design canvas "Vecto UI foundation prototype"
+  (brief 0010): sidebar (216 px, 52 px collapsed) with Search ⌘K, navigation in canvas sections showing only
+  built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
+  44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
+  (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
+  Pages: Home (counts per status category), load list, load page with Change Status (preview → confirm).
+- **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
+  `components/shell/`, `navigation.ts`, `shortcuts.ts`, `viewport.ts`; `vecto/www/vecto.py`, `website_route_rules`.
+  **Tests:** Vitest unit tests and `@vue/test-utils` component tests (`components/shell/shell.test.ts`: sidebar,
+  locks, profile menu, panel, Esc order), `vecto/tests/test_spa_page.py`; Frontend CI job. Manual walkthrough in
+  headless Chrome at 768, 1280 and 1440 px, light and dark, and with a role lock. Briefs 0008, 0010; ADR-0004.
+- **Limitations:** page bodies (Home, list, load page) predate the canvas boards and get their own briefs; Search
+  goes to the load list until Search Everything (board 48); no notifications or workspace menu yet; chat panel
+  is an empty state; built assets aren't committed (`yarn build` / `bench build`).
 
 ### F-018 Per-role and per-user layouts — Tested
 - **Objective:** each user gets back the layout they left, on any device; new users start from their role's
   layout; admins lock paths users can't change. UI state only: never grants or hides data.
 - **Code:** Vecto Layout (+ Vecto Layout Lock), `vecto/services/layout.py`, `vecto/api/layout.py`
-  (`get`, `save`, `reset`; plain whitelisted, not tools), App layout `shell` seeded by `install.py`,
+  (`get`, `save`, `reset`; plain whitelisted, not tools; the response names the role that set the locks), App
+  layout `shell` (incl. `chat.width`) seeded by `install.py`,
   `frontend/src/layoutSync.ts`, `stores/layout.ts`. **Tests:** `test_vecto_layout.py` (resolve order, priority,
   locks, reset, validation, cross-user denial via `frappe.client` and `/api/v2/mcp`, API contract),
   `layoutSync.test.ts`. Manual: save in one session, read in a fresh login. Brief 0009.
