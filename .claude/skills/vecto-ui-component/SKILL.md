@@ -25,6 +25,8 @@ component that looks and behaves like the rest of Vecto.
    command palette), so it can be swapped later (ADR-0004).
 4. **Plain markup + Frappe UI pieces** when nothing fits (for example the dense data table).
 
+If a board has no tablet layout, follow the rules in §5 and list what you decided in the PR.
+
 Never add shadcn-vue, Reka UI, Radix Vue, AI Elements Vue, another UI kit or another icon package. Tailwind
 stays on 3.x with the Frappe UI preset. Adding any UI dependency needs a DECISION_LOG row or an ADR first.
 
@@ -89,11 +91,15 @@ Suggested mapping (names follow the repo's plain PascalCase, files in `src/compo
 Tool results render as Vecto cards (Load, Carrier, Rate table, Timeline), never as raw JSON.
 
 ## 5. Test and check
-- Put logic that can be tested without a DOM in a plain `.ts` module next to the component and test it with
-  Vitest (`*.test.ts`), like `statusChange.test.ts`. Mounting tests need `@vue/test-utils`, which is not
-  installed; propose it in the PR's Open Questions rather than adding it unasked.
+- Put logic in a plain `.ts` module next to the component and test it with Vitest (`*.test.ts`), like
+  `statusChange.test.ts`.
+- Mount the component with `@vue/test-utils` (DECISION_LOG 2026-12-13; added by the first component brief)
+  and test what the user sees: states, keyboard, emitted events, accessible names.
 - Run from `frontend/`: `yarn typecheck`, `yarn lint`, `yarn format`, `yarn test`. Paste the summary in the PR.
-- Look at the result in light and dark, at 1280, 1440 and 1920 wide, with the keyboard only.
+- Look at the result in light and dark, at 768, 1024, 1280, 1440 and 1920 wide, with the keyboard only.
+  The SPA works down to tablet (DECISION_LOG 2026-12-13, MCP_AND_CHAT.md). Below 1024 the sidebar starts
+  collapsed and side panels open over the content; touch targets are at least 40 px. Phone layouts are only
+  for the carrier portal and the driver view.
 
 ## 6. Before opening the PR
 - The board number(s) you matched are in the PR description.
