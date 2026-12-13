@@ -145,6 +145,8 @@ vecto/
 │   │   ├── page/                  # Custom pages (dispatch board, etc.)
 │   │   ├── workspace/             # Workspace JSON
 │   │   └── dashboard/             # Dashboard charts
+│   ├── agent/                     # "Agent" module: tool-call audit, idempotency keys
+│   ├── vecto_ai/                  # "Vecto AI" module: AI providers, models, suggested actions, conversations, usage
 │   ├── api/
 │   │   └── v1/                    # All public API endpoints (versioned)
 │   │       ├── __init__.py
@@ -163,7 +165,7 @@ vecto/
 └── pyproject.toml
 ```
 
-Later modules from the main plan (`carrier/`, `rating/`, `tracking/`, `billing/`, `edi/`, `agent/`) are added when their phase starts. Until then everything stays in the `Vecto` module.
+The `Agent` and `Vecto AI` modules exist. Later modules from the main plan (`carrier/`, `rating/`, `tracking/`, `billing/`, `edi/`) are added when their phase starts. Until then everything else stays in the `Vecto` module.
 
 ---
 
