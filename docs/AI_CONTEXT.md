@@ -22,14 +22,15 @@ one service function, exposed the same way to Desk, REST and AI agents over Frap
 ## Stack
 Frappe Framework and ERPNext **v16** (minimum Frappe 16.54), Python 3.14, MariaDB (10.6+ supported; CI uses
 11.8), Redis, Node 24. SPA: Vue 3 + TypeScript + Frappe UI (ADR-0004); shell exists in `frontend/` (PRs #111–112 per handover).
-CI on GitHub Actions: Lint, Server tests, Attribution.
+CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on `develop` and `main`).
 
 ## Where we are
-- **Stage:** milestone **M0 Foundation**, backend and SPA shell merged; layout brief 0009 in progress per handover. No release yet;
+- **Stage:** milestone **M0 Foundation** complete (backend, SPA shell, per-user layouts). No release yet;
   target **v0.1.0 Public Preview on 2027-01-01** ([`RELEASES.md`](RELEASES.md)).
 - **Built:** masters, Load Order, configurable statuses with the lifecycle service, tendering, trips, a Desk
   dispatch board, the tool registry with audit, four load tools, the write-tool framework, guards on every
-  path, UUID IDs with configurable document numbers. Detail and evidence: [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md).
+  path, UUID IDs with configurable document numbers, the SPA at `/vecto` (Home, load list, load page) with
+  per-role/per-user layouts. Detail and evidence: [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md).
 - **Nobody runs Vecto in production yet**, so schema changes currently need no data patches (decided
   2026-12-12; revisit at the first public release).
 
@@ -45,7 +46,8 @@ CI on GitHub Actions: Lint, Server tests, Attribution.
 Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [`PHASE_SPEC.md`](PHASE_SPEC.md).
 
 ## Current priorities
-1. Complete per-role/per-user layouts (0009); SPA shell (0008) is merged.
+1. UI design in the Design canvas "Vecto UI foundation prototype" (source of truth for mockup UI), then briefs
+   from its boards; Vecto AI decisions are recorded (DECISION_LOG 2026-12-13).
 2. Remaining M0 gaps: Load Status transition rows, tender fixes, missing roles ([`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)).
 3. M1 broker flow: chat, carriers and FMCSA compliance, rating, tendering, dispatch, tracking, documents,
    billing ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).

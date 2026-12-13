@@ -6,7 +6,7 @@
 				v-model="query"
 				type="search"
 				placeholder="Load number, PO, shipper, location, carrier"
-				aria-label="Filter loads"
+				aria-label="Filter Loads"
 				class="w-80 rounded-md border border-vecto-line bg-vecto-raised px-3 py-1.5 text-sm"
 				@keydown.enter="reload"
 			/>
@@ -16,7 +16,7 @@
 				class="rounded-md border border-vecto-line bg-vecto-raised px-2 py-1.5 text-sm"
 				@change="reload"
 			>
-				<option value="">All categories</option>
+				<option value="">All Categories</option>
 				<option v-for="c in STATUS_CATEGORIES" :key="c" :value="c">{{ c }}</option>
 			</select>
 		</div>
@@ -61,12 +61,12 @@
 			</table>
 			<EmptyState
 				v-if="!loading && !items.length"
-				title="No loads match"
+				title="No Loads Match"
 				text="Try another search or category."
 			/>
 		</div>
 		<div v-if="nextCursor" class="mt-3 flex justify-center">
-			<Button label="Load more" :loading="loading" @click="fetchPage" />
+			<Button label="Load More" :loading="loading" @click="fetchPage" />
 		</div>
 	</div>
 </template>

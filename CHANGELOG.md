@@ -29,5 +29,7 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   role default" (Vecto Layout).
 
 ### Changed
+- SPA labels use Title Case; the sidebar starts collapsed below 1024 px and the assistant panel opens over the
+  content on tablets; the assistant is marked with the sparkle icon.
 - Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
 - Load Status seeding moved from fixtures to install and migrate.
