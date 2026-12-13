@@ -48,6 +48,9 @@ Run from the bench root (`~/develop/frappe-v16/`); local site `localhost.v16`.
   `vecto/vecto/workspace/` (synced on migrate), not a fixture.
 - Lint: `ruff check vecto && ruff format --check vecto`
 
+## Skills
+- `.claude/skills/vecto-ui-component`: use it for any component in `frontend/`, including the Vecto AI chat pieces.
+
 ## Scoped rules
 `.claude/rules/` loads extra rules by path: backend (`vecto/**/*.py`), tools (`vecto/api`, `vecto/mcp`,
 `vecto/services`), frontend (`frontend/`), tests.
