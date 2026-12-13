@@ -13,6 +13,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #119 | Title Case labels, tablet widths, sparkle and lock icons, doc fixes; shell to be rebuilt by 0010 |
 | #116–#118 | UI decisions (assistant styling, Title Case, canvas as UI source, tablet), `vecto-ui-component` skill, Vecto AI decisions and module |
 | #113–#114 | Per-role/per-user SPA layouts: Vecto Layout, locks, reset (0009) |
 | #111–#112 | SPA at `/vecto`: shell, tokens, Home, load list, load page with Change Status (0008) |
@@ -26,7 +27,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Align the SPA and docs with the 2026-12-13 UI decisions (`fix/ui-alignment`).
+- Brief 0010: rebuild the SPA shell to the Design canvas (sidebar, header, profile menu, assistant panel).
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
