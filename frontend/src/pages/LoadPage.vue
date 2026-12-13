@@ -1,8 +1,17 @@
 <template>
 	<div class="mx-auto max-w-5xl">
-		<RouterLink :to="{ name: 'loads' }" class="text-sm text-vecto-ink-muted hover:text-vecto-ink"
-			>← Loads</RouterLink
-		>
+		<!-- Actions sit in the shell header (canvas board 11); the breadcrumb links back to Loads. -->
+		<Teleport defer to="#page-actions">
+			<template v-if="load">
+				<Button label="Open in Desk" @click="openDesk" />
+				<Button
+					variant="solid"
+					label="Change Status"
+					:disabled="!load.allowed_transitions.length"
+					@click="openDialog"
+				/>
+			</template>
+		</Teleport>
 		<ErrorState v-if="error" :error="error" class="mt-4" />
 		<div v-else-if="!load" class="mt-4 space-y-3">
 			<div class="h-8 w-48 animate-pulse rounded bg-vecto-line" />
@@ -13,15 +22,6 @@
 				<h1 class="font-mono text-2xl font-semibold">{{ load.load_number }}</h1>
 				<StatusBadge :status="load.status" />
 				<span class="text-sm text-vecto-ink-muted">{{ load.status_category }}</span>
-				<div class="ml-auto flex gap-2">
-					<Button
-						variant="solid"
-						label="Change Status"
-						:disabled="!load.allowed_transitions.length"
-						@click="openDialog"
-					/>
-					<Button label="Open in Desk" @click="openDesk" />
-				</div>
 			</div>
 
 			<div class="mt-6 grid gap-4 md:grid-cols-3">

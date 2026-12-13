@@ -1,0 +1,183 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, beforeEach, vi } from "vitest"
+import { mount, flushPromises } from "@vue/test-utils"
+import { createPinia, setActivePinia } from "pinia"
+import { createMemoryHistory, createRouter } from "vue-router"
+import { defineComponent, h } from "vue"
+import AppSidebar from "./AppSidebar.vue"
+import AssistantPanel from "./AssistantPanel.vue"
+import ProfileMenu from "./ProfileMenu.vue"
+import IconButton from "@/components/IconButton.vue"
+import AppShell from "@/layouts/AppShell.vue"
+import { useLayout } from "@/stores/layout"
+import { useSession } from "@/stores/session"
+
+// Frappe UI's source doesn't load under Vitest (extensionless ESM imports), and its Tooltip and Dialog need a
+// provider and portals. These stand-ins keep what the user sees: the tooltip text, the button.
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h: hh } = await import("vue")
+	return {
+		Tooltip: dc({
+			props: { text: String, side: String, disabled: Boolean },
+			setup:
+				(props, { slots }) =>
+				() =>
+					hh("div", { "data-tip": props.text }, slots.default?.()),
+		}),
+		Dialog: dc({ setup: () => () => null }),
+		Button: dc({ props: { label: String }, setup: (props) => () => hh("button", props.label) }),
+	}
+})
+const global = {}
+
+function makeRouter(path = "/") {
+	const page = defineComponent({ render: () => h("div") })
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: "/", component: page },
+			{ path: "/loads", name: "loads", component: page },
+			{ path: "/loads/:loadRef", name: "load", component: page },
+		],
+	})
+	router.push(path)
+	return router
+}
+
+const sidebarProps = {
+	overlay: false,
+	theme: "light" as const,
+	fullName: "Demo Dispatcher",
+	profileOpen: false,
+}
+
+describe("AppSidebar", () => {
+	it("shows the built screens in canvas sections, with the profile", async () => {
+		const router = makeRouter("/loads/L-00042")
+		await router.isReady()
+		const w = mount(AppSidebar, {
+			props: { ...sidebarProps, collapsed: false, roles: ["Dispatcher"] },
+			global: { ...global, plugins: [router] },
+		})
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads"])
+		expect(w.text()).toContain("Operations")
+		expect(w.find('[aria-current="page"]').text()).toBe("Loads")
+		expect(w.text()).toContain("Demo Dispatcher")
+		expect(w.text()).toContain("Dispatcher")
+	})
+
+	it("collapsed: icons with accessible names and tooltips, sections as dividers", async () => {
+		const router = makeRouter("/")
+		await router.isReady()
+		const w = mount(AppSidebar, {
+			props: { ...sidebarProps, collapsed: true, roles: [] },
+			global: { ...global, plugins: [router] },
+		})
+		expect(w.findAll("nav a").map((a) => a.attributes("aria-label"))).toEqual(["Home", "Loads"])
+		expect(w.findAll("nav a").every((a) => a.text() === "")).toBe(true)
+		expect(w.find('nav [role="separator"]').exists()).toBe(true)
+		expect(w.text()).not.toContain("Operations")
+	})
+})
+
+describe("IconButton", () => {
+	it("is disabled with a lock badge and the lock tooltip when locked", () => {
+		const w = mount(IconButton, {
+			props: { label: "Collapse Sidebar", locked: true, lockedTip: "Locked by Dispatcher Role Layout" },
+			global,
+		})
+		expect(w.find("button").attributes("disabled")).toBeDefined()
+		expect(w.find("button").attributes("aria-label")).toBe("Collapse Sidebar")
+		expect(w.find("[data-tip]").attributes("data-tip")).toBe("Locked by Dispatcher Role Layout")
+		expect(w.findAll("button svg").length).toBe(1)
+	})
+})
+
+describe("ProfileMenu", () => {
+	it("lists the built items and reports the choice", async () => {
+		const w = mount(ProfileMenu, {
+			props: { fullName: "Demo Dispatcher", subtitle: "Dispatcher", theme: "dark", left: 222 },
+			attachTo: document.body,
+		})
+		const items = w.findAll('[role="menuitem"]')
+		expect(items.map((i) => i.text())).toEqual([
+			"ThemeDark",
+			"Reset Layout to Role Default",
+			"Keyboard Shortcuts?",
+			"Open Desk",
+			"Log Out",
+		])
+		await items[1].trigger("click")
+		expect(w.emitted("choose")?.[0]).toEqual(["reset-layout"])
+		expect(w.emitted("close")).toBeTruthy()
+		w.unmount()
+	})
+})
+
+describe("AssistantPanel", () => {
+	const props = { width: 384, fullScreen: false, overlay: false, lockedBy: "Dispatcher" }
+
+	it("hides Close when the role keeps it open, and resizes by keyboard", async () => {
+		const locked = mount(AssistantPanel, {
+			props: { ...props, locked: { open: true, fullScreen: false, width: false } },
+			global,
+		})
+		expect(locked.find('[aria-label="Close Assistant"]').exists()).toBe(false)
+		await locked.find('[role="separator"]').trigger("keydown", { key: "ArrowLeft" })
+		expect(locked.emitted("resize")?.[0]).toEqual([400])
+
+		const open = mount(AssistantPanel, {
+			props: { ...props, overlay: true, locked: { open: false, fullScreen: false, width: true } },
+			global,
+		})
+		expect(open.find('[aria-label="Close Assistant"]').exists()).toBe(true)
+		expect(open.find('[role="separator"]').exists()).toBe(false)
+		expect(open.find("aside").classes()).toContain("absolute")
+	})
+})
+
+describe("AppShell keyboard", () => {
+	beforeEach(() => setActivePinia(createPinia()))
+
+	async function shell() {
+		const router = makeRouter("/loads")
+		await router.isReady()
+		useSession().boot = {
+			user: "d@example.com",
+			full_name: "Demo Dispatcher",
+			roles: ["Dispatcher"],
+		} as never
+		const w = mount(AppShell, { global: { ...global, plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		return w
+	}
+	const press = (key: string, extra: KeyboardEventInit = {}) =>
+		window.dispatchEvent(new KeyboardEvent("keydown", { key, ...extra }))
+
+	it("⌘J opens the assistant and Esc closes it", async () => {
+		const w = await shell()
+		press("j", { metaKey: true })
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(true)
+		press("Escape")
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("Esc closes the profile menu before a panel, and never a role-locked panel", async () => {
+		const w = await shell()
+		const layout = useLayout()
+		layout.$patch({ chat: { open: true, fullScreen: false, width: 384 }, lockedPaths: ["chat.open"] })
+		await w.find('[aria-haspopup="menu"]').trigger("click")
+		expect(w.find('[role="menu"]').exists()).toBe(true)
+		press("Escape")
+		await flushPromises()
+		expect(w.find('[role="menu"]').exists()).toBe(false)
+		expect(w.find("#chat").exists()).toBe(true)
+		press("Escape")
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(true)
+		w.unmount()
+	})
+})

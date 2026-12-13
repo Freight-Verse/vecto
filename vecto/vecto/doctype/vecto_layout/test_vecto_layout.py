@@ -83,6 +83,7 @@ class TestVectoLayout(FrappeTestCase):
 		self.assertEqual(result["layout"]["chat"], {"open": True, "fullScreen": False})
 		self.assertEqual(result["layout"]["nav"], {"collapsed": False})
 		self.assertEqual(result["locked_paths"], ["chat.open"])
+		self.assertEqual(result["locked_by"], "Dispatcher")
 
 	def test_highest_priority_role_wins(self):
 		make_layout("Role", {"version": 1, "nav": {"collapsed": True}}, role="TMS Finance", priority=5)
@@ -95,7 +96,14 @@ class TestVectoLayout(FrappeTestCase):
 		frappe.set_user(self.alice)
 		result = layout.get_layout("nothing-here")
 		self.assertEqual(
-			result, {"page": "nothing-here", "layout": {"version": 1}, "locked_paths": [], "source": None}
+			result,
+			{
+				"page": "nothing-here",
+				"layout": {"version": 1},
+				"locked_paths": [],
+				"locked_by": None,
+				"source": None,
+			},
 		)
 
 	# --- save, locks, reset --------------------------------------------------------------------------
@@ -231,7 +239,7 @@ class TestLayoutApi(FrappeTestCase):
 		clear()
 
 	def test_get_save_reset_shape(self):
-		keys = {"page", "layout", "locked_paths", "source"}
+		keys = {"page", "layout", "locked_paths", "locked_by", "source"}
 		self.assertEqual(set(layout_api.get(PAGE)), keys)
 		saved = layout_api.save(PAGE, json.dumps({"version": 1, "nav": {"collapsed": True}}))
 		self.assertEqual(set(saved), keys)

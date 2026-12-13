@@ -3,6 +3,7 @@
 		<div class="mb-4 flex flex-wrap items-center gap-3">
 			<h1 class="mr-auto text-xl font-semibold">Loads</h1>
 			<input
+				id="loads-search"
 				v-model="query"
 				type="search"
 				placeholder="Load number, PO, shipper, location, carrier"

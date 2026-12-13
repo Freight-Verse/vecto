@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createLayoutSync, isLocked, toShell } from "./layoutSync"
+import { clampPanelWidth, createLayoutSync, isLocked, toShell } from "./layoutSync"
 
 describe("toShell", () => {
 	it("takes known keys and falls back to defaults", () => {
 		expect(toShell({ version: 1, nav: { collapsed: true }, chat: { open: "yes" }, extra: 1 })).toEqual({
 			nav: { collapsed: true },
-			chat: { open: false, fullScreen: false },
+			chat: { open: false, fullScreen: false, width: 384 },
 		})
+	})
+
+	it("keeps the panel width within 300–640 px", () => {
+		expect(toShell({ chat: { width: 500 } }).chat.width).toBe(500)
+		expect(clampPanelWidth(100)).toBe(300)
+		expect(clampPanelWidth(9000)).toBe(640)
+		expect(clampPanelWidth("wide")).toBe(384)
 	})
 })
 
