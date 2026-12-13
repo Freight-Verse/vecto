@@ -22,7 +22,7 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | Date | Decision | Kind | Applies in |
 |---|---|---|---|
 | 2026-11-23 | `develop` is the working branch; `main` only receives releases | Confirmed | AGENTS.md §1a |
-| 2026-12-11 | Repo: squash merge only, auto-delete branches; `develop` and `main` require a PR plus Lint, Server tests, Attribution; no required approvals; admins may bypass | Confirmed | GitHub settings |
+| 2026-12-11 | Repo: squash merge only, auto-delete branches; `develop` and `main` require a PR plus Lint, Server tests, Attribution and (since 2026-12-13) Frontend; no required approvals; admins may bypass | Confirmed | GitHub settings |
 | 2026-12-11 | Branch names: `feat/NNNN-<slug>` for briefs, `feat\|fix/<issue>-<slug>`, `docs/`, `chore/` | Confirmed | CONTRIBUTING.md, PHASE_SPEC |
 | 2026-12-11 | Contributions are AGPL-3.0 inbound = outbound; no DCO or CLA | Confirmed | CONTRIBUTING.md |
 | 2026-12-11 | No local `commit-msg` hook; the CI Attribution check is the only backstop | Confirmed | AGENT_WORKFLOW.md |
@@ -43,7 +43,6 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-12 | Layouts (0009): desk users only; one layout per user per page; the shell is page `shell` with `{version, nav, chat}` | Default (Q3) | `services/layout.py` |
 | 2026-12-12 | Vecto Layout uses UUID IDs and is seeded by install/migrate, not `hash` and a patch as brief 0009 says (ADR-0008, no-patch rule) | Default | `vecto_layout`, `install.py` |
 | 2026-12-12 | Shared project memory lives in the repo (`AGENTS.md` entry point, `docs/AI_CONTEXT.md`, registry, handover) | Confirmed | this file |
-
 | 2026-12-12 | Independent logistics knowledge repository; product docs stay with Vecto until independent publishing is justified | Confirmed | PRODUCT_STRATEGY.md |
 | 2026-12-12 | Default-off opt-in telemetry; customization governance is a v1 requirement; first 90 days run parallel workstreams | Confirmed | PRODUCT_STRATEGY.md |
 | 2026-12-13 | Vecto Assistant uses standard components (`primary` buttons, neutral cards); `signal` is limited to the mark, focus ring, selected nav marker and the AI sparkle icon | Confirmed | BRAND.md |

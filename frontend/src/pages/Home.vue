@@ -1,6 +1,6 @@
 <template>
 	<div class="mx-auto max-w-5xl">
-		<h1 class="mb-1 text-xl font-semibold">Loads by stage</h1>
+		<h1 class="mb-1 text-xl font-semibold">Loads by Stage</h1>
 		<p class="mb-6 text-sm text-vecto-ink-muted">
 			Counts per status category. Select one to see its loads.
 		</p>

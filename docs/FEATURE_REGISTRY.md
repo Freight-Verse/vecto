@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0009-spa-layout` on 2026-12-12: 133 server tests, 13 frontend tests.
+Verified on branch `fix/ui-alignment` on 2026-12-14: 133 server tests, 15 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -101,7 +101,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-010 CI and guardrails — Implemented
 - **Code:** `.github/workflows/ci.yml`, `attribution.yml`, `.github/scripts/check_attribution.py`.
   **Tests:** 26 unit tests for the attribution script; every PR runs the checks. Branch protection requires
-  Lint, Server tests, Attribution. Brief 0004, PR #93.
+  Lint, Server tests, Attribution, Frontend. Brief 0004, PR #93.
 
 ### F-011 Tool registry with audit — Tested
 - **Code:** `vecto/mcp/registry.py`, Vecto Tool Call (insert-only), `vecto/exceptions.py`.
@@ -136,11 +136,14 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-017 SPA shell — Tested
 - **Objective:** Vecto's own app at `/vecto`: brand tokens (light/dark), regions `nav` · `workspace` · `chat`,
   routing, Home (counts per status category), load list, load page with Change Status (preview → confirm).
+  Works down to tablet (768 px): below 1024 px the sidebar starts collapsed and side panels open over the
+  content (`frontend/src/viewport.ts`). Labels in Title Case.
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0), `vecto/www/vecto.py` (login redirect,
   Desk-only, boot data), `website_route_rules` in `hooks.py`. **Tests:** `frontend/src/*.test.ts` (Vitest),
   `vecto/tests/test_spa_page.py`; Frontend CI job (lint, format, type check, tests, build). Manual walkthrough in
   headless Chrome. Brief 0008, ADR-0004, issue #9.
-- **Limitations:** chat panel is an empty state; no carrier/tender/trip screens yet; built assets aren't committed
+- **Limitations:** chat panel is an empty state; screens predate the Design canvas boards and will be redone
+  from them; no carrier/tender/trip screens yet; built assets aren't committed
   (`yarn build` / `bench build`); Home counts use one `frappe.client.get_count` per category.
 
 ### F-018 Per-role and per-user layouts — Tested

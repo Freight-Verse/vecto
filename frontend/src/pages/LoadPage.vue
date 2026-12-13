@@ -16,7 +16,7 @@
 				<div class="ml-auto flex gap-2">
 					<Button
 						variant="solid"
-						label="Change status"
+						label="Change Status"
 						:disabled="!load.allowed_transitions.length"
 						@click="openDialog"
 					/>
@@ -37,7 +37,7 @@
 						<dd>{{ load.pickup_date || "—" }}</dd>
 						<dt class="text-vecto-ink-muted">Delivery</dt>
 						<dd>{{ load.delivery_date || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">PO number</dt>
+						<dt class="text-vecto-ink-muted">PO Number</dt>
 						<dd>{{ load.po_number || "—" }}</dd>
 						<dt class="text-vecto-ink-muted">Type</dt>
 						<dd>{{ load.load_type || "—" }}</dd>
@@ -63,7 +63,7 @@
 						</dl>
 					</div>
 					<div class="rounded-lg border border-vecto-line bg-vecto-raised p-4 text-sm">
-						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Recent status changes</h2>
+						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Recent Status Changes</h2>
 						<ul class="space-y-2">
 							<li v-for="row in load.recent_status_log" :key="row.timestamp + row.status">
 								<StatusBadge :status="row.status" />
@@ -77,11 +77,11 @@
 			</div>
 		</template>
 
-		<Dialog v-model="dialogOpen" :options="{ title: 'Change status' }">
+		<Dialog v-model="dialogOpen" :options="{ title: 'Change Status' }">
 			<template #default>
 				<div v-if="flow.state.step === 'choose'" class="space-y-3">
 					<label class="block text-sm">
-						New status
+						New Status
 						<select
 							v-model="toStatus"
 							class="mt-1 w-full rounded-md border border-vecto-line bg-vecto-raised px-2 py-1.5"
