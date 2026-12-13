@@ -7,7 +7,7 @@
 			:aria-label="label"
 			:aria-pressed="pressed"
 			:disabled="locked || disabled"
-			class="relative inline-flex size-7 shrink-0 items-center justify-center rounded-md text-vecto-ink-secondary hover:bg-vecto-hover hover:text-vecto-ink disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent max-lg:size-10"
+			class="relative inline-flex size-7 shrink-0 items-center justify-center rounded-3 border border-transparent text-vecto-ink hover:bg-vecto-hover disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent max-lg:size-10"
 			:class="pressed ? 'bg-vecto-hover !text-vecto-ink' : ''"
 			@click="emit('click')"
 		>

@@ -1,7 +1,7 @@
 <template>
-	<!-- Header (canvas board 01; sizes follow frappe.io): 40 px, 14 px breadcrumb. Toggle, crumbs, Vecto AI, actions. -->
+	<!-- Header: canvas board 01 exactly. 44 px; toggle, divider, breadcrumb; then Vecto AI and page actions. -->
 	<header
-		class="flex h-10 shrink-0 items-center gap-2 border-b border-vecto-line bg-vecto-surface pl-5 pr-2.5 text-base"
+		class="flex h-11 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-surface pl-4 pr-3 text-shell text-vecto-ink"
 	>
 		<nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5">
 			<IconButton
@@ -20,14 +20,14 @@
 				<RouterLink
 					v-if="crumb.to"
 					:to="crumb.to"
-					class="flex h-crumb items-center truncate rounded-lg px-1.5 text-vecto-ink-muted hover:bg-vecto-hover"
+					class="flex h-crumb items-center truncate rounded-3 border border-transparent px-1.5 text-vecto-ink-muted hover:bg-vecto-hover"
 				>
 					{{ crumb.label }}
 				</RouterLink>
 				<span
 					v-else
 					:aria-current="i === crumbs.length - 1 ? 'page' : undefined"
-					class="flex h-crumb items-center truncate px-1.5"
+					class="flex h-crumb items-center truncate rounded-3 border border-transparent px-1.5"
 					:class="i === crumbs.length - 1 ? 'font-semibold' : 'text-vecto-ink-muted'"
 				>
 					{{ crumb.label }}

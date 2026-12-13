@@ -13,6 +13,7 @@ export const ICONS = {
 	close: "M6 6l12 12M18 6L6 18",
 	expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
 	chevronDown: "M7 10l5 5 5-5",
+	chevronUpDown: "M8 9l4-4 4 4M8 15l4 4 4-4",
 } as const
 
 export type IconName = keyof typeof ICONS

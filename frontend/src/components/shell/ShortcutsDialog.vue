@@ -5,7 +5,7 @@
 				<template v-for="s in SHORTCUTS" :key="s.keys">
 					<dt>
 						<kbd
-							class="rounded border border-b-2 border-vecto-line bg-vecto-surface px-1.5 font-mono text-xs"
+							class="rounded-1 border border-b-2 border-vecto-line bg-vecto-surface px-1.5 font-mono text-xs"
 						>
 							{{ s.keys }}
 						</kbd>

@@ -4,7 +4,7 @@
 		ref="menu"
 		role="menu"
 		aria-label="Profile"
-		class="fixed bottom-2 z-40 w-60 rounded-lg border border-vecto-line bg-vecto-overlay p-1 shadow-overlay"
+		class="fixed bottom-2 z-40 w-60 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 		@keydown="onKey"
 	>
@@ -17,7 +17,7 @@
 			<button
 				type="button"
 				role="menuitem"
-				class="flex min-h-7 w-full items-center gap-2 whitespace-nowrap rounded px-2 text-left hover:bg-vecto-hover focus:bg-vecto-hover focus:outline-none max-lg:min-h-10"
+				class="flex min-h-7 w-full items-center gap-2 whitespace-nowrap rounded-2 px-2 text-left hover:bg-vecto-hover focus:bg-vecto-hover focus:outline-none max-lg:min-h-10"
 				@click="choose(item.action)"
 			>
 				<span class="flex-1">{{ item.label }}</span>

@@ -1,5 +1,5 @@
 <template>
-	<div class="relative flex h-screen bg-vecto-paper text-sm text-vecto-ink">
+	<div class="relative flex h-screen bg-vecto-paper text-shell text-vecto-ink">
 		<!-- Below 1024 px an opened sidebar lies over the content; clicking outside closes it. -->
 		<button
 			v-if="narrow && navOpen"
