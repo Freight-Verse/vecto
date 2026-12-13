@@ -6,8 +6,6 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 ## Decisions needed
 | # | Question | Context | Blocks |
 |---|---|---|---|
-| Q12 | Update `docs/MCP_AND_CHAT.md` Part B "model chosen in Vecto Settings" to the company and personal model rule in DECISION_LOG (2026-12-13)? | Rules section agents don't edit | AI models brief |
-| Q13 | `PHASE_SPEC.md` (implementation model) lists `agent/` for chat; add the Vecto AI module (`vecto_ai/`) there too? | Agents don't edit PHASE_SPEC | AI models brief |
 | Q14 | Which user runs scheduled AI jobs: one Vecto AI user per job role? Ties to the missing Vecto Agent role in PHASE_SPEC Known Gaps | Canvas board 135 | scheduled jobs brief |
 | Q15 | Where token usage per request is stored (a Vecto AI usage record?) and how long it is kept | Canvas boards 133, 134 | AI usage brief |
 | Q16 | Do the default suggested actions ship as fixtures (they are configuration) or as install data? | Canvas board 126 | suggested actions brief |

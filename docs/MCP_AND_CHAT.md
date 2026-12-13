@@ -75,7 +75,10 @@ Maintained here as tools land.
 - User message → `vecto.api.chat.send` → enqueues agent run (RQ, `long` queue) → model loop with the
   in-process tool registry → streams tokens and tool events via `frappe.publish_realtime` to the user.
 - LLM provider is pluggable (`integrations/llm/`): Anthropic, OpenAI, and any OpenAI-compatible
-  endpoint; model chosen in Vecto Settings. Keys stored as Password fields.
+  endpoint (for example DeepSeek, Gemini or a self-hosted model). Providers and models are records in the
+  Vecto AI module: company models set by admins and limited by role, and personal models a user adds with
+  their own key when their role allows it and the provider is on the admin's allowed list. A chat uses the
+  person's chosen model, else their role's default, else the company default. Keys stored as Password fields.
 - Context sent to the model: system prompt (role, company, user role, today's date and time zone),
   the page/record the user is on, and tool results — not raw database dumps.
 - Limits: max tool calls per turn, max tokens per session, per-user daily budget (Settings).
