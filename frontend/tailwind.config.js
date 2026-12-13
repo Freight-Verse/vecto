@@ -14,7 +14,7 @@ export default {
 			boxShadow: { overlay: v("shadow-overlay") },
 			// Shell sizes from the Design canvas (brief 0010).
 			spacing: {
-				sidebar: "216px",
+				sidebar: "220px",
 				rail: "52px",
 				row: "30px",
 				crumb: "26px",

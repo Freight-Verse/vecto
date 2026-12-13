@@ -1,5 +1,5 @@
 <template>
-	<!-- region: nav (canvas boards 01, 02). 216 px, 52 px collapsed. -->
+	<!-- region: nav (canvas boards 01, 02). Sizes follow frappe.io: 220 px, 30 px rows 4 px apart, 8 px radius. -->
 	<aside
 		id="nav"
 		aria-label="Sidebar"
@@ -9,11 +9,11 @@
 		]"
 		class="flex shrink-0 flex-col border-r border-vecto-line bg-vecto-surface px-2 pb-2 transition-[width]"
 	>
-		<div :class="collapsed ? 'flex flex-col items-center gap-1 pb-1 pt-2' : 'flex h-11 items-center'">
+		<div :class="collapsed ? 'flex flex-col items-center gap-1 pb-1 pt-2' : 'flex h-10 items-center'">
 			<RouterLink
 				to="/"
 				aria-label="Vecto Home"
-				class="flex h-8 items-center rounded-md hover:bg-vecto-hover"
+				class="flex h-8 items-center rounded-lg hover:bg-vecto-hover"
 				:class="collapsed ? 'w-9 justify-center' : 'px-1.5'"
 				@click="emit('navigate')"
 			>
@@ -27,11 +27,11 @@
 				type="button"
 				aria-keyshortcuts="Meta+K"
 				:aria-label="collapsed ? 'Search' : undefined"
-				class="mt-1 flex h-row w-full items-center gap-2.5 rounded-md border border-vecto-line bg-vecto-raised px-2 text-vecto-ink-muted hover:border-vecto-line-strong max-lg:min-h-10"
+				class="mt-1.5 flex h-row w-full items-center gap-2 rounded-lg border border-vecto-line bg-vecto-raised px-2 text-vecto-ink-muted hover:border-vecto-line-strong max-lg:min-h-10"
 				:class="collapsed ? 'justify-center px-0' : ''"
 				@click="emit('search')"
 			>
-				<VIcon name="search" :size="15" :stroke-width="2" />
+				<VIcon name="search" :size="18" :stroke-width="1.5" />
 				<template v-if="!collapsed">
 					<span class="flex-1 text-left">Search</span>
 					<kbd
@@ -43,11 +43,11 @@
 			</button>
 		</Tooltip>
 
-		<nav aria-label="Main" class="-ml-2 mt-2.5 flex min-h-0 flex-col gap-px overflow-y-auto pl-2">
+		<nav aria-label="Main" class="-ml-2 mt-2 flex min-h-0 flex-col gap-1 overflow-y-auto pl-2">
 			<template v-for="group in groups" :key="group.section ?? 'top'">
 				<template v-if="group.section">
 					<div v-if="collapsed" class="mx-1.5 my-2 h-px bg-vecto-line" role="separator" />
-					<div v-else class="px-2 pb-1 pt-2.5 text-xs font-medium text-vecto-ink-muted">
+					<div v-else class="px-2 pb-0.5 pt-2 text-xs text-vecto-ink-muted">
 						{{ group.section }}
 					</div>
 				</template>
@@ -62,7 +62,7 @@
 						:to="item.to"
 						:aria-label="collapsed ? item.label : undefined"
 						:aria-current="isActive(item) ? 'page' : undefined"
-						class="relative flex h-row w-full items-center gap-2.5 whitespace-nowrap rounded-md px-2 font-medium max-lg:min-h-10"
+						class="relative flex h-row w-full items-center gap-2 whitespace-nowrap rounded-lg px-2 max-lg:min-h-10"
 						:class="[
 							isActive(item)
 								? 'bg-vecto-raised text-vecto-ink ring-1 ring-inset ring-vecto-line'
@@ -76,7 +76,7 @@
 							class="absolute -left-2 bottom-marker-inset top-marker-inset w-marker rounded-sm bg-vecto-signal"
 							aria-hidden="true"
 						/>
-						<VIcon :name="item.icon" />
+						<VIcon :name="item.icon" :size="18" :stroke-width="1.5" />
 						<span v-if="!collapsed">{{ item.label }}</span>
 					</RouterLink>
 				</Tooltip>
@@ -92,7 +92,7 @@
 					aria-haspopup="menu"
 					:aria-expanded="profileOpen"
 					:aria-label="`${fullName}${role ? ', ' + role : ''}, profile menu`"
-					class="flex h-profile w-full items-center gap-2.5 rounded-md px-2 text-left hover:bg-vecto-hover"
+					class="flex h-profile w-full items-center gap-2 rounded-lg px-2 text-left hover:bg-vecto-hover"
 					:class="collapsed ? 'justify-center px-0' : ''"
 					@click="emit('toggle-profile')"
 				>

@@ -135,9 +135,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-017 SPA shell — Tested
 - **Objective:** Vecto's own app at `/vecto`, framed as on the Design canvas "Vecto UI foundation prototype"
-  (brief 0010): sidebar (216 px, 52 px collapsed) with Search ⌘K, navigation in canvas sections showing only
+  (brief 0010): sidebar (220 px, 52 px collapsed; compact sizes as on frappe.io) with Search ⌘K, navigation in canvas sections showing only
   built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
-  44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
+  40 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
   (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
   Pages: Home (counts per status category), load list, load page with Change Status (preview → confirm).
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
