@@ -39,7 +39,8 @@ vecto/
   tracking/             # module: check calls, events, ETA
   billing/              # module: customer invoicing, carrier settlement, audit
   edi/                  # module: X12 204/990/214/210 and API connectors
-  agent/                # module: chat, agent runs, tool-call audit
+  agent/                # module: tool-call audit and idempotency keys (shared by MCP and chat)
+  vecto_ai/             # module: Vecto AI chat — providers, models, suggested actions, conversations, usage
   services/             # business logic — the ONLY place rules live
   mcp/                  # tool registry + @vecto_tool decorator (MCP is served by Frappe, ADR-0007)
   api/                  # whitelisted methods = REST + MCP (via call_method) + chat tools (thin)
