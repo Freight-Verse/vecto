@@ -46,3 +46,6 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 
 | 2026-12-12 | Independent logistics knowledge repository; product docs stay with Vecto until independent publishing is justified | Confirmed | PRODUCT_STRATEGY.md |
 | 2026-12-12 | Default-off opt-in telemetry; customization governance is a v1 requirement; first 90 days run parallel workstreams | Confirmed | PRODUCT_STRATEGY.md |
+| 2026-12-13 | Vecto Assistant uses standard components (`primary` buttons, neutral cards); `signal` is limited to the mark, focus ring, selected nav marker and the AI sparkle icon | Confirmed | BRAND.md |
+| 2026-12-13 | Labels are Title Case (PHASE_SPEC § Labels); this supersedes the sentence-case line in brief 0001, which stays as written | Confirmed | PHASE_SPEC.md, brief 0001 |
+| 2026-12-13 | The Design canvas "Vecto UI foundation prototype" (https://claude.ai/artifact/UBZx6EMbUyCmvRaBEW87Hr) is the source of truth for mockup UI: where it and a written spec differ on layout or behaviour, the canvas wins; DocType fields and business rules still come from the repo docs. The earlier canvas "Vecto next screens" is superseded | Confirmed | BRAND.md, PHASE_SPEC.md |
