@@ -48,6 +48,7 @@ SortField = Literal[
 @vecto_tool(read_only=True)
 def search(
 	query: str | None = None,
+	status: list[str] | str | None = None,
 	status_category: list[StatusCategory] | str | None = None,
 	status_category_not: list[StatusCategory] | str | None = None,
 	shipper: str | None = None,
@@ -73,6 +74,7 @@ def search(
 	Args:
 		query: Text matched against the load number, PO number and the shipper, origin, destination and
 			carrier names.
+		status: Load Status names, e.g. ["Tendered"] (names are configurable; prefer status_category for rules).
 		status_category: One or more fixed lifecycle categories, e.g. ["Tendering", "Covered"].
 		status_category_not: Categories to leave out, e.g. ["Closed", "Cancelled"].
 		shipper: Shipper record ID (`shipper` from an earlier result).
@@ -102,6 +104,7 @@ def search(
 	"""
 	return load_query.search_loads(
 		query=query,
+		status=_list_arg(status),
 		status_category=_list_arg(status_category),
 		status_category_not=_list_arg(status_category_not),
 		shipper=shipper,
@@ -137,6 +140,7 @@ def _list_arg(value):
 def summary(
 	group_by: Literal["status", "shipper", "assigned_carrier", "equipment_type", "load_type"] = "shipper",
 	query: str | None = None,
+	status: list[str] | str | None = None,
 	status_category: list[StatusCategory] | str | None = None,
 	status_category_not: list[StatusCategory] | str | None = None,
 	shipper: str | None = None,
@@ -157,6 +161,7 @@ def summary(
 	Args:
 		group_by: status, shipper, assigned_carrier, equipment_type or load_type. Defaults to shipper.
 		query: Text matched like search's query.
+		status: Load Status names to include.
 		status_category: Fixed lifecycle categories to include.
 		status_category_not: Categories to leave out.
 		shipper: Shipper record ID.
@@ -178,6 +183,7 @@ def summary(
 	return load_query.summarize_loads(
 		group_by=group_by,
 		query=query,
+		status=_list_arg(status),
 		status_category=_list_arg(status_category),
 		status_category_not=_list_arg(status_category_not),
 		shipper=shipper,

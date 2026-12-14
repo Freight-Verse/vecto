@@ -223,3 +223,19 @@ class TestLoadSummary(FrappeTestCase):
 		frappe.set_user("Guest")  # no read permission on Load Order at all
 		with self.assertRaises(frappe.PermissionError):
 			load_api.summary(query="_TLS-")
+
+
+class TestStatusFilter(FrappeTestCase):
+	def test_search_and_summary_filter_by_status_name(self):
+		frappe.set_user("Administrator")
+		draft = make_load(po_number="_TSF-1")
+		moved = make_load(po_number="_TSF-2")
+		transition(moved.name, default_status("Planning"))
+		planning = default_status("Planning")
+		found = load_api.search(query="_TSF-", status=[planning])
+		self.assertEqual([i["name"] for i in found["items"]], [moved.name])
+		self.assertEqual(
+			load_api.search(query="_TSF-", status=draft.status)["total"], 1
+		)  # REST sends a string
+		groups = {g["key"]: g["count"] for g in load_api.summary(group_by="status", query="_TSF-")["groups"]}
+		self.assertEqual(groups, {draft.status: 1, planning: 1})
