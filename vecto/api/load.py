@@ -488,3 +488,42 @@ def create(
 		"sell_rate": sell_rate,
 	}
 	return load_edit.create_load({k: v for k, v in values.items() if v is not None}, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def assign_dispatch(
+	load: str,
+	driver: str | None = None,
+	vehicle: str | None = None,
+	trailer_number: str | None = None,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: set a Load Order's driver, vehicle and trailer number.
+
+	Driver and vehicle must belong to the assigned carrier (set by accepting a tender). Possible until the load is
+	Delivered. Call with dry_run=true first; then dry_run=false with an idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		driver: TMS Driver ID.
+		vehicle: TMS Vehicle ID.
+		trailer_number: The trailer's number.
+		modified: The `modified` value from vecto.api.load.get; a newer load returns LOAD_CHANGED.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, load, modified, preview, errors}. Codes: NO_CARRIER, NOT_CARRIER_DRIVER,
+		NOT_CARRIER_VEHICLE, DISPATCH_LOCKED, LOAD_CHANGED, NO_CHANGE, IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return load_edit.assign_dispatch(
+		resolve_load(load),
+		driver=driver,
+		vehicle=vehicle,
+		trailer_number=trailer_number,
+		modified=modified,
+		dry_run=sbool(dry_run),
+	)

@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Tendering tools: carrier options with margin at offer, tender, record accept or reject, cancel; dispatch assignment
+  (driver, vehicle, trailer number).
 - New Load: create a load from the SPA (button or the N key); it starts as a Draft with a pickup and a delivery stop.
 - `vecto.api.load.create`: create a Draft load with a preview first.
 - Load Calendar view: pickup and delivery appointments by day, week or month, with the list's search and filters.
@@ -52,6 +54,9 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
+  permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
+  set by accepting a tender.
 - A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
 - Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
   until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev

@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0016-new-load` on 2026-12-15: 193 server tests, 81 frontend tests.
+Verified on branch `feat/0017-tender-service` on 2026-12-15: 206 server tests, 82 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -18,7 +18,7 @@ Verified on branch `feat/0016-new-load` on 2026-12-15: 193 server tests, 81 fron
 | F-004 | Configurable load statuses with categories | Vecto | P0 | Tested | v0.1.0 |
 | F-005 | Load lifecycle service and Change Status | Vecto | P0 | Tested | v0.1.0 |
 | F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
-| F-007 | Tendering (offer, accept, expiry) | Vecto | P0 | Partially Implemented | v0.1.0 |
+| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard) | Vecto | P0 | Partially Implemented | v0.1.0 |
 | F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |

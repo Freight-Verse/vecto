@@ -72,8 +72,12 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"update",
 			"add_comment",
 			"create",
+			"assign_dispatch",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
+		for method in ("carrier_options", "create", "respond", "cancel"):
+			self.assertIn(f"vecto.api.tender.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
 		result = self.call("vecto.api.load.search", query="_TMCP-1")

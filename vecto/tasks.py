@@ -8,12 +8,7 @@ from frappe.utils import now_datetime
 
 
 def expire_pending_tenders():
-	"""Mark Pending tenders Expired when past expiry_datetime."""
-	now = now_datetime()
-	tenders = frappe.get_all(
-		"Tender",
-		filters={"status": "Pending", "expiry_datetime": ["<", now]},
-		pluck="name",
-	)
-	for name in tenders:
-		frappe.db.set_value("Tender", name, "status", "Expired")
+	"""Hourly: expire overdue Pending tenders; loads left without an open tender go back to Planning (0017)."""
+	from vecto.services.tendering import expire_pending
+
+	expire_pending()
