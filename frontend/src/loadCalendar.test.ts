@@ -40,6 +40,24 @@ describe("toCalendarEvents", () => {
 		expect(delivery).toMatchObject({ color: "green", isDraft: true, venue: "Delivery · Store 214" })
 	})
 
+	it("labels each event with the facility's local time while the grid stays in site time", () => {
+		const [event] = toCalendarEvents([
+			stop({
+				start: "2026-12-14 19:30:00",
+				end: "2026-12-14 21:30:00",
+				time_zone: "America/Chicago",
+				local_start: "2026-12-14 08:00:00",
+				local_end: "2026-12-14 10:00:00",
+				time_zone_abbr: "CST",
+			}),
+		])
+		expect(event).toMatchObject({
+			fromTime: "19:30",
+			toTime: "21:30",
+			venue: "Pickup · Acme DC · 08:00–10:00 CST",
+		})
+	})
+
 	it("keeps a window that runs past midnight on both days", () => {
 		const [e] = toCalendarEvents([stop({ start: "2026-12-14 22:00:00", end: "2026-12-15 02:00:00" })])
 		expect([e.fromDate, e.toDate, e.fromTime, e.toTime]).toEqual([

@@ -68,14 +68,21 @@ function parse(value: string): Date | null {
 }
 
 /** An appointment window: "Mon 14 Dec, 08:00–10:00", or both ends in full when it spans days. */
-export function formatWindow(start: string | null | undefined, end: string | null | undefined): string {
+/** "Mon 14 Dec, 08:00–10:00 CST": a stop window in the facility's local time, with its zone (brief 0018). */
+export function formatWindow(
+	start: string | null | undefined,
+	end: string | null | undefined,
+	zone?: string | null,
+): string {
 	const from = start ? parse(start) : null
 	const to = end ? parse(end) : null
 	if (!from) return "—"
+	const suffix = zone ? ` ${zone}` : ""
 	const day = formatDay(start)
-	if (!to) return `${day}, ${TIME.format(from)}`
-	if (start?.slice(0, 10) === end?.slice(0, 10)) return `${day}, ${TIME.format(from)}–${TIME.format(to)}`
-	return `${day}, ${TIME.format(from)} – ${formatDay(end)}, ${TIME.format(to)}`
+	if (!to) return `${day}, ${TIME.format(from)}${suffix}`
+	if (start?.slice(0, 10) === end?.slice(0, 10))
+		return `${day}, ${TIME.format(from)}–${TIME.format(to)}${suffix}`
+	return `${day}, ${TIME.format(from)} – ${formatDay(end)}, ${TIME.format(to)}${suffix}`
 }
 
 /** Activity times: "10:05" today, else "14 Dec" (the canvas's 46 px column). */

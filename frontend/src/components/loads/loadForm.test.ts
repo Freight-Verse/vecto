@@ -116,6 +116,9 @@ const LOAD = {
 describe("form formatting", () => {
 	it("formats windows, stamps and activity times", () => {
 		expect(formatWindow("2026-12-14 08:00:00", "2026-12-14 10:00:00")).toBe("Mon 14 Dec, 08:00–10:00")
+		expect(formatWindow("2026-12-14 08:00:00", "2026-12-14 10:00:00", "CST")).toBe(
+			"Mon 14 Dec, 08:00–10:00 CST",
+		)
 		expect(formatWindow("2026-12-14 22:00:00", "2026-12-15 02:00:00")).toBe(
 			"Mon 14 Dec, 22:00 – Tue 15 Dec, 02:00",
 		)

@@ -49,6 +49,9 @@ export type LoadStop = {
 	location: string
 	location_title: string | null
 	location_place: string | null
+	// Stop times are in this facility time zone (brief 0018), e.g. America/Chicago, shown as CST.
+	time_zone: string | null
+	time_zone_abbr: string | null
 	scheduled_datetime: string | null
 	window_start: string | null
 	window_end: string | null

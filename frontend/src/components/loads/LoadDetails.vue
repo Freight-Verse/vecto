@@ -175,7 +175,9 @@
 					<td :class="TD">{{ i + 1 }}</td>
 					<td :class="TD">{{ __(stop.stop_type) }}</td>
 					<td :class="TD" :title="place(stop)">{{ place(stop) }}</td>
-					<td :class="TD">{{ formatWindow(stop.window_start, stop.window_end) }}</td>
+					<td :class="TD" :title="stop.time_zone || undefined">
+						{{ formatWindow(stop.window_start, stop.window_end, stop.time_zone_abbr) }}
+					</td>
 					<td :class="TD" :title="stop.contact_phone || undefined">
 						{{ stop.contact_name || "—" }}
 					</td>
@@ -241,7 +243,10 @@ const columns = computed(() => [
 	{ label: "#", width: "w-[5%]" },
 	{ label: __("Stop Type"), width: draft.value ? "w-[13%]" : "w-[12%]" },
 	{ label: __("Location"), width: draft.value ? "w-[26%]" : "w-[31%]" },
-	{ label: __("Appointment Window"), width: draft.value ? "w-[22%]" : "w-[25%]" },
+	{
+		label: draft.value ? __("Appointment Window (Local)") : __("Appointment Window"),
+		width: draft.value ? "w-[22%]" : "w-[25%]",
+	},
 	{ label: __("Contact"), width: "w-[13%]" },
 	{ label: __("Appointment"), width: draft.value ? "w-[15%]" : "w-[14%]" },
 	...(draft.value ? [{ label: __("Actions"), width: "w-10", hidden: true }] : []),
