@@ -18,6 +18,11 @@ the ledger; Vecto adds no invoice documents of its own.
   (from the Carrier) when the link is empty, saves the link, and shows it in the preview.
 - **Billing category:** creating the draft Sales Invoice moves the load to Billing (money locks). Cancelling or
   deleting that draft, with no other open Sales Invoice for the load, moves it back to Delivered.
+- **Permissions (follow-up, same day):** Vecto ships **Role Profiles** instead of changing ERPNext's permissions:
+  **Vecto Finance** = TMS Finance + the ERPNext roles that create Sales/Purchase Invoices, Customers and Suppliers.
+  **Finance only:** dispatchers see invoices read-only; the service relies on invoice create permission, not on
+  role names.
+- **PHASE_SPEC Phase 5** is rewritten to this model (maintainer approved, 2026-12-15).
 - **Company:** the demo data creates a fictional US company in USD with a standard chart of accounts and sets TMS
   Settings → Default Company when it is empty. The dev site's India company is untouched.
 
@@ -44,7 +49,11 @@ the ledger; Vecto adds no invoice documents of its own.
     the load), `ALREADY_BILLED` (same for Purchase Invoice), `NO_CARRIER`, `BILLING_SETUP` (no company or items),
     `TOTALS_MISMATCH`.
   - Permissions: Sales Invoice create (and Customer create when one is made); Purchase Invoice create (and Supplier
-    create). TMS Finance gets read and create on both through ERPNext's own roles setup, documented, not widened here.
+    create). No role names in code.
+- **Role Profile "Vecto Finance"** (created in `install.py`): TMS Finance plus the ERPNext roles needed for the
+  above (verify against ERPNext's DocPerms in a test, e.g. Accounts User, and Sales User / Purchase User if party
+  creation needs them). ERPNext DocPerms are not changed. A test user with only the profile can bill; a Dispatcher
+  can't.
   - `load_invoices(load)`: Sales and Purchase Invoices linking the load that the user may read: name, status,
     docstatus, grand total, outstanding amount, currency, url.
 - **Hooks:** Sales Invoice `on_cancel` and `on_trash` → back to Delivered when no other open Sales Invoice links the
@@ -73,12 +82,12 @@ the ledger; Vecto adds no invoice documents of its own.
       to Delivered.
 - [ ] A customer without an ERPNext Customer gets one, linked, shown in the preview.
 - [ ] A Delivered load with a carrier creates a draft Purchase Invoice equal to `total_buy`; no carrier → `NO_CARRIER`.
-- [ ] A Dispatcher without Sales Invoice create permission is refused.
+- [ ] A user with the Vecto Finance Role Profile can create both drafts; a Dispatcher is refused.
 - [ ] Dry run writes nothing; a commit replays with the same key.
 
 ## Tests to write
 - `vecto/tests/test_billing.py`: lines and totals (with accessorials, FSC, rate override), draft only, Billing move,
-  cancel back to Delivered, `ALREADY_INVOICED`, party creation, `NOT_BILLABLE`, `NO_CARRIER`, permissions, idempotent
+  cancel back to Delivered, `ALREADY_INVOICED`, party creation, `NOT_BILLABLE`, `NO_CARRIER`, permissions (Vecto Finance profile allowed, Dispatcher refused), idempotent
   replay. Uses a test company in USD.
 - MCP contract: the three tools are listed.
 - Frontend (part b): Billing tab rendering and the dialogs.

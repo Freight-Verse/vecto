@@ -154,7 +154,7 @@ vecto/
 │   │       ├── tracking.py        # GPS / event endpoints
 │   │       ├── carriers.py        # Carrier-facing endpoints
 │   │       ├── quotes.py          # Quote / rating endpoints
-│   │       └── billing.py         # Invoice / settlement endpoints
+│   │       └── billing.py         # (superseded by vecto/api/invoice.py, Phase 5)
 │   ├── services/                  # Business rules: the ONLY place rules live (returns dict/list)
 │   ├── utils/                     # Legacy; move contents into services/ (no new code here)
 │   ├── mcp/                       # MCP tool registry + adapters, thin (#7)
@@ -258,7 +258,7 @@ def get_load_status(load):
 - Naming follows **Naming (ADR-0008)** below: UUIDv7 IDs set in `autoname()`, a read-only `<doc>_number` title
   for documents, the name field as title for masters. Never `naming_series`; `field:` only for small
   configuration lists (Load Status, Commodity).
-- Submittable doctypes (financial documents such as Freight Invoice) set `is_submittable: 1` and have an
+- Submittable doctypes (financial documents, when Vecto has any) set `is_submittable: 1` and have an
   `amended_from` Link. Load Order is **not** submittable: its status category decides what can change (ADR-0009).
 - Use `Link` fields (not `Data`) for all foreign-key references. `fetch_from` is for display copies only.
 - Never reuse reserved fieldnames: `name`, `owner`, `creation`, `modified`, `modified_by`, `parent`, `parenttype`, `parentfield`, `docstatus`, `idx`.
@@ -296,7 +296,7 @@ def get_load_status(load):
 | `TMS Admin` | Full access to all TMS doctypes |
 | `Dispatcher` | Load Order, Trip, Tender; read/write masters (Shipper, TMS Location, Commodity); Carrier/TMS Driver/TMS Vehicle (read) |
 | `Carrier Manager` | Carrier, TMS Driver, TMS Vehicle, Carrier Certificate |
-| `TMS Finance` | Freight Invoice, Carrier Settlement, Rate Sheet, Shipper (credit) |
+| `TMS Finance` | ERPNext Sales/Purchase Invoices from loads (with the Vecto Finance Role Profile), Rate Sheet, Shipper (credit) |
 | `TMS Customer` | Portal-only: their own Load Orders and invoices (`desk_access=0`) |
 | `TMS Carrier Portal` | Portal-only: available loads, their own settlements (`desk_access=0`) |
 | `Account Manager` | *To add.* Customer sales: Shipper, Quote, Load Order (create/write) |
@@ -320,7 +320,7 @@ queues and deadlocks concurrent inserts. What people read is a separate number o
 | Load Order | UUID | `load_number` (title), default `L-00042` |
 | Tender | UUID | `tender_number` (title), default `T-00042` |
 | Trip | UUID | `trip_number` (title), default `TR-00042` |
-| Quote, Rate Sheet, Freight Invoice, Carrier Settlement (later) | UUID | `<doc>_number` (title), same pattern |
+| Quote, Rate Sheet (later) | UUID | `<doc>_number` (title), same pattern |
 | Carrier, Shipper, TMS Driver, TMS Vehicle, TMS Location | UUID | their name field as title, shown in links; duplicates allowed |
 | Vecto Tool Call, Vecto Idempotency Key, later event tables | UUID | — |
 | Load Status, Commodity | `field:<name>` | the name |
@@ -466,7 +466,7 @@ Before implementing an issue, it needs a task brief in `docs/tasks/` (`needs-bri
 | default_company | Link | Company | ERPNext Company |
 | default_currency | Link | Currency | |
 | load_number_prefix | Data | default: LOAD |
-| auto_invoice_on_delivery | Check | Phase 5 — when set, Load Order entering the **Delivered category** triggers `create_freight_invoice` |
+| auto_invoice_on_delivery | Check | Phase 5 — when set, Load Order entering the **Delivered category** creates the draft Sales Invoice (later; not in brief 0020) |
 | fsc_update_frequency | Select | Daily\nWeekly\nManual |
 | default_freight_income_account | Link | Account | |
 | default_carrier_cost_account | Link | Account | |
@@ -835,88 +835,42 @@ Implement in `vecto/tasks.py`: update all carrier scores + set certificate statu
 
 ---
 
-### Phase 5 — Billing, Invoicing & Settlements
-**Goal:** One-click invoice generation from a delivered load; carrier settlements create ERPNext Purchase Invoices.
+### Phase 5 — Billing and invoicing (ERPNext invoices)
+**Goal:** From a delivered load, create the customer's **Sales Invoice** and the carrier's **Purchase Invoice** in
+ERPNext as drafts. ERPNext is the ledger: submitting, payments, credit notes and GL stay in ERPNext. Vecto adds no
+invoice DocTypes of its own (DECISION_LOG 2026-12-15, brief 0020).
 
-**Freight Invoice** (`freight_invoice`) — submittable, ID: UUID; number: `freight_invoice_number` (ADR-0008)
-| fieldname | fieldtype | options / notes |
-|---|---|---|
-| freight_invoice_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
-| load_order | Link | Load Order | required |
-| shipper | Link | Shipper | auto-filled from Load Order |
-| invoice_date | Date | default: today |
-| due_date | Date | based on payment terms |
-| payment_terms | Link | Payment Terms Template | from Shipper / TMS Settings |
-| status | Select | Draft\nSubmitted\nPaid\nCancelled |
-| lines | Table | Freight Invoice Line Detail | |
-| subtotal | Currency | sum of lines |
-| tax_amount | Currency | |
-| total | Currency | subtotal + tax |
-| erpnext_sales_invoice | Link | Sales Invoice | filled on submit |
-| notes | Text | |
-| amended_from | Link | Freight Invoice | |
+**Custom fields** (created by `install.py`): `vecto_load_order` (Link Load Order, read-only) on Sales Invoice and
+Purchase Invoice.
 
-**Freight Invoice Line Detail** (child of Freight Invoice)
-| fieldname | fieldtype | options |
-|---|---|---|
-| charge_type | Select | Linehaul\nFSC\nAccessorial\nOther |
-| description | Data | |
-| qty | Float | default 1 |
-| rate | Currency | |
-| amount | Currency | qty × rate, read-only |
+**TMS Settings:** `default_company`, `default_freight_income_account`, `default_carrier_cost_account` (existing);
+`linehaul_item`, `fsc_item`, `accessorial_item` (Link Item; install creates non-stock service Items when missing).
 
-**Carrier Settlement** (`carrier_settlement`) — submittable, ID: UUID; number: `carrier_settlement_number` (ADR-0008)
-| fieldname | fieldtype | options / notes |
-|---|---|---|
-| carrier_settlement_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
-| load_order | Link | Load Order | required |
-| carrier | Link | Carrier | auto-filled |
-| settlement_date | Date | default: today |
-| status | Select | Draft\nSubmitted\nPaid\nCancelled |
-| lines | Table | Carrier Settlement Line Detail | |
-| total | Currency | sum of lines |
-| erpnext_purchase_invoice | Link | Purchase Invoice | filled on submit |
-| amended_from | Link | Carrier Settlement | |
+**Lines** follow `compute_load_totals`:
+| Invoice | Lines |
+|---|---|
+| Sales Invoice | Linehaul (`sell_rate`), FSC (`fsc_sell`), accessorials billed to Customer or Both; with `rate_override`, one Linehaul line for `total_sell` |
+| Purchase Invoice | Linehaul (`buy_rate`), FSC (`fsc_buy`), accessorials Carrier or Both; with `rate_override`, one line for `total_buy` |
 
-**Carrier Settlement Line Detail** (child)
-| fieldname | fieldtype | options |
-|---|---|---|
-| charge_type | Select | Linehaul\nFSC\nAccessorial\nOther |
-| description | Data | |
-| qty | Float | |
-| rate | Currency | |
-| amount | Currency | |
+**Rules** (`services/billing.py`):
+- The customer invoice is allowed from the Delivered category (or a billable cancellation); creating the draft
+  moves the load to **Billing** (money locks). Cancelling or deleting it, with no other open Sales Invoice for the
+  load, moves the load back to Delivered.
+- The carrier invoice is allowed from Delivered on, when a carrier is assigned; it changes no status.
+- One open (draft or submitted) invoice per side per load.
+- The ERPNext Customer / Supplier is created and linked on first use when `Shipper.erpnext_customer` /
+  `Carrier.erpnext_supplier` is empty (G5).
+- The invoice net total must equal the load's `total_sell` / `total_buy`.
 
-**Invoice generation** (`api/v1/billing.py`):
-```python
-@frappe.whitelist()
-def create_freight_invoice(load_order):
-    """Build and save (not submit) a Freight Invoice from a delivered Load Order."""
+**Tools:** `vecto.api.invoice.create_sales` (W), `vecto.api.invoice.create_purchase` (W), `vecto.api.invoice.for_load`
+(R). Writes have `dry_run` and an idempotency key.
 
-@frappe.whitelist()
-def create_carrier_settlement(load_order):
-    """Build and save a Carrier Settlement from a delivered Load Order."""
+**Permissions:** ERPNext's own permissions on its invoices and parties stay untouched. Vecto ships Role Profiles
+that bundle its roles with the ERPNext roles invoicing needs, e.g. **Vecto Finance** = TMS Finance + Accounts User
+(+ the roles that create Customers and Suppliers). Only users with Sales/Purchase Invoice create permission can bill.
 
-@frappe.whitelist()
-def get_invoice(load):
-    """Return Freight Invoice summary for a Load Order (or None)."""
-```
-
-**On submit hooks** — add to `hooks.py`:
-```python
-doc_events = {
-    ...
-    "Freight Invoice": {"on_submit": "vecto.vecto.doctype.freight_invoice.freight_invoice.create_erpnext_sales_invoice"},
-    "Carrier Settlement": {"on_submit": "vecto.vecto.doctype.carrier_settlement.carrier_settlement.create_erpnext_purchase_invoice"},
-    "Load Order": {
-        "on_update_after_submit": "vecto.vecto.doctype.load_order.load_order.maybe_auto_invoice_on_delivery",
-    },
-}
-```
-
-The ERPNext Sales Invoice / Purchase Invoice creation functions map: Shipper → Customer via `Shipper.erpnext_customer` (create Customer if missing and store the link), Carrier → Supplier via `Carrier.erpnext_supplier` (same pattern), lines → Sales/Purchase Invoice Items, default accounts from TMS Settings.
-
-**Deliverable check:** Mark a load Delivered → create and submit Freight Invoice → GL entry appears in ERPNext Chart of Accounts under freight revenue.
+**Deliverable check:** Mark a load Delivered → create the draft Sales Invoice from the load → submit it in ERPNext →
+GL entry under freight revenue; the load shows the invoice and is in Billing.
 
 ---
 
@@ -995,12 +949,12 @@ def add_load_event(load_order, event_type, notes=None, latitude=None, longitude=
 - `/shipments` — list of their Load Orders (filtered by customer = portal user's linked customer)
 - `/shipments/<load_order_name>` — detail view: status, stops, events timeline, documents
 - `/quotes/new` — web form to request a new quote (creates Quote with status Draft)
-- `/invoices` — their Freight Invoices with download link
+- `/invoices` — their ERPNext Sales Invoices for their loads, with download link
 
 **Carrier Portal pages:**
 - `/available-loads` — Load Orders in the `Tendering` status category with no carrier accepted yet (public load board)
 - `/my-loads` — their accepted and in-progress loads
-- `/settlements` — their Carrier Settlements
+- `/settlements` — their ERPNext Purchase Invoices for their loads
 - `/onboarding` — Carrier Packet web form for self-service onboarding
 
 **Portal user linking:**
@@ -1020,8 +974,8 @@ def add_load_event(load_order, event_type, notes=None, latitude=None, longitude=
 - `Revenue & Margin Summary` — by customer, lane, date range; columns: loads, revenue, cost, margin $, margin %
 - `On-Time Performance` — by carrier; OTD pickup %, OTD delivery %, total loads
 - `Lane Profitability` — origin/destination pair; avg sell, avg buy, avg margin, load count
-- `Carrier Aging Payables` — outstanding Carrier Settlements by age bucket
-- `Customer Aging Receivables` — outstanding Freight Invoices by age bucket
+- `Carrier Aging Payables` — ERPNext's Accounts Payable report, filtered to carriers
+- `Customer Aging Receivables` — ERPNext's Accounts Receivable report, filtered to load customers
 - `Load Volume Trend` — loads per week/month, filterable by customer / carrier / equipment type
 
 **Dashboards:**
@@ -1032,7 +986,7 @@ def add_load_event(load_order, event_type, notes=None, latitude=None, longitude=
 - 204 (Load Tender) inbound → create Load Order
 - 990 (Response to Tender) outbound → send when Tender accepted/rejected
 - 214 (Shipment Status) outbound → send on each Load Event
-- 210 (Freight Invoice) outbound → send on Freight Invoice submit
+- 210 (Freight Invoice) outbound → send when a load's Sales Invoice is submitted
 - Parser lives in `vecto/edi/` — each transaction set has its own module.
 
 **Load Board API integration:**
@@ -1053,9 +1007,9 @@ All custom endpoints are versioned under `vecto.api.v1.*`:
 | POST | `/api/method/vecto.api.v1.tracking.add_load_event` | `tracking.py` |
 | GET | `/api/method/vecto.api.v1.quotes.get_rate?origin=&destination=&equipment_type=` | `quotes.py` |
 | GET | `/api/method/vecto.api.v1.carriers.list_carriers` | `carriers.py` |
-| GET | `/api/method/vecto.api.v1.billing.get_invoice?load=<name>` | `billing.py` |
-| POST | `/api/method/vecto.api.v1.billing.create_freight_invoice` | `billing.py` |
-| POST | `/api/method/vecto.api.v1.billing.create_carrier_settlement` | `billing.py` |
+| GET | `/api/method/vecto.api.invoice.for_load?load=<name>` | `invoice.py` |
+| POST | `/api/method/vecto.api.invoice.create_sales` | `invoice.py` |
+| POST | `/api/method/vecto.api.invoice.create_purchase` | `invoice.py` |
 
 Standard Frappe resource API (`/api/resource/Load Order/<name>`) remains available for authenticated desk users but must not be used from external integrations — use the versioned endpoints instead.
 
