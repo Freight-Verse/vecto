@@ -54,6 +54,29 @@ vi.mock("@/api", async (orig) => ({
 import ReportView from "./ReportView.vue"
 import ViewSwitcher from "@/components/list/ViewSwitcher.vue"
 
+// The summary's money shape (brief 0018): flat fields only when one currency covers the group.
+type Part = [string, number, number, number]
+function money(parts: Part[]) {
+	const by_currency = parts.map(([currency, count, sell, buy]) => ({
+		currency,
+		count,
+		total_sell: sell,
+		total_buy: buy,
+		margin: sell - buy,
+		margin_pct: Math.round(((sell - buy) / sell) * 1000) / 10,
+	}))
+	const one = by_currency.length === 1 ? by_currency[0] : null
+	return {
+		count: by_currency.reduce((n, p) => n + p.count, 0),
+		currency: one?.currency ?? null,
+		total_sell: one?.total_sell ?? null,
+		total_buy: one?.total_buy ?? null,
+		margin: one?.margin ?? null,
+		margin_pct: one?.margin_pct ?? null,
+		by_currency,
+	}
+}
+
 const row = (n: string, shipper: string, sell: number, buy: number) => ({
 	name: n,
 	load_number: n,
@@ -75,26 +98,10 @@ describe("ReportView", () => {
 			if (method === "vecto.api.load.summary")
 				return {
 					groups: [
-						{
-							key: "s2",
-							title: "Big Co",
-							count: 1,
-							total_sell: 900,
-							total_buy: 600,
-							margin: 300,
-							margin_pct: 33.3,
-						},
-						{
-							key: "s1",
-							title: "Small Co",
-							count: 2,
-							total_sell: 300,
-							total_buy: 200,
-							margin: 100,
-							margin_pct: 33.3,
-						},
+						{ key: "s2", title: "Big Co", ...money([["USD", 1, 900, 600]]) },
+						{ key: "s1", title: "Small Co", ...money([["USD", 2, 300, 200]]) },
 					],
-					total: { count: 3, total_sell: 1200, total_buy: 800, margin: 400, margin_pct: 33.3 },
+					total: money([["USD", 3, 1200, 800]]),
 				}
 			return {
 				items: [row("L-1", "s1", 100, 50), row("L-2", "s1", 200, 150), row("L-3", "s2", 900, 600)],
@@ -120,6 +127,47 @@ describe("ReportView", () => {
 		])
 		await w.findAll("tbody tr")[1].trigger("click")
 		expect(w.emitted("preview")?.[0][0]).toMatchObject({ load_number: "L-3" })
+	})
+
+	it("shows each currency's total, converts nothing, and turns the chart off", async () => {
+		get.mockImplementation(async (method: string) =>
+			method === "vecto.api.load.summary"
+				? {
+						groups: [
+							{
+								key: "s1",
+								title: "Mixed Co",
+								...money([
+									["USD", 1, 1000, 800],
+									["EUR", 1, 700, 500],
+								]),
+							},
+						],
+						total: money([
+							["USD", 1, 1000, 800],
+							["EUR", 1, 700, 500],
+						]),
+					}
+				: {
+						items: [
+							{ ...row("L-1", "s1", 1000, 800), currency: "USD" },
+							{ ...row("L-2", "s1", 700, 500), currency: "EUR" },
+						],
+						next_cursor: null,
+					},
+		)
+		const w = mount(ReportView, { props: { searchArgs: {}, currency: "USD" } })
+		await flushPromises()
+		const lines = w.findAll("tbody tr").map((r) => r.text().replace(/\s+/g, " "))
+		expect(lines[2]).toContain("€700")
+		expect(w.find("tfoot").text()).toContain("$1,000 · €700")
+		expect(w.find("tfoot").text()).not.toContain("1,700")
+		expect(
+			w
+				.findAll("button")
+				.find((b) => b.text() === "Show Chart")!
+				.attributes("disabled"),
+		).toBeDefined()
 	})
 })
 

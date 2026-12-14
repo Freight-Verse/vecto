@@ -125,7 +125,7 @@ const subtitle = computed(() =>
 )
 const fields = computed(() => {
 	const r = props.row
-	const money = (v: number | null) => formatMoney(v, props.currency)
+	const money = (v: number | null) => formatMoney(v, r.currency || props.currency)
 	return [
 		{ label: __("Carrier"), value: r.assigned_carrier_title || __("Not Covered") },
 		{ label: __("Dispatcher"), value: r.dispatcher_title || "—" },

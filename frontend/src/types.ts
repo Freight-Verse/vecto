@@ -28,6 +28,7 @@ export type LoadRow = LoadItem & {
 	total_buy: number | null
 	margin: number | null
 	margin_pct: number | null
+	currency: string | null
 	modified: string
 }
 

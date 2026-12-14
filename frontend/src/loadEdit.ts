@@ -15,6 +15,7 @@ export const DETAIL_FIELDS = [
 	"dispatcher",
 	"equipment_type",
 	"miles",
+	"currency",
 ] as const
 export type DetailField = (typeof DETAIL_FIELDS)[number]
 

@@ -13,7 +13,8 @@ export const LOAD_PINNED = ["load_number"]
 export const LOAD_HIDDEN = ["load_type"] // not on the canvas list; available in Column Settings
 
 export function loadColumns(currency: string | null): Column<LoadRow>[] {
-	const money = (v: number | null) => formatMoney(v, currency)
+	// Each row in its own load's currency; the site currency only as a fallback (brief 0018).
+	const money = (v: number | null, r: LoadRow) => formatMoney(v, r.currency || currency)
 	return [
 		{
 			key: "load_number",
@@ -96,7 +97,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 			align: "right",
 			kind: "money",
 			sortField: "total_sell",
-			value: (r) => money(r.total_sell),
+			value: (r) => money(r.total_sell, r),
 		},
 		{
 			key: "cost",
@@ -105,7 +106,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 			align: "right",
 			kind: "money",
 			sortField: "total_buy",
-			value: (r) => money(r.total_buy),
+			value: (r) => money(r.total_buy, r),
 		},
 		{
 			key: "margin",
@@ -114,7 +115,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 			align: "right",
 			kind: "money",
 			sortField: "margin",
-			value: (r) => money(r.margin),
+			value: (r) => money(r.margin, r),
 		},
 		{
 			key: "margin_pct",

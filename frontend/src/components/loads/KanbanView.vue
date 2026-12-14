@@ -42,7 +42,7 @@
 					<span class="text-vecto-ink-muted">{{ counts[col.name]?.count ?? 0 }}</span>
 					<span class="flex-1" />
 					<span class="text-label text-vecto-ink-muted">{{
-						money(counts[col.name]?.total_sell ?? 0)
+						formatMoneyParts(counts[col.name]?.by_currency, "total_sell", currency)
 					}}</span>
 				</div>
 				<div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-1.5 pb-1.5">
@@ -77,7 +77,7 @@
 								<span class="truncate">{{
 									row.assigned_carrier_title || __("No carrier yet")
 								}}</span>
-								<span class="tabular-nums">{{ money(row.total_sell ?? 0) }}</span>
+								<span class="tabular-nums">{{ money(row.total_sell ?? 0, row) }}</span>
 							</span>
 						</button>
 						<!-- Keyboard and pointer alternative to dragging. -->
@@ -127,7 +127,7 @@ import { useRouter } from "vue-router"
 import { Button, Dropdown, toast } from "frappe-ui"
 import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
 import { ApiError, get } from "@/api"
-import { formatDay, formatMoney } from "@/list/format"
+import { formatDay, formatMoney, formatMoneyParts, type CurrencyPart } from "@/list/format"
 import { statusTone, TONE_DOT } from "@/list/tones"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
@@ -151,11 +151,11 @@ const columns = computed(() =>
 
 type Column = { rows: LoadRow[]; cursor: string | null; loading: boolean }
 const cards = reactive<Record<string, Column>>({})
-const counts = ref<Record<string, { count: number; total_sell: number }>>({})
+const counts = ref<Record<string, { count: number; by_currency: CurrencyPart[] }>>({})
 const error = ref<ApiError | null>(null)
 const note = ref("")
 
-const money = (v: number) => formatMoney(v, props.currency)
+const money = (v: number, r: LoadRow) => formatMoney(v, r.currency || props.currency)
 const lane = (r: LoadRow) => `${r.origin_title || "—"} → ${r.destination_title || "—"}`
 const dot = (color: string | null) => TONE_DOT[statusTone(color)]
 
@@ -165,7 +165,7 @@ async function load() {
 	error.value = null
 	for (const col of columns.value) cards[col.name] = { rows: [], cursor: null, loading: true }
 	try {
-		const summary = await get<{ groups: { key: string; count: number; total_sell: number }[] }>(
+		const summary = await get<{ groups: { key: string; count: number; by_currency: CurrencyPart[] }[] }>(
 			"vecto.api.load.summary",
 			{ ...props.searchArgs, group_by: "status" },
 		)
