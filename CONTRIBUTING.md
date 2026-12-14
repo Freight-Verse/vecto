@@ -52,7 +52,7 @@ Bug fixes and small, self-contained changes can go straight from issue to PR.
 | Node.js | 24 or later |
 | MariaDB | 11.8 (what Frappe v16 CI uses) |
 | Redis | 7 or later |
-| [Frappe bench](https://docs.frappe.io/framework/user/en/installation) | latest |
+| [Frappe bench](https://github.com/frappe/bench) | latest |
 
 ### Install
 
