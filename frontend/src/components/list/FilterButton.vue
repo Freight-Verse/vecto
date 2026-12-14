@@ -12,16 +12,19 @@
 							:aria-expanded="open"
 							:class="applied.length ? 'bg-vecto-hover' : ''"
 						>
-							<template #icon>
-								<span class="flex items-center gap-1">
-									<VIcon name="filter" :stroke-width="1.8" />
-									<span
-										v-if="applied.length"
-										class="min-w-4 rounded-full bg-vecto-primary px-1 text-center text-2xs font-semibold text-vecto-on-primary"
-									>
-										{{ applied.length }}
-									</span>
+							<!-- #icon makes Button a fixed square; with a count it needs #prefix + content to size itself. -->
+							<template v-if="applied.length" #prefix>
+								<VIcon name="filter" :stroke-width="1.8" />
+							</template>
+							<template v-if="applied.length" #default>
+								<span
+									class="min-w-4 rounded-full bg-vecto-primary px-1 text-center text-2xs font-semibold text-vecto-on-primary"
+								>
+									{{ applied.length }}
 								</span>
+							</template>
+							<template v-if="!applied.length" #icon>
+								<VIcon name="filter" :stroke-width="1.8" />
 							</template>
 						</Button>
 					</template>
