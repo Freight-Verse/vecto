@@ -146,7 +146,9 @@ class TestBilling(FrappeTestCase):
 		ledger = frappe.db.count("GL Entry")
 		preview = billing.sales_invoice(load.name, submit=True)
 		self.assertTrue(preview["ok"], preview["errors"])
-		self.assertFalse(billing.open_invoices("Sales Invoice", load.name))  # the dry run's submit was rolled back
+		self.assertFalse(
+			billing.open_invoices("Sales Invoice", load.name)
+		)  # the dry run's submit was rolled back
 		self.assertEqual(frappe.db.count("GL Entry"), ledger)
 		done = billing.sales_invoice(load.name, submit=True, dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
