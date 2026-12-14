@@ -12,90 +12,84 @@
 		</div>
 	</div>
 
-	<p
-		v-if="!load.can_see_invoices"
-		class="rounded-4 border border-vecto-line bg-vecto-raised px-3.5 py-3 text-vecto-ink-secondary"
+	<section
+		v-for="side in SIDES"
+		:key="side.doctype"
+		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised"
+		:aria-labelledby="side.id"
 	>
-		{{ __("Invoices are visible to finance. Ask a finance user for this load's invoice status.") }}
-	</p>
-
-	<template v-else>
-		<section
-			v-for="side in SIDES"
-			:key="side.doctype"
-			class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised"
-			:aria-labelledby="side.id"
-		>
-			<div class="flex items-center justify-between px-3.5 py-2.5">
-				<h2 :id="side.id" class="font-semibold">{{ side.title }}</h2>
-				<!-- The header names the invoice; the button says what it makes. Screen readers get the full name. -->
-				<!-- Text in the slot, not `label`: Frappe UI's Button names itself from `label` and would hide the
+		<div class="flex items-center justify-between px-3.5 py-2.5">
+			<h2 :id="side.id" class="font-semibold">{{ side.title }}</h2>
+			<!-- The header names the invoice; the button says what it makes. Screen readers get the full name. -->
+			<!-- Text in the slot, not `label`: Frappe UI's Button names itself from `label` and would hide the
 				     full accessible name. -->
-				<Button v-if="side.can()" :aria-label="side.action" @click="open(side.doctype)">
-					{{ __("Create") }}
-				</Button>
-				<span v-else-if="!invoicesOf(side.doctype).length" class="text-label text-vecto-ink-muted">
-					{{ side.waiting() }}
-				</span>
-			</div>
-			<table class="w-full table-fixed border-separate border-spacing-0">
-				<thead>
-					<tr>
-						<th
-							v-for="col in COLUMNS"
-							:key="col.label"
-							scope="col"
-							:class="[TH, col.width, col.right ? 'text-right' : '']"
+			<Button v-if="side.can()" :aria-label="side.action" @click="open(side.doctype)">
+				{{ __("Create") }}
+			</Button>
+			<span v-else-if="!invoicesOf(side.doctype).length" class="text-label text-vecto-ink-muted">
+				{{ side.waiting() }}
+			</span>
+		</div>
+		<table class="w-full table-fixed border-separate border-spacing-0">
+			<thead>
+				<tr>
+					<th
+						v-for="col in COLUMNS"
+						:key="col.label"
+						scope="col"
+						:class="[TH, col.width, col.right ? 'text-right' : '']"
+					>
+						{{ col.label }}
+					</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr v-for="inv in invoicesOf(side.doctype)" :key="inv.name">
+					<td :class="TD">
+						<span v-if="!inv.url" class="font-mono">{{ inv.name }}</span>
+						<a
+							v-else
+							:href="inv.url"
+							target="_blank"
+							rel="noopener"
+							class="font-mono text-vecto-signal-text hover:underline"
 						>
-							{{ col.label }}
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr v-for="inv in invoicesOf(side.doctype)" :key="inv.name">
-						<td :class="TD">
-							<a
-								:href="inv.url"
-								target="_blank"
-								rel="noopener"
-								class="font-mono text-vecto-signal-text hover:underline"
-							>
-								{{ inv.name }}
-							</a>
-						</td>
-						<td :class="TD">{{ inv.party }}</td>
-						<td :class="TD">{{ formatDay(inv.posting_date) }}</td>
-						<td :class="TD">
-							<span
-								class="inline-flex h-5 items-center gap-1.25 rounded-2 px-1.75 text-meta font-medium"
-								:class="tone(inv)"
-							>
-								{{ __(inv.status) }}
-							</span>
-						</td>
-						<td :class="[TD, 'text-right tabular-nums']">
-							{{ formatAmount(inv.grand_total, inv.currency) }}
-						</td>
-						<td :class="[TD, 'text-right tabular-nums']">
-							{{
-								inv.docstatus === 1 ? formatAmount(inv.outstanding_amount, inv.currency) : "—"
-							}}
-						</td>
-					</tr>
-					<tr v-if="!invoicesOf(side.doctype).length">
-						<td :class="TD" colspan="6" class="text-vecto-ink-muted">{{ side.empty }}</td>
-					</tr>
-				</tbody>
-			</table>
-		</section>
-		<p class="text-label text-vecto-ink-muted">
-			{{
-				__(
-					"Drafts are reviewed and submitted in ERPNext. Cancelling the customer invoice there moves the load back out of Billing.",
-				)
-			}}
-		</p>
-	</template>
+							{{ inv.name }}
+						</a>
+					</td>
+					<td :class="TD">{{ inv.party || "—" }}</td>
+					<td :class="TD">{{ formatDay(inv.posting_date) }}</td>
+					<td :class="TD">
+						<span
+							class="inline-flex h-5 items-center gap-1.25 rounded-2 px-1.75 text-meta font-medium"
+							:class="tone(inv)"
+						>
+							{{ __(inv.status) }}
+						</span>
+					</td>
+					<td :class="[TD, 'text-right tabular-nums']">
+						{{ formatAmount(inv.grand_total, inv.currency) }}
+					</td>
+					<td :class="[TD, 'text-right tabular-nums']">
+						{{ inv.docstatus === 1 ? formatAmount(inv.outstanding_amount, inv.currency) : "—" }}
+					</td>
+				</tr>
+				<tr v-if="!invoicesOf(side.doctype).length">
+					<td :class="TD" colspan="6" class="text-vecto-ink-muted">{{ side.empty }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</section>
+	<p v-if="!load.can_open_invoices" class="text-label text-vecto-ink-muted">
+		{{ __("A summary of this load's invoices. Finance opens and changes them in ERPNext.") }}
+	</p>
+	<p v-else class="text-label text-vecto-ink-muted">
+		{{
+			__(
+				"Drafts are reviewed and submitted in ERPNext. Cancelling the customer invoice there moves the load back out of Billing.",
+			)
+		}}
+	</p>
 
 	<!-- Create a draft: lines, total and status change previewed first (board 36). -->
 	<WritePreviewDialog
