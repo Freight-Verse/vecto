@@ -69,11 +69,11 @@
 							</span>
 						</td>
 						<td :class="[TD, 'text-right tabular-nums']">
-							{{ formatMoney(inv.grand_total, inv.currency) }}
+							{{ formatAmount(inv.grand_total, inv.currency) }}
 						</td>
 						<td :class="[TD, 'text-right tabular-nums']">
 							{{
-								inv.docstatus === 1 ? formatMoney(inv.outstanding_amount, inv.currency) : "—"
+								inv.docstatus === 1 ? formatAmount(inv.outstanding_amount, inv.currency) : "—"
 							}}
 						</td>
 					</tr>
@@ -160,7 +160,7 @@
 import { computed, ref } from "vue"
 import { Button, DatePicker, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
-import { formatDay, formatMoney } from "@/list/format"
+import { formatAmount, formatDay } from "@/list/format"
 import { __ } from "@/translate"
 import type { LoadInvoice, LoadSummary } from "@/types"
 import type { WriteResult } from "@/writeFlow"
@@ -186,7 +186,8 @@ const COLUMNS = [
 	{ label: __("Outstanding"), width: "w-[15%]", right: true },
 ]
 
-const money = (v: number | null | undefined) => formatMoney(v ?? 0, props.load.currency)
+// Exact amounts on this tab (invoices, balances, preview lines): finance checks cents.
+const money = (v: number | null | undefined) => formatAmount(v ?? 0, props.load.currency)
 const stats = computed(() => [
 	{ label: __("Total Sell"), value: money(props.load.total_sell) },
 	{ label: __("Total Buy"), value: props.load.total_buy ? money(props.load.total_buy) : "—" },

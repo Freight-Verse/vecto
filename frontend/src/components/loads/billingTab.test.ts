@@ -80,8 +80,30 @@ describe("LoadBillingTab", () => {
 		})
 		const rows = listed.findAll("tbody tr").map((r) => r.text().replace(/\s+/g, " "))
 		expect(rows[0]).toContain("ACC-SINV-1")
-		expect(rows[0]).toContain("$2,300")
+		expect(rows[0]).toContain("$2,300.00")
 		expect(rows[1]).toContain("No carrier bill yet.")
+	})
+
+	it("shows invoice amounts to the cent", () => {
+		const w = render({
+			invoices: [
+				{
+					doctype: "Sales Invoice",
+					name: "ACC-SINV-2",
+					status: "Partly Paid",
+					docstatus: 1,
+					party: "Acme",
+					posting_date: "2026-12-14",
+					grand_total: 2300.49,
+					outstanding_amount: 0.49,
+					currency: "USD",
+					url: "/desk/sales-invoice/ACC-SINV-2",
+				},
+			],
+		})
+		const row = w.findAll("tbody tr")[0].text()
+		expect(row).toContain("$2,300.49")
+		expect(row).toContain("$0.49")
 	})
 
 	it("explains why the carrier bill waits when no carrier is assigned", () => {
