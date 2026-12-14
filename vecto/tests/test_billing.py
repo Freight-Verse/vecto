@@ -141,6 +141,30 @@ class TestBilling(FrappeTestCase):
 		accessorials = [line for line in done["lines"] if line["item_code"] == "Accessorial Charge"]
 		self.assertEqual((len(done["lines"]), len(accessorials), accessorials[0]["amount"]), (3, 1, 70))
 
+	def test_submit_when_saving_posts_and_preview_rolls_back(self):
+		load = self.delivered("_TBIL-10")
+		ledger = frappe.db.count("GL Entry")
+		preview = billing.sales_invoice(load.name, submit=True)
+		self.assertTrue(preview["ok"], preview["errors"])
+		self.assertFalse(billing.open_invoices("Sales Invoice", load.name))  # the dry run's submit was rolled back
+		self.assertEqual(frappe.db.count("GL Entry"), ledger)
+		done = billing.sales_invoice(load.name, submit=True, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Sales Invoice", done["invoice"], "docstatus"), 1)
+		self.assertEqual(self.cat(load), "Billing")
+		self.assertGreater(frappe.db.count("GL Entry"), ledger)  # the commit did post
+		# Cancelling the submitted invoice moves the load back out of Billing.
+		frappe.get_doc("Sales Invoice", done["invoice"]).cancel()
+		self.assertEqual(self.cat(load), "Delivered")
+
+	def test_submit_needs_submit_permission(self):
+		load = self.delivered("_TBIL-11")
+		with patch.object(
+			billing.frappe, "has_permission", side_effect=lambda dt, ptype="read", *a, **k: ptype != "submit"
+		):
+			with self.assertRaises(frappe.PermissionError):
+				billing.purchase_invoice(load.name, submit=True)
+
 	def test_not_billable_before_delivery(self):
 		load = make_load(po_number="_TBIL-4", sell_rate=500)
 		self.assertEqual(billing.sales_invoice(load.name)["errors"][0]["code"], "NOT_BILLABLE")

@@ -28,7 +28,12 @@
 		>
 			<div class="flex items-center justify-between px-3.5 py-2.5">
 				<h2 :id="side.id" class="font-semibold">{{ side.title }}</h2>
-				<Button v-if="side.can()" :label="side.action" @click="open(side.doctype)" />
+				<!-- The header names the invoice; the button says what it makes. Screen readers get the full name. -->
+				<!-- Text in the slot, not `label`: Frappe UI's Button names itself from `label` and would hide the
+				     full accessible name. -->
+				<Button v-if="side.can()" :aria-label="side.action" @click="open(side.doctype)">
+					{{ __("Create") }}
+				</Button>
 				<span v-else-if="!invoicesOf(side.doctype).length" class="text-label text-vecto-ink-muted">
 					{{ side.waiting() }}
 				</span>
@@ -107,16 +112,14 @@
 				? __('Customer Invoice for {0}', [load.load_number])
 				: __('Carrier Bill for {0}', [load.load_number])
 		"
-		:subtitle="__('A draft in ERPNext; finance submits it there.')"
-		:confirm-label="
-			dialogFor === 'Sales Invoice' ? __('Create Customer Invoice') : __('Create Carrier Bill')
-		"
+		:subtitle="__('Saved in ERPNext as a draft, or submitted now.')"
+		:confirm-label="submitNow ? __('Save and Submit') : __('Save Draft')"
 		:label="label"
 		:show="show"
 		@done="done"
 	>
-		<template v-if="dialogFor === 'Purchase Invoice'" #default>
-			<div class="grid grid-cols-2 gap-3">
+		<template v-if="dialogFor === 'Purchase Invoice' || canSubmit" #default>
+			<div v-if="dialogFor === 'Purchase Invoice'" class="grid grid-cols-2 gap-3">
 				<label class="flex flex-col gap-0.75">
 					<span class="text-meta text-vecto-ink-muted">{{ __("Carrier's Invoice Number") }}</span>
 					<TextInput v-model="billNo" :placeholder="__('e.g. 88213')" />
@@ -125,6 +128,20 @@
 					<span class="text-meta text-vecto-ink-muted">{{ __("Carrier's Invoice Date") }}</span>
 					<DatePicker v-model="billDate" :placeholder="__('Choose a date')" />
 				</label>
+			</div>
+			<!-- Finance may submit when saving (maintainer, 2026-12-15); only offered with ERPNext submit permission. -->
+			<div v-if="canSubmit" class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("When Saved") }}</span>
+				<TabButtons v-model="saveAs" :options="SAVE_AS" :aria-label="__('When Saved')" />
+				<span class="text-label text-vecto-ink-muted">
+					{{
+						saveAs === "submit"
+							? __(
+									"Submitting posts it to the ledger. To change it later, cancel it in ERPNext.",
+								)
+							: __("Finance can review the draft and submit it in ERPNext.")
+					}}
+				</span>
 			</div>
 		</template>
 		<template #preview="{ result }">
@@ -158,7 +175,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { Button, DatePicker, TextInput, toast } from "frappe-ui"
+import { Button, DatePicker, TabButtons, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { formatAmount, formatDay } from "@/list/format"
 import { __ } from "@/translate"
@@ -200,7 +217,7 @@ const SIDES = [
 		doctype: "Sales Invoice" as Side,
 		id: "billing-customer",
 		title: __("Customer Invoice"),
-		action: __("Create Customer Invoice"),
+		action: __("Create customer invoice"),
 		empty: __("No customer invoice yet."),
 		can: () => props.load.can_invoice,
 		waiting: () => __("Created by finance once the load is delivered"),
@@ -209,7 +226,7 @@ const SIDES = [
 		doctype: "Purchase Invoice" as Side,
 		id: "billing-carrier",
 		title: __("Carrier Bill"),
-		action: __("Create Carrier Bill"),
+		action: __("Create carrier bill"),
 		empty: __("No carrier bill yet."),
 		can: () => props.load.can_bill_carrier,
 		waiting: () =>
@@ -236,19 +253,30 @@ const dialogFor = ref<Side | null>(null)
 const dialogOpen = ref(false)
 const billNo = ref("")
 const billDate = ref("")
+const SAVE_AS = [
+	{ label: __("Save as Draft"), value: "draft" },
+	{ label: __("Submit"), value: "submit" },
+]
+const saveAs = ref<"draft" | "submit">("draft")
+const canSubmit = computed(() =>
+	dialogFor.value === "Sales Invoice" ? props.load.can_submit_invoice : props.load.can_submit_bill,
+)
+const submitNow = computed(() => canSubmit.value && saveAs.value === "submit")
 const dialogArgs = computed(() =>
 	dialogFor.value === "Purchase Invoice"
 		? {
 				load: props.load.name,
 				bill_no: billNo.value || undefined,
 				bill_date: billDate.value || undefined,
+				submit: submitNow.value,
 			}
-		: { load: props.load.name },
+		: { load: props.load.name, submit: submitNow.value },
 )
 function open(doctype: Side) {
 	dialogFor.value = doctype
 	billNo.value = ""
 	billDate.value = ""
+	saveAs.value = "draft"
 	dialogOpen.value = true
 }
 
@@ -258,6 +286,7 @@ const totalOf = (r: WriteResult | null | undefined) => Number(r?.net_total ?? 0)
 
 const LABELS: Record<string, string> = {
 	net_total: __("Invoice Total"),
+	docstatus: __("Invoice Status"),
 	status: __("Load Status"),
 	created: __("Created in ERPNext"),
 }
@@ -273,8 +302,8 @@ function show(field: string, value: unknown) {
 function done() {
 	toast.success(
 		dialogFor.value === "Sales Invoice"
-			? __("Customer invoice created for {0}", [props.load.load_number])
-			: __("Carrier bill created for {0}", [props.load.load_number]),
+			? __("Customer invoice saved for {0}", [props.load.load_number])
+			: __("Carrier bill saved for {0}", [props.load.load_number]),
 	)
 	emit("changed")
 }

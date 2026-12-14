@@ -473,6 +473,8 @@ def get_load(name: str) -> dict:
 			"can_invoice": _can_bill(doc, "Sales Invoice"),
 			"can_bill_carrier": _can_bill(doc, "Purchase Invoice"),
 			"invoices": billing.load_invoices(doc.name),
+			"can_submit_invoice": bool(frappe.has_permission("Sales Invoice", "submit")),
+			"can_submit_bill": bool(frappe.has_permission("Purchase Invoice", "submit")),
 			"can_see_invoices": bool(
 				frappe.has_permission("Sales Invoice", "read")
 				or frappe.has_permission("Purchase Invoice", "read")

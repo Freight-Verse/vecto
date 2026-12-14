@@ -80,8 +80,8 @@ Maintained here as tools land.
 | `vecto.api.tender.respond` | `vecto_tender_respond` | W | Record accept (carrier and rate on the load, Covered, other offers cancelled; a second accept refused) or reject (reason; back to Planning when no offer is open) | `tendering.respond` |
 | `vecto.api.tender.cancel` | `vecto_tender_cancel` | W | Withdraw an open tender; back to Planning when no offer is open | `tendering.cancel_tender` |
 | `vecto.api.invoice.for_load` | `vecto_invoice_for_load` | R | A load's ERPNext Sales Invoices (customer) and Purchase Invoices (carrier) the user may read: status, totals, outstanding, url | `billing.load_invoices` |
-| `vecto.api.invoice.create_sales` | `vecto_invoice_create_sales` | W | Draft ERPNext Sales Invoice from a delivered load (lines = total sell); creates and links the ERPNext Customer on first use; the load moves to Billing | `billing.sales_invoice` |
-| `vecto.api.invoice.create_purchase` | `vecto_invoice_create_purchase` | W | Draft ERPNext Purchase Invoice from a delivered load (lines = total buy), with the carrier's bill number and date; creates and links the Supplier on first use | `billing.purchase_invoice` |
+| `vecto.api.invoice.create_sales` | `vecto_invoice_create_sales` | W | Draft (or, with `submit`, submitted) ERPNext Sales Invoice from a delivered load (lines = total sell); creates and links the ERPNext Customer on first use; the load moves to Billing | `billing.sales_invoice` |
+| `vecto.api.invoice.create_purchase` | `vecto_invoice_create_purchase` | W | Draft (or submitted) ERPNext Purchase Invoice from a delivered load (lines = total buy), with the carrier's bill number and date; creates and links the Supplier on first use | `billing.purchase_invoice` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 

@@ -9,8 +9,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 
 ### Added
 - Load Form tabs have their own URL: `/vecto/loads/<load>/tender` and `/vecto/loads/<load>/billing`.
-- Load Form → Billing tab: the load's customer invoice and carrier bill with status and totals, and Create Customer
-  Invoice / Create Carrier Bill (carrier invoice number and date) with a preview of the lines.
+- Load Form → Billing tab: the load's customer invoice and carrier bill with status and totals, and Create (carrier
+  invoice number and date for the bill) with a preview of the lines; save as a draft or submit at once.
 - Invoices from loads: draft ERPNext Sales Invoice (customer) and Purchase Invoice (carrier) with a preview; the
   ERPNext Customer or Supplier is created on first use; the customer invoice moves the load to Billing and a cancelled
   one moves it back. Vecto Finance Role Profile. Demo data adds a US company and draft invoices.

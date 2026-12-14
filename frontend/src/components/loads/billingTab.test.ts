@@ -11,15 +11,22 @@ vi.mock("frappe-ui", async () => {
 				h("div", slots.default?.()),
 	})
 	return {
+		// Like Frappe UI: `label` wins over aria-label; slot text is shown as is.
 		Button: dc({
+			inheritAttrs: false,
 			props: { label: String },
 			emits: ["click"],
 			setup:
-				(p, { emit }) =>
+				(p, { emit, attrs, slots }) =>
 				() =>
-					h("button", { onClick: () => emit("click") }, p.label),
+					h(
+						"button",
+						{ "aria-label": p.label ?? attrs["aria-label"], onClick: () => emit("click") },
+						p.label ?? slots.default?.(),
+					),
 		}),
 		TextInput: passthrough,
+		TabButtons: passthrough,
 		DatePicker: passthrough,
 		toast: { success: vi.fn() },
 	}
@@ -59,8 +66,12 @@ describe("LoadBillingTab", () => {
 
 	it("offers both drafts once delivered, and lists each side's invoices", () => {
 		const w = render({})
-		const labels = w.findAll("button").map((b) => b.text())
-		expect(labels).toEqual(["Create Customer Invoice", "Create Carrier Bill"])
+		// Short labels under headers that already name the invoice; the accessible name says which.
+		expect(w.findAll("button").map((b) => b.text())).toEqual(["Create", "Create"])
+		expect(w.findAll("button").map((b) => b.attributes("aria-label"))).toEqual([
+			"Create customer invoice",
+			"Create carrier bill",
+		])
 		const listed = render({
 			can_invoice: false,
 			invoices: [

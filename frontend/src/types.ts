@@ -83,6 +83,8 @@ export type LoadSummary = LoadItem & {
 	can_invoice: boolean
 	can_bill_carrier: boolean
 	can_see_invoices: boolean
+	can_submit_invoice: boolean
+	can_submit_bill: boolean
 	invoices: LoadInvoice[]
 	trailer_number: string | null
 	assigned_driver_phone: string | null
