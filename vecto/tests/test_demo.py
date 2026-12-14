@@ -53,6 +53,25 @@ class TestDemoData(FrappeTestCase):
 		self.assertEqual({r.currency for r in loads}, {"USD"})
 		self.assertEqual(min(r.pickup_date for r in loads), date(2026, 12, 1))  # today - 14
 
+	def test_billing_loads_get_draft_invoices_when_the_company_bills_in_usd(self):
+		result = self.load()
+		if (
+			frappe.db.get_value(
+				"Company", frappe.db.get_single_value("TMS Settings", "default_company"), "default_currency"
+			)
+			!= "USD"
+		):
+			self.skipTest("this site's TMS Settings company doesn't bill in USD")
+		self.assertGreater(result["counts"].get("Sales Invoice", 0), 0)
+		for load in demo_loads():
+			if category_of(load.status) in ("Billing", "Closed"):
+				self.assertTrue(
+					frappe.db.exists("Sales Invoice", {"vecto_load_order": load.name, "docstatus": 0})
+				)
+		cleared = demo.clear_demo()
+		self.assertEqual(cleared["deleted"]["Sales Invoice"], result["counts"]["Sales Invoice"])
+		self.assertEqual([k for k in cleared["kept"] if k["reason"] != "COMPANY"], [])
+
 	def test_second_load_refused(self):
 		self.load()
 		again = demo.load_demo(today=TODAY)
@@ -68,10 +87,17 @@ class TestDemoData(FrappeTestCase):
 		real = make_load(po_number="_TDEMO-USES", shipper=customer)
 		result = demo.clear_demo()
 		self.assertEqual(result["deleted"]["Load Order"], demo.LOADS)
-		self.assertEqual(result["kept"], [{"doctype": "Shipper", "name": customer, "reason": "LINKED"}])
+		linked = [k for k in result["kept"] if k["reason"] != "COMPANY"]  # the demo company is always kept
+		self.assertIn({"doctype": "Shipper", "name": customer, "reason": "LINKED"}, linked)
+		# Only that customer stays, with the ERPNext Customer it links to (when billing made one).
+		erpnext_customer = frappe.db.get_value("Shipper", customer, "erpnext_customer")
+		self.assertEqual(
+			{(k["doctype"], k["name"]) for k in linked},
+			{("Shipper", customer)} | ({("Customer", erpnext_customer)} if erpnext_customer else set()),
+		)
 		self.assertTrue(frappe.db.exists("Load Order", mine.name))
 		self.assertTrue(frappe.db.exists("Load Order", real.name))
-		self.assertEqual(frappe.db.count("Vecto Demo Record"), 1)  # the kept customer stays logged
+		self.assertEqual(frappe.db.count("Vecto Demo Record"), len(linked))  # kept records stay logged
 
 	def test_failure_halfway_keeps_nothing(self):
 		with patch.object(demo.tendering, "create_tender", side_effect=RuntimeError("boom")):
@@ -85,7 +111,8 @@ class TestDemoData(FrappeTestCase):
 		frappe.set_user(user_with("TMS Admin"))
 		self.load()
 		result = demo.clear_demo()
-		self.assertEqual((result["deleted"]["Load Order"], result["kept"]), (demo.LOADS, []))
+		self.assertEqual(result["deleted"]["Load Order"], demo.LOADS)
+		self.assertEqual([k for k in result["kept"] if k["reason"] != "COMPANY"], [])
 		self.assertEqual(frappe.db.count("Vecto Demo Record"), 0)
 
 	def test_dispatcher_cannot_load_or_clear(self):

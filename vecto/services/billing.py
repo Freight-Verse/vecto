@@ -382,7 +382,9 @@ def complete_company_defaults(company: str) -> None:
 	"""Fill a company's missing default accounts with ERPNext's own routine. Company setup commits part of its work,
 	so a rolled-back setup (a failed demo load, a test) can leave a company without them."""
 	doc = frappe.get_doc("Company", company)
-	if doc.default_income_account and (doc.stock_received_but_not_billed or not doc.enable_perpetual_inventory):
+	if doc.default_income_account and (
+		doc.stock_received_but_not_billed or not doc.enable_perpetual_inventory
+	):
 		return
 	doc.update_default_account = 1
 	doc.set_default_accounts()

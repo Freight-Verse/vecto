@@ -13,13 +13,15 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from vecto.services import tendering
+from vecto.services import billing, tendering
 from vecto.services.load_edit import assign_dispatch, create_load, update_load
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id
 
 ADMIN_ROLES = ("System Manager", "TMS Admin")
 CURRENCY = "USD"
+# A fictional US company for the demo invoices (brief 0020); Clear keeps it (ERPNext companies hold ledgers).
+DEMO_COMPANY = "Vecto Demo Freight LLC"
 
 # Fictional data. Phone numbers are in the reserved 555-0100 to 0199 range; no MC/DOT numbers, so none can match a real carrier.
 CUSTOMERS = [
@@ -96,26 +98,47 @@ def clear_demo() -> dict:
 	Returns {ok, deleted: {doctype: n}, kept: [{doctype, name, reason}]}."""
 	frappe.only_for(ADMIN_ROLES)
 	deleted, kept = {}, []
-	for row in frappe.get_all(
+	pending = frappe.get_all(
 		"Vecto Demo Record",
 		fields=["name", "reference_doctype", "reference_name"],
 		order_by="creation desc",
-	):
-		doctype, name = row.reference_doctype, row.reference_name
-		# The log row links to the record (Dynamic Link), so it goes first; a refused delete restores both.
-		frappe.db.savepoint("vecto_demo_clear")
-		frappe.delete_doc("Vecto Demo Record", row.name)
-		if not frappe.db.exists(doctype, name):
-			continue
-		try:
-			frappe.delete_doc(doctype, name)
-		except frappe.LinkExistsError:
-			frappe.db.rollback(save_point="vecto_demo_clear")
-			frappe.clear_last_message()
-			kept.append({"doctype": doctype, "name": name, "reason": "LINKED"})
-			continue
-		deleted[doctype] = deleted.get(doctype, 0) + 1
+	)
+	# Newest first, in passes: a record another demo record still links to (an ERPNext Customer linked from its
+	# Shipper) goes in a later pass. What is still refused when a pass deletes nothing is kept and reported.
+	while pending:
+		refused = []
+		for row in pending:
+			reason = _delete_logged(row)
+			if reason == "DELETED":
+				deleted[row.reference_doctype] = deleted.get(row.reference_doctype, 0) + 1
+			elif reason:
+				refused.append((row, reason))
+		if len(refused) == len(pending):
+			kept += [
+				{"doctype": r.reference_doctype, "name": r.reference_name, "reason": why}
+				for r, why in refused
+			]
+			break
+		pending = [r for r, _why in refused]
+	if frappe.db.exists("Company", DEMO_COMPANY):
+		kept.append({"doctype": "Company", "name": DEMO_COMPANY, "reason": "COMPANY"})
 	return {"ok": True, "deleted": deleted, "kept": kept}
+
+
+def _delete_logged(row) -> str | None:
+	"""Delete one logged record and its log row. Returns DELETED, None (already gone), LINKED or NO_PERMISSION."""
+	frappe.db.savepoint("vecto_demo_clear")
+	# The log row links to the record (Dynamic Link), so it goes first; a refused delete restores both.
+	frappe.delete_doc("Vecto Demo Record", row.name)
+	if not frappe.db.exists(row.reference_doctype, row.reference_name):
+		return None
+	try:
+		frappe.delete_doc(row.reference_doctype, row.reference_name)
+	except (frappe.LinkExistsError, frappe.PermissionError) as e:
+		frappe.db.rollback(save_point="vecto_demo_clear")
+		frappe.clear_last_message()
+		return "LINKED" if isinstance(e, frappe.LinkExistsError) else "NO_PERMISSION"
+	return "DELETED"
 
 
 def _fail(code: str, message: str) -> dict:
@@ -155,7 +178,37 @@ class _Run:
 		return name if frappe.db.exists(doctype, name) else self.insert({"doctype": doctype, **values})
 
 	# --- masters ------------------------------------------------------------------------------------------
+	def company(self):
+		"""The demo company in USD, when the user may create it; TMS Settings uses it when it names none. Invoices
+		are made only when the company bills in USD and the user may create them."""
+		if not frappe.db.exists("Company", DEMO_COMPANY) and frappe.has_permission("Company", "create"):
+			frappe.get_doc(
+				{
+					"doctype": "Company",
+					"company_name": DEMO_COMPANY,
+					"abbr": "VDF",
+					"default_currency": CURRENCY,
+					"country": "United States",
+					"create_chart_of_accounts_based_on": "Standard Template",
+					"chart_of_accounts": "Standard",
+				}
+			).insert()
+		if frappe.db.exists("Company", DEMO_COMPANY):
+			billing.complete_company_defaults(DEMO_COMPANY)
+			if not frappe.db.get_single_value("TMS Settings", "default_company"):
+				frappe.db.set_single_value("TMS Settings", "default_company", DEMO_COMPANY)
+				frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		company = frappe.db.get_single_value("TMS Settings", "default_company")
+		self.can_bill = bool(
+			company
+			and frappe.db.get_value("Company", company, "default_currency") == CURRENCY
+			and frappe.has_permission("Sales Invoice", "create")
+			and frappe.has_permission("Purchase Invoice", "create")
+			and not billing._setup_errors()
+		)
+
 	def masters(self):
+		self.company()
 		for name in EQUIPMENT:
 			self.equipment[name] = self.reuse_or_insert(
 				"Equipment Type", name, {"equipment_name": name, "is_active": 1}
@@ -346,7 +399,21 @@ class _Run:
 			)
 		)
 		for category in PATH[: PATH.index(stage) + 1]:
-			_check(move_to_category(name, category))
+			if category == "Billing" and self.can_bill:
+				self.bill(name, i)  # the customer invoice moves the load to Billing
+			else:
+				_check(move_to_category(name, category))
+
+	def bill(self, name: str, i: int):
+		sales = _check(billing.sales_invoice(name, dry_run=False))
+		purchase = _check(
+			billing.purchase_invoice(name, bill_no=f"CB-{7100 + i}", bill_date=None, dry_run=False)
+		)
+		for result in (sales, purchase):
+			if result.get("party_created"):
+				self.log(result["party_created"]["doctype"], result["party_created"]["name"])
+		self.log("Sales Invoice", sales["invoice"])
+		self.log("Purchase Invoice", purchase["invoice"])
 
 	def tender(self, load: str, carrier: str, offer: float) -> str:
 		created = tendering.create_tender(load, carrier, offer, expiry_hours=24, dry_run=False)
