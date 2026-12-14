@@ -2,13 +2,17 @@
 	<!-- Loads list (brief 0012, canvas board 01): toolbar with search, filters, sort, group and refresh; table with
 	     column settings and paging; layout saved per user. Record Preview and the selection bar follow. -->
 	<div class="flex h-full min-h-0 flex-col">
+		<!-- View Switcher in the header (board 07): List and Report now; Kanban and Calendar follow (brief 0015). -->
+		<Teleport defer to="#page-actions">
+			<ViewSwitcher :views="VIEWS" :model-value="view" @update:model-value="setView" />
+		</Teleport>
 		<div
 			role="toolbar"
 			:aria-label="__('View Toolbar')"
 			class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-raised pl-3 pr-2"
 		>
 			<SelectionBar
-				v-if="selected.size"
+				v-if="selected.size && view === 'list'"
 				:count="selected.size"
 				@export="exportSelected"
 				@clear="clearSelection"
@@ -41,6 +45,7 @@
 					@apply="applyFilters"
 				/>
 				<ToolbarMenus
+					v-if="view === 'list'"
 					:sort-fields="LOAD_SORTS"
 					:sorts="layout.state.value.sort"
 					:groups="LOAD_GROUPS"
@@ -62,7 +67,15 @@
 		</div>
 
 		<div class="relative flex min-h-0 flex-1">
-			<div class="relative isolate min-h-0 min-w-0 flex-1 overflow-auto bg-vecto-raised">
+			<ReportView
+				v-if="view === 'report'"
+				ref="reportView"
+				:search-args="searchArgs"
+				:currency="currency"
+				:active-key="previewRow?.name ?? null"
+				@preview="preview"
+			/>
+			<div v-else class="relative isolate min-h-0 min-w-0 flex-1 overflow-auto bg-vecto-raised">
 				<div
 					v-if="error"
 					role="alert"
@@ -150,6 +163,7 @@
 		</div>
 
 		<PagingFooter
+			v-if="view === 'list'"
 			:page="page"
 			:size="PAGE_SIZE"
 			:shown="rows.length"
@@ -164,12 +178,15 @@
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import FilterButton from "@/components/list/FilterButton.vue"
 import LoadPreview from "@/components/loads/LoadPreview.vue"
+// The Report carries the chart library: load it only when the Report is opened.
+const ReportView = defineAsyncComponent(() => import("@/components/loads/ReportView.vue"))
+import ViewSwitcher, { type ViewOption } from "@/components/list/ViewSwitcher.vue"
 import SelectionBar from "@/components/list/SelectionBar.vue"
 import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
@@ -216,8 +233,24 @@ const currency = session.boot?.currency ?? null
 const allColumns = loadColumns(currency)
 const baseColumns = defaultState(allColumns, LOAD_PINNED, LOAD_HIDDEN)
 
-type ListLayout = { columns: ColumnState; sort: Sort[]; filters: Condition[]; groupBy: string | null }
+// The module's views (brief 0015); the choice is saved with the list layout and kept in the URL (?view=).
+const VIEWS: ViewOption[] = [
+	{ key: "list", label: __("List View"), icon: "viewList", ready: true },
+	{ key: "report", label: __("Report View"), icon: "viewReport", ready: true },
+	{ key: "kanban", label: __("Kanban View"), icon: "viewKanban", ready: false },
+	{ key: "calendar", label: __("Calendar View"), icon: "viewCalendar", ready: false },
+]
+const isView = (v: unknown): v is string => VIEWS.some((x) => x.ready && x.key === v)
+
+type ListLayout = {
+	columns: ColumnState
+	sort: Sort[]
+	filters: Condition[]
+	groupBy: string | null
+	view: string
+}
 const layout = usePageLayout<ListLayout>(LOAD_LIST_PAGE, (saved) => ({
+	view: isView(saved?.view) ? (saved?.view as string) : "list",
 	columns: normalizeState(saved?.columns, baseColumns),
 	sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
 	filters: Array.isArray(saved?.filters)
@@ -241,6 +274,14 @@ const filterButton = ref<{ toggle: () => void } | null>(null)
 const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.value.groupBy))
 
 const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
+const view = computed(() => layout.state.value.view)
+const reportView = ref<{ reload: () => void } | null>(null)
+// What the list searches with; the Report uses the same, so switching views keeps search and filters.
+const searchArgs = computed(() => ({
+	query: appliedQuery.value,
+	...loadSearchArgs(layout.state.value.filters),
+}))
+const appliedQuery = ref(String(route.query.q || ""))
 const pageTotals = computed(() => {
 	if (!rows.value.length) return ""
 	const sum = (pick: (r: LoadRow) => number | null) => rows.value.reduce((a, r) => a + (pick(r) || 0), 0)
@@ -279,8 +320,9 @@ async function fetchPage(target: number) {
 }
 
 function reload() {
+	appliedQuery.value = query.value
 	router.replace({
-		query: { ...(query.value && { q: query.value }) },
+		query: { ...(query.value && { q: query.value }), ...(view.value !== "list" && { view: view.value }) },
 	})
 	cursors.value = [null]
 	clearSelection()
@@ -304,7 +346,13 @@ function applyFilters(conditions: Condition[]) {
 }
 
 function refresh() {
-	fetchPage(page.value)
+	if (view.value === "report") reportView.value?.reload()
+	else fetchPage(page.value)
+}
+
+function setView(next: string) {
+	if (!isView(next) || next === view.value || layout.locked("view")) return
+	setLayout({ view: next })
 }
 
 function onSort(field: string, add: boolean) {
@@ -442,6 +490,9 @@ onMounted(async () => {
 	await layout.load()
 	const fromRoute = categoryFromRoute()
 	if (fromRoute) layout.state.value = { ...layout.state.value, filters: fromRoute }
+	// A link with ?view= opens that view (and remembers it, as choosing it would).
+	if (isView(route.query.view) && route.query.view !== view.value)
+		layout.state.value = { ...layout.state.value, view: route.query.view }
 	fetchPage(0)
 })
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
