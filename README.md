@@ -86,7 +86,7 @@ first MCP methods, dry-run/idempotency for writes, and the Vue SPA at `/vecto`. 
 
 ## Install
 
-**Requirements:** a [Frappe bench](https://docs.frappe.io/framework/user/en/installation) on
+**Requirements:** a [Frappe bench](https://github.com/frappe/bench) on
 **Frappe v16.54+** with **ERPNext v16**, Python 3.14, Node 24, MariaDB.
 
 ```bash
@@ -220,5 +220,5 @@ share your changes.
 
 <br>
 <div align="center">
-  Built by <a href="https://github.com/Freight-Verse">FreightVerse</a> on <a href="https://frappe.io/framework">Frappe</a> and <a href="https://frappe.io/erpnext">ERPNext</a>.
+  Built by <a href="https://github.com/Freight-Verse">FreightVerse</a> on <a href="https://github.com/frappe/frappe">Frappe</a> and <a href="https://github.com/frappe/erpnext">ERPNext</a>.
 </div>
