@@ -64,7 +64,7 @@ Build order toward v0.1.0 (DECISION_LOG 2026-12-15; release date set by the main
 2. 0017 Tender and Dispatch, with tender hardening (#140, #141). Done: #151 (server), part b (tab).
 3. Brief 0018: load currency (#143), facility time zones (#144), roles (#139). Done.
 4. Demo data command for preview users (brief 0019). Done.
-5. Invoices from loads (#37, #38, #142): brief 0020, parts a (service, tools) and b (Billing tab).
-6. Carriers and Customers on the list framework (boards 15, 27, 45–47).
+5. Invoices from loads (#37, #38, #142): brief 0020. Done.
+6. Customers (brief 0021: list, form, credit; boards 45–47), then Carriers (brief 0022, manual compliance fields; boards 15, 27).
 7. Home (22) and Search Everything ⌘K (48).
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
