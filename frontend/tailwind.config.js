@@ -4,7 +4,12 @@ import frappeUIPreset from "frappe-ui/tailwind"
 const v = (name) => `var(--v-${name})`
 export default {
 	presets: [frappeUIPreset],
-	content: ["./index.html", "./src/**/*.{vue,js,ts}", "./node_modules/frappe-ui/src/**/*.{vue,js,ts}"],
+	content: [
+		"./index.html",
+		"./src/**/*.{vue,js,ts}",
+		"./node_modules/frappe-ui/src/**/*.{vue,js,ts}",
+		"./node_modules/frappe-ui/experimental/**/*.{vue,js,ts}", // the Calendar view uses frappe-ui/experimental
+	],
 	theme: {
 		extend: {
 			fontFamily: {
@@ -20,12 +25,12 @@ export default {
 			lineHeight: { shell: "18px", stack: "15px" },
 			// Shell sizes from the Design canvas (brief 0010).
 			spacing: {
-				"0.75": "3px",
-				"1.25": "5px",
-				"1.75": "7px",
-				"2.25": "9px",
-				"5.5": "22px",
-				"9.5": "38px",
+				0.75: "3px",
+				1.25: "5px",
+				1.75: "7px",
+				2.25: "9px",
+				5.5: "22px",
+				9.5: "38px",
 				"ws-menu": "248px",
 				sidebar: "216px",
 				rail: "52px",
@@ -34,7 +39,7 @@ export default {
 				profile: "38px",
 				avatar: "22px",
 				select: "34px",
-				"4.5": "18px",
+				4.5: "18px",
 				popover: "330px",
 				"filter-summary": "340px",
 				"filter-builder": "620px",
@@ -50,10 +55,34 @@ export default {
 			colors: {
 				vecto: Object.fromEntries(
 					[
-						"paper", "surface", "raised", "overlay", "hover", "line", "line-strong", "ink", "ink-secondary",
-						"ink-muted", "primary", "on-primary", "signal", "signal-text", "signal-tint", "signal-tint-ink",
-						"success", "success-tint", "success-ink", "warning", "warning-tint", "warning-ink",
-						"danger", "danger-tint", "danger-ink", "info", "info-tint", "info-ink",
+						"paper",
+						"surface",
+						"raised",
+						"overlay",
+						"hover",
+						"line",
+						"line-strong",
+						"ink",
+						"ink-secondary",
+						"ink-muted",
+						"primary",
+						"on-primary",
+						"signal",
+						"signal-text",
+						"signal-tint",
+						"signal-tint-ink",
+						"success",
+						"success-tint",
+						"success-ink",
+						"warning",
+						"warning-tint",
+						"warning-ink",
+						"danger",
+						"danger-tint",
+						"danger-ink",
+						"info",
+						"info-tint",
+						"info-ink",
 					].map((name) => [name, v(name)]),
 				),
 			},
