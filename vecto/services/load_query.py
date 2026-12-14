@@ -223,7 +223,6 @@ def get_load(name: str) -> dict:
 	out = _item(add_titles([doc.as_dict()])[0], _categories())
 	out.update(
 		{
-			"docstatus": doc.docstatus,
 			"load_type": doc.load_type,
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,

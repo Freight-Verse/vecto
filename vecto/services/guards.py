@@ -17,6 +17,30 @@ MONEY_FIELDS = ("sell_rate", "buy_rate", "fsc_sell", "fsc_buy")
 ACCESSORIAL_FIELDS = ("accessorial", "description", "quantity", "rate", "billable_to")
 STATUS_LOG_FIELDS = ("timestamp", "status", "updated_by", "notes", "source", "idempotency_key")
 MONEY_LOCKED_CATEGORIES = ("Billing", "Closed")
+# Details and stops can be edited until the load is dispatched (ADR-0009).
+DETAILS_EDITABLE_CATEGORIES = ("Draft", "Planning", "Tendering", "Covered")
+DETAIL_FIELDS = (
+	"shipper",
+	"po_number",
+	"load_type",
+	"commodity",
+	"weight",
+	"weight_uom",
+	"pieces",
+	"dispatcher",
+	"equipment_type",
+	"miles",
+)
+STOP_FIELDS = (
+	"stop_type",
+	"location",
+	"window_start",
+	"window_end",
+	"contact_name",
+	"contact_phone",
+	"appointment_status",
+	"instructions",
+)
 
 
 class GuardError(frappe.ValidationError):
@@ -33,6 +57,10 @@ class NumberFixed(GuardError):
 
 class MoneyLocked(GuardError):
 	code = "MONEY_LOCKED"
+
+
+class DetailsLocked(GuardError):
+	code = "DETAILS_LOCKED"
 
 
 def _fail(exc: type[GuardError], message: str):
@@ -80,6 +108,31 @@ def money_unlocked(doc) -> None:
 		)
 
 
+def details_editable(status: str | None) -> bool:
+	return category_of(status) in DETAILS_EDITABLE_CATEGORIES
+
+
+def details_unlocked(doc) -> None:
+	"""From Dispatched on, a load's details and stops are fixed (ADR-0009); actual times still record."""
+	before = doc.get_doc_before_save()
+	if not before or details_editable(before.status):
+		return
+	changed = [f for f in DETAIL_FIELDS if _normalise(f, doc.get(f)) != _normalise(f, before.get(f))]
+	if _rows(_by_sequence(doc.get("stops")), ("sequence", *STOP_FIELDS), with_name=True) != _rows(
+		_by_sequence(before.get("stops")), ("sequence", *STOP_FIELDS), with_name=True
+	):
+		changed.append("stops")
+	if changed:
+		_fail(
+			DetailsLocked,
+			_("Load details are locked once a load is dispatched. Changed: {0}").format(", ".join(changed)),
+		)
+
+
+def _by_sequence(rows) -> list:
+	return sorted(rows or [], key=lambda r: (r.get("sequence") or 0, r.get("idx") or 0))
+
+
 def _rows(rows, fields, with_name=False) -> list[tuple]:
 	"""Comparable rows. Desk posts values back as strings, so normalise datetimes and numbers."""
 	out = []
@@ -92,8 +145,8 @@ def _rows(rows, fields, with_name=False) -> list[tuple]:
 def _normalise(field: str, value) -> str:
 	if value in (None, ""):
 		return ""
-	if field == "timestamp":
+	if field in ("timestamp", "window_start", "window_end"):
 		return str(get_datetime(value))
-	if field in ("quantity", "rate"):
+	if field in ("quantity", "rate", "weight", "miles", "pieces", "sequence"):
 		return str(flt(value))
 	return str(value)

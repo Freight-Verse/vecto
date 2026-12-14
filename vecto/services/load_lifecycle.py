@@ -186,6 +186,18 @@ def _validate(load, current, target, to_status: str, reason: str | None) -> list
 		)
 		if guard:
 			return [guard]
+	if (
+		current
+		and current.category == "Draft"
+		and target.category not in ("Draft", "Cancelled")
+		and not load.get("stops")
+	):
+		return [
+			error(
+				"STOPS_REQUIRED",
+				_("Add at least one stop before moving {0} out of Draft.").format(load.load_number),
+			)
+		]
 	if target.category == "Cancelled" and not (reason or "").strip():
 		return [
 			error(

@@ -70,18 +70,15 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		self.assertTrue(load.status_log)
 		self.assertEqual(load.status_log[0].status, load.status)
 
-	def test_submit_requires_stop(self):
-		load = self._make_load(with_stop=False)
-		self.assertRaises(frappe.ValidationError, load.submit)
+	def test_load_order_is_not_submittable(self):
+		self.assertFalse(frappe.get_meta("Load Order").is_submittable)  # ADR-0009
 
-	def test_submit_does_not_create_tender(self):
+	def test_creating_a_load_does_not_create_a_tender(self):
 		load = self._make_load()
-		load.submit()
 		self.assertFalse(frappe.db.exists("Tender", {"load_order": load.name}))
 
 	def test_tender_load_then_accept(self):
 		load = self._make_load()
-		load.submit()
 		result = tender_load(load.name, self.carrier.name, offered_rate=750)
 		self.assertTrue(frappe.db.exists("Tender", result["tender"]))
 		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Tendering")
@@ -97,7 +94,6 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 
 	def test_expire_pending_tenders(self):
 		load = self._make_load()
-		load.submit()
 		tender = frappe.get_doc(
 			{
 				"doctype": "Tender",

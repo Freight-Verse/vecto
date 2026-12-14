@@ -12,11 +12,12 @@ frappe.ui.form.on("Load Order", {
 			filters: frm.doc.assigned_carrier ? { carrier: frm.doc.assigned_carrier } : {},
 		}));
 
-		if (frm.doc.docstatus < 2 && !frm.is_new()) {
+		if (!frm.is_new()) {
 			frm.add_custom_button(__("Change Status"), () => change_status(frm), __("Actions"));
 		}
 
-		if (frm.doc.docstatus === 1 && !frm.is_new()) {
+		// The server checks the status category (ADR-0009).
+		if (!frm.is_new()) {
 			frm.add_custom_button(
 				__("Tender Load"),
 				() => {

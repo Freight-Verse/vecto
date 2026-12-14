@@ -45,7 +45,7 @@ fixtures = [
 
 # Document Events
 # ---------------
-# Do not auto-create Tender on Load Order submit — use tender_load / Desk action.
+# Tenders are created by tender_load or the Desk action, never automatically (ADR-0009).
 # The SPA (brief 0008): every /vecto/* path renders vecto/www/vecto.html.
 website_route_rules = [{"from_route": "/vecto/<path:app_path>", "to_route": "vecto"}]
 
