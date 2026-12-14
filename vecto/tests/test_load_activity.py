@@ -9,6 +9,7 @@ from frappe.tests.utils import FrappeTestCase
 from vecto.api import load as load_api
 from vecto.services.load_lifecycle import transition
 from vecto.services.status import default_status
+from vecto.tests.test_guards import walk_to
 from vecto.tests.test_load_lifecycle import make_load
 
 
@@ -65,6 +66,11 @@ class TestLoadActivity(FrappeTestCase):
 		out = load_api.get(self.load.name)
 		for key in ("creation", "dispatcher_title", "margin_pct", "tenders", "trips"):
 			self.assertIn(key, out)
+		self.assertTrue(out["editable"])
 		stop = out["stops"][0]
 		self.assertEqual(stop["location_title"], "_Test Origin LC")
 		self.assertIn("location_place", stop)
+
+	def test_editable_follows_the_details_lock(self):
+		walk_to(self.load, "Dispatched")
+		self.assertFalse(load_api.get(self.load.name)["editable"])
