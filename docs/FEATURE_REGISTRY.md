@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0013-1-load-update` on 2026-12-14: 165 server tests, 60 frontend tests.
+Verified on branch `feat/0013-2-load-form-layout` on 2026-12-14: 169 server tests, 64 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -23,7 +23,7 @@ Verified on branch `feat/0013-1-load-update` on 2026-12-14: 165 server tests, 60
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, get, allowed transitions, transition, update | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, get, activity, allowed transitions, transition, update | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -114,8 +114,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-012 Load tools — Tested
 - **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/load_edit.py`,
+  `vecto/services/load_activity.py`,
   `vecto/services/titles.py`.
-  **Tests:** `test_load_query.py`, `test_load_update.py`, `test_mcp_contract.py`, `test_numbering.py`.
+  **Tests:** `test_load_query.py`, `test_load_update.py`, `test_load_activity.py`, `test_mcp_contract.py`, `test_numbering.py`.
 - **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
   aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
   `update` (brief 0013) edits until Covered (ADR-0009); it doesn't move origin and destination when stops change.
@@ -152,13 +153,16 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
   per-user layout `load-list`; part 3: Filters with hover summary and Filter Builder, Sort, Group By with
   collapsible groups, Refresh, keys F and R; part 4: selection bar with Export Selected (CSV), Record Preview
-  panel with lane, money and activity, keys P and Esc), load page with Change Status (preview → confirm).
+  panel with lane, money and activity, keys P and Esc); Load Form (brief 0013 part 2: status in the breadcrumb,
+  Assign Carrier, Change Status, More with Open in Desk and Cancel Load, read-only Details (grid and stops) and
+  Tender and Dispatch tabs, right rail with totals, related records and activity, overlaid below 1366 px).
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
   `components/shell/`, `navigation.ts`, `shortcuts.ts`, `viewport.ts`; `vecto/www/vecto.py`, `website_route_rules`.
   **Tests:** Vitest unit tests and `@vue/test-utils` component tests (`components/shell/shell.test.ts`: sidebar,
   locks, profile menu, panel, Esc order), `vecto/tests/test_spa_page.py`; Frontend CI job. Manual walkthrough in
   headless Chrome at 768, 1280 and 1440 px, light and dark, and with a role lock. Briefs 0008, 0010; ADR-0004.
-- **Limitations:** page bodies (Home, list, load page) predate the canvas boards and get their own briefs; Search
+- **Limitations:** Home predates the canvas boards; the Load Form is read-only until 0013 part 3 (editing, Save
+  preview, comments); appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
