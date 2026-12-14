@@ -19,9 +19,9 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |
 |---|---|---|---|
-| G1 | Roles Account Manager, Tracking Rep, Vecto Agent missing | `install.py`, `fixtures/role.json` | skeleton-cleanup brief |
-| G2 | Tender: second accept overwrites carrier and rate; `ignore_permissions` on accept; "Do Not Use" carriers can be tendered; expiry leaves the load in Tendering and uses `db.set_value`; `tender_load` not a `@vecto_tool` | `api/v1/loads.py`, `tender.py`, `tasks.py` | tender brief |
-| G3 | Configurable transition rows (roles, required fields, conditions) | — | transition-rows brief (F-006) |
-| G4 | `assigned_carrier` can be set directly (Desk, REST) with no guard; only a tender accept should set it (its `allow_on_submit` is gone with ADR-0009) | Load Order | tender/dispatch brief |
-| G5 | `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be billed | masters | billing brief |
-| G6 | Currency: no explicit currency field on Load Order money; Buy Rate shows no symbol | Load Order JSON | data-model brief |
+| G1 | Roles Account Manager, Tracking Rep, Vecto Agent missing | `install.py`, `fixtures/role.json` | #139 (skeleton-cleanup brief) |
+| G2 | Tender: second accept overwrites carrier and rate; `ignore_permissions` on accept; "Do Not Use" carriers can be tendered; expiry leaves the load in Tendering and uses `db.set_value`; `tender_load` not a `@vecto_tool` | `api/v1/loads.py`, `tender.py`, `tasks.py` | #140 (tender brief) |
+| G3 | Configurable transition rows (roles, required fields, conditions) | — | #6 (transition-rows brief, F-006) |
+| G4 | `assigned_carrier` can be set directly (Desk, REST) with no guard; only a tender accept should set it (its `allow_on_submit` is gone with ADR-0009) | Load Order | #141 (tender/dispatch brief) |
+| G5 | `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be billed | masters | #142 (billing brief) |
+| G6 | Currency: no explicit currency field on Load Order money; Buy Rate shows no symbol | Load Order JSON | #143 (data-model brief) |
