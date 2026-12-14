@@ -35,7 +35,6 @@ export type SearchResult = { items: LoadRow[]; total: number; next_cursor: strin
 export type Transition = { status: string; category: string; color: string | null; requires_reason: boolean }
 
 export type LoadSummary = LoadItem & {
-	docstatus: number
 	load_type: string | null
 	commodity: string | null
 	pieces: number | null

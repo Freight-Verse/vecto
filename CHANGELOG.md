@@ -35,6 +35,9 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
+  until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev
+  sites with submitted loads, or set their Load Order docstatus to 0.
 - Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
   activity) with Change Status and Open Form View; double-click or Enter opens the load.
 - Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,

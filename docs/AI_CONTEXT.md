@@ -55,6 +55,7 @@ Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [
 ## Constraints that bite
 - Frappe/ERPNext **v16 only**. Never `naming_series` (series row lock deadlocks, ADR-0008).
 - MariaDB 10.6 has no native `uuid` type: IDs are UUIDv7 text set in `autoname()` (ADR-0008).
+- Load Order isn't submittable: never rely on docstatus for loads; the status category decides (ADR-0009).
 - Frappe's `/api/v2/mcp` runs GET-only methods read-only and rolls back their writes; the audit row is written
   by a background job. `search_methods` only finds functions decorated with a literal `@frappe.whitelist`.
 - Frappe permission hooks can only deny: returning `None` denies.

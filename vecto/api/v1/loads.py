@@ -12,7 +12,7 @@ from vecto.services.status import category_of
 
 @frappe.whitelist()
 def tender_load(load_order, carrier, offered_rate=None):
-	"""Create a Tender for a Load Order. Does not run on Load Order submit."""
+	"""Create a Tender for a Load Order and move it to Tendering through the lifecycle."""
 	if not load_order or not carrier:
 		frappe.throw(_("load_order and carrier are required"), frappe.ValidationError)
 
@@ -20,10 +20,6 @@ def tender_load(load_order, carrier, offered_rate=None):
 		frappe.throw(_("Load Order {0} not found").format(load_order), frappe.DoesNotExistError)
 	if not frappe.db.exists("Carrier", carrier):
 		frappe.throw(_("Carrier {0} not found").format(carrier), frappe.DoesNotExistError)
-
-	docstatus = frappe.db.get_value("Load Order", load_order, "docstatus")
-	if docstatus != 1:
-		frappe.throw(_("Submit the Load Order before tendering"), frappe.ValidationError)
 
 	tender = frappe.get_doc(
 		{

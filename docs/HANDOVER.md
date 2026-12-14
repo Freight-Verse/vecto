@@ -33,8 +33,11 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Load module to the Design canvas (boards 01–14): 0012 list part 4 (selection bar, Export Selected, Record
-  Preview; `feat/0012-4-preview`) completes the list; next 0013 form, then 0015 views.
+- Load module to the Design canvas (boards 01–14): the list (0012) is done. ADR-0009 makes Load Order
+  non-submittable (`feat/load-order-not-submittable`); dev sites with submitted loads need their docstatus set
+  to 0 or a reset. Then 0013 Load Form in three PRs: (1) `vecto.api.load.update`
+  (`feat/0013-1-load-update`, rebased on ADR-0009), (2) read-only form layout, (3) editing, Save preview and
+  dialogs. Then 0015 views.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).

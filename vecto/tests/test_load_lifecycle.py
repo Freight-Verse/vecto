@@ -30,7 +30,7 @@ def ensure(doctype, title, values):
 	return frappe.get_doc({"doctype": doctype, **values}).insert(ignore_permissions=True)
 
 
-def make_load(submit=False, **kwargs):
+def make_load(**kwargs):
 	shipper = ensure("Shipper", "_Test Shipper LC", {"shipper_name": "_Test Shipper LC"})
 	origin = ensure(
 		"TMS Location", "_Test Origin LC", {"location_name": "_Test Origin LC", "location_type": "Warehouse"}
@@ -49,8 +49,6 @@ def make_load(submit=False, **kwargs):
 			**kwargs,
 		}
 	).insert(ignore_permissions=True)
-	if submit:
-		doc.submit()
 	return doc
 
 
@@ -114,8 +112,8 @@ class TestLoadLifecycle(FrappeTestCase):
 	def tearDown(self):
 		frappe.set_user("Administrator")
 
-	def _load(self, submit=False, **kwargs):
-		return make_load(submit=submit, **kwargs)
+	def _load(self, **kwargs):
+		return make_load(**kwargs)
 
 	def _move(self, load, category, **kw):
 		result = transition(load.name, status_in(category), **kw)
@@ -131,7 +129,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(load.status_log[0].status, load.status)
 
 	def test_walks_the_main_path(self):
-		load = self._load(submit=True)
+		load = self._load()
 		for category in STATUS_CATEGORIES[1:-1]:
 			result = self._move(load, category)
 			self.assertEqual(result["to_category"], category)
@@ -149,21 +147,21 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(row.source, "User")
 
 	def test_guard_error_writes_nothing(self):
-		load = self._load(submit=True)
+		load = self._load()
 		result = transition(load.name, status_in("Covered"))
 		self.assertFalse(result["ok"])
 		self.assertEqual(result["errors"][0]["code"], "CATEGORY_GUARD")
 		self.assertEqual(self._status(load), status_in("Draft"))
 
 	def test_error_codes(self):
-		load = self._load(submit=True)
+		load = self._load()
 		self.assertEqual(transition(load.name, "_No Such Status")["errors"][0]["code"], "STATUS_NOT_FOUND")
 		self.assertEqual(transition(load.name, load.status)["errors"][0]["code"], "NO_CHANGE")
 		result = transition(load.name, status_in("Cancelled"))
 		self.assertEqual(result["errors"][0]["code"], "REASON_REQUIRED")
 
 	def test_inactive_status_rejected(self):
-		load = self._load(submit=True)
+		load = self._load()
 		extra = frappe.get_doc(
 			{
 				"doctype": "Load Status",
@@ -176,7 +174,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(transition(load.name, extra.name)["errors"][0]["code"], "STATUS_INACTIVE")
 
 	def test_cancel_with_reason_then_tonu_to_billing(self):
-		load = self._load(submit=True)
+		load = self._load()
 		self._move(load, "Planning")
 		result = transition(load.name, tonu(), reason="carrier turned away")
 		self.assertTrue(result["ok"], result["errors"])
@@ -184,13 +182,13 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(category_of(self._status(load)), "Billing")
 
 	def test_plain_cancelled_cannot_bill(self):
-		load = self._load(submit=True)
+		load = self._load()
 		self._move(load, "Cancelled", reason="customer cancelled")
 		result = transition(load.name, status_in("Billing"))
 		self.assertEqual(result["errors"][0]["code"], "CATEGORY_GUARD")
 
 	def test_dry_run_writes_nothing(self):
-		load = self._load(submit=True)
+		load = self._load()
 		before = frappe.db.count("Load Status Log", {"parent": load.name})
 		result = transition(load.name, status_in("Planning"), dry_run=True)
 		self.assertTrue(result["ok"])
@@ -200,7 +198,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(frappe.db.count("Load Status Log", {"parent": load.name}), before)
 
 	def test_idempotent_replay_and_conflict(self):
-		load = self._load(submit=True)
+		load = self._load()
 		first = transition(load.name, status_in("Planning"), idempotency_key="k-1")
 		again = transition(load.name, status_in("Planning"), idempotency_key="k-1")
 		self.assertTrue(again["ok"])
@@ -216,7 +214,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertEqual(self._status(load), status_in("Planning"))
 
 	def test_permission_denied(self):
-		load = self._load(submit=True)
+		load = self._load()
 		frappe.set_user("Guest")
 		self.assertRaises(frappe.PermissionError, transition, load.name, status_in("Planning"))
 		self.assertRaises(frappe.PermissionError, allowed_transitions, load.name)
@@ -226,7 +224,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		draft.status = status_in("Planning")
 		self.assertRaises(frappe.ValidationError, draft.save)
 
-		submitted = self._load(submit=True)
+		submitted = self._load()
 		self.assertRaises(
 			frappe.ValidationError,
 			frappe.client.set_value,
@@ -240,15 +238,20 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, self._load, status=status_in("Delivered"))
 
 	def test_rollback_when_save_fails(self):
-		load = self._load(submit=True)
-		with patch(
-			"vecto.vecto.doctype.load_order.load_order.status_log_row", side_effect=RuntimeError("boom")
-		):
+		load = self._load()
+		with patch("vecto.services.load.status_log_row", side_effect=RuntimeError("boom")):
 			self.assertRaises(RuntimeError, transition, load.name, status_in("Planning"))
 		self.assertEqual(self._status(load), status_in("Draft"))
 
+	def test_leaving_draft_needs_a_stop(self):
+		load = self._load(stops=[])
+		result = transition(load.name, status_in("Planning"))
+		self.assertEqual([e["code"] for e in result["errors"]], ["STOPS_REQUIRED"])
+		cancelled = transition(load.name, status_in("Cancelled"), reason="Duplicate", dry_run=True)
+		self.assertTrue(cancelled["ok"], cancelled["errors"])
+
 	def test_allowed_transitions_follow_guards(self):
-		load = self._load(submit=True)
+		load = self._load()
 		options = {row["category"] for row in allowed_transitions(load.name)}
 		self.assertIn("Planning", options)
 		self.assertIn("Tendering", options)
@@ -257,7 +260,7 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.assertNotIn("Billing", options)
 
 	def test_move_to_category_is_noop_when_already_there(self):
-		load = self._load(submit=True)
+		load = self._load()
 		result = move_to_category(load.name, "Draft")
 		self.assertTrue(result["ok"])
 		self.assertIsNone(result["status_log"])
@@ -276,7 +279,7 @@ class TestLoadLifecycle(FrappeTestCase):
 			}
 		).insert(ignore_permissions=True)
 
-		load = self._load(submit=True)
+		load = self._load()
 		result = tender_load(load.name, self.carrier.name, offered_rate=700)
 		self.assertEqual(category_of(self._status(load)), "Tendering")
 		tender = frappe.get_doc("Tender", result["tender"])

@@ -21,7 +21,7 @@ class TestMcpGuards(McpTestCase):
 		frappe.get_doc("User", self.user).add_roles("Dispatcher", "TMS Admin", "System Manager")
 		self.mcp_was = frappe.db.get_single_value("System Settings", "enable_mcp")
 		frappe.db.set_single_value("System Settings", "enable_mcp", 1)
-		self.load = make_load(submit=True, sell_rate=1000, buy_rate=800)
+		self.load = make_load(sell_rate=1000, buy_rate=800)
 		self._enqueue = patch.object(registry.frappe, "enqueue")
 		self._enqueue.start()
 		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection

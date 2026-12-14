@@ -91,7 +91,7 @@ Vecto is the **open-source broker + asset + 3PL TMS** on Frappe v16 + ERPNext. W
 | Capability | Commercial bar | Vecto |
 |---|---|---|
 | Load file, stops, status | Every TMS | Phase 2 — `status` is Link **Load Status** |
-| Tender / capacity offer | Revenova, Aljex, McLeod | Phase 2 `tender_load` — **not** on Load Order submit |
+| Tender / capacity offer | Revenova, Aljex, McLeod | Phase 2 `tender_load` — never automatic when a load is saved |
 | Trip / driver–vehicle | Qargo fleet, McLeod | Phase 2 Trip |
 | Dispatch board | McLeod Visual Planner | Phase 2 Kanban `/vecto/dispatch` (drag-drop planner later) |
 | Quote / FSC / accessorials | RateIQ, Qargo rate cards | Phase 3 |
@@ -258,7 +258,8 @@ def get_load_status(load):
 - Naming follows **Naming (ADR-0008)** below: UUIDv7 IDs set in `autoname()`, a read-only `<doc>_number` title
   for documents, the name field as title for masters. Never `naming_series`; `field:` only for small
   configuration lists (Load Status, Commodity).
-- All submittable doctypes set `is_submittable: 1` and have an `amended_from` Link.
+- Submittable doctypes (financial documents such as Freight Invoice) set `is_submittable: 1` and have an
+  `amended_from` Link. Load Order is **not** submittable: its status category decides what can change (ADR-0009).
 - Use `Link` fields (not `Data`) for all foreign-key references. `fetch_from` is for display copies only.
 - Never reuse reserved fieldnames: `name`, `owner`, `creation`, `modified`, `modified_by`, `parent`, `parenttype`, `parentfield`, `docstatus`, `idx`.
 - Child tables use the suffix `Detail`; set `istable: 1`, `editable_grid: 1`, empty `permissions`.
@@ -266,7 +267,7 @@ def get_load_status(load):
 - `track_changes: 1` on transactional doctypes.
 - Currency for money; Date / Datetime not strings; Check defaults `"0"` / `"1"`; Select `options` newline-separated.
 - Computed money fields (`total_sell`, `total_buy`, `margin`, `margin_pct`) are `read_only`. Status log child is `read_only`.
-- `allow_on_submit` only where post-submit edits are required (Load Order `status`).
+- `allow_on_submit` only where post-submit edits are required on a submittable doctype.
 - `depends_on` / `mandatory_depends_on` for conditional fields.
 - Permissions live on the **parent** DocType JSON (roles from fixtures). Children inherit.
 - Filter Link queries in client JS (e.g. `assigned_driver` / `assigned_vehicle` by carrier).
@@ -503,7 +504,7 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 
 **Default seeded statuses (sequence → category):** Draft (10 → Draft), Quoting (20 → Planning), Tendered (30 → Tendering), Confirmed (40 → Covered), In Transit (50 → In Transit), Delivered (60 → Delivered), Invoiced (70 → Billing), Cancelled (90 → Cancelled). Each is the default for its category. Dispatched, Closed and TONU defaults are added with #6. Seed through `install.py` plus a patch, not fixtures.
 
-**Load Order** (`load_order`) — submittable, ID: UUID; number: `load_number` (ADR-0008)
+**Load Order** (`load_order`) — not submittable (ADR-0009), ID: UUID; number: `load_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
 | load_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
@@ -536,7 +537,6 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 | pod_signature | Attach | schema reserved in Phase 2; used in Phase 6 |
 | notes | Text | |
 | status_log | Table | Load Status Log | child, read-only |
-| amended_from | Link | Load Order | required for submittable |
 
 **Load Stop Detail** (child of Load Order)
 | fieldname | fieldtype | options |
@@ -596,11 +596,14 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 
 **Controller logic** (`load_order.py` → calls `services/load.py` and `services/load_lifecycle.py`):
 - `validate()`: compute `total_sell`, `total_buy`, `margin`, `margin_pct` unless `rate_override` is set.
-- `on_update_after_submit()`: append a `Load Status Log` entry whenever `status` changes.
-- `before_submit()`: require at least one stop; require `shipper` and `origin` and `destination`.
+- `validate()` also appends a `Load Status Log` entry whenever `status` changes, and runs the guards: details
+  and stops are editable while the status category is Draft, Planning, Tendering or Covered, and locked from
+  Dispatched on (`DETAILS_LOCKED`, ADR-0009).
+- Leaving the Draft category needs at least one stop (`STOPS_REQUIRED`, lifecycle service); `shipper`,
+  `origin` and `destination` are mandatory fields.
 - Status changes on a saved load must come through the lifecycle service (`load.flags.via_lifecycle`). Setting `status` directly is rejected once #6 lands.
 
-**Tender creation:** Do **not** auto-create a Tender on Load Order `on_submit`. Submit only validates and moves the load into the workflow (the status stays in the Draft/Planning category until a dispatcher acts). Create tenders through the Desk action or the API `tender_load(load_order, carrier, offered_rate)` when the dispatcher selects a carrier; this moves the load to the default **Tendering** status. When a Tender is Accepted, move the load to the default **Covered** status through the lifecycle service and copy the carrier and buy rate onto the load. On reject or expiry, move it back to **Planning**.
+**Tender creation:** Never auto-create a Tender when a load is saved. Create tenders through the Desk action or the API `tender_load(load_order, carrier, offered_rate)` when the dispatcher selects a carrier; this moves the load to the default **Tendering** status. When a Tender is Accepted, move the load to the default **Covered** status through the lifecycle service and copy the carrier and buy rate onto the load. On reject or expiry, move it back to **Planning**.
 
 **Dispatch Board:** Custom page (`/vecto/dispatch`) rendering Load Orders grouped by status in Kanban columns. Filter bar: date range, dispatcher, carrier, load type. Each card shows: load name, shipper, origin → destination, carrier, status badge.
 

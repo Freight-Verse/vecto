@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0012-4-preview` on 2026-12-14: 147 server tests, 57 frontend tests.
+Verified on branch `feat/load-order-not-submittable` on 2026-12-14: 152 server tests, 60 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -64,7 +64,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-003 Load Order — Tested
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,
   automatic totals and margin, status history; equipment type, miles, weight with its unit, and stop appointment
-  windows with a configurable Appointment Status (brief 0014).
+  windows with a configurable Appointment Status (brief 0014). Not submittable: the status category decides what
+  can change (ADR-0009).
 - **Code:** `vecto/vecto/doctype/load_order/`, `vecto/services/load.py`, Equipment Type and Appointment Status
   masters, `install.py` defaults. **Tests:** `test_phase2.py`, `test_load_data.py`.
 - **Limitations:** currency fields have no explicit currency field (AGENTS.md §4) and Buy Rate shows no symbol;
@@ -124,8 +125,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-014 Guards on every path — Tested
 - **Code:** `vecto/services/guards.py`, Load Order / Tender / Trip controllers.
-  **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6. Brief 0007, PR #106.
-- **Limitations:** money lock covers Billing and Closed only; no admin unlock; guards for future event tables
+  **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6, ADR-0009. Brief 0007, PR #106.
+- Details and stops lock from Dispatched on (`DETAILS_LOCKED`, ADR-0009); actual stop times still record.
+- **Limitations:** money lock covers Billing and Closed only; the details lock's categories are fixed, not yet
+  configurable per company; no admin unlock; guards for future event tables
   come with them.
 
 ### F-015 Agent setup — Tested

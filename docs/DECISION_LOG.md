@@ -17,6 +17,7 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | [0006](adr/0006-configurable-statuses-and-master-data.md) | Configurable statuses, transitions and vocabulary | Accepted | 2026-10-28 |
 | [0007](adr/0007-frappe-builtin-mcp.md) | Frappe's built-in MCP server; no Vecto MCP endpoint | Accepted | 2026-11-07 |
 | [0008](adr/0008-document-naming.md) | UUID record IDs and sequence-based document numbers | Accepted | 2026-12-12 |
+| [0009](adr/0009-load-order-not-submittable.md) | Load Order isn't submittable; the status category decides what can change | Accepted | 2026-12-14 |
 
 ## Other decisions
 | Date | Decision | Kind | Applies in |
