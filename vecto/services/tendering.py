@@ -63,29 +63,31 @@ def carrier_options(load_name: str) -> list[dict]:
 				pluck="parent",
 			)
 		)
-	lane = frappe.get_all(
+	# Lane history only from loads and tenders this user may read (get_list applies record permissions).
+	lane_loads_rows = frappe.get_list(
 		"Load Order",
-		filters={
-			"origin": load.origin,
-			"destination": load.destination,
-			"assigned_carrier": ["in", ids],
-			"name": ["!=", load.name],
-		},
-		fields=["assigned_carrier", {"COUNT": "name", "as": "n"}],
-		group_by="assigned_carrier",
+		filters={"origin": load.origin, "destination": load.destination},
+		fields=["name", "assigned_carrier"],
+		limit_page_length=0,
 	)
-	lane_loads = {r.assigned_carrier: cint(r.n) for r in lane}
-	lane_tenders = frappe.db.sql(
-		"""select t.carrier, t.offered_rate from `tabTender` t
-		join `tabLoad Order` l on l.name = t.load_order
-		where l.origin = %s and l.destination = %s and t.carrier in %s and t.offered_rate > 0
-		order by t.creation desc""",
-		(load.origin, load.destination, tuple(ids)),
-		as_dict=True,
-	)
+	lane_loads = {}
+	for row in lane_loads_rows:
+		if row.assigned_carrier and row.name != load.name:
+			lane_loads[row.assigned_carrier] = lane_loads.get(row.assigned_carrier, 0) + 1
 	last_offer = {}
-	for t in lane_tenders:
-		last_offer.setdefault(t.carrier, flt(t.offered_rate))
+	if lane_loads_rows:
+		for t in frappe.get_list(
+			"Tender",
+			filters={
+				"load_order": ["in", [row.name for row in lane_loads_rows]],
+				"carrier": ["in", ids],
+				"offered_rate": [">", 0],
+			},
+			fields=["carrier", "offered_rate"],
+			order_by="creation desc",
+			limit_page_length=0,
+		):
+			last_offer.setdefault(t.carrier, flt(t.offered_rate))
 
 	out = []
 	for c in carriers:
@@ -163,6 +165,13 @@ def create_tender(
 		result["errors"] = [error("INVALID_NUMBER", _("The offer can't be negative."))]
 	if result["errors"]:
 		return result
+
+	if category != "Tendering":
+		# The commit moves the load to Tendering: check that move now, so a preview never promises a failing commit.
+		move = move_to_category(load.name, "Tendering", source="User", dry_run=True)
+		if not move["ok"]:
+			result["errors"] = move["errors"]
+			return result
 
 	changes = [field_change("Tender", None, "carrier", None, carrier_doc.carrier_name)]
 	if offered_rate:
@@ -335,9 +344,10 @@ def _check_open(tender) -> list[dict]:
 
 
 def _back_to_planning(load_name: str) -> None:
-	"""A load in Tendering with no open or accepted tender goes back to Planning (source System)."""
+	"""A load in Tendering with no open offer goes back to Planning (source System). An Accepted tender doesn't
+	count: in Tendering it can only be from an earlier round (an accept moves the load to Covered)."""
 	if category_of(frappe.db.get_value("Load Order", load_name, "status")) != "Tendering":
 		return
-	if frappe.db.exists("Tender", {"load_order": load_name, "status": ["in", ("Pending", "Accepted")]}):
+	if frappe.db.exists("Tender", {"load_order": load_name, "status": ["in", OPEN]}):
 		return
 	move_to_category(load_name, "Planning", source="System")

@@ -3,6 +3,8 @@
 
 """Tendering and dispatch (brief 0017): options, tender, accept/reject/cancel, expiry, guard G4, dispatch."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_to_date, now_datetime
@@ -11,6 +13,7 @@ from vecto.api import load as load_api
 from vecto.api import tender as tender_api
 from vecto.services import guards, tendering
 from vecto.services.load_edit import assign_dispatch
+from vecto.services.load_lifecycle import move_to_category
 from vecto.services.status import category_of
 from vecto.tests.test_load_lifecycle import ensure, make_load
 
@@ -55,6 +58,29 @@ class TestTendering(FrappeTestCase):
 		self.assertEqual(self.cat(), "Tendering")
 		again = tendering.create_tender(self.load.name, self.good, 1850)
 		self.assertEqual(again["errors"][0]["code"], "TENDER_EXISTS")
+
+	def test_preview_runs_the_lifecycle_check(self):
+		bare = make_load(po_number="_TTN-B", stops=[])
+		result = tendering.create_tender(bare.name, self.good, 1000)
+		self.assertEqual([e["code"] for e in result["errors"]], ["STOPS_REQUIRED"])
+
+	def test_retender_after_covered_returns_to_planning(self):
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		tendering.respond(first, "accept", dry_run=False)
+		move_to_category(self.load.name, "Planning", source="User")  # allowed back-move from Covered
+		second = tendering.create_tender(
+			self.load.name, carrier("_Test Carrier TN Two"), 1900, dry_run=False
+		)["tender"]
+		self.assertEqual(self.cat(), "Tendering")
+		tendering.cancel_tender(second, dry_run=False)
+		self.assertEqual(self.cat(), "Planning")
+
+	def test_lane_history_respects_record_permissions(self):
+		past = make_load(po_number="_TTN-H", sell_rate=2000)
+		tendering.create_tender(past.name, self.good, 1800, dry_run=False)
+		with patch.object(tendering.frappe, "get_list", wraps=frappe.get_list) as spy:
+			tendering.carrier_options(self.load.name)
+		self.assertEqual({c.args[0] for c in spy.call_args_list}, {"Carrier", "Load Order", "Tender"})
 
 	def test_blocked_carrier_refused(self):
 		result = tendering.create_tender(self.load.name, self.bad, 1000)
