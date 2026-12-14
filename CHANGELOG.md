@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Calendar view: pickup and delivery appointments by day, week or month, with the list's search and filters.
+- `vecto.api.load.stop_events`: appointments in a date range for agents and the Calendar.
 - Load Kanban view: a column per status; drag a card to change its status through the usual preview and confirm, or
   see why the move isn't allowed.
 - Load Form: a clearer Change Status dialog (allowed statuses by stage, why others aren't allowed, preview, and a

@@ -34,10 +34,9 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Load module to the Design canvas (boards 01–14): the list (0012) and the Load Form (0013) are done; the last
-  form piece, Change Status dialogs and Add a Comment, is `feat/0013-3b-status-dialog-comments`. ADR-0009 made
-  Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset. Next:
-  0015 views (View Switcher and Report, Kanban, Calendar).
+- Load module to the Design canvas (boards 01–14): list (0012), Load Form (0013), Report and Kanban (0015) are
+  merged; the Calendar, the last view, is `feat/0015-3-calendar` (#138). ADR-0009 made Load Order
+  non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
@@ -57,6 +56,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. 0015 load views: View Switcher and Report, then Kanban, then Calendar; settle facility time zones (#79)
-   before the Calendar.
-2. After v0.1.0: briefs for tender fixes and transition rows before M1 tendering work.
+1. v0.1.0 (2027-01-01, milestone "v0.1.0 Public Preview"): release preparation once the Calendar merges: version
+   and CHANGELOG cut, README and setup notes, demo data, a walkthrough of the load screens and MCP tools.
+2. Optional before v0.1.0: facility time zones on TMS Location (#144), so windows show in local time.
+3. After v0.1.0: briefs for tender fixes and transition rows before M1 tendering work.
