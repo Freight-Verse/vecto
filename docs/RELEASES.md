@@ -7,7 +7,10 @@
 | Jan–Mar 2027 | 0.x releases | Adoption, development, continuous improvement, knowledge base and community. |
 | When mature | **v1.0.0 Stable** | Decided by demonstrated maturity (real users, upgrade path proven), not a date. |
 
-What v0.1.0 must contain is still open (OPEN_QUESTIONS Q7).
+v0.1.0 contents: the M0 foundation and the load screens (canvas boards 01–14), then as much of the broker flow as
+lands before the release date the maintainer sets (DECISION_LOG 2026-12-15): New Load, Tender and Dispatch,
+demo data, invoices from loads, Carriers and Customers, Home and Search. Only merged, tested work is described
+as available.
 
 ## Versioning
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version (0.**x**.0) may contain breaking changes;
