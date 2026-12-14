@@ -58,9 +58,11 @@
 					</td>
 					<td :class="TD" class="text-vecto-ink-secondary">
 						{{
-							o.lane_loads
-								? __("{0} loads on this lane", [o.lane_loads])
-								: __("New on this lane")
+							o.lane_loads === 1
+								? __("1 load on this lane")
+								: o.lane_loads
+									? __("{0} loads on this lane", [o.lane_loads])
+									: __("New on this lane")
 						}}
 					</td>
 					<td :class="TD" class="text-right">
