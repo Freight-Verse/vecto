@@ -12,29 +12,12 @@ from vecto.services.status import category_of
 
 @frappe.whitelist()
 def tender_load(load_order, carrier, offered_rate=None):
-	"""Create a Tender for a Load Order and move it to Tendering through the lifecycle."""
-	if not load_order or not carrier:
-		frappe.throw(_("load_order and carrier are required"), frappe.ValidationError)
+	"""Deprecated Desk action: tender a load. Use vecto.api.tender.create (preview, idempotency) instead."""
+	from vecto.services import tendering
 
-	if not frappe.db.exists("Load Order", load_order):
-		frappe.throw(_("Load Order {0} not found").format(load_order), frappe.DoesNotExistError)
-	if not frappe.db.exists("Carrier", carrier):
-		frappe.throw(_("Carrier {0} not found").format(carrier), frappe.DoesNotExistError)
-
-	tender = frappe.get_doc(
-		{
-			"doctype": "Tender",
-			"load_order": load_order,
-			"carrier": carrier,
-			"offered_rate": offered_rate,
-			"status": "Pending",
-		}
+	result = tendering.create_tender(
+		load_order, carrier, float(offered_rate) if offered_rate else None, dry_run=False
 	)
-	tender.insert(ignore_permissions=False)
-
-	if category_of(frappe.db.get_value("Load Order", load_order, "status")) in ("Draft", "Planning"):
-		moved = move_to_category(load_order, "Tendering", source="API")
-		if not moved["ok"]:
-			frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
-
-	return {"tender": tender.name, "load": load_order, "status": "Pending"}
+	if not result["ok"]:
+		frappe.throw(result["errors"][0]["message"], frappe.ValidationError)
+	return {"tender": result["tender"], "load": load_order, "status": "Pending"}

@@ -38,6 +38,7 @@ class LoadOrder(Document):
 		guards.fixed_after_insert(self, "load_number")
 		guards.money_unlocked(self)
 		guards.details_unlocked(self)
+		guards.carrier_from_tender(self)
 		apply_load_defaults(self)
 		validate_stops(self)
 		apply_lane_from_stops(self)

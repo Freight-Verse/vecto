@@ -15,7 +15,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.preview import field_change, preview
-from vecto.services.status import error
+from vecto.services.status import category_of, error
 
 # Fields with their own door keep the code of the guard that would refuse them.
 OWN_DOOR = {"status": "USE_LIFECYCLE", "load_number": "NUMBER_FIXED"}
@@ -174,6 +174,87 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 	result.update(
 		ok=True, load=doc.name, load_number=doc.load_number, url=get_url_to_form("Load Order", doc.name)
 	)
+	return result
+
+
+# Driver, vehicle and trailer can change until the load is delivered (brief 0017).
+DISPATCH_LOCKED_FROM = ("Delivered", "Billing", "Closed", "Cancelled")
+
+
+def assign_dispatch(
+	load_name: str,
+	*,
+	driver: str | None = None,
+	vehicle: str | None = None,
+	trailer_number: str | None = None,
+	modified: str | None = None,
+	dry_run: bool = True,
+) -> dict:
+	"""Preview (dry run) or set the load's driver, vehicle and trailer. Driver and vehicle must belong to the
+	assigned carrier. Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
+	if not frappe.db.exists("Load Order", load_name):
+		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
+	if not frappe.has_permission("Load Order", "write", load_name):
+		raise frappe.PermissionError(_("Not permitted to edit Load Order {0}").format(load_name))
+	doc = frappe.get_doc("Load Order", load_name)
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"load": doc.name,
+		"modified": cstr(doc.modified),
+		"preview": None,
+		"errors": [],
+	}
+	errors = []
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		errors.append(
+			_error(
+				"LOAD_CHANGED",
+				_("{0} was changed by someone else after you opened it.").format(doc.load_number),
+			)
+		)
+	elif category_of(doc.status) in DISPATCH_LOCKED_FROM:
+		errors.append(
+			_error(
+				"DISPATCH_LOCKED",
+				_("{0} is {1}: dispatch details are fixed.").format(doc.load_number, doc.status),
+			)
+		)
+	elif not doc.assigned_carrier:
+		errors.append(_error("NO_CARRIER", _("Assign a carrier through a tender first.")))
+	else:
+		for field, doctype, code in (
+			("driver", "TMS Driver", "NOT_CARRIER_DRIVER"),
+			("vehicle", "TMS Vehicle", "NOT_CARRIER_VEHICLE"),
+		):
+			value = locals()[field]
+			if value and frappe.db.get_value(doctype, value, "carrier") != doc.assigned_carrier:
+				errors.append(
+					_error(
+						code, _("{0} doesn't belong to the assigned carrier.").format(_(doctype)), field=field
+					)
+				)
+	if errors:
+		result["errors"] = errors
+		return result
+	wanted = {"assigned_driver": driver, "assigned_vehicle": vehicle, "trailer_number": trailer_number}
+	diff = [
+		field_change("Load Order", doc.name, f, doc.get(f), v)
+		for f, v in wanted.items()
+		if v is not None and _norm(doc.get(f)) != _norm(v)
+	]
+	result["preview"] = preview(changes=diff)
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	if dry_run:
+		result["ok"] = True
+		return result
+	for change in diff:
+		doc.set(change["field"], change["to"] or None)
+	doc.save()
+	result.update(ok=True, modified=cstr(doc.modified))
 	return result
 
 

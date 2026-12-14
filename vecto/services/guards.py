@@ -63,6 +63,10 @@ class DetailsLocked(GuardError):
 	code = "DETAILS_LOCKED"
 
 
+class CarrierFromTender(GuardError):
+	code = "CARRIER_FROM_TENDER"
+
+
 def _fail(exc: type[GuardError], message: str):
 	frappe.throw(message, exc, title=exc.code)
 
@@ -150,3 +154,13 @@ def _normalise(field: str, value) -> str:
 	if field in ("quantity", "rate", "weight", "miles", "pieces", "sequence"):
 		return str(flt(value))
 	return str(value)
+
+
+def carrier_from_tender(doc) -> None:
+	"""A load's carrier is set by accepting a tender, never by editing the load (G4, brief 0017)."""
+	if doc.flags.get("via_tender"):
+		return
+	before = doc.get_doc_before_save()
+	old = before.get("assigned_carrier") if before else None
+	if (doc.get("assigned_carrier") or None) != (old or None):
+		_fail(CarrierFromTender, _("A load's carrier is set by accepting a tender. Use Tender and Dispatch."))

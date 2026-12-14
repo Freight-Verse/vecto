@@ -8,7 +8,6 @@ from frappe.model.document import Document
 from frappe.utils import add_to_date, now_datetime
 
 from vecto.services import guards
-from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id, next_number
 
 
@@ -30,19 +29,8 @@ class Tender(Document):
 
 
 def sync_load_order_status(doc, method=None):
-	"""When a Tender is Accepted, confirm the load and copy the carrier."""
-	if doc.status != "Accepted" or not doc.load_order:
-		return
-	if not frappe.db.exists("Load Order", doc.load_order):
-		return
+	"""When a Tender becomes Accepted, the tender service assigns its carrier and covers the load (brief 0017)."""
+	if doc.status == "Accepted" and doc.load_order and doc.has_value_changed("status"):
+		from vecto.services.tendering import on_accepted
 
-	load = frappe.get_doc("Load Order", doc.load_order)
-	load.assigned_carrier = doc.carrier
-	if doc.offered_rate and not load.rate_override:
-		load.buy_rate = doc.offered_rate
-	# Unchanged from Phase 2; removing ignore_permissions belongs to the tender brief (PHASE_SPEC Known Gaps).
-	load.save(ignore_permissions=True)
-
-	moved = move_to_category(load.name, "Covered", source="System")
-	if not moved["ok"]:
-		frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
+		on_accepted(doc)
