@@ -56,7 +56,7 @@
 						/>
 						<TabButtons
 							v-else-if="f.key === 'load_type'"
-							:model-value="String(values.load_type ?? 'FTL')"
+							:model-value="String(values.load_type ?? '')"
 							:options="LOAD_TYPES"
 							:aria-label="f.label"
 							@update:model-value="(v) => (values.load_type = String(v))"
@@ -109,13 +109,14 @@ import { ApiError, post } from "@/api"
 import { uomSymbol } from "@/list/format"
 import { errorsByField, type FieldError } from "@/loadEdit"
 import { useSession } from "@/stores/session"
+import { asOptions, loadTypes } from "@/vocabulary"
 import { __ } from "@/translate"
 
 const open = defineModel<boolean>("open", { default: false })
 const emit = defineEmits<{ created: [load: { load: string; load_number: string }, openForm: boolean] }>()
 
 const session = useSession()
-const LOAD_TYPES = ["FTL", "LTL", "Partial"].map((v) => ({ label: __(v), value: v }))
+const LOAD_TYPES = asOptions(loadTypes())
 type Field = {
 	key: string
 	label: string
@@ -165,12 +166,23 @@ const fieldErrors = computed(() => errorsByField(errors.value))
 const otherErrors = computed(() => errors.value.filter((e) => !e.field).map((e) => e.message))
 const errorList = computed(() => errors.value)
 
+// One key per intended load: a retry of the same form contents reuses it, so if the server created the load but
+// the answer was lost, the retry gets the first result back instead of a second load (ADR-0003).
+let pending: { payload: string; key: string } | null = null
+function keyFor(payload: string) {
+	if (pending?.payload !== payload)
+		pending = { payload, key: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}` }
+	return pending.key
+}
+
 // A fresh form each time it opens.
 watch(
 	open,
 	(isOpen) => {
 		if (!isOpen) return
-		for (const f of FIELDS) values[f.key] = f.key === "load_type" ? "FTL" : null
+		pending = null
+		// Load Type starts on the first configured option, as the canvas shows one chosen.
+		for (const f of FIELDS) values[f.key] = f.key === "load_type" ? (loadTypes()[0] ?? null) : null
 		errors.value = []
 	},
 	{ immediate: true },
@@ -192,8 +204,9 @@ async function create(openForm: boolean) {
 		const created = await post<CreateResult>("vecto.api.load.create", {
 			...args,
 			dry_run: false,
-			idempotency_key: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
+			idempotency_key: keyFor(JSON.stringify(args)),
 		})
+		pending = null
 		open.value = false
 		emit("created", { load: created.load, load_number: created.load_number }, openForm)
 	} catch (e) {

@@ -55,7 +55,7 @@ def search(
 	shipper_not: list[str] | str | None = None,
 	carrier: str | None = None,
 	carrier_assigned: bool | str | None = None,
-	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	load_type: str | None = None,
 	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
@@ -81,7 +81,7 @@ def search(
 		shipper_not: Shipper record IDs to leave out.
 		carrier: Assigned Carrier record ID.
 		carrier_assigned: true for loads with a carrier, false for loads without one.
-		load_type: FTL, LTL or Partial.
+		load_type: One of the Load Type options configured on Load Order (e.g. FTL, LTL).
 		equipment_type: Equipment Type name, e.g. "Reefer".
 		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
 		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
@@ -147,7 +147,7 @@ def summary(
 	shipper_not: list[str] | str | None = None,
 	carrier: str | None = None,
 	carrier_assigned: bool | str | None = None,
-	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	load_type: str | None = None,
 	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
@@ -168,7 +168,7 @@ def summary(
 		shipper_not: Shipper record IDs to leave out.
 		carrier: Assigned Carrier record ID.
 		carrier_assigned: true for loads with a carrier, false for loads without one.
-		load_type: FTL, LTL or Partial.
+		load_type: One of the Load Type options configured on Load Order (e.g. FTL, LTL).
 		equipment_type: Equipment Type name.
 		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
 		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
@@ -212,7 +212,7 @@ def stop_events(
 	shipper_not: list[str] | str | None = None,
 	carrier: str | None = None,
 	carrier_assigned: bool | str | None = None,
-	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	load_type: str | None = None,
 	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
@@ -234,7 +234,7 @@ def stop_events(
 		shipper_not: Shipper record IDs to leave out.
 		carrier: Assigned Carrier record ID.
 		carrier_assigned: true for loads with a carrier, false for loads without one.
-		load_type: FTL, LTL or Partial.
+		load_type: One of the Load Type options configured on Load Order (e.g. FTL, LTL).
 		equipment_type: Equipment Type name.
 		pickup_from: Only loads picking up on or after this day, ISO 8601 (YYYY-MM-DD); like search's filter.
 		pickup_to: Only loads picking up on or before this day, ISO 8601 (YYYY-MM-DD).
@@ -441,7 +441,7 @@ def create(
 	shipper: str | None = None,
 	origin: str | None = None,
 	destination: str | None = None,
-	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	load_type: str | None = None,
 	pickup_date: str | None = None,
 	delivery_date: str | None = None,
 	commodity: str | None = None,
@@ -460,7 +460,7 @@ def create(
 		shipper: Shipper record ID (the customer). Required.
 		origin: TMS Location ID of the pickup. Required.
 		destination: TMS Location ID of the delivery. Required.
-		load_type: FTL, LTL or Partial.
+		load_type: One of the Load Type options configured on Load Order (e.g. FTL, LTL).
 		pickup_date: ISO 8601 date (YYYY-MM-DD).
 		delivery_date: ISO 8601 date, on or after pickup_date.
 		commodity: Commodity name.

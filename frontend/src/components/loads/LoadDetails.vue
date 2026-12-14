@@ -199,6 +199,7 @@ import { computed } from "vue"
 import { Button, DateTimePicker, Dropdown, Select, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import { __ } from "@/translate"
+import { asOptions, loadTypes, stopTypes } from "@/vocabulary"
 import { formatNumber, formatStamp, formatWeight, formatWindow, uomSymbol } from "@/list/format"
 import { newStop, type DetailField, type Draft, type DraftStop, type Titles } from "@/loadEdit"
 import type { LoadStop, LoadSummary } from "@/types"
@@ -226,8 +227,8 @@ const TH =
 const TD = "h-row truncate border-b border-vecto-line px-2 py-0 [tr:last-child>&]:border-b-0"
 const EDIT_TD =
 	"min-w-0 border-b border-vecto-line px-1 py-1 align-top [tr:last-child>&]:border-b-0 [&>*]:min-w-0"
-const STOP_TYPES = ["Pickup", "Delivery", "Stop"].map((v) => ({ label: __(v), value: v }))
-const LOAD_TYPES = ["FTL", "LTL", "Partial"].map((v) => ({ label: __(v), value: v }))
+const STOP_TYPES = asOptions(stopTypes())
+const LOAD_TYPES = asOptions(loadTypes())
 // Appointment Status names are configurable (ADR-0006); the colour follows the fixed category.
 const APPOINTMENT_TONE: Record<string, string> = {
 	"Not Needed": "text-vecto-ink-muted",

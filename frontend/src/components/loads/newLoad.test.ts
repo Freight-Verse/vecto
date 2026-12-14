@@ -62,6 +62,8 @@ import { ApiError } from "@/api"
 
 describe("NewLoadDialog", () => {
 	beforeEach(() => {
+		// Load Type options come from the boot data (the Load Order field's configured options).
+		window.vecto_boot = { load_types: ["FTL", "LTL", "Partial"], stop_types: ["Pickup", "Delivery"] } as never
 		setActivePinia(createPinia())
 		post.mockReset()
 	})
@@ -98,5 +100,24 @@ describe("NewLoadDialog", () => {
 		expect(commits[0][1].idempotency_key).toBeTruthy()
 		expect(commits[0][1].load_type).toBe("FTL")
 		expect(w.emitted("created")?.[0]).toEqual([{ load: "id-9", load_number: "L-00200" }, false])
+	})
+
+	it("retries a lost answer with the same key, so the server replays instead of creating twice", async () => {
+		let commits = 0
+		post.mockImplementation(async (_m: string, args: Record<string, unknown>) => {
+			if (args.dry_run) return { ok: true }
+			commits++
+			if (commits === 1) throw new TypeError("Failed to fetch") // created, but the answer never came
+			return { ok: true, load: "id-9", load_number: "L-00200", replayed: true }
+		})
+		const w = mount(NewLoadDialog, { props: { open: true } })
+		const create = w.findAll("button").find((b) => b.text() === "Create Load")!
+		await create.trigger("click")
+		await flushPromises()
+		await create.trigger("click")
+		await flushPromises()
+		const keys = post.mock.calls.filter((c) => c[1].dry_run === false).map((c) => c[1].idempotency_key)
+		expect(keys).toHaveLength(2)
+		expect(keys[0]).toBe(keys[1])
 	})
 })

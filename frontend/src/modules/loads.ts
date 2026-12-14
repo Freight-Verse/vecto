@@ -4,6 +4,7 @@ import { formatDay, formatMoney, formatNumber, formatPercent, formatWeight } fro
 import { timeAgo } from "@/notifications"
 import { STATUS_CATEGORIES, type LoadRow } from "@/types"
 import { __ } from "@/translate"
+import { loadTypes } from "@/vocabulary"
 
 // The Loads list (brief 0012): columns in the canvas order and widths (board 01). "Customer" is the UI
 // label for the Shipper link (DECISION_LOG 2026-12-14).
@@ -201,7 +202,7 @@ export const LOAD_FILTER_FIELDS: FilterField[] = [
 		key: "load_type",
 		label: __("Load Type"),
 		ops: ["Is"],
-		input: { kind: "select", options: ["FTL", "LTL", "Partial"] },
+		input: { kind: "select", options: loadTypes() },
 	},
 ]
 
