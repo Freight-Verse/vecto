@@ -9,6 +9,8 @@ export type Boot = {
 	date_format: string
 	time_format: string
 	currency: string | null
+	default_weight_uom: string | null
+	can_create_load: boolean
 	number_format: string
 	company: string | null
 	member_count: number

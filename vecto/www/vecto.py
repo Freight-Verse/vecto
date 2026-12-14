@@ -38,6 +38,9 @@ def get_boot() -> dict:
 		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
 		"currency": frappe.db.get_default("currency"),
+		# New Load labels its weight in this unit (brief 0016).
+		"default_weight_uom": frappe.db.get_single_value("TMS Settings", "default_weight_uom"),
+		"can_create_load": bool(frappe.has_permission("Load Order", "create")),
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
 		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
 		# label can be translated or renamed without a code change.

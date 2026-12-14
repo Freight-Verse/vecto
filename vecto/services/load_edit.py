@@ -222,22 +222,30 @@ def _check(doc, changes: dict, modified: str | None) -> list[dict]:
 	return errors
 
 
+# People see the Shipper link as "Customer" (DECISION_LOG 2026-12-14); messages use the same word.
+UI_LABELS = {"shipper": "Customer"}
+
+
+def _label(df) -> str:
+	return _(UI_LABELS.get(df.fieldname, df.label))
+
+
 def _check_value(meta, field: str, value, label_path: str) -> list[dict]:
 	df = meta.get_field(field)
 	if df.reqd and value in (None, ""):
-		return [_error("REQUIRED", _("{0} is required.").format(_(df.label)), field=label_path)]
+		return [_error("REQUIRED", _("{0} is required.").format(_label(df)), field=label_path)]
 	if df.fieldtype == "Link" and value and not frappe.db.exists(df.options, value):
 		return [
 			_error(
 				"LINK_NOT_FOUND",
-				_("{0}: {1} {2} not found.").format(_(df.label), _(df.options), value),
+				_("{0}: {1} {2} not found.").format(_label(df), _(df.options), value),
 				field=label_path,
 			)
 		]
 	if df.fieldtype == "Select" and value and value not in (df.options or "").split("\n"):
 		return [
 			_error(
-				"INVALID_OPTION", _("{0}: {1} isn't an option.").format(_(df.label), value), field=label_path
+				"INVALID_OPTION", _("{0}: {1} isn't an option.").format(_label(df), value), field=label_path
 			)
 		]
 	return []

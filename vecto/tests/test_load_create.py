@@ -88,6 +88,10 @@ class TestLoadCreate(FrappeTestCase):
 			},
 		)
 
+	def test_messages_call_the_shipper_customer(self):
+		errors = {e["field"]: e["message"] for e in create_load({})["errors"]}
+		self.assertEqual(errors["shipper"], "Customer is required.")
+
 	def test_permission_denied(self):
 		frappe.set_user("Guest")
 		with self.assertRaises(frappe.PermissionError):

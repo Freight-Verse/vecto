@@ -5,7 +5,15 @@
 		<!-- View Switcher in the header (board 07): List, Report, Kanban and Calendar (brief 0015). -->
 		<Teleport defer to="#page-actions">
 			<ViewSwitcher :views="VIEWS" :model-value="view" @update:model-value="setView" />
+			<Button
+				v-if="canCreate"
+				variant="solid"
+				:label="__('New Load')"
+				:tooltip="__('New Load (N)')"
+				@click="newLoadOpen = true"
+			/>
 		</Teleport>
+		<NewLoadDialog v-if="canCreate" v-model:open="newLoadOpen" @created="onCreated" />
 		<div
 			role="toolbar"
 			:aria-label="__('View Toolbar')"
@@ -195,7 +203,7 @@
 import { __ } from "@/translate"
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dropdown, TextInput } from "frappe-ui"
+import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import FilterButton from "@/components/list/FilterButton.vue"
 import LoadPreview from "@/components/loads/LoadPreview.vue"
@@ -203,6 +211,7 @@ import LoadPreview from "@/components/loads/LoadPreview.vue"
 const ReportView = defineAsyncComponent(() => import("@/components/loads/ReportView.vue"))
 import ViewSwitcher, { type ViewOption } from "@/components/list/ViewSwitcher.vue"
 import KanbanView from "@/components/loads/KanbanView.vue"
+import NewLoadDialog from "@/components/loads/NewLoadDialog.vue"
 // The calendar comes from frappe-ui/experimental: load it only when the Calendar opens.
 const CalendarView = defineAsyncComponent(() => import("@/components/loads/CalendarView.vue"))
 import SelectionBar from "@/components/list/SelectionBar.vue"
@@ -450,6 +459,19 @@ async function previewByNumber(loadNumber: string) {
 	}
 }
 
+// New Load (brief 0016): the dialog creates a Draft; then the list shows it in the Record Preview, or the form opens.
+const canCreate = computed(() => !!session.boot?.can_create_load)
+const newLoadOpen = ref(false)
+function onCreated(created: { load: string; load_number: string }, openForm: boolean) {
+	if (openForm) {
+		router.push({ name: "load", params: { loadRef: created.load_number } })
+		return
+	}
+	toast.success(__("{0} created as Draft", [created.load_number]))
+	refresh()
+	previewByNumber(created.load_number)
+}
+
 // A Kanban move changed this load's status: the open preview shows the new status and refetches its summary.
 function onMoved(name: string, toStatus: string) {
 	if (previewRow.value?.name === name) previewRow.value = { ...previewRow.value, status: toStatus }
@@ -520,6 +542,7 @@ function onKey(event: KeyboardEvent) {
 	if (event.key === "Escape" && previewRow.value) {
 		if (!document.querySelector('[role="menu"], [role="dialog"]')) previewRow.value = null
 	} else if (event.key === "r" || event.key === "R") refresh()
+	else if ((event.key === "n" || event.key === "N") && canCreate.value) newLoadOpen.value = true
 	else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
 }
 
