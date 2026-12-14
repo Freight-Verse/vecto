@@ -26,6 +26,10 @@ SEARCH_FIELDS = [
 	"pickup_date",
 	"delivery_date",
 	"assigned_carrier",
+	"equipment_type",
+	"miles",
+	"weight",
+	"weight_uom",
 ]
 
 
@@ -103,13 +107,13 @@ def get_load(name: str) -> dict:
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(name))
 
 	doc = frappe.get_doc("Load Order", name)
+	appointment = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
 	out = _item(add_titles([doc.as_dict()])[0], _categories())
 	out.update(
 		{
 			"docstatus": doc.docstatus,
 			"load_type": doc.load_type,
 			"commodity": doc.commodity,
-			"weight": doc.weight,
 			"pieces": doc.pieces,
 			"po_number": doc.po_number,
 			"stops": [
@@ -118,6 +122,10 @@ def get_load(name: str) -> dict:
 					"stop_type": s.stop_type,
 					"location": s.location,
 					"scheduled_datetime": s.scheduled_datetime,
+					"window_start": s.window_start,
+					"window_end": s.window_end,
+					"appointment_status": s.appointment_status,
+					"appointment_category": appointment.get(s.appointment_status),
 					"actual_datetime": s.actual_datetime,
 				}
 				for s in sorted(doc.stops, key=lambda s: s.sequence or 0)
@@ -153,6 +161,10 @@ def _item(row, categories: dict) -> dict:
 		"delivery_date": row.delivery_date,
 		"assigned_carrier": row.assigned_carrier,
 		"assigned_carrier_title": row.assigned_carrier_title,
+		"equipment_type": row.get("equipment_type"),
+		"miles": row.get("miles"),
+		"weight": row.get("weight"),
+		"weight_uom": row.get("weight_uom"),
 		"url": get_url_to_form("Load Order", row.name),
 	}
 

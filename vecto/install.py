@@ -41,11 +41,24 @@ DEFAULT_LOAD_STATUSES = [
 ]
 
 
+# Seeded when missing (ADR-0006: users rename and add; never fixtures). Brief 0014.
+DEFAULT_EQUIPMENT_TYPES = ["Dry Van", "Reefer", "Flatbed", "Step Deck", "LTL", "Container", "RGN"]
+DEFAULT_APPOINTMENT_STATUSES = [
+	{"status_name": "Not Needed", "category": "Not Needed", "sequence": 10},
+	{"status_name": "Needed", "category": "Needed", "sequence": 20},
+	{"status_name": "Requested", "category": "Requested", "sequence": 30},
+	{"status_name": "Confirmed", "category": "Confirmed", "sequence": 40},
+]
+
+
 def after_install():
 	ensure_sequences()
 	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()
+	create_default_equipment_types()
+	create_default_appointment_statuses()
+	set_default_weight_uom()
 	ensure_default_layouts()
 	frappe.db.commit()
 
@@ -55,6 +68,9 @@ def after_migrate():
 	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()
+	create_default_equipment_types()
+	create_default_appointment_statuses()
+	set_default_weight_uom()
 	ensure_default_layouts()
 
 
@@ -98,3 +114,37 @@ def create_default_load_statuses():
 				"is_active": 1,
 			}
 		).insert(ignore_permissions=True)
+
+
+def create_default_equipment_types():
+	"""Insert the default equipment types once; a site that has any keeps its own list."""
+	if not frappe.db.exists("DocType", "Equipment Type") or frappe.db.count("Equipment Type"):
+		return
+	for name in DEFAULT_EQUIPMENT_TYPES:
+		frappe.get_doc({"doctype": "Equipment Type", "equipment_name": name, "is_active": 1}).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+def create_default_appointment_statuses():
+	"""One default status per category; a category that already has a status gets none."""
+	if not frappe.db.exists("DocType", "Appointment Status"):
+		return
+	for row in DEFAULT_APPOINTMENT_STATUSES:
+		if frappe.db.exists("Appointment Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Appointment Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Appointment Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+def set_default_weight_uom():
+	"""Default weight unit: Pound when ERPNext's UOM list has it and nothing is set yet."""
+	if not frappe.db.exists("DocType", "TMS Settings"):
+		return
+	if frappe.db.get_single_value("TMS Settings", "default_weight_uom"):
+		return
+	if frappe.db.exists("UOM", "Pound"):
+		frappe.db.set_single_value("TMS Settings", "default_weight_uom", "Pound")

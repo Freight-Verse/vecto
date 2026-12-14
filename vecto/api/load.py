@@ -58,7 +58,7 @@ def search(
 	Returns:
 		{items: [{name, load_number, status, status_category, shipper, shipper_title, origin, origin_title,
 		destination, destination_title, pickup_date, delivery_date, assigned_carrier, assigned_carrier_title,
-		url}], next_cursor, has_more}. `name` is the record ID (UUID); show people the load number and titles.
+		equipment_type, miles, weight, weight_uom, url}], next_cursor, has_more}. Weight is in weight_uom. `name` is the record ID (UUID); show people the load number and titles.
 	"""
 	return load_query.search_loads(
 		query=query,
@@ -85,8 +85,11 @@ def get(load: str) -> dict:
 
 	Returns:
 		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
-		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), url, docstatus, load_type, commodity, weight, pieces, po_number, stops,
-		total_sell, total_buy, margin, currency, recent_status_log, allowed_transitions}.
+		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), equipment_type, miles, weight,
+		weight_uom, url, docstatus, load_type, commodity, pieces, po_number, stops [{sequence, stop_type,
+		location, scheduled_datetime, window_start, window_end, appointment_status, appointment_category,
+		actual_datetime}], total_sell, total_buy, margin, currency, recent_status_log, allowed_transitions}.
+		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
 	"""
 	return load_query.get_load(resolve_load(load))
 

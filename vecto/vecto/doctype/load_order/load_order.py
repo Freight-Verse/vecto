@@ -8,7 +8,13 @@ from frappe import _
 from frappe.model.document import Document
 
 from vecto.services import guards
-from vecto.services.load import append_status_log, compute_load_totals, status_log_row
+from vecto.services.load import (
+	append_status_log,
+	apply_load_defaults,
+	compute_load_totals,
+	status_log_row,
+	validate_stops,
+)
 from vecto.services.numbering import new_id, next_number
 from vecto.services.status import category_of, default_status
 
@@ -31,6 +37,8 @@ class LoadOrder(Document):
 		guards.status_log_unchanged(self)
 		guards.fixed_after_insert(self, "load_number")
 		guards.money_unlocked(self)
+		apply_load_defaults(self)
+		validate_stops(self)
 		compute_load_totals(self)
 		if self.is_new() or self.has_value_changed("status"):
 			append_status_log(self)

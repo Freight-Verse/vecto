@@ -4,7 +4,8 @@
 """Load Order helpers: totals and status log. Not whitelisted."""
 
 import frappe
-from frappe.utils import flt, now_datetime
+from frappe import _
+from frappe.utils import flt, get_datetime, now_datetime
 
 
 def compute_load_totals(doc):
@@ -54,3 +55,25 @@ def resolve_load(ref: str | None) -> str | None:
 	if not ref or frappe.db.exists("Load Order", ref):
 		return ref
 	return frappe.db.get_value("Load Order", {"load_number": ref}, "name") or ref
+
+
+def apply_load_defaults(doc):
+	"""Weight carries a unit (AGENTS §4): default it from TMS Settings when the load has a weight but no unit."""
+	if flt(doc.weight) and not doc.weight_uom:
+		doc.weight_uom = frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
+
+
+def validate_stops(doc):
+	"""An appointment window must not end before it starts; the planned time follows the window's start."""
+	for stop in doc.stops or []:
+		if (
+			stop.window_start
+			and stop.window_end
+			and get_datetime(stop.window_end) < get_datetime(stop.window_start)
+		):
+			frappe.throw(
+				_("Stop {0}: the window ends before it starts.").format(stop.idx),
+				title=_("Invalid Appointment Window"),
+			)
+		if stop.window_start and not stop.scheduled_datetime:
+			stop.scheduled_datetime = stop.window_start
