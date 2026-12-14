@@ -14,6 +14,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #124–#126 | Briefs 0012–0015; load data (0014); load search for the canvas list (0012 part 1) |
 | #123 | Sidebar workspace menu and notifications bell (0011) |
 | #121–#122 | Shell rebuilt to the Design canvas (0010); Frappe links point to GitHub |
 | #120 | Brief 0010: rebuild the SPA shell to the Design canvas |
@@ -31,7 +32,8 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Load module to the Design canvas (boards 01–14): 0014 load data (`feat/0014-load-data`), then 0012 list.
+- Load module to the Design canvas (boards 01–14): 0012 list part 2 (table, `feat/0012-2-table`); next part 3
+  (toolbar, filters, selection, preview), then 0013 form and 0015 views.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).

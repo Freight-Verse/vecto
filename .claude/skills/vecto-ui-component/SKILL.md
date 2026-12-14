@@ -36,7 +36,10 @@ stays on 3.x with the Frappe UI preset. Adding any UI dependency needs a DECISIO
   literal spacing outside the Tailwind scale. Check both `data-theme="light"` and `"dark"`.
 - **Radius and type:** Frappe UI 1.2 names radii `rounded-1`…`rounded-9` (4, 5, 6, 8, 10 px…); `rounded-md`
   and `rounded-lg` don't exist and render square. Shell text uses `text-shell` (Inter 13/18, no tracking), as
-  on the canvas; Frappe UI's `text-sm` adds 0.02em tracking and weight 420.
+  on the canvas; Frappe UI's `text-sm` adds 0.02em tracking and weight 420. 12 px text is `text-meta` and
+  11 px `text-label`, not `text-xs`. Frappe UI's base styles pad inputs and table cells: add `py-0`.
+- **Lists:** build on `frontend/src/components/list/` (DataTable, ColumnSettings, PagingFooter) with a module
+  definition like `src/modules/loads.ts`; save per-user state with `usePageLayout` (layout service).
 - **Match the canvas by measuring:** compare computed styles (box, font, radius, colour) of your component with
   the canvas markup, not just screenshots.
 - **Signal orange** (`vecto-signal`) only for the mark, the focus ring, the selected nav marker and the AI

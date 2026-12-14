@@ -60,7 +60,7 @@
 			/>
 			<div class="relative flex min-h-0 flex-1">
 				<!-- region: workspace -->
-				<main id="workspace" class="min-w-0 flex-1 overflow-auto p-6">
+				<main id="workspace" class="min-w-0 flex-1 overflow-auto">
 					<slot />
 				</main>
 				<AssistantPanel

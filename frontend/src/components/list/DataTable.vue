@@ -1,0 +1,230 @@
+<template>
+	<!-- List table (canvas boards 01, 10, 20; Main.dc.html `.dt`): sticky header, pinned columns, resize, sort. -->
+	<table
+		class="border-separate border-spacing-0 text-shell"
+		:style="{ width: `${tableWidth(columns)}px`, minWidth: '100%', tableLayout: 'fixed' }"
+	>
+		<thead>
+			<tr>
+				<th scope="col" :class="[TH, 'left-0 z-40 w-select cursor-default pl-2.5 pr-0']">
+					<input
+						type="checkbox"
+						aria-label="Select All On This Page"
+						:checked="allSelected"
+						:indeterminate.prop="someSelected && !allSelected"
+						@change="emit('toggle-all')"
+					/>
+				</th>
+				<th
+					v-for="col in columns"
+					:key="col.key"
+					scope="col"
+					:class="[
+						TH,
+						col.pinned ? 'z-30' : 'z-20',
+						col.sortField ? 'cursor-pointer hover:text-vecto-ink' : '',
+					]"
+					:style="cellStyle(col)"
+					:aria-sort="ariaSort(sorts, col.sortField)"
+					:title="col.sortField ? `${col.label} · click to sort, shift-click to add` : col.label"
+					@click="col.sortField && emit('sort', col.sortField, $event.shiftKey)"
+				>
+					<span class="inline-flex items-center gap-1">
+						{{ col.label }}
+						<span v-if="sortMark(col.sortField)" class="text-vecto-signal-text">{{
+							sortMark(col.sortField)
+						}}</span>
+					</span>
+					<span
+						class="absolute inset-y-0 right-0 w-1.75 cursor-col-resize border-r border-vecto-line hover:border-r-2 hover:border-vecto-signal"
+						aria-hidden="true"
+						@pointerdown.stop.prevent="startResize(col.key, col.w, $event)"
+						@click.stop
+					/>
+				</th>
+				<th
+					scope="col"
+					:class="[
+						TH,
+						'right-0 z-40 w-10 cursor-default overflow-visible border-l border-vecto-line p-0 text-center',
+					]"
+				>
+					<slot name="settings" />
+				</th>
+			</tr>
+		</thead>
+		<tbody v-if="loading">
+			<tr v-for="i in 12" :key="i" :style="{ height: `${rowHeight}px` }" class="bg-vecto-raised">
+				<td :class="[TD, 'sticky left-0 pl-2.5']">
+					<div class="h-2.5 w-3 animate-pulse rounded-1 bg-vecto-line" />
+				</td>
+				<td v-for="col in columns" :key="col.key" :class="TD" :style="cellStyle(col)">
+					<div
+						class="h-2.5 animate-pulse rounded-1 bg-vecto-line"
+						:style="{ width: `${40 + ((i * 7 + col.w) % 45)}%` }"
+					/>
+				</td>
+				<td :class="[TD, 'sticky right-0']" />
+			</tr>
+		</tbody>
+		<tbody v-else>
+			<tr
+				v-for="row in rows"
+				:key="rowKey(row)"
+				tabindex="0"
+				:aria-selected="selected.has(rowKey(row))"
+				:style="{ height: `${rowHeight}px` }"
+				class="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-vecto-signal"
+				:class="
+					selected.has(rowKey(row))
+						? 'bg-vecto-signal-tint'
+						: 'bg-vecto-raised hover:bg-vecto-hover'
+				"
+				@click="emit('open', row)"
+				@dblclick="emit('open-form', row)"
+				@keydown="onRowKey($event, row)"
+			>
+				<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']">
+					<input
+						type="checkbox"
+						:aria-label="`Select ${rowLabel(row)}`"
+						:checked="selected.has(rowKey(row))"
+						@click.stop="emit('toggle', row)"
+					/>
+				</td>
+				<td
+					v-for="col in columns"
+					:key="col.key"
+					:class="[TD, KIND[col.kind], col.pinned ? 'z-10 bg-inherit' : '']"
+					:style="cellStyle(col)"
+					:title="col.title?.(row) ?? String(col.value(row) ?? '')"
+				>
+					<StatusBadge
+						v-if="col.kind === 'badge' && col.value(row)"
+						:status="String(col.value(row))"
+					/>
+					<span v-else :class="isEmpty(col.value(row)) ? 'text-vecto-ink-muted' : ''">
+						{{ isEmpty(col.value(row)) ? "—" : col.value(row) }}
+					</span>
+				</td>
+				<td
+					:class="[
+						TD,
+						'sticky right-0 z-10 w-10 overflow-visible border-l border-vecto-line bg-inherit p-0 text-center',
+					]"
+					@click.stop
+				>
+					<slot name="row-actions" :row="row" />
+				</td>
+			</tr>
+		</tbody>
+	</table>
+</template>
+
+<script setup lang="ts" generic="Row">
+import { computed } from "vue"
+import StatusBadge from "@/components/StatusBadge.vue"
+import {
+	ariaSort,
+	ROW_HEIGHT,
+	tableWidth,
+	type ColumnKind,
+	type Density,
+	type LaidOutColumn,
+	type Sort,
+} from "@/list/columns"
+
+const props = defineProps<{
+	columns: LaidOutColumn<Row>[]
+	rows: Row[]
+	rowKey: (row: Row) => string
+	rowLabel: (row: Row) => string
+	sorts: Sort[]
+	density: Density
+	selected: Set<string>
+	loading?: boolean
+}>()
+const emit = defineEmits<{
+	sort: [field: string, add: boolean]
+	resize: [key: string, width: number]
+	open: [row: Row]
+	"open-form": [row: Row]
+	toggle: [row: Row]
+	"toggle-all": []
+}>()
+
+// Canvas `.dt th` / `.dt td`.
+const TH =
+	"sticky top-0 h-8 select-none overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted"
+const TD = "overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line px-2 py-0"
+const KIND: Record<ColumnKind, string> = {
+	id: "font-medium", // canvas renders the load number in Inter 13/500 (its button resets `.mono`)
+	badge: "",
+	text: "",
+	money: "text-right tabular-nums",
+	num: "text-right tabular-nums",
+	percent: "text-right tabular-nums",
+	mono: "font-mono text-meta",
+	muted: "text-vecto-ink-muted",
+}
+
+const rowHeight = computed(() => ROW_HEIGHT[props.density])
+const allSelected = computed(
+	() => props.rows.length > 0 && props.rows.every((r) => props.selected.has(props.rowKey(r))),
+)
+const someSelected = computed(() => props.rows.some((r) => props.selected.has(props.rowKey(r))))
+
+function cellStyle(col: LaidOutColumn<Row>) {
+	return {
+		width: `${col.w}px`,
+		maxWidth: `${col.w}px`,
+		textAlign: col.align === "right" ? ("right" as const) : undefined,
+		...(col.pinned
+			? {
+					position: "sticky" as const,
+					left: `${col.left}px`,
+					boxShadow: col.lastPinned ? "inset -1px 0 0 var(--v-line-strong)" : undefined,
+				}
+			: {}),
+	}
+}
+
+function sortMark(field?: string) {
+	const i = field ? props.sorts.findIndex((s) => s.field === field) : -1
+	if (i < 0) return ""
+	return (props.sorts[i].dir === "asc" ? "↑" : "↓") + (props.sorts.length > 1 ? String(i + 1) : "")
+}
+
+function isEmpty(value: unknown) {
+	return value === null || value === undefined || value === "" || value === "—"
+}
+
+function startResize(key: string, width: number, event: PointerEvent) {
+	const startX = event.clientX
+	const target = event.currentTarget as HTMLElement
+	target.setPointerCapture(event.pointerId)
+	const move = (e: PointerEvent) => emit("resize", key, width + e.clientX - startX)
+	const end = () => {
+		target.removeEventListener("pointermove", move)
+		target.removeEventListener("pointerup", end)
+	}
+	target.addEventListener("pointermove", move)
+	target.addEventListener("pointerup", end)
+}
+
+function onRowKey(event: KeyboardEvent, row: Row) {
+	const tr = event.currentTarget as HTMLElement
+	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		event.preventDefault()
+		const next = (
+			event.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling
+		) as HTMLElement | null
+		next?.focus()
+	} else if (event.key === "Enter") {
+		emit("open-form", row)
+	} else if (event.key === " ") {
+		event.preventDefault()
+		emit("toggle", row)
+	}
+}
+</script>

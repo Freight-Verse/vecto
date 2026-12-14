@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0012-1-search` on 2026-12-14: 146 server tests, 37 frontend tests.
+Verified on branch `feat/0012-2-table` on 2026-12-14: 146 server tests, 50 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -143,7 +143,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
   44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
   (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
-  Pages: Home (counts per status category), load list, load page with Change Status (preview → confirm).
+  Pages: Home (counts per status category), load list on the canvas list framework (brief 0012 part 2: sticky
+  table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
+  per-user layout `load-list`), load page with Change Status (preview → confirm).
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
   `components/shell/`, `navigation.ts`, `shortcuts.ts`, `viewport.ts`; `vecto/www/vecto.py`, `website_route_rules`.
   **Tests:** Vitest unit tests and `@vue/test-utils` component tests (`components/shell/shell.test.ts`: sidebar,
