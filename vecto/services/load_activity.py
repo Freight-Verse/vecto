@@ -1,0 +1,118 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""A load's activity, newest first (brief 0013, Load Form right rail): status changes, edits and comments.
+
+Status changes come from the status log (it knows the source); edits come from Frappe's Version records
+(`track_changes`), leaving out what the log or the totals already say; comments are Frappe Comments.
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint, cstr, strip_html
+
+# Version entries for these fields duplicate the status log or are computed from other fields.
+SKIP_FIELDS = {"status", "total_sell", "total_buy", "margin", "margin_pct", "modified"}
+SKIP_TABLES = {"status_log"}
+MAX_LIMIT = 50
+
+
+def load_activity(load_name: str, limit: int = 20) -> list[dict]:
+	"""Events newest first: [{at, kind, by, by_title, ...}].
+
+	kind "status": {status, source, notes}; "change": {changes: [{field, label, from, to, row?}]};
+	"comment": {text}.
+	"""
+	if not frappe.db.exists("Load Order", load_name):
+		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
+	if not frappe.has_permission("Load Order", "read", load_name):
+		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(load_name))
+
+	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
+	events = _status_events(load_name, limit) + _change_events(load_name, limit) + _comments(load_name, limit)
+	events.sort(key=lambda e: cstr(e["at"]), reverse=True)
+	events = events[:limit]
+	names = dict(
+		frappe.get_all(
+			"User",
+			filters={"name": ["in", list({e["by"] for e in events if e["by"]})]},
+			fields=["name", "full_name"],
+			as_list=True,
+		)
+	)
+	for event in events:
+		event["by_title"] = names.get(event["by"]) or event["by"]
+	return events
+
+
+def _status_events(load_name: str, limit: int) -> list[dict]:
+	# The parent's read permission was checked; the log is its child table.
+	rows = frappe.get_all(
+		"Load Status Log",
+		filters={"parent": load_name, "parenttype": "Load Order"},
+		fields=["timestamp", "status", "updated_by", "source", "notes"],
+		order_by="timestamp desc",
+		limit=limit,
+	)
+	return [
+		{
+			"at": r.timestamp,
+			"kind": "status",
+			"by": r.updated_by,
+			"status": r.status,
+			"source": r.source,
+			"notes": r.notes,
+		}
+		for r in rows
+	]
+
+
+def _change_events(load_name: str, limit: int) -> list[dict]:
+	versions = frappe.get_all(
+		"Version",
+		filters={"ref_doctype": "Load Order", "docname": load_name},
+		fields=["owner", "creation", "data"],
+		order_by="creation desc",
+		limit=limit * 2,  # some versions only touch skipped fields
+	)
+	meta, stop_meta = frappe.get_meta("Load Order"), frappe.get_meta("Load Stop Detail")
+	events = []
+	for version in versions:
+		data = json.loads(version.data or "{}")
+		changes = [
+			_change(meta, field, old, new)
+			for field, old, new in data.get("changed") or []
+			if field not in SKIP_FIELDS
+		]
+		for table, idx, _name, fields in data.get("row_changed") or []:
+			if table in SKIP_TABLES:
+				continue
+			changes += [_change(stop_meta, f, old, new, row=cint(idx) + 1) for f, old, new in fields]
+		for key, label in (("added", "Added"), ("removed", "Removed")):
+			for table, _row in data.get(key) or []:
+				if table not in SKIP_TABLES:
+					changes.append({"field": table, "label": _(label), "from": None, "to": None, "row": None})
+		if changes:
+			events.append({"at": version.creation, "kind": "change", "by": version.owner, "changes": changes})
+	return events
+
+
+def _change(meta, field: str, old, new, row: int | None = None) -> dict:
+	df = meta.get_field(field)
+	return {"field": field, "label": _(df.label) if df else field, "from": old, "to": new, "row": row}
+
+
+def _comments(load_name: str, limit: int) -> list[dict]:
+	rows = frappe.get_all(
+		"Comment",
+		filters={"reference_doctype": "Load Order", "reference_name": load_name, "comment_type": "Comment"},
+		fields=["creation", "owner", "content"],
+		order_by="creation desc",
+		limit=limit,
+	)
+	return [
+		{"at": r.creation, "kind": "comment", "by": r.owner, "text": strip_html(r.content or "").strip()}
+		for r in rows
+	]

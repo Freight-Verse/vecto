@@ -61,7 +61,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
-		for method in ("search", "get", "allowed_transitions", "transition", "update"):
+		for method in ("search", "get", "activity", "allowed_transitions", "transition", "update"):
 			self.assertIn(f"vecto.api.load.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
