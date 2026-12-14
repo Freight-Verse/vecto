@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0013-3b-status-dialog-comments` on 2026-12-14: 177 server tests, 72 frontend tests.
+Verified on branch `feat/0015-1-view-switcher-report` on 2026-12-14: 181 server tests, 74 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -23,7 +23,7 @@ Verified on branch `feat/0013-3b-status-dialog-comments` on 2026-12-14: 177 serv
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, summary, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -167,6 +167,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Form part 3b: Change Status dialog to boards 35/36/38 (allowed statuses grouped by category, Not Allowed
   aside with the rule's reason, Billable tag, reason when required, preview, LOAD_CHANGED back to choosing) and
   Add a Comment in the rail.
+- Load views (brief 0015 part 1): View Switcher in the header (List, Report; Kanban and Calendar marked Coming Soon),
+  saved per user and in the URL; Report view Margin by Customer with a Frappe UI bar chart, subtotals and total
+  from `vecto.api.load.summary` (every filtered load), CSV export, row click opens the Record Preview.
 - **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel

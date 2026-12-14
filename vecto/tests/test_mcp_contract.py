@@ -63,6 +63,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
 		for method in (
 			"search",
+			"summary",
 			"get",
 			"activity",
 			"allowed_transitions",
@@ -194,3 +195,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"Comment", filters={"reference_name": self.load.name, "comment_type": "Comment"}, pluck="name"
 		)
 		self.assertEqual(comments, [first["comment"]])
+
+	def test_summary_over_mcp(self):
+		out = self.call("vecto.api.load.summary", group_by="status", query="_TMCP-")
+		self.assertEqual(out["total"]["count"], 1)
+		self.assertEqual(out["groups"][0]["count"], 1)

@@ -10,6 +10,9 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 ### Added
 - Load Form: a clearer Change Status dialog (allowed statuses by stage, why others aren't allowed, preview, and a
   warning when someone changed the load first) and Add a Comment in the activity rail.
+- Load Report view: margin by customer with a chart, subtotals and a total over every filtered load, and CSV
+  export; switch views from the header (your choice is remembered).
+- `vecto.api.load.summary`: counts and money per group over the filtered loads.
 - Load Form editing: change details and stops until a load is dispatched; Save shows what changes first, warns if
   someone else saved meanwhile (your edits are kept), and asks before you leave with unsaved changes.
 - Load Form layout: status in the breadcrumb, Assign Carrier, Change Status and More (Open in Desk, Cancel Load),

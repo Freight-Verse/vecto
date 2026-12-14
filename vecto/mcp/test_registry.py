@@ -83,6 +83,7 @@ class TestRegistry(FrappeTestCase):
 				"equipment_type",
 				"pickup_from",
 				"pickup_to",
+				"costed",
 				"sort",
 				"group_by",
 				"limit",

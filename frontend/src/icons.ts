@@ -25,6 +25,11 @@ export const ICONS = {
 	chevronRight: "M9 6l6 6-6 6",
 	bell: "M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0",
 	chevronUpDown: "M8 9l4-4 4 4M8 15l4 4 4-4",
+	// View Switcher (canvas board 07)
+	viewList: "M4 6h16M4 12h16M4 18h16",
+	viewReport: "M5 20V10M11 20V4M17 20v-7",
+	viewKanban: "M4 4h5v16H4zM10 4h5v10h-5zM16 4h4v7h-4z",
+	viewCalendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 } as const
 
 export type IconName = keyof typeof ICONS

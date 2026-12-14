@@ -8,7 +8,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_url_to_form, getdate
+from frappe.utils import cint, flt, get_url_to_form, getdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
@@ -63,7 +63,7 @@ DEFAULT_SORT = [{"field": "modified", "dir": "desc"}]
 GROUPABLE = {"status", "shipper", "assigned_carrier", "equipment_type", "load_type"}
 
 
-def search_loads(
+def _filters(
 	*,
 	query: str | None = None,
 	status_category: str | list[str] | None = None,
@@ -76,15 +76,9 @@ def search_loads(
 	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
-	sort: list[dict] | None = None,
-	group_by: str | None = None,
-	limit: int = 20,
-	cursor: str | None = None,
-) -> dict:
-	"""Load Orders the user can read. Returns {items, total, next_cursor, has_more}; newest change first by default."""
-	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
-	offset = _decode_cursor(cursor)
-
+	costed: bool | None = None,
+) -> tuple[list, list]:
+	"""(filters, or_filters) for the load filters search and summary share, so they always agree."""
 	filters = []
 	if status_category:
 		filters.append(["status", "in", _statuses_in(status_category)])
@@ -106,7 +100,26 @@ def search_loads(
 		filters.append(["pickup_date", ">=", getdate(pickup_from)])
 	if pickup_to:
 		filters.append(["pickup_date", "<=", getdate(pickup_to)])
-	or_filters = _text_filters(query) if query else []
+	if costed is not None:
+		filters.append(["total_buy", ">" if costed else "<=", 0])
+	return filters, (_text_filters(query) if query else [])
+
+
+def search_loads(
+	*,
+	sort: list[dict] | None = None,
+	group_by: str | None = None,
+	limit: int = 20,
+	cursor: str | None = None,
+	**filter_args,
+) -> dict:
+	"""Load Orders the user can read. Returns {items, total, next_cursor, has_more}; newest change first by default.
+
+	`filter_args` are the keyword filters of `_filters`.
+	"""
+	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
+	offset = _decode_cursor(cursor)
+	filters, or_filters = _filters(**filter_args)
 
 	rows = frappe.get_list(
 		"Load Order",
@@ -131,6 +144,74 @@ def search_loads(
 		"next_cursor": _encode_cursor(offset + limit) if has_more else None,
 		"has_more": has_more,
 	}
+
+
+# Group titles for summary groups whose key is a link to a UUID-named record (ADR-0008).
+SUMMARY_TITLES = {
+	"shipper": ("Shipper", "shipper_name"),
+	"assigned_carrier": ("Carrier", "carrier_name"),
+}
+
+
+def summarize_loads(*, group_by: str = "shipper", **filter_args) -> dict:
+	"""Counts and money per group over every filtered load the user can read (Report, Kanban columns).
+
+	Returns {groups: [{key, title, count, total_sell, total_buy, margin, margin_pct}], total: {count,
+	total_sell, total_buy, margin, margin_pct}}; groups by total_sell, largest first.
+	"""
+	if group_by not in GROUPABLE:
+		raise VectoError(
+			"INVALID_GROUP_BY",
+			_("Can't group by {0}").format(group_by),
+			_("Group by one of: {0}").format(", ".join(sorted(GROUPABLE))),
+		)
+	filters, or_filters = _filters(**filter_args)
+	rows = frappe.get_list(
+		"Load Order",
+		filters=filters,
+		or_filters=or_filters,
+		fields=[
+			group_by,
+			{"COUNT": "name", "as": "count"},
+			{"SUM": "total_sell", "as": "total_sell"},
+			{"SUM": "total_buy", "as": "total_buy"},
+		],
+		group_by=group_by,
+		order_by="total_sell desc",
+	)
+	titles = {}
+	if group_by in SUMMARY_TITLES:
+		doctype, field = SUMMARY_TITLES[group_by]
+		keys = [r[group_by] for r in rows if r[group_by]]
+		titles = dict(
+			frappe.get_all(doctype, filters={"name": ["in", keys]}, fields=["name", field], as_list=True)
+		)
+	groups = [
+		_money_row({"key": r[group_by], "title": titles.get(r[group_by], r[group_by])}, r) for r in rows
+	]
+	total = _money_row(
+		{},
+		{
+			"count": sum(g["count"] for g in groups),
+			"total_sell": sum(g["total_sell"] for g in groups),
+			"total_buy": sum(g["total_buy"] for g in groups),
+		},
+	)
+	return {"groups": groups, "total": total}
+
+
+def _money_row(out: dict, row) -> dict:
+	precision = frappe.get_precision("Load Order", "total_sell") or 2
+	sell, buy = flt(row["total_sell"], precision), flt(row["total_buy"], precision)
+	margin = flt(sell - buy, precision)
+	out.update(
+		count=cint(row["count"]),
+		total_sell=sell,
+		total_buy=buy,
+		margin=margin,
+		margin_pct=flt(margin / sell * 100, 2) if sell else 0,
+	)
+	return out
 
 
 def _statuses_in(categories: str | list[str]) -> list[str]:

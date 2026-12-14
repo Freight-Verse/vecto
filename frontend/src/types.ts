@@ -2,6 +2,7 @@
 export type LoadItem = {
 	name: string
 	load_number: string
+	shipper: string
 	status: string
 	status_category: string | null
 	shipper_title: string | null
@@ -69,7 +70,6 @@ export type LoadTender = {
 }
 
 export type LoadSummary = LoadItem & {
-	shipper: string
 	assigned_carrier: string | null
 	modified: string
 	creation: string
