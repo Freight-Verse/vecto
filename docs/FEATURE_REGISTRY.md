@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0013-3-load-form-editing` on 2026-12-14: 170 server tests, 68 frontend tests.
+Verified on branch `feat/0013-3b-status-dialog-comments` on 2026-12-14: 175 server tests, 72 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -23,7 +23,7 @@ Verified on branch `feat/0013-3-load-form-editing` on 2026-12-14: 170 server tes
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, get, activity, allowed transitions, transition, update | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -164,8 +164,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Form editing (0013 part 3a): fields and stops (add, reorder, remove) while the load is before Dispatched,
   Unsaved changes marker, Save with a preview and one idempotency key (⌘S), LOAD_CHANGED banner that keeps the
   user's edits (Load Latest), field errors with a summary (board 41), Discard or Keep Editing when leaving (board 42).
-- **Limitations:** Home predates the canvas boards; Add a Comment and the restyled Change Status dialogs come in
-  0013 part 3b; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
+- Load Form part 3b: Change Status dialog to boards 35/36/38 (allowed statuses grouped by category, Not Allowed
+  aside with the rule's reason, Billable tag, reason when required, preview, LOAD_CHANGED back to choosing) and
+  Add a Comment in the rail.
+- **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
