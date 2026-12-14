@@ -38,7 +38,7 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 | Load | Load Order | One doc = one move. A separate Shipment Order (1..n loads) is deferred until a customer needs it. |
 | Load Stop / Load Charge | Load Stop Detail / Load Accessorial Detail + rate fields | Child suffix stays `Detail`. |
 | Customer (ERPNext) | Shipper → `erpnext_customer` | Shipper is the TMS profile; ERPNext Customer stays the ledger party. |
-| Facility | TMS Location | Add `time_zone` (IANA) when appointments land (#79). |
+| Facility | TMS Location | Add `time_zone` (IANA) for facility-local appointment windows (#144). |
 | Vecto Settings | TMS Settings | |
 | Carrier → Supplier | Carrier → `erpnext_supplier` | Same pattern. |
 | Driver / Equipment | TMS Driver / TMS Vehicle | |
@@ -1123,14 +1123,14 @@ status names, `services/` package, lifecycle service and status guard, patches, 
 failure paths, plus the guards and naming from 0005–0007 and ADR-0008.
 
 Still open:
-- Roles Account Manager, Tracking Rep, Vecto Agent are missing (G1).
+- Roles Account Manager, Tracking Rep, Vecto Agent are missing (G1, #139).
 - Tendering: a second accept replaces the carrier and buy rate; the accept saves with `ignore_permissions=True`;
   "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering and expiry uses
-  `db.set_value`; `tender_load` has no `dry_run` / `idempotency_key` (G2).
-- Load Status Transition rows (roles, required fields, conditions) are not built (G3).
-- `Load Order.assigned_carrier` can be set directly with no guard; only a tender accept should set it (G4).
-- `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5).
-- Load Order money has no explicit currency field (G6).
+  `db.set_value`; `tender_load` has no `dry_run` / `idempotency_key` (G2, #140).
+- Load Status Transition rows (roles, required fields, conditions) are not built (G3, #6).
+- `Load Order.assigned_carrier` can be set directly with no guard; only a tender accept should set it (G4, #141).
+- `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5, #142).
+- Load Order money has no explicit currency field (G6, #143).
 
 ---
 
