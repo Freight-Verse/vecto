@@ -27,7 +27,7 @@ DEFAULT_APP_LAYOUTS = {
 	"shell": {
 		"version": LAYOUT_VERSION,
 		"nav": {"collapsed": False},
-		"chat": {"open": False, "fullScreen": False},
+		"chat": {"open": False, "fullScreen": False, "width": 384},
 	},
 }
 
@@ -38,7 +38,8 @@ DEFAULT_APP_LAYOUTS = {
 def get_layout(page: str, user: str | None = None) -> dict:
 	"""Resolved layout for `user` (default: session user) on `page`.
 
-	Returns {page, layout, locked_paths, source}; source is the scope of the top row applied (User, Role,
+	Returns {page, layout, locked_paths, locked_by, source}; locked_by is the role whose layout set the locks;
+	source is the scope of the top row applied (User, Role,
 	App) or None when no row exists.
 	"""
 	page = check_page(page)
@@ -50,17 +51,19 @@ def get_layout(page: str, user: str | None = None) -> dict:
 		layout, source = merge(layout, app_row["layout"]), "App"
 
 	locked: list[str] = []
+	locked_by = None
 	role_row = _role_row(page, user)
 	if role_row:
 		layout, source = merge(layout, role_row["layout"]), "Role"
 		locked = role_row["locks"]
+		locked_by = role_row["role"] if locked else None
 
 	user_row = _row(layout_key("User", user, page))
 	if user_row:
 		layout, source = merge(layout, strip_locked(user_row["layout"], locked)), "User"
 
 	layout["version"] = LAYOUT_VERSION
-	return {"page": page, "layout": layout, "locked_paths": locked, "source": source}
+	return {"page": page, "layout": layout, "locked_paths": locked, "locked_by": locked_by, "source": source}
 
 
 def save_user_layout(page: str, layout: dict | str) -> dict:
@@ -256,7 +259,7 @@ def _role_row(page: str, user: str) -> dict | None:
 	rows = frappe.get_all(
 		"Vecto Layout",
 		filters={"scope": "Role", "page": page, "role": ["in", frappe.get_roles(user)]},
-		fields=["name", "layout_json"],
+		fields=["name", "role", "layout_json"],
 		order_by="priority desc, modified desc",
 		limit=1,
 	)
@@ -265,7 +268,7 @@ def _role_row(page: str, user: str) -> dict | None:
 	locks = frappe.get_all(
 		"Vecto Layout Lock", filters={"parent": rows[0].name, "parenttype": "Vecto Layout"}, pluck="path"
 	)
-	return {"name": rows[0].name, "layout": _loads(rows[0].layout_json), "locks": locks}
+	return {"name": rows[0].name, "role": rows[0].role, "layout": _loads(rows[0].layout_json), "locks": locks}
 
 
 def _loads(value) -> dict:

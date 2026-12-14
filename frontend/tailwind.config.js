@@ -11,10 +11,32 @@ export default {
 				sans: ["Inter", "system-ui", "sans-serif"],
 				mono: ["JetBrains Mono", "ui-monospace", "monospace"],
 			},
+			boxShadow: { overlay: v("shadow-overlay"), "inset-line": "inset 0 0 0 1px var(--v-line)" },
+			borderRadius: { marker: "2px" },
+			lineHeight: { shell: "18px", stack: "15px" },
+			// Shell sizes from the Design canvas (brief 0010).
+			spacing: {
+				"0.75": "3px",
+				"1.25": "5px",
+				"1.75": "7px",
+				"2.25": "9px",
+				sidebar: "216px",
+				rail: "52px",
+				row: "30px",
+				crumb: "26px",
+				profile: "38px",
+				avatar: "22px",
+			},
+			// Canvas type: Inter 13/18 with no extra tracking (Frappe UI's text-sm adds 0.02em and weight 420).
+			fontSize: {
+				shell: ["13px", { lineHeight: "18px", letterSpacing: "0", fontWeight: "400" }],
+				label: ["11px", { lineHeight: "16px", letterSpacing: "0" }],
+				"2xs": ["10px", { lineHeight: "14px", letterSpacing: "0" }],
+			},
 			colors: {
 				vecto: Object.fromEntries(
 					[
-						"paper", "surface", "raised", "overlay", "line", "line-strong", "ink", "ink-secondary",
+						"paper", "surface", "raised", "overlay", "hover", "line", "line-strong", "ink", "ink-secondary",
 						"ink-muted", "primary", "on-primary", "signal", "signal-text", "signal-tint", "signal-tint-ink",
 						"success", "success-tint", "success-ink", "warning", "warning-tint", "warning-ink",
 						"danger", "danger-tint", "danger-ink", "info", "info-tint", "info-ink",

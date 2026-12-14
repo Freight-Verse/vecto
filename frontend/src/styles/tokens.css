@@ -14,6 +14,8 @@
 	--v-surface: #fafaf9;
 	--v-raised: #ffffff;
 	--v-overlay: #ffffff;
+	--v-hover: #f4f4f2;
+	--v-shadow-overlay: 0 8px 24px rgb(17 19 24 / 12%), 0 2px 6px rgb(17 19 24 / 8%);
 	--v-line: #e4e4e0;
 	--v-line-strong: #d2d2cc;
 	--v-ink: #111318;
@@ -44,6 +46,8 @@
 	--v-surface: #16181c;
 	--v-raised: #1c1f24;
 	--v-overlay: #23262c;
+	--v-hover: #23262c;
+	--v-shadow-overlay: 0 8px 24px rgb(0 0 0 / 50%), 0 2px 6px rgb(0 0 0 / 40%);
 	--v-line: #2a2d33;
 	--v-line-strong: #3a3e45;
 	--v-ink: #f2f2f0;

@@ -22,7 +22,7 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 | 0007 | Built-in MCP guards and agent setup | 0005 | Agent Instructions default, append-only status log, fixed numbers, money lock at Billing, insert-only audit, bypass tests through `/api/v2/mcp`, "Connect an AI client" doc | done (#106) |
 | 0008 | SPA shell + design system at `/vecto` | — | tokens, layout (nav · workspace · chat panel), auth, routing, load list and load page, Frontend CI job | done |
 | 0009 | Per-role and per-user SPA layout | 0008 | `Vecto Layout` (app → Frappe Role → user, admin locks), saved on the server | done |
-| 0010 | Rebuild the SPA shell to the Design canvas | 0009 | sidebar, header, profile menu, assistant panel and widths per canvas boards 01, 02, 04, 33, 50, 61 | written |
+| 0010 | Rebuild the SPA shell to the Design canvas | 0009 | sidebar, header, profile menu, assistant panel and widths per canvas boards 01, 02, 04, 33, 50, 61 | done |
 
 0004 can run in parallel with everything. 0008 can run in parallel with 0005–0007.
 
