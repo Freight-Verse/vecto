@@ -73,6 +73,7 @@ Maintained here as tools land.
 | `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; optional `modified` from `get` refuses a stale move with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
 | `vecto.api.load.add_comment` | `vecto_load_add_comment` | W | Add a plain-text comment to a load's activity (anyone who can read the load); `dry_run` defaults to true, commit needs `idempotency_key` | `load_activity.add_comment` |
 | `vecto.api.load.update` | `vecto_load_update` | W | Edit a Load Order's details (allow-list) and stops until it's dispatched (ADR-0009) (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
+| `vecto.api.load.create` | `vecto_load_create` | W | Create a Draft Load Order with a Pickup stop at the origin and a Delivery stop at the destination (customer, origin, destination required; dates, commodity, weight, PO, sell rate); field errors; `dry_run` defaults to true and creates nothing, commit needs `idempotency_key` | `load_edit.create_load` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 

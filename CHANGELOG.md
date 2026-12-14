@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- New Load: create a load from the SPA (button or the N key); it starts as a Draft with a pickup and a delivery stop.
+- `vecto.api.load.create`: create a Draft load with a preview first.
 - Load Calendar view: pickup and delivery appointments by day, week or month, with the list's search and filters.
 - `vecto.api.load.stop_events`: appointments in a date range for agents and the Calendar.
 - Load Kanban view: a column per status; drag a card to change its status through the usual preview and confirm, or

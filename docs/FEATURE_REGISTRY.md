@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0015-3-calendar` on 2026-12-14: 185 server tests, 79 frontend tests.
+Verified on branch `feat/0016-new-load` on 2026-12-15: 193 server tests, 81 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -23,7 +23,7 @@ Verified on branch `feat/0015-3-calendar` on 2026-12-14: 185 server tests, 79 fr
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, create, update, add comment | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -176,6 +176,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   column, then Load More. Calendar view (part 3): Frappe UI's Calendar (`frappe-ui/experimental`), Day / Week /
   Month, pickup and delivery stops from `vecto.api.load.stop_events` (blue pickups, green deliveries, dashed until
   the appointment is Confirmed), Date Field, event click opens the Record Preview; site time (facility time, #144).
+- New Load (brief 0016): New Load button and N key on the load screens, dialog per boards 39–40 with field errors
+  and a summary; creates a Draft with Pickup and Delivery stops through `vecto.api.load.create` and shows it in the
+  Record Preview (or opens the form).
 - **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
