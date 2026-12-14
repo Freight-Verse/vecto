@@ -86,6 +86,17 @@ class TestLoadCurrency(FrappeTestCase):
 		row = load_api.search(query="_TCUR-G")["items"][0]
 		self.assertEqual(row["currency"], self.foreign)
 
+	def test_last_offer_only_from_the_same_currency(self):
+		from vecto.services import tendering
+		from vecto.tests.test_tendering import carrier
+
+		c = carrier("_Test Carrier CUR2")
+		eur = make_load(po_number="_TCUR-O1", shipper=self.shipper, sell_rate=900)
+		tendering.create_tender(eur.name, c, 800, dry_run=False)
+		usd = make_load(po_number="_TCUR-O2", sell_rate=1000)
+		option = next(o for o in tendering.carrier_options(usd.name) if o["carrier"] == c)
+		self.assertIsNone(option["last_offer"])
+
 	def test_tender_takes_the_load_currency(self):
 		from vecto.services import tendering
 		from vecto.tests.test_tendering import carrier

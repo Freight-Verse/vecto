@@ -82,6 +82,8 @@ def carrier_options(load_name: str) -> list[dict]:
 				"load_order": ["in", [row.name for row in lane_loads_rows]],
 				"carrier": ["in", ids],
 				"offered_rate": [">", 0],
+				# An offer in another currency isn't comparable; never converted (brief 0018).
+				"currency": load.currency,
 			},
 			fields=["carrier", "offered_rate"],
 			order_by="creation desc",
