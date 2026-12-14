@@ -74,3 +74,34 @@ class TestLoadActivity(FrappeTestCase):
 	def test_editable_follows_the_details_lock(self):
 		walk_to(self.load, "Dispatched")
 		self.assertFalse(load_api.get(self.load.name)["editable"])
+
+
+class TestLoadComments(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.load = make_load(po_number="_TLC-1")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_preview_then_comment_as_plain_text(self):
+		preview = load_api.add_comment(self.load.load_number, "  Dock 4 <b>only</b>  ")
+		self.assertTrue(preview["ok"] and preview["dry_run"])
+		self.assertFalse(
+			frappe.db.exists("Comment", {"reference_name": self.load.name, "comment_type": "Comment"})
+		)
+		done = load_api.add_comment(
+			self.load.name, "Dock 4 <b>only</b>", dry_run=False, idempotency_key="tlc-1"
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		content = frappe.db.get_value("Comment", done["comment"], "content")
+		self.assertNotIn("<b>", content)  # stored escaped, shown as text
+		self.assertEqual(load_api.activity(self.load.name)[0]["text"], "Dock 4 <b>only</b>")
+
+	def test_empty_comment_and_permission(self):
+		self.assertEqual(
+			[e["code"] for e in load_api.add_comment(self.load.name, "   ")["errors"]], ["INVALID_COMMENT"]
+		)
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			load_api.add_comment(self.load.name, "hi")

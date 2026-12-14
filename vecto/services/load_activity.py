@@ -8,10 +8,14 @@ Status changes come from the status log (it knows the source); edits come from F
 """
 
 import json
+from html import unescape
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, strip_html
+from frappe.utils import cint, cstr, escape_html, strip_html
+
+from vecto.services.preview import field_change, preview
+from vecto.services.status import error
 
 # Version entries for these fields duplicate the status log, are computed, or are Frappe bookkeeping.
 SKIP_FIELDS = {"status", "total_sell", "total_buy", "margin", "margin_pct", "modified", "docstatus", "idx"}
@@ -113,6 +117,47 @@ def _comments(load_name: str, limit: int) -> list[dict]:
 		limit=limit,
 	)
 	return [
-		{"at": r.creation, "kind": "comment", "by": r.owner, "text": strip_html(r.content or "").strip()}
+		# Desk stores comments as HTML: drop the tags, then decode entities, so agents and the SPA get text.
+		{
+			"at": r.creation,
+			"kind": "comment",
+			"by": r.owner,
+			"text": unescape(strip_html(r.content or "")).strip(),
+		}
 		for r in rows
 	]
+
+
+MAX_COMMENT = 5000
+
+
+def add_comment(load_name: str, text: str, *, dry_run: bool = True) -> dict:
+	"""Add a plain-text comment to a load's activity (Frappe Comment). Anyone who can read the load can comment.
+
+	Returns {ok, dry_run, replayed, load, comment, preview, errors}.
+	"""
+	if not frappe.db.exists("Load Order", load_name):
+		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
+	if not frappe.has_permission("Load Order", "read", load_name):
+		raise frappe.PermissionError(_("Not permitted to comment on Load Order {0}").format(load_name))
+
+	text = (text or "").strip()
+	result = {"ok": False, "dry_run": bool(dry_run), "replayed": False, "load": load_name, "comment": None}
+	result["preview"] = preview(changes=[field_change("Comment", None, "content", None, text)])
+	if not text or len(text) > MAX_COMMENT:
+		result["errors"] = [
+			error(
+				"INVALID_COMMENT",
+				_("A comment needs 1 to {0} characters.").format(MAX_COMMENT),
+				_("Write the comment as plain text."),
+			)
+		]
+		return result
+	result["errors"] = []
+	if dry_run:
+		result["ok"] = True
+		return result
+	doc = frappe.get_doc("Load Order", load_name)
+	comment = doc.add_comment("Comment", escape_html(text))  # stored as text, never as HTML
+	result.update(ok=True, comment=comment.name)
+	return result

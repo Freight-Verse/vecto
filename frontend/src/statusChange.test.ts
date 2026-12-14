@@ -45,4 +45,20 @@ describe("createStatusChange", () => {
 		await flow.confirm("Quoting")
 		expect(send).not.toHaveBeenCalled()
 	})
+
+	it("goes back to choosing with the message when someone changed the load first", async () => {
+		const send = vi
+			.fn()
+			.mockRejectedValueOnce(
+				new ApiError([
+					{ code: "LOAD_CHANGED", message: "L-1 was changed by someone else. It is now Tendered." },
+				]),
+			)
+		const flow = createStatusChange("L-1", send)
+		await flow.runPreview("Quoting", undefined, "m1")
+		expect(send.mock.calls[0][1]).toMatchObject({ modified: "m1" })
+		expect(flow.state.step).toBe("choose")
+		expect(flow.state.conflict).toContain("now Tendered")
+		expect(flow.state.error).toBeNull()
+	})
 })

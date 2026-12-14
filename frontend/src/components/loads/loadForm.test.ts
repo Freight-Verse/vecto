@@ -18,7 +18,26 @@ vi.mock("frappe-ui", async () => {
 					onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
 				}),
 	})
+	const Dialog = Object.assign(
+		dc({
+			props: { open: Boolean },
+			setup:
+				(p, { slots }) =>
+				() =>
+					p.open ? h("div", { role: "dialog" }, slots.default?.()) : null,
+		}),
+		{
+			Title: dc({
+				setup:
+					(_p, { slots }) =>
+					() =>
+						h("h2", slots.default?.()),
+			}),
+		},
+	)
 	return {
+		Dialog,
+		Textarea: input,
 		TextInput: input,
 		Select: input,
 		DateTimePicker: input,
@@ -47,6 +66,8 @@ vi.mock("frappe-ui", async () => {
 })
 import LoadDetails from "./LoadDetails.vue"
 import LoadRail from "./LoadRail.vue"
+import ChangeStatusDialog from "./ChangeStatusDialog.vue"
+import { createPinia, setActivePinia } from "pinia"
 import { formatShortTime, formatStamp, formatWindow } from "@/list/format"
 import { ApiError } from "@/api"
 import { changesBetween, createLoadSave, draftFrom, errorsByField, newStop } from "@/loadEdit"
@@ -243,5 +264,95 @@ describe("LoadDetails editing", () => {
 		expect(draft.stops).toHaveLength(2)
 		await w.find('[data-menu="Remove Stop"]').trigger("click")
 		expect(draft.stops).toHaveLength(1)
+	})
+})
+
+describe("ChangeStatusDialog", () => {
+	const load = {
+		...LOAD,
+		status_category: "Draft",
+		modified: "m1",
+		allowed_transitions: [
+			{ status: "Quoting", category: "Planning", color: "Blue", requires_reason: false, billable: false },
+			{ status: "Tendered", category: "Tendering", color: "Yellow", requires_reason: false, billable: false },
+			{
+				status: "Cancelled – TONU",
+				category: "Cancelled",
+				color: "Red",
+				requires_reason: true,
+				billable: true,
+			},
+		],
+		blocked_transitions: [{ category: "Billing", reason: "Billing is reachable only from Delivered." }],
+	} as unknown as LoadSummary
+
+	it("groups allowed statuses, explains blocked ones, and needs a reason to cancel", async () => {
+		setActivePinia(createPinia())
+		const w = mount(ChangeStatusDialog, { props: { load, open: false } })
+		await w.setProps({ open: true })
+		const groups = w.findAll('[role="listbox"] > div').map((d) => d.text())
+		expect(groups).toEqual(["Planning", "Tendering", "Cancelled"])
+		expect(w.find("aside").text()).toContain("Billing is reachable only from Delivered.")
+
+		await w.findAll('[role="option"]').at(2)!.trigger("click")
+		expect(w.text()).toContain("Billable")
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Preview Change")!
+			.trigger("click")
+		expect(w.text()).toContain("Add a reason. It is saved to the status log.")
+	})
+
+	it("previews with the load's modified, then confirms once", async () => {
+		setActivePinia(createPinia())
+		const calls: Record<string, unknown>[] = []
+		vi.spyOn(await import("@/api"), "post").mockImplementation((async (
+			_m: string,
+			args: Record<string, unknown>,
+		) => {
+			calls.push(args)
+			return {
+				ok: true,
+				dry_run: args.dry_run,
+				from_status: "Draft",
+				to_status: "Quoting",
+				from_category: "Draft",
+				to_category: "Planning",
+				preview: { changes: [] },
+			}
+		}) as never)
+		const w = mount(ChangeStatusDialog, { props: { load, open: false } })
+		await w.setProps({ open: true })
+		await w.findAll('[role="option"]').at(0)!.trigger("click")
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Preview Change")!
+			.trigger("click")
+		await new Promise((r) => setTimeout(r))
+		expect(w.text()).toContain("Preview · nothing has changed yet")
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Confirm Change")!
+			.trigger("click")
+		await new Promise((r) => setTimeout(r))
+		expect(calls.map((c) => [c.dry_run, c.modified])).toEqual([
+			[true, "m1"],
+			[false, "m1"],
+		])
+		expect(w.emitted("done")).toHaveLength(1)
+	})
+})
+
+describe("LoadRail comments", () => {
+	it("posts a comment once and tells the page to refresh", async () => {
+		const api = await import("@/api")
+		const spy = vi.spyOn(api, "post").mockResolvedValue({ ok: true } as never)
+		const w = mount(LoadRail, { props: { load: LOAD, activity: [] } })
+		await w.find('input[aria-label="Add a Comment"]').setValue("Call the dock")
+		await w.find("form").trigger("submit")
+		await new Promise((r) => setTimeout(r))
+		expect(spy).toHaveBeenCalledTimes(1)
+		expect(spy.mock.calls[0][1]).toMatchObject({ text: "Call the dock", dry_run: false })
+		expect(w.emitted("commented")).toHaveLength(1)
 	})
 })

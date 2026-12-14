@@ -61,7 +61,15 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
-		for method in ("search", "get", "activity", "allowed_transitions", "transition", "update"):
+		for method in (
+			"search",
+			"get",
+			"activity",
+			"allowed_transitions",
+			"transition",
+			"update",
+			"add_comment",
+		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
@@ -167,3 +175,22 @@ class TestVectoToolsOverMcp(McpTestCase):
 			idempotency_key="mcp-update-2",
 		)
 		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
+
+	def test_add_comment_preview_then_commit_once(self):
+		args = {
+			"load": self.load.name,
+			"text": "Call the dock",
+			"dry_run": False,
+			"idempotency_key": "mcp-comment",
+		}
+		self.assertTrue(
+			self.call("vecto.api.load.add_comment", load=self.load.name, text="Call the dock")["dry_run"]
+		)
+		first = self.call("vecto.api.load.add_comment", **args)
+		again = self.call("vecto.api.load.add_comment", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		comments = frappe.get_all(
+			"Comment", filters={"reference_name": self.load.name, "comment_type": "Comment"}, pluck="name"
+		)
+		self.assertEqual(comments, [first["comment"]])

@@ -65,10 +65,11 @@ Maintained here as tools land.
 | Method | Chat tool | R/W | Purpose | Service |
 |---|---|---|---|---|
 | `vecto.api.load.search` | `vecto_load_search` | R | Find Load Orders by text, status categories (in / not in), shipper (in / not in), carrier or carrier assigned, load type, equipment, pickup dates; multi-field sort; `group_by` (rows of a group together); limit ≤ 50, cursor; returns `total`, list fields (money, dispatcher, equipment, miles, weight + unit) | `load_query.search_loads` |
-| `vecto.api.load.get` | `vecto_load_get` | R | One Load Order summary: lane, stops (with IDs, location and place, appointment window and status category, contact), dispatcher, driver and vehicle, created, `modified`, totals and margin %, tenders, trips, recent status log, allowed transitions, url | `load_query.get_load` |
+| `vecto.api.load.get` | `vecto_load_get` | R | One Load Order summary: lane, stops (with IDs, location and place, appointment window and status category, contact), dispatcher, driver and vehicle, created, `modified`, totals and margin %, tenders, trips, recent status log, allowed transitions, blocked transitions with reasons, url | `load_query.get_load` |
 | `vecto.api.load.activity` | `vecto_load_activity` | R | What happened to a load, newest first: status changes (from the status log), field and stop edits (from Version) and comments; limit ≤ 50 | `load_activity.load_activity` |
-| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` | R | Statuses a Load Order can move to now, for the current user | `load_lifecycle.allowed_transitions` |
-| `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
+| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` | R | Statuses a Load Order can move to now, for the current user, with `billable` for cancellation statuses that can still be invoiced | `load_lifecycle.allowed_transitions` |
+| `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; optional `modified` from `get` refuses a stale move with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
+| `vecto.api.load.add_comment` | `vecto_load_add_comment` | W | Add a plain-text comment to a load's activity (anyone who can read the load); `dry_run` defaults to true, commit needs `idempotency_key` | `load_activity.add_comment` |
 | `vecto.api.load.update` | `vecto_load_update` | W | Edit a Load Order's details (allow-list) and stops until it's dispatched (ADR-0009) (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
 
 ## Part B — In-app chat ("Vecto Assistant")

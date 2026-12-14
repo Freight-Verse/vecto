@@ -48,6 +48,18 @@
 			aria-labelledby="rail-activity"
 		>
 			<h2 id="rail-activity" class="mb-1.5 font-semibold">{{ __("Activity") }}</h2>
+			<!-- Add a Comment: Enter posts it once (one idempotency key per comment). -->
+			<form class="mb-1.5" @submit.prevent="postComment">
+				<TextInput
+					v-model="comment"
+					:placeholder="__('Add a comment')"
+					:aria-label="__('Add a Comment')"
+					:disabled="posting"
+				/>
+				<span v-if="commentError" role="alert" class="text-meta text-vecto-danger-ink">{{
+					commentError
+				}}</span>
+			</form>
 			<p v-if="activity === null" class="text-meta text-vecto-ink-muted">{{ __("Loading…") }}</p>
 			<p v-else-if="!activity.length" class="text-meta text-vecto-ink-muted">
 				{{ __("No activity yet.") }}
@@ -68,13 +80,40 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
+import { TextInput } from "frappe-ui"
+import { ApiError, post } from "@/api"
 import { __ } from "@/translate"
 import { formatMoney, formatPercent, formatShortTime } from "@/list/format"
 import type { ActivityEvent, LoadSummary } from "@/types"
 
 const props = defineProps<{ load: LoadSummary; activity: ActivityEvent[] | null; overlay?: boolean }>()
-const emit = defineEmits<{ "open-tenders": [] }>()
+const emit = defineEmits<{ "open-tenders": []; commented: [] }>()
+
+const comment = ref("")
+const posting = ref(false)
+const commentError = ref("")
+
+async function postComment() {
+	const text = comment.value.trim()
+	if (!text || posting.value) return
+	posting.value = true
+	commentError.value = ""
+	try {
+		await post("vecto.api.load.add_comment", {
+			load: props.load.name,
+			text,
+			dry_run: false,
+			idempotency_key: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
+		})
+		comment.value = ""
+		emit("commented")
+	} catch (e) {
+		commentError.value = (e as ApiError).message
+	} finally {
+		posting.value = false
+	}
+}
 
 const totals = computed(() => {
 	const l = props.load

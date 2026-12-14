@@ -32,7 +32,13 @@ export type LoadRow = LoadItem & {
 
 export type SearchResult = { items: LoadRow[]; total: number; next_cursor: string | null; has_more: boolean }
 
-export type Transition = { status: string; category: string; color: string | null; requires_reason: boolean }
+export type Transition = {
+	status: string
+	category: string
+	color: string | null
+	requires_reason: boolean
+	billable: boolean // a cancellation status that can still be invoiced
+}
 
 export type LoadStop = {
 	name: string
@@ -88,6 +94,7 @@ export type LoadSummary = LoadItem & {
 	trips: { name: string; trip_number: string; status: string; trip_date: string | null }[]
 	recent_status_log: { timestamp: string; status: string; source: string | null; updated_by: string }[]
 	allowed_transitions: Transition[]
+	blocked_transitions: { category: string; reason: string }[]
 }
 
 // vecto.api.load.activity, newest first.

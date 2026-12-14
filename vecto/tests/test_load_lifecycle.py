@@ -10,7 +10,12 @@ from frappe.tests.utils import FrappeTestCase
 
 from vecto.api import load as load_api
 from vecto.api.v1.loads import tender_load
-from vecto.services.load_lifecycle import allowed_transitions, move_to_category, transition
+from vecto.services.load_lifecycle import (
+	allowed_transitions,
+	blocked_transitions,
+	move_to_category,
+	transition,
+)
 from vecto.services.status import STATUS_CATEGORIES, category_of, check_category_move, default_status
 
 
@@ -250,6 +255,24 @@ class TestLoadLifecycle(FrappeTestCase):
 		cancelled = transition(load.name, status_in("Cancelled"), reason="Duplicate", dry_run=True)
 		self.assertTrue(cancelled["ok"], cancelled["errors"])
 
+	def test_blocked_transitions_say_why(self):
+		load = self._load()
+		blocked = {row["category"]: row["reason"] for row in blocked_transitions(load.name)}
+		self.assertIn("Billing", blocked)
+		self.assertIn("Delivered", blocked)
+		self.assertNotIn("Planning", blocked)
+		self.assertNotIn("Draft", blocked)
+		allowed = {row["category"] for row in allowed_transitions(load.name)}
+		self.assertFalse(allowed & set(blocked), "a category is either allowed or blocked")
+
+	def test_stale_modified_returns_load_changed(self):
+		load = self._load()
+		stale = str(load.modified)
+		transition(load.name, status_in("Planning"))
+		result = transition(load.name, status_in("Tendering"), modified=stale)
+		self.assertEqual([e["code"] for e in result["errors"]], ["LOAD_CHANGED"])
+		self.assertEqual(self._status(load), status_in("Planning"))
+
 	def test_allowed_transitions_follow_guards(self):
 		load = self._load()
 		options = {row["category"] for row in allowed_transitions(load.name)}
@@ -340,4 +363,4 @@ class TestLoadApi(FrappeTestCase):
 	def test_allowed_transitions_shape(self):
 		rows = load_api.allowed_transitions(self.load.name)
 		self.assertTrue(rows)
-		self.assertEqual(set(rows[0]), {"status", "category", "color", "requires_reason"})
+		self.assertEqual(set(rows[0]), {"status", "category", "color", "requires_reason", "billable"})

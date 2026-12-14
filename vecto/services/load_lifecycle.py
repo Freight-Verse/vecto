@@ -9,9 +9,11 @@ moves are allowed. The returned dicts are the future MCP tool output: keep their
 
 import frappe
 from frappe import _
+from frappe.utils import get_datetime
 
 from vecto.services.preview import field_change, preview
 from vecto.services.status import (
+	STATUS_CATEGORIES,
 	LifecycleError,
 	check_category_move,
 	default_status,
@@ -44,7 +46,7 @@ def allowed_transitions(load_name: str) -> list[dict]:
 	for row in frappe.get_all(
 		"Load Status",
 		filters={"is_active": 1, "name": ["!=", current.name]},
-		fields=["name", "category", "color"],
+		fields=["name", "category", "color", "billable_cancellation"],
 		order_by="sequence asc",
 	):
 		if check_category_move(
@@ -57,8 +59,30 @@ def allowed_transitions(load_name: str) -> list[dict]:
 				"category": row.category,
 				"color": row.color,
 				"requires_reason": row.category == "Cancelled",
+				"billable": bool(row.billable_cancellation),
 			}
 		)
+	return out
+
+
+def blocked_transitions(load_name: str) -> list[dict]:
+	"""Categories this load can't move to now, each with the rule's reason (Change Status, board 35).
+
+	Returns [{category, reason}] in category order.
+	"""
+	_check_write(load_name)
+	current = get_status(frappe.db.get_value("Load Order", load_name, "status"))
+	if not current:
+		return []
+	out = []
+	for category in STATUS_CATEGORIES:
+		if category == current.category:
+			continue
+		guard = check_category_move(
+			current.category, category, from_billable_cancellation=bool(current.billable_cancellation)
+		)
+		if guard:
+			out.append({"category": category, "reason": guard["message"]})
 	return out
 
 
@@ -70,6 +94,7 @@ def transition(
 	dry_run: bool = False,
 	idempotency_key: str | None = None,
 	source: str = "User",
+	modified: str | None = None,
 ) -> dict:
 	"""Validate and apply a status change.
 
@@ -114,6 +139,18 @@ def transition(
 				)
 			)
 			return result
+
+	if modified and get_datetime(modified) != get_datetime(load.modified):
+		result["errors"].append(
+			error(
+				"LOAD_CHANGED",
+				_("{0} was changed by someone else after you opened it. It is now {1}.").format(
+					load.load_number, load.status
+				),
+				_("Pick the new status again."),
+			)
+		)
+		return result
 
 	errors = _validate(load, current, target, to_status, reason)
 	if errors:

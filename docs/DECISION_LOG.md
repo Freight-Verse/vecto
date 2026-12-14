@@ -86,3 +86,5 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-14 | The SPA mounts Frappe UI's `ToastProvider` and `Dialogs`; confirmations such as Discard unsaved changes use `dialog.danger`, notices use `toast` | Default | `App.vue` |
 | 2026-12-14 | v0.1.0 (2027-01-01) is the foundation only: M0 plus the load screens (form, Report, Kanban, Calendar), demoable through the SPA and MCP; the M1 broker slice comes after (Q7, option a) | Anupam | `OPEN_QUESTIONS.md` Q7 |
 | 2026-12-14 | A load's Origin is its first Pickup stop and its Destination its last Delivery stop, set on every save; a load without such stops keeps what was entered | Anupam | `services/load.py` |
+| 2026-12-14 | Change Status asks for a reason only where the server requires one (Cancelled); the canvas also asks when moving back, which needs a rule in the lifecycle first (transition rows, F-006) | Default (brief 0013) | `ChangeStatusDialog.vue` |
+| 2026-12-14 | Load comments go through `vecto.api.load.add_comment` (dry run, idempotency key), stored as escaped plain text; no @mentions yet | Default (brief 0013) | `services/load_activity.py` |

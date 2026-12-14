@@ -34,11 +34,10 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Load module to the Design canvas (boards 01–14): the list (0012) is done. ADR-0009 makes Load Order
-  non-submittable (`feat/load-order-not-submittable`); dev sites with submitted loads need their docstatus set
-  to 0 or a reset. Then 0013 Load Form in three PRs: (1) `vecto.api.load.update`
-  (merged), (2) layout (merged), (3a) editing and Save (`feat/0013-3-load-form-editing`), (3b) Add a
-  Comment and the Change Status dialogs (boards 35, 36, 38). Then 0015 views.
+- Load module to the Design canvas (boards 01–14): the list (0012) and the Load Form (0013) are done; the last
+  form piece, Change Status dialogs and Add a Comment, is `feat/0013-3b-status-dialog-comments`. ADR-0009 made
+  Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset. Next:
+  0015 views (View Switcher and Report, Kanban, Calendar).
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
@@ -58,7 +57,6 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. 0013 part 3b: Add a Comment and the Change Status dialogs (boards 35, 36, 38).
-2. 0015 load views: View Switcher and Report, then Kanban, then Calendar; settle facility time zones (#79)
+1. 0015 load views: View Switcher and Report, then Kanban, then Calendar; settle facility time zones (#79)
    before the Calendar.
-3. After v0.1.0: briefs for tender fixes and transition rows before M1 tendering work.
+2. After v0.1.0: briefs for tender fixes and transition rows before M1 tendering work.

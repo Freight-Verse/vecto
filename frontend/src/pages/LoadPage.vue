@@ -103,6 +103,7 @@
 					:activity="activity"
 					:overlay="overlayRail"
 					@open-tenders="tab = 'tender'"
+					@commented="refreshActivity"
 				/>
 			</div>
 		</Tabs>
@@ -162,80 +163,13 @@
 			</template>
 		</Dialog>
 
-		<Dialog v-model="dialogOpen" :options="{ title: __('Change Status') }">
-			<template #default>
-				<div v-if="flow.state.step === 'choose'" class="space-y-3">
-					<label class="block text-sm">
-						{{ __("New Status") }}
-						<select
-							v-model="toStatus"
-							class="mt-1 w-full rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5"
-						>
-							<option v-for="t in load?.allowed_transitions" :key="t.status" :value="t.status">
-								{{ t.status }} ({{ t.category }})
-							</option>
-						</select>
-					</label>
-					<label v-if="needsReason" class="block text-sm">
-						{{ __("Reason") }}
-						<textarea
-							v-model="reason"
-							rows="3"
-							class="mt-1 w-full rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5"
-						/>
-					</label>
-				</div>
-				<div
-					v-else-if="flow.state.step === 'preview' && flow.state.preview"
-					class="space-y-2 text-sm"
-				>
-					<p>
-						Move <b class="font-mono">{{ load?.load_number }}</b> from
-						<b>{{ flow.state.preview.from_status }}</b> ({{ flow.state.preview.from_category }})
-						to <b>{{ flow.state.preview.to_status }}</b> ({{ flow.state.preview.to_category }})?
-					</p>
-					<ul class="rounded-3 bg-vecto-surface p-2 text-xs">
-						<li v-for="(c, i) in flow.state.preview.preview?.changes" :key="i">
-							{{ c.field }}: {{ c.from }} → {{ c.to }}
-						</li>
-					</ul>
-				</div>
-				<p v-else-if="flow.state.step === 'done'" class="text-sm">
-					Status changed to <b>{{ flow.state.result?.to_status }}</b>.
-				</p>
-				<ErrorState v-if="flow.state.error" :error="flow.state.error" class="mt-3" />
-			</template>
-			<template #actions>
-				<div class="flex justify-end gap-2">
-					<Button
-						v-if="flow.state.step !== 'done'"
-						:label="__('Cancel')"
-						@click="dialogOpen = false"
-					/>
-					<Button
-						v-if="flow.state.step === 'choose'"
-						variant="solid"
-						:label="__('Preview')"
-						:loading="flow.state.busy"
-						:disabled="!toStatus || (needsReason && !reason.trim())"
-						@click="flow.runPreview(toStatus, reason || undefined)"
-					/>
-					<Button
-						v-if="flow.state.step === 'preview'"
-						variant="solid"
-						:label="__('Confirm')"
-						:loading="flow.state.busy"
-						@click="flow.confirm(toStatus, reason || undefined)"
-					/>
-					<Button
-						v-if="flow.state.step === 'done'"
-						variant="solid"
-						:label="__('Close')"
-						@click="closeDone"
-					/>
-				</div>
-			</template>
-		</Dialog>
+		<ChangeStatusDialog
+			v-if="load"
+			v-model:open="dialogOpen"
+			:load="load"
+			:initial-status="initialStatus"
+			@done="onStatusDone"
+		/>
 	</div>
 </template>
 
@@ -251,6 +185,7 @@ import {
 import { Button, Dialog, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
+import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
 import LoadDetails from "@/components/loads/LoadDetails.vue"
 import LoadRail from "@/components/loads/LoadRail.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
@@ -265,9 +200,8 @@ import {
 	type Titles,
 } from "@/loadEdit"
 import { formatWindow } from "@/list/format"
-import { createStatusChange } from "@/statusChange"
 import { __ } from "@/translate"
-import type { ActivityEvent, LoadSummary } from "@/types"
+import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
 const props = defineProps<{ loadRef: string }>()
@@ -307,13 +241,7 @@ onBeforeUnmount(() => {
 
 const error = ref<ApiError | null>(null)
 const dialogOpen = ref(false)
-const toStatus = ref("")
-const reason = ref("")
-const flow = ref(createStatusChange(props.loadRef))
-
-const needsReason = computed(
-	() => !!load.value?.allowed_transitions.find((t) => t.status === toStatus.value)?.requires_reason,
-)
+const initialStatus = ref<string | null>(null)
 
 const route = useRoute()
 const router = useRouter()
@@ -352,15 +280,20 @@ const moreActions = computed(() => [
 		: []),
 ])
 
+function refreshActivity() {
+	if (!load.value) return
+	get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
+		.then((events) => (activity.value = events))
+		.catch(() => {})
+}
+
 function openDialog(status?: string) {
-	flow.value = createStatusChange(load.value?.name || props.loadRef)
-	toStatus.value = status || load.value?.allowed_transitions[0]?.status || ""
-	reason.value = ""
+	initialStatus.value = status ?? null
 	dialogOpen.value = true
 }
 
-function closeDone() {
-	dialogOpen.value = false
+function onStatusDone(result: TransitionResult) {
+	toast.success(__("{0} moved to {1}", [load.value?.load_number || "", __(result.to_status)]))
 	fetchLoad(true) // a status change keeps unsaved edits (they're lost only if the load is now locked)
 }
 

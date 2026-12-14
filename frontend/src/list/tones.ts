@@ -13,6 +13,15 @@ const COLOR_TONE: Record<string, Tone> = {
 	gray: "neutral",
 }
 
+// The status dot colour per tone (canvas `.dot`).
+export const TONE_DOT: Record<Tone, string> = {
+	neutral: "bg-vecto-ink-muted",
+	info: "bg-vecto-info",
+	warning: "bg-vecto-warning",
+	danger: "bg-vecto-danger",
+	success: "bg-vecto-success",
+}
+
 export function statusTone(color: string | null | undefined): Tone {
 	return COLOR_TONE[(color || "").toLowerCase()] ?? "neutral"
 }
