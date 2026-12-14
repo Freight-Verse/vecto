@@ -9,7 +9,8 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Focus now
 1. Build the load module in order: 0014 data → 0012 list → 0013 form → 0015 views. Later briefs from the
    canvas: Home (22), New Load (39–40), Search Everything (48), Saved Views.
-2. Decide v0.1.0 scope (Q7), then the next briefs (tender fixes, transition rows, skeleton cleanup).
+2. v0.1.0 (2027-01-01) is the foundation only (Q7 decided): finish the load screens; then the next briefs
+   (tender fixes, transition rows, skeleton cleanup).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
@@ -45,7 +46,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 - M1 epics after M0 (IMPLEMENTATION_PLAN → M1).
 
 ## Blockers and unresolved decisions
-No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUESTIONS), Q2, Q5, Q8–Q11, Q14–Q16. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md).
+No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md).
 
 ## Environment notes
 - Dev site `localhost.v16` (default site via `bench use`). Running `bench start` processes were started with an
@@ -57,6 +58,7 @@ No technical blockers. Decisions waiting: Q7 (v0.1.0 scope: proposal in OPEN_QUE
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. Pick the v0.1.0 scope (Q7).
-2. Merge 0009.
-3. Briefs for tender fixes and transition rows before M1 tendering work.
+1. 0013 part 3b: Add a Comment and the Change Status dialogs (boards 35, 36, 38).
+2. 0015 load views: View Switcher and Report, then Kanban, then Calendar; settle facility time zones (#79)
+   before the Calendar.
+3. After v0.1.0: briefs for tender fixes and transition rows before M1 tendering work.

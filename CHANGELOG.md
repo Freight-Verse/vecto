@@ -41,6 +41,7 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
 - Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
   until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev
   sites with submitted loads, or set their Load Order docstatus to 0.
