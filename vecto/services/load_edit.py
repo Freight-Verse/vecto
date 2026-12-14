@@ -1,11 +1,11 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Edit a draft Load Order's details and stops (brief 0013): one rule set for Desk, the SPA, MCP and chat.
+"""Edit a Load Order's details and stops (brief 0013): one rule set for Desk, the SPA, MCP and chat.
 
-Only drafts (docstatus 0) are editable: a submitted load keeps the fields Frappe allows on submit, and its
-status moves through `load_lifecycle` (DECISION_LOG 2026-12-14). The registry runs commits once per
-idempotency key (ADR-0003); this module previews and applies.
+Details and stops are editable until the load is dispatched (ADR-0009, `guards.details_editable`); status
+moves through `load_lifecycle`. The registry runs commits once per idempotency key (ADR-0003); this module
+previews and applies.
 """
 
 import frappe
@@ -13,33 +13,10 @@ from frappe import _
 from frappe.utils import cstr, get_datetime
 from frappe.utils.messages import clear_last_message
 
+from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.preview import field_change, preview
 from vecto.services.status import error
 
-# The Details grid of the Load Form (canvas board 11).
-DETAIL_FIELDS = (
-	"shipper",
-	"po_number",
-	"load_type",
-	"commodity",
-	"weight",
-	"weight_uom",
-	"pieces",
-	"dispatcher",
-	"equipment_type",
-	"miles",
-)
-# The Stops table: order comes from the list, so `sequence` isn't sent.
-STOP_FIELDS = (
-	"stop_type",
-	"location",
-	"window_start",
-	"window_end",
-	"contact_name",
-	"contact_phone",
-	"appointment_status",
-	"instructions",
-)
 # Fields with their own door keep the code of the guard that would refuse them.
 OWN_DOOR = {"status": "USE_LIFECYCLE", "load_number": "NUMBER_FIXED"}
 
@@ -51,7 +28,7 @@ def update_load(
 	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
-	"""Preview (dry run) or apply changes to a draft Load Order's details and stops.
+	"""Preview (dry run) or apply changes to a Load Order's details and stops.
 
 	Returns {ok, dry_run, replayed, load, modified, preview: {changes, money, notifications}, errors:
 	[{code, message, hint, field}]}. Nothing is written when `ok` is false or `dry_run` is true.
@@ -104,13 +81,13 @@ def update_load(
 
 
 def _check(doc, changes: dict, modified: str | None) -> list[dict]:
-	if doc.docstatus != 0:
+	if not details_editable(doc.status):
 		return [
 			_error(
 				"LOAD_NOT_EDITABLE",
-				_("Only draft loads can be edited. {0} is submitted.").format(doc.load_number)
-				if doc.docstatus == 1
-				else _("Only draft loads can be edited. {0} is cancelled.").format(doc.load_number),
+				_("{0} is {1}: its details are locked once a load is dispatched.").format(
+					doc.load_number, doc.status
+				),
 				_("Change its status with vecto.api.load.transition."),
 			)
 		]

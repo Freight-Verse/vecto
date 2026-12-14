@@ -1,13 +1,14 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""vecto.api.load.update (brief 0013): allow-list, dry-run diff, stops, conflict check, guards, permissions."""
+"""vecto.api.load.update (brief 0013): allow-list, dry-run diff, stops, conflict check, lock, permissions."""
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from vecto.api import load as load_api
 from vecto.services.load_edit import update_load
+from vecto.tests.test_guards import walk_to
 from vecto.tests.test_load_lifecycle import ensure, make_load
 
 
@@ -120,9 +121,13 @@ class TestLoadUpdate(FrappeTestCase):
 			],
 		)
 
-	def test_submitted_loads_are_not_editable(self):
-		submitted = make_load(submit=True, po_number="_TLU-S")
-		result = update_load(submitted.name, {"po_number": "_TLU-S2"})
+	def test_editable_until_covered_then_locked(self):
+		covered = make_load(po_number="_TLU-C")
+		walk_to(covered, "Covered")
+		self.assertTrue(update_load(covered.name, {"po_number": "_TLU-C2"})["ok"])
+		walk_to_next = make_load(po_number="_TLU-D")
+		walk_to(walk_to_next, "Dispatched")
+		result = update_load(walk_to_next.name, {"po_number": "_TLU-D2"})
 		self.assertEqual(codes(result), ["LOAD_NOT_EDITABLE"])
 
 	def test_permission_denied(self):

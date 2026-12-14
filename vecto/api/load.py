@@ -216,11 +216,11 @@ def update(
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: edit a draft Load Order's details and stops.
+	"""WRITE: edit a Load Order's details and stops, until the load is dispatched.
 
 	Call with dry_run=true first and show the field-by-field preview to the user; after they confirm, call
-	again with dry_run=false and an idempotency_key. Only drafts are editable. Don't use this for status
-	(use transition), rates or carrier assignment.
+	again with dry_run=false and an idempotency_key. Editable while the status category is Draft, Planning,
+	Tendering or Covered. Don't use this for status (use transition), rates or carrier assignment.
 
 	Args:
 		load: Load Order ID or load number, e.g. L-00042.

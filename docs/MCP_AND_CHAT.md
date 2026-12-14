@@ -68,7 +68,7 @@ Maintained here as tools land.
 | `vecto.api.load.get` | `vecto_load_get` | R | One Load Order summary: lane, stops (with IDs, appointment window and status category, contact), dispatcher, `modified`, totals, recent status log, allowed transitions, url | `load_query.get_load` |
 | `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` | R | Statuses a Load Order can move to now, for the current user | `load_lifecycle.allowed_transitions` |
 | `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
-| `vecto.api.load.update` | `vecto_load_update` | W | Edit a draft Load Order's details (allow-list) and stops (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
+| `vecto.api.load.update` | `vecto_load_update` | W | Edit a Load Order's details (allow-list) and stops until it's dispatched (ADR-0009) (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 
