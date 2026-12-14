@@ -30,6 +30,7 @@ DETAIL_FIELDS = (
 	"dispatcher",
 	"equipment_type",
 	"miles",
+	"currency",
 )
 STOP_FIELDS = (
 	"stop_type",

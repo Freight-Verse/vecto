@@ -13,6 +13,7 @@ from vecto.services.load import (
 	apply_lane_from_stops,
 	apply_load_defaults,
 	compute_load_totals,
+	default_currency,
 	validate_stops,
 )
 from vecto.services.numbering import new_id, next_number
@@ -26,6 +27,13 @@ class UseLifecycleError(frappe.ValidationError):
 
 
 class LoadOrder(Document):
+	def insert(self, *args, **kwargs):
+		# Frappe fills a new `currency` from the site default inside insert(), before any hook; choose the customer's
+		# first, while a missing currency is still missing (brief 0018).
+		if not self.get("currency"):
+			self.currency = default_currency(self.shipper)
+		return super().insert(*args, **kwargs)
+
 	def autoname(self):
 		self.name = new_id()
 

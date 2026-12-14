@@ -14,6 +14,7 @@ from frappe.utils import cstr, formatdate, get_datetime, get_url_to_form, getdat
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
+from vecto.services.load import default_currency
 from vecto.services.preview import field_change, preview
 from vecto.services.status import category_of, error
 
@@ -92,6 +93,7 @@ CREATE_FIELDS = (
 	"weight",
 	"po_number",
 	"sell_rate",
+	"currency",
 )
 NUMBER_FIELDS = ("weight", "sell_rate")
 
@@ -121,6 +123,8 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 		if field not in CREATE_FIELDS
 	]
 	meta = frappe.get_meta("Load Order")
+	if "currency" not in values or values["currency"] is None:
+		values["currency"] = default_currency(values.get("shipper"))
 	for field in CREATE_FIELDS:
 		if field in NUMBER_FIELDS and values.get(field) is not None:
 			try:
@@ -315,6 +319,15 @@ def _check_value(meta, field: str, value, label_path: str) -> list[dict]:
 	df = meta.get_field(field)
 	if df.reqd and value in (None, ""):
 		return [_error("REQUIRED", _("{0} is required.").format(_label(df)), field=label_path)]
+	if df.options == "Currency" and value and not frappe.db.get_value("Currency", value, "enabled"):
+		return [
+			_error(
+				"INVALID_CURRENCY",
+				_("{0} isn't an enabled currency.").format(value),
+				_("Use an enabled ISO code, like USD."),
+				field=label_path,
+			)
+		]
 	if df.fieldtype == "Link" and value and not frappe.db.exists(df.options, value):
 		return [
 			_error(
