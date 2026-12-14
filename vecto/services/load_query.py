@@ -223,12 +223,15 @@ def get_load(name: str) -> dict:
 	out = _item(add_titles([doc.as_dict()])[0], _categories())
 	out.update(
 		{
+			"modified": str(doc.modified),
+			"dispatcher": doc.dispatcher,
 			"load_type": doc.load_type,
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,
 			"po_number": doc.po_number,
 			"stops": [
 				{
+					"name": s.name,
 					"sequence": s.sequence,
 					"stop_type": s.stop_type,
 					"location": s.location,
@@ -238,6 +241,9 @@ def get_load(name: str) -> dict:
 					"appointment_status": s.appointment_status,
 					"appointment_category": appointment.get(s.appointment_status),
 					"actual_datetime": s.actual_datetime,
+					"contact_name": s.contact_name,
+					"contact_phone": s.contact_phone,
+					"instructions": s.instructions,
 				}
 				for s in sorted(doc.stops, key=lambda s: s.sequence or 0)
 			],

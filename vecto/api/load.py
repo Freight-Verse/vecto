@@ -9,7 +9,7 @@ import frappe
 from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
-from vecto.services import load_lifecycle, load_query
+from vecto.services import load_edit, load_lifecycle, load_query
 from vecto.services.load import resolve_load
 
 StatusCategory = Literal[
@@ -143,9 +143,10 @@ def get(load: str) -> dict:
 	Returns:
 		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
 		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), equipment_type, miles, weight,
-		weight_uom, url, load_type, commodity, pieces, po_number, stops [{sequence, stop_type,
-		location, scheduled_datetime, window_start, window_end, appointment_status, appointment_category,
-		actual_datetime}], total_sell, total_buy, margin, currency, recent_status_log, allowed_transitions}.
+		weight_uom, url, modified, dispatcher, load_type, commodity, pieces, po_number, stops
+		[{name, sequence, stop_type, location, scheduled_datetime, window_start, window_end, appointment_status,
+		appointment_category, actual_datetime, contact_name, contact_phone, instructions}], total_sell,
+		total_buy, margin, currency, recent_status_log, allowed_transitions}. Pass `modified` to update.
 		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
 	"""
 	return load_query.get_load(resolve_load(load))
@@ -204,3 +205,41 @@ def transition(
 		idempotency_key=idempotency_key,
 		source=service_source(),
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def update(
+	load: str,
+	changes: dict | str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: edit a draft Load Order's details and stops.
+
+	Call with dry_run=true first and show the field-by-field preview to the user; after they confirm, call
+	again with dry_run=false and an idempotency_key. Only drafts are editable. Don't use this for status
+	(use transition), rates or carrier assignment.
+
+	Args:
+		load: Load Order ID or load number, e.g. L-00042.
+		changes: Fields to set: any of shipper, po_number, load_type, commodity, weight, weight_uom, pieces,
+			dispatcher, equipment_type, miles; and `stops`, the full new list in order: [{name (keep an
+			existing stop; leave out to add one), stop_type, location, window_start, window_end, contact_name,
+			contact_phone, appointment_status, instructions}]. Stops left out are removed.
+		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is
+			written and LOAD_CHANGED is returned. Leave out to skip the check.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended change.
+
+	Returns:
+		{ok, dry_run, replayed, load, modified, preview: {changes: [{doctype, name, field, from, to}], money,
+		notifications}, errors: [{code, message, hint, field}]}. Codes: LOAD_NOT_EDITABLE, LOAD_CHANGED,
+		USE_LIFECYCLE, NUMBER_FIXED, FIELD_NOT_EDITABLE, REQUIRED, LINK_NOT_FOUND, INVALID_OPTION,
+		INVALID_STOPS, STOP_NOT_FOUND, INVALID_WINDOW, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT,
+		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
+	"""
+	if isinstance(changes, str):
+		changes = frappe.parse_json(changes)
+	return load_edit.update_load(resolve_load(load), changes, modified=modified, dry_run=sbool(dry_run))
