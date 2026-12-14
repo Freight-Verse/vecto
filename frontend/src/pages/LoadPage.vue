@@ -3,10 +3,10 @@
 		<!-- Actions sit in the shell header (canvas board 11); the breadcrumb links back to Loads. -->
 		<Teleport defer to="#page-actions">
 			<template v-if="load">
-				<Button label="Open in Desk" @click="openDesk" />
+				<Button :label="__('Open in Desk')" @click="openDesk" />
 				<Button
 					variant="solid"
-					label="Change Status"
+					:label="__('Change Status')"
 					:disabled="!load.allowed_transitions.length"
 					@click="openDialog"
 				/>
@@ -26,23 +26,23 @@
 
 			<div class="mt-6 grid gap-4 md:grid-cols-3">
 				<section class="rounded-4 border border-vecto-line bg-vecto-raised p-4 md:col-span-2">
-					<h2 class="mb-3 text-sm font-medium text-vecto-ink-secondary">Lane</h2>
+					<h2 class="mb-3 text-sm font-medium text-vecto-ink-secondary">{{ __("Lane") }}</h2>
 					<p class="text-lg">{{ load.origin_title }} → {{ load.destination_title }}</p>
 					<dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-						<dt class="text-vecto-ink-muted">Shipper</dt>
+						<dt class="text-vecto-ink-muted">{{ __("Shipper") }}</dt>
 						<dd>{{ load.shipper_title }}</dd>
-						<dt class="text-vecto-ink-muted">Carrier</dt>
+						<dt class="text-vecto-ink-muted">{{ __("Carrier") }}</dt>
 						<dd>{{ load.assigned_carrier_title || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">Pickup</dt>
+						<dt class="text-vecto-ink-muted">{{ __("Pickup") }}</dt>
 						<dd>{{ load.pickup_date || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">Delivery</dt>
+						<dt class="text-vecto-ink-muted">{{ __("Delivery") }}</dt>
 						<dd>{{ load.delivery_date || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">PO Number</dt>
+						<dt class="text-vecto-ink-muted">{{ __("PO Number") }}</dt>
 						<dd>{{ load.po_number || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">Type</dt>
+						<dt class="text-vecto-ink-muted">{{ __("Type") }}</dt>
 						<dd>{{ load.load_type || "—" }}</dd>
 					</dl>
-					<h2 class="mb-2 mt-6 text-sm font-medium text-vecto-ink-secondary">Stops</h2>
+					<h2 class="mb-2 mt-6 text-sm font-medium text-vecto-ink-secondary">{{ __("Stops") }}</h2>
 					<ol class="space-y-1 text-sm">
 						<li v-for="stop in load.stops" :key="stop.sequence">
 							{{ stop.sequence }}. {{ stop.stop_type }} ·
@@ -52,23 +52,25 @@
 				</section>
 				<section class="space-y-4">
 					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
-						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Totals</h2>
+						<h2 class="mb-3 font-medium text-vecto-ink-secondary">{{ __("Totals") }}</h2>
 						<dl class="grid grid-cols-2 gap-y-1">
-							<dt class="text-vecto-ink-muted">Sell</dt>
+							<dt class="text-vecto-ink-muted">{{ __("Sell") }}</dt>
 							<dd class="text-right">{{ money(load.total_sell) }}</dd>
-							<dt class="text-vecto-ink-muted">Buy</dt>
+							<dt class="text-vecto-ink-muted">{{ __("Buy") }}</dt>
 							<dd class="text-right">{{ money(load.total_buy) }}</dd>
-							<dt class="font-medium">Margin</dt>
+							<dt class="font-medium">{{ __("Margin") }}</dt>
 							<dd class="text-right font-medium">{{ money(load.margin) }}</dd>
 						</dl>
 					</div>
 					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
-						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Recent Status Changes</h2>
+						<h2 class="mb-3 font-medium text-vecto-ink-secondary">
+							{{ __("Recent Status Changes") }}
+						</h2>
 						<ul class="space-y-2">
 							<li v-for="row in load.recent_status_log" :key="row.timestamp + row.status">
 								<StatusBadge :status="row.status" />
 								<span class="ml-2 text-xs text-vecto-ink-muted"
-									>{{ row.timestamp.slice(0, 16) }} · {{ row.source || "User" }}</span
+									>{{ row.timestamp.slice(0, 16) }} · {{ __(row.source || "User") }}</span
 								>
 							</li>
 						</ul>
@@ -77,11 +79,11 @@
 			</div>
 		</template>
 
-		<Dialog v-model="dialogOpen" :options="{ title: 'Change Status' }">
+		<Dialog v-model="dialogOpen" :options="{ title: __('Change Status') }">
 			<template #default>
 				<div v-if="flow.state.step === 'choose'" class="space-y-3">
 					<label class="block text-sm">
-						New Status
+						{{ __("New Status") }}
 						<select
 							v-model="toStatus"
 							class="mt-1 w-full rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5"
@@ -92,7 +94,7 @@
 						</select>
 					</label>
 					<label v-if="needsReason" class="block text-sm">
-						Reason
+						{{ __("Reason") }}
 						<textarea
 							v-model="reason"
 							rows="3"
@@ -122,11 +124,15 @@
 			</template>
 			<template #actions>
 				<div class="flex justify-end gap-2">
-					<Button v-if="flow.state.step !== 'done'" label="Cancel" @click="dialogOpen = false" />
+					<Button
+						v-if="flow.state.step !== 'done'"
+						:label="__('Cancel')"
+						@click="dialogOpen = false"
+					/>
 					<Button
 						v-if="flow.state.step === 'choose'"
 						variant="solid"
-						label="Preview"
+						:label="__('Preview')"
 						:loading="flow.state.busy"
 						:disabled="!toStatus || (needsReason && !reason.trim())"
 						@click="flow.runPreview(toStatus, reason || undefined)"
@@ -134,14 +140,14 @@
 					<Button
 						v-if="flow.state.step === 'preview'"
 						variant="solid"
-						label="Confirm"
+						:label="__('Confirm')"
 						:loading="flow.state.busy"
 						@click="flow.confirm(toStatus, reason || undefined)"
 					/>
 					<Button
 						v-if="flow.state.step === 'done'"
 						variant="solid"
-						label="Close"
+						:label="__('Close')"
 						@click="closeDone"
 					/>
 				</div>
@@ -152,6 +158,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { Button, Dialog } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
@@ -171,10 +178,18 @@ const needsReason = computed(
 	() => !!load.value?.allowed_transitions.find((t) => t.status === toStatus.value)?.requires_reason,
 )
 
+const route = useRoute()
+const router = useRouter()
+
 async function fetchLoad() {
 	error.value = null
 	try {
 		load.value = await get<LoadSummary>("vecto.api.load.get", { load: props.loadRef })
+		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
+		if (route.query.action === "change-status" && load.value.allowed_transitions.length) {
+			router.replace({ query: {} })
+			openDialog()
+		}
 	} catch (e) {
 		error.value = e as ApiError
 	}

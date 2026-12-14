@@ -1,5 +1,5 @@
 <template>
-	<Dialog v-model="open" :options="{ title: 'Keyboard Shortcuts' }">
+	<Dialog v-model="open" :options="{ title: __('Keyboard Shortcuts') }">
 		<template #default>
 			<dl class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
 				<template v-for="s in SHORTCUTS" :key="s.keys">

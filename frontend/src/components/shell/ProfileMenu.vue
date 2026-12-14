@@ -3,7 +3,7 @@
 	<div
 		ref="menu"
 		role="menu"
-		aria-label="Profile"
+		:aria-label="__('Profile')"
 		class="fixed bottom-2 z-40 w-60 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 		@keydown="onKey"
@@ -14,20 +14,23 @@
 		</div>
 		<template v-for="item in items" :key="item.label">
 			<div v-if="item.separator" class="my-1 h-px bg-vecto-line" role="separator" />
-			<button
-				type="button"
+			<component
+				:is="item.href ? 'a' : 'button'"
+				:href="item.href"
+				:type="item.href ? undefined : 'button'"
 				role="menuitem"
 				class="flex min-h-7 w-full items-center gap-2 whitespace-nowrap rounded-2 px-2 text-left hover:bg-vecto-hover focus:bg-vecto-hover focus:outline-none max-lg:min-h-10"
 				@click="choose(item.action)"
 			>
 				<span class="flex-1">{{ item.label }}</span>
 				<span v-if="item.hint" class="text-xs text-vecto-ink-muted">{{ item.hint }}</span>
-			</button>
+			</component>
 		</template>
 	</div>
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, nextTick, onMounted, ref } from "vue"
 
 export type ProfileAction = "theme" | "reset-layout" | "shortcuts" | "desk" | "logout"
@@ -42,15 +45,15 @@ const emit = defineEmits<{ choose: [action: ProfileAction]; close: [] }>()
 const menu = ref<HTMLElement | null>(null)
 
 const items = computed(() => [
-	{ label: "Theme", hint: props.theme === "dark" ? "Dark" : "Light", action: "theme" as const },
-	{ label: "Reset Layout to Role Default", action: "reset-layout" as const },
-	{ label: "Keyboard Shortcuts", hint: "?", action: "shortcuts" as const },
-	{ label: "Open Desk", action: "desk" as const },
-	{ label: "Log Out", action: "logout" as const, separator: true },
+	{ label: __("Theme"), hint: props.theme === "dark" ? __("Dark") : __("Light"), action: "theme" as const },
+	{ label: __("Reset Layout to Role Default"), action: "reset-layout" as const },
+	{ label: __("Keyboard Shortcuts"), hint: "?", action: "shortcuts" as const },
+	{ label: __("Open Desk"), action: "desk" as const, href: "/app/vecto" }, // a link: ⌘-click opens a new tab
+	{ label: __("Log Out"), action: "logout" as const, separator: true },
 ])
 
-function buttons(): HTMLButtonElement[] {
-	return Array.from(menu.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])
+function buttons(): HTMLElement[] {
+	return Array.from(menu.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
 }
 
 function choose(action: ProfileAction) {
@@ -60,7 +63,7 @@ function choose(action: ProfileAction) {
 
 function onKey(event: KeyboardEvent) {
 	const list = buttons()
-	const at = list.indexOf(document.activeElement as HTMLButtonElement)
+	const at = list.indexOf(document.activeElement as HTMLElement)
 	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 		event.preventDefault()
 		const step = event.key === "ArrowDown" ? 1 : -1

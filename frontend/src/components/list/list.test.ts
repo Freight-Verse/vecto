@@ -83,6 +83,14 @@ vi.mock("frappe-ui", async () => {
 				() =>
 					hh("button", [p.label, slots.default?.()]),
 		}),
+		ContextMenu: dc({
+			name: "ContextMenu",
+			props: { options: Array },
+			setup:
+				(_p, { slots }) =>
+				() =>
+					slots.default?.(),
+		}),
 		Dropdown: dc({
 			name: "Dropdown",
 			props: { options: Array, align: String },
@@ -284,5 +292,55 @@ describe("ToolbarMenus", () => {
 		expect(groupOptions[1].label).toBe("Clear Grouping")
 		groupOptions[1].onClick!()
 		expect(w.emitted("group")?.[0]).toEqual([null])
+	})
+})
+
+describe("LoadPreview", () => {
+	beforeEach(() => setActivePinia(createPinia()))
+
+	it("shows the load's lane, money and activity, and asks to close or open", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue({
+				ok: true,
+				json: async () => ({
+					message: {
+						allowed_transitions: [{ status: "Delivered" }],
+						recent_status_log: [{ timestamp: "2026-12-13 10:00:00", status: "In Transit", source: "System" }],
+					},
+				}),
+			}),
+		)
+		const { default: LoadPreview } = await import("@/components/loads/LoadPreview.vue")
+		const row = {
+			name: "x",
+			load_number: "L-00193",
+			status: "In Transit",
+			shipper_title: "Summit Retail Group",
+			origin_title: "Riverside DC",
+			destination_title: "Summit Retail DC",
+			pickup_date: "2026-12-14",
+			delivery_date: "2026-12-16",
+			assigned_carrier_title: null,
+			equipment_type: "Reefer",
+			weight: 23000,
+			weight_uom: "Pound",
+			total_sell: 4420,
+			total_buy: 3590,
+			margin: 830,
+			margin_pct: 18.78,
+			dispatcher_title: "Demo Dispatcher",
+			po_number: "DEMO-1046",
+		}
+		const w = mount(LoadPreview, { props: { row, currency: "USD", overlay: false } as never })
+		await new Promise((r) => setTimeout(r))
+		const text = w.text()
+		expect(text).toContain("Summit Retail Group · Reefer · 23,000 lb")
+		expect(text).toContain("Pickup · Mon 14 Dec")
+		expect(text).toContain("Not Covered")
+		expect(text).toContain("$830 · 18.8%")
+		expect(text).toContain("Status set to In Transit (System)")
+		await w.find('[aria-label="Close Preview"]').trigger("click")
+		expect(w.emitted("close")).toBeTruthy()
 	})
 })

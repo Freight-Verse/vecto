@@ -4,32 +4,40 @@
 	<div class="flex h-full min-h-0 flex-col">
 		<div
 			role="toolbar"
-			aria-label="View Toolbar"
+			:aria-label="__('View Toolbar')"
 			class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-raised pl-3 pr-2"
 		>
-			<span class="px-1.5 font-semibold">
-				All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
-			</span>
-			<TextInput
-				id="loads-search"
-				v-model="query"
-				type="search"
-				aria-label="Search Loads"
-				placeholder="Search load, PO, customer, city…"
-				class="w-60"
-				@keydown.enter="reload"
-			>
-				<template #prefix>
-					<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
-				</template>
-			</TextInput>
+			<SelectionBar
+				v-if="selected.size"
+				:count="selected.size"
+				@export="exportSelected"
+				@clear="clearSelection"
+			/>
+			<template v-else>
+				<span class="px-1.5 font-semibold">
+					All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
+				</span>
+				<TextInput
+					id="loads-search"
+					v-model="query"
+					type="search"
+					:aria-label="__('Search Loads')"
+					:placeholder="__('Search load, PO, customer, city…')"
+					class="w-60"
+					@keydown.enter="reload"
+				>
+					<template #prefix>
+						<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
+					</template>
+				</TextInput>
+			</template>
 			<span class="flex-1" />
 			<div class="flex items-center gap-1.5">
 				<FilterButton
 					ref="filterButton"
 					:fields="LOAD_FILTER_FIELDS"
 					:applied="layout.state.value.filters"
-					view-name="All Loads"
+					:view-name="__('All Loads')"
 					@apply="applyFilters"
 				/>
 				<ToolbarMenus
@@ -43,8 +51,8 @@
 				/>
 				<Button
 					variant="ghost"
-					aria-label="Refresh"
-					tooltip="Refresh (R)"
+					:aria-label="__('Refresh')"
+					:tooltip="__('Refresh (R)')"
 					:loading="loading"
 					@click="refresh"
 				>
@@ -53,79 +61,92 @@
 			</div>
 		</div>
 
-		<div class="relative isolate min-h-0 flex-1 overflow-auto bg-vecto-raised">
-			<div
-				v-if="error"
-				role="alert"
-				class="m-6 flex items-center gap-3 rounded-4 border border-vecto-danger-tint bg-vecto-danger-tint px-4 py-3.5 text-vecto-danger-ink"
-			>
-				<span class="flex-1"
-					><b>Couldn't load loads.</b> {{ error.errors[0]?.message }} Your search is kept.</span
+		<div class="relative flex min-h-0 flex-1">
+			<div class="relative isolate min-h-0 min-w-0 flex-1 overflow-auto bg-vecto-raised">
+				<div
+					v-if="error"
+					role="alert"
+					class="m-6 flex items-center gap-3 rounded-4 border border-vecto-danger-tint bg-vecto-danger-tint px-4 py-3.5 text-vecto-danger-ink"
 				>
-				<Button label="Retry" @click="fetchPage(page)" />
-			</div>
-			<template v-else>
-				<DataTable
-					:columns="columns"
-					:rows="rows"
-					:row-key="(r: LoadRow) => r.name"
-					:row-label="(r: LoadRow) => r.load_number"
-					:sorts="layout.state.value.sort"
-					:density="layout.state.value.columns.density"
-					:selected="selected"
-					:loading="loading && !rows.length"
-					:group-of="group?.value"
-					@sort="onSort"
-					@resize="
-						(key: string, w: number) =>
-							updateColumns(resizeColumn(layout.state.value.columns, key, w))
-					"
-					@open="open"
-					@open-form="open"
-					@toggle="toggle"
-					@toggle-all="toggleAll"
-				>
-					<template #settings>
-						<IconButton
-							label="Column Settings"
-							side="left"
-							:pressed="settingsOpen"
-							class="!size-crumb"
-							@click="settingsOpen = !settingsOpen"
-						>
-							<VIcon name="gear" :size="15" />
-						</IconButton>
-						<ColumnSettings
-							v-if="settingsOpen"
-							:columns="allColumns"
-							:state="layout.state.value.columns"
-							:locked="layout.locked('columns')"
-							@update="updateColumns"
-							@reset="resetColumns"
-							@close="settingsOpen = false"
-						/>
-					</template>
-					<template #row-actions="{ row }">
-						<Dropdown :options="rowActions(row)">
+					<span class="flex-1"
+						><b>{{ __("Couldn't load loads.") }}</b> {{ error.errors[0]?.message }} Your search is
+						kept.</span
+					>
+					<Button :label="__('Retry')" @click="fetchPage(page)" />
+				</div>
+				<template v-else>
+					<DataTable
+						:columns="columns"
+						:rows="rows"
+						:row-key="(r: LoadRow) => r.name"
+						:row-label="(r: LoadRow) => r.load_number"
+						:sorts="layout.state.value.sort"
+						:density="layout.state.value.columns.density"
+						:selected="selected"
+						:loading="loading && !rows.length"
+						:group-of="group?.value"
+						:row-href="loadHref"
+						:active-key="previewRow?.name ?? null"
+						:row-menu="rowMenu"
+						@sort="onSort"
+						@resize="
+							(key: string, w: number) =>
+								updateColumns(resizeColumn(layout.state.value.columns, key, w))
+						"
+						@open="preview"
+						@open-form="openForm"
+						@toggle="toggle"
+						@toggle-all="toggleAll"
+					>
+						<template #settings>
 							<IconButton
-								:label="`Actions for ${row.load_number}`"
-								tooltip="Row Actions"
+								:label="__('Column Settings')"
 								side="left"
-								class="!size-6"
+								:pressed="settingsOpen"
+								class="!size-crumb"
+								@click="settingsOpen = !settingsOpen"
 							>
-								<VIcon name="more" :size="14" :stroke-width="3" />
+								<VIcon name="gear" :size="15" />
 							</IconButton>
-						</Dropdown>
-					</template>
-				</DataTable>
-				<EmptyState
-					v-if="!loading && !rows.length"
-					title="No Loads Match"
-					text="Try another search or category."
-				>
-					<Button label="Clear Search and Filters" class="mt-2" @click="clearSearch" />
-				</EmptyState>
-			</template>
+							<ColumnSettings
+								v-if="settingsOpen"
+								:columns="allColumns"
+								:state="layout.state.value.columns"
+								:locked="layout.locked('columns')"
+								@update="updateColumns"
+								@reset="resetColumns"
+								@close="settingsOpen = false"
+							/>
+						</template>
+						<template #row-actions="{ row }">
+							<Dropdown :options="rowActions(row)">
+								<IconButton
+									:label="__('Actions for {0}', [row.load_number])"
+									:tooltip="__('Row Actions')"
+									side="left"
+									class="!size-6"
+								>
+									<VIcon name="more" :size="14" :stroke-width="3" />
+								</IconButton>
+							</Dropdown>
+						</template>
+					</DataTable>
+					<EmptyState
+						v-if="!loading && !rows.length"
+						:title="__('No Loads Match')"
+						:text="__('Try another search or category.')"
+					>
+						<Button :label="__('Clear Search and Filters')" class="mt-2" @click="clearSearch" />
+					</EmptyState>
+				</template>
+			</div>
+			<LoadPreview
+				v-if="previewRow"
+				:row="previewRow"
+				:currency="currency"
+				:overlay="overlayPanels"
+				@close="previewRow = null"
+			/>
 		</div>
 
 		<PagingFooter
@@ -133,7 +154,7 @@
 			:size="PAGE_SIZE"
 			:shown="rows.length"
 			:total="total"
-			noun="Loads"
+			:noun="__('Loads')"
 			:has-more="hasMore"
 			:totals="pageTotals"
 			@page="fetchPage"
@@ -142,11 +163,14 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import FilterButton from "@/components/list/FilterButton.vue"
+import LoadPreview from "@/components/loads/LoadPreview.vue"
+import SelectionBar from "@/components/list/SelectionBar.vue"
 import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
 import PagingFooter from "@/components/list/PagingFooter.vue"
@@ -163,6 +187,8 @@ import {
 	type ColumnState,
 	type Sort,
 } from "@/list/columns"
+import { downloadCsv, toCsv } from "@/list/csv"
+import { openInNewTab } from "@/links"
 import { formatMoney } from "@/list/format"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
@@ -176,7 +202,9 @@ import {
 	loadColumns,
 	loadSearchArgs,
 } from "@/modules/loads"
+import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
+import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 import { STATUS_CATEGORIES, type LoadRow, type SearchResult } from "@/types"
 
 const PAGE_SIZE = 30 // canvas: "Rows per Page 30"
@@ -207,6 +235,7 @@ const hasMore = ref(false)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const selected = ref(new Set<string>())
+const selectedRows = new Map<string, LoadRow>() // rows picked on any page, for Export Selected
 const settingsOpen = ref(false)
 const filterButton = ref<{ toggle: () => void } | null>(null)
 const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.value.groupBy))
@@ -254,7 +283,8 @@ function reload() {
 		query: { ...(query.value && { q: query.value }) },
 	})
 	cursors.value = [null]
-	selected.value = new Set()
+	clearSelection()
+	previewRow.value = null
 	fetchPage(0)
 }
 
@@ -292,29 +322,83 @@ function resetColumns() {
 
 function toggle(row: LoadRow) {
 	const next = new Set(selected.value)
-	if (next.has(row.name)) next.delete(row.name)
-	else next.add(row.name)
+	if (next.has(row.name)) {
+		next.delete(row.name)
+		selectedRows.delete(row.name)
+	} else {
+		next.add(row.name)
+		selectedRows.set(row.name, row)
+	}
 	selected.value = next
+}
+
+function clearSelection() {
+	selected.value = new Set()
+	selectedRows.clear()
+}
+
+function exportSelected() {
+	const rows = [...selected.value].map((name) => selectedRows.get(name)).filter((r): r is LoadRow => !!r)
+	const stamp = new Date().toISOString().slice(0, 10)
+	downloadCsv(`loads-${stamp}.csv`, toCsv(columns.value, rows))
 }
 
 function toggleAll() {
 	const all = rows.value.every((r) => selected.value.has(r.name))
 	const next = new Set(selected.value)
 	for (const r of rows.value) {
-		if (all) next.delete(r.name)
-		else next.add(r.name)
+		if (all) {
+			next.delete(r.name)
+			selectedRows.delete(r.name)
+		} else {
+			next.add(r.name)
+			selectedRows.set(r.name, r)
+		}
 	}
 	selected.value = next
 }
 
-function open(row: LoadRow) {
-	router.push({ name: "load", params: { loadRef: row.load_number || row.name } })
+// Click opens the Record Preview (canvas board 03); double-click or Enter opens the load page.
+const shellLayout = useLayout()
+const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
+const previewRow = ref<LoadRow | null>(null)
+
+function preview(row: LoadRow) {
+	previewRow.value = row
+	// One side panel at a time: the assistant makes room unless a role keeps it open.
+	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
+}
+
+function openForm(row: LoadRow, changeStatus = false) {
+	router.push({
+		name: "load",
+		params: { loadRef: row.load_number || row.name },
+		...(changeStatus && { query: { action: "change-status" } }),
+	})
+}
+
+// The load page's URL, so rows can open in a new tab and be copied as links.
+function loadHref(row: LoadRow) {
+	return router.resolve({ name: "load", params: { loadRef: row.load_number || row.name } }).href
+}
+
+// Right-click menu: Open in New Tab and Copy Link come from the table; these sit between them.
+function rowMenu(row: LoadRow) {
+	return [
+		{ label: __("Open Load"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
+	]
 }
 
 function rowActions(row: LoadRow) {
 	return [
-		{ label: "Open", onClick: () => open(row) },
-		{ label: "Open in Desk", onClick: () => (window.location.href = `/app/load-order/${row.name}`) },
+		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
+		{ label: __("Open Load"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{
+			label: __("Open in New Tab"),
+			icon: "lucide-external-link",
+			onClick: () => openInNewTab(loadHref(row)),
+		},
 	]
 }
 
@@ -346,7 +430,10 @@ function onKey(event: KeyboardEvent) {
 		(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
 	)
 		return
-	if (event.key === "r" || event.key === "R") refresh()
+	// Esc closes the top layer only: an open menu or dialog first, the preview after.
+	if (event.key === "Escape" && previewRow.value) {
+		if (!document.querySelector('[role="menu"], [role="dialog"]')) previewRow.value = null
+	} else if (event.key === "r" || event.key === "R") refresh()
 	else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
 }
 

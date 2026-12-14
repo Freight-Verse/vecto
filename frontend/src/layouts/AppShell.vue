@@ -5,7 +5,7 @@
 			v-if="narrow && navOpen"
 			type="button"
 			class="fixed inset-0 z-20 cursor-default"
-			aria-label="Close Sidebar"
+			:aria-label="__('Close Sidebar')"
 			@click="navOpen = false"
 		/>
 		<AppSidebar
@@ -54,7 +54,7 @@
 				:sidebar-locked="sidebarLocked"
 				:assistant-open="chatVisible"
 				:assistant-locked="assistantLocked"
-				:locked-by="layout.lockedBy || 'Your'"
+				:locked-by="layout.lockedBy || __('Your')"
 				@toggle-sidebar="toggleNav"
 				@toggle-assistant="toggleChat"
 			/>
@@ -73,7 +73,7 @@
 						fullScreen: layout.locked('chat.fullScreen'),
 						width: layout.locked('chat.width'),
 					}"
-					:locked-by="layout.lockedBy || 'Your'"
+					:locked-by="layout.lockedBy || __('Your')"
 					@resize="layout.setPanelWidth"
 					@close="toggleChat"
 					@toggle-full-screen="layout.set('chat.fullScreen', !layout.chat.fullScreen)"
@@ -85,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import AppHeader, { type Crumb } from "@/components/shell/AppHeader.vue"
@@ -138,8 +139,8 @@ const chatVisible = computed(() => layout.chat.open && !(narrow.value && chatDis
 
 const crumbs = computed<Crumb[]>(() => {
 	const item = navFor(route.path)
-	if (!item) return [{ label: String(route.meta.title || "Vecto") }]
-	const list: Crumb[] = item.section ? [{ label: item.section }] : []
+	if (!item) return [{ label: __(String(route.meta.title || "Vecto")) }]
+	const list: Crumb[] = item.section ? [{ label: __(item.section) }] : []
 	const ref_ = route.params.loadRef
 	if (ref_) list.push({ label: item.label, to: item.to }, { label: String(ref_) })
 	else list.push({ label: item.label })
@@ -193,7 +194,6 @@ function onProfile(action: ProfileAction) {
 	if (action === "theme") theme.value = toggleTheme()
 	else if (action === "reset-layout") layout.reset()
 	else if (action === "shortcuts") shortcutsOpen.value = true
-	else if (action === "desk") window.location.href = "/app/vecto"
 	else if (action === "logout") window.location.href = "/api/method/logout"
 }
 

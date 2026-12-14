@@ -6,6 +6,7 @@
 from urllib.parse import quote
 
 import frappe
+import frappe.translate
 
 import vecto
 
@@ -38,6 +39,10 @@ def get_boot() -> dict:
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
 		"currency": frappe.db.get_default("currency"),
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
+		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
+		# label can be translated or renamed without a code change.
+		"lang": frappe.local.lang,
+		"translations": frappe.translate.get_all_translations(frappe.local.lang),
 		# Workspace menu (brief 0011): one site is one workspace.
 		"company": frappe.defaults.get_user_default("Company")
 		or frappe.db.get_single_value("Global Defaults", "default_company"),

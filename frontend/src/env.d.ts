@@ -12,6 +12,8 @@ export type Boot = {
 	number_format: string
 	company: string | null
 	member_count: number
+	lang: string
+	translations: Record<string, string>
 }
 
 declare global {

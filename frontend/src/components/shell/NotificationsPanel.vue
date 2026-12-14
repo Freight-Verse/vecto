@@ -2,32 +2,38 @@
 	<!-- Notifications (canvas board 49): `.pop` 320 px beside the sidebar. Frappe's Notification Log. -->
 	<div
 		role="dialog"
-		aria-label="Notifications"
+		:aria-label="__('Notifications')"
 		class="fixed top-2 z-40 w-80 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 	>
 		<div class="flex items-center justify-between px-2 pb-1.5 pt-1">
-			<span class="font-semibold">Notifications</span>
+			<span class="font-semibold">{{ __("Notifications") }}</span>
 			<button
 				type="button"
 				class="h-5.5 rounded-3 px-1.5 text-xs font-medium hover:bg-vecto-hover disabled:cursor-not-allowed disabled:opacity-50"
 				:disabled="!store.unread"
 				@click="store.markAllRead()"
 			>
-				Mark All Read
+				{{ __("Mark All Read") }}
 			</button>
 		</div>
 		<div v-if="store.loading && !store.items.length" class="space-y-2 px-2 py-2" aria-busy="true">
 			<div v-for="i in 3" :key="i" class="h-2.5 animate-pulse rounded-1 bg-vecto-line" />
 		</div>
-		<p v-else-if="store.failed" class="px-2 py-3 text-vecto-ink-muted">Couldn't load notifications.</p>
-		<EmptyState v-else-if="!store.items.length" title="No Notifications" class="!p-4" />
+		<p v-else-if="store.failed" class="px-2 py-3 text-vecto-ink-muted">
+			{{ __("Couldn't load notifications.") }}
+		</p>
+		<EmptyState v-else-if="!store.items.length" :title="__('No Notifications')" class="!p-4" />
 		<ul v-else class="max-h-96 overflow-y-auto">
 			<li v-for="log in store.items" :key="log.name">
-				<button
-					type="button"
+				<!-- A real link to the record: ⌘/Ctrl/middle-click and right-click open it in a new tab. -->
+				<component
+					:is="hrefOf(log) ? 'a' : 'button'"
+					:href="hrefOf(log) || undefined"
+					:type="hrefOf(log) ? undefined : 'button'"
 					class="flex w-full gap-2 rounded-2 px-2 py-1.75 text-left hover:bg-vecto-hover"
-					@click="emit('open', log)"
+					@click="onClick($event, log)"
+					@auxclick="store.markRead(log)"
 				>
 					<span
 						class="mt-1.5 size-1.5 shrink-0 rounded-full"
@@ -41,7 +47,7 @@
 						</span>
 						<span class="block text-label text-vecto-ink-muted">{{ timeAgo(log.creation) }}</span>
 					</span>
-				</button>
+				</component>
 			</li>
 		</ul>
 	</div>
@@ -49,10 +55,28 @@
 
 <script setup lang="ts">
 import EmptyState from "@/components/EmptyState.vue"
-import { plainText, timeAgo, type NotificationLog } from "@/notifications"
+import { useRouter } from "vue-router"
+import { wantsNewTab } from "@/links"
+import { plainText, recordLink, timeAgo, type NotificationLog } from "@/notifications"
 import { useNotifications } from "@/stores/notifications"
 
 defineProps<{ left: number }>()
 const emit = defineEmits<{ open: [log: NotificationLog] }>()
 const store = useNotifications()
+const router = useRouter()
+
+function hrefOf(log: NotificationLog): string | null {
+	const link = recordLink(log)
+	if (!link) return null
+	return "spa" in link ? router.resolve(link.spa).href : link.desk
+}
+
+function onClick(event: MouseEvent, log: NotificationLog) {
+	if (hrefOf(log) && wantsNewTab(event)) {
+		store.markRead(log) // the browser opens the new tab itself
+		return
+	}
+	event.preventDefault()
+	emit("open", log)
+}
 </script>

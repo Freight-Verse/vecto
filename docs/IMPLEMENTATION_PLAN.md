@@ -24,7 +24,7 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 | 0009 | Per-role and per-user SPA layout | 0008 | `Vecto Layout` (app → Frappe Role → user, admin locks), saved on the server | done |
 | 0010 | Rebuild the SPA shell to the Design canvas | 0009 | sidebar, header, profile menu, assistant panel and widths per canvas boards 01, 02, 04, 33, 50, 61 | done |
 | 0011 | Workspace menu and notifications in the sidebar | 0010 | workspace button and menu (board 51), notifications bell and panel from Frappe's Notification Log (board 49) | done |
-| 0012 | Load list to the Design canvas (list framework, part 1) | 0011 | search tool extended; toolbar, filter builder, sort, table with pinned columns and column settings, paging, selection, Record Preview; per-user list layout | written |
+| 0012 | Load list to the Design canvas (list framework, part 1) | 0011 | search tool extended; toolbar, filter builder, sort, table with pinned columns and column settings, paging, selection, Record Preview; per-user list layout | done |
 | 0013 | Load form to the Design canvas | 0012 | header and actions, Details (fields and stops) and read-only Tender and Dispatch tabs, right rail; new write tool `vecto.api.load.update` with preview and conflict check | written |
 | 0014 | Load data the canvas screens need | — | equipment type, miles, weight unit; stop appointment window and configurable Appointment Status | done |
 | 0015 | Load views: View Switcher, Report, Kanban, Calendar | 0012, 0014 | summary read tool; Kanban moves through the transition preview; calendar from stop windows | written |

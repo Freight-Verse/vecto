@@ -2,7 +2,7 @@
 	<!-- region: chat (canvas board 04). Resizable from its left edge; overlays the content below 1366 px. -->
 	<aside
 		id="chat"
-		aria-label="Vecto AI Assistant"
+		:aria-label="__('Vecto AI Assistant')"
 		:style="fullScreen ? undefined : { width: `${width}px` }"
 		:class="
 			fullScreen
@@ -17,8 +17,8 @@
 			v-if="!fullScreen && !locked.width"
 			role="separator"
 			aria-orientation="vertical"
-			aria-label="Resize Panel"
-			title="Drag to Resize"
+			:aria-label="__('Resize Panel')"
+			:title="__('Drag to Resize')"
 			tabindex="0"
 			:aria-valuenow="width"
 			:aria-valuemin="PANEL_WIDTH.min"
@@ -30,20 +30,20 @@
 		/>
 		<div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line pl-3.5 pr-2">
 			<VectoSparkle :size="14" />
-			<span class="flex-1 font-semibold">Vecto AI Assistant</span>
+			<span class="flex-1 font-semibold">{{ __("Vecto AI Assistant") }}</span>
 			<IconButton
-				:label="fullScreen ? 'Exit Full Screen' : 'Full Screen'"
+				:label="fullScreen ? __('Exit Full Screen') : __('Full Screen')"
 				:pressed="fullScreen"
 				:locked="locked.fullScreen"
-				:locked-tip="`Full Screen · Set by ${lockedBy} Role`"
+				:locked-tip="__('Full Screen · Set by {0} Role', [lockedBy])"
 				@click="emit('toggle-full-screen')"
 			>
 				<VIcon name="expand" :size="14" :stroke-width="2" />
 			</IconButton>
 			<IconButton
 				v-if="!locked.open"
-				label="Close Assistant"
-				tooltip="Close (Esc)"
+				:label="__('Close Assistant')"
+				:tooltip="__('Close (Esc)')"
 				@click="emit('close')"
 			>
 				<VIcon name="close" :size="14" :stroke-width="2" />
@@ -51,8 +51,12 @@
 		</div>
 		<EmptyState
 			class="flex-1"
-			title="Assistant Coming Soon"
-			text="Chat arrives with the M1 chat epic. Agents can already use Vecto through MCP (docs/CONNECT_AI_CLIENT.md)."
+			:title="__('Assistant Coming Soon')"
+			:text="
+				__(
+					'Chat arrives with the M1 chat epic. Agents can already use Vecto through MCP (docs/CONNECT_AI_CLIENT.md).',
+				)
+			"
 		/>
 	</aside>
 </template>

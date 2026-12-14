@@ -1,8 +1,8 @@
 <template>
 	<div class="mx-auto max-w-5xl p-6">
-		<h1 class="mb-1 text-xl font-semibold">Loads by Stage</h1>
+		<h1 class="mb-1 text-xl font-semibold">{{ __("Loads by Stage") }}</h1>
 		<p class="mb-6 text-sm text-vecto-ink-muted">
-			Counts per status category. Select one to see its loads.
+			{{ __("Counts per status category. Select one to see its loads.") }}
 		</p>
 		<ErrorState v-if="error" :error="error" />
 		<div v-else class="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -12,7 +12,7 @@
 				:to="{ path: '/loads', query: { category } }"
 				class="rounded-4 border border-vecto-line bg-vecto-raised p-4 hover:border-vecto-line-strong"
 			>
-				<p class="text-sm text-vecto-ink-secondary">{{ category }}</p>
+				<p class="text-sm text-vecto-ink-secondary">{{ __(category) }}</p>
 				<p class="mt-1 text-2xl font-semibold">
 					<span
 						v-if="counts[category] === undefined"

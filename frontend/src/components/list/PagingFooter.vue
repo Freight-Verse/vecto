@@ -8,7 +8,7 @@
 		<span class="flex-1" />
 		<span>Rows per Page {{ size }}</span>
 		<IconButton
-			label="Previous Page"
+			:label="__('Previous Page')"
 			side="top"
 			:disabled="page === 0"
 			class="!size-6"
@@ -18,7 +18,7 @@
 		</IconButton>
 		<span>{{ info.pageLabel }}</span>
 		<IconButton
-			label="Next Page"
+			:label="__('Next Page')"
 			side="top"
 			:disabled="!hasMore"
 			class="!size-6"

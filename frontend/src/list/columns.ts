@@ -1,3 +1,4 @@
+import { __ } from "@/translate"
 // List framework (brief 0012): column definitions and the per-user column state. Pure logic, no Vue.
 
 export type ColumnKind = "id" | "badge" | "text" | "money" | "num" | "mono" | "muted" | "percent"
@@ -146,7 +147,9 @@ export function pageInfo(page: number, size: number, shown: number, total: numbe
 	const from = shown ? page * size + 1 : 0
 	return {
 		pages,
-		label: shown ? `Showing ${from}–${page * size + shown} of ${total} ${noun}` : `0 ${noun}`,
-		pageLabel: `Page ${page + 1} of ${pages}`,
+		label: shown
+			? __("Showing {0}–{1} of {2} {3}", [from, page * size + shown, total, noun])
+			: __("0 {0}", [noun]),
+		pageLabel: __("Page {0} of {1}", [page + 1, pages]),
 	}
 }

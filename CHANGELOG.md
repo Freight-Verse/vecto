@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- SPA labels are translatable, and admins can rename any label with a Desk Translation record.
+- Records in lists, notifications and menus open in a new tab with ⌘/Ctrl/middle-click, and right-click has Open in New Tab and Copy Link.
 - Masters on top of ERPNext: Shipper, Carrier (with equipment types), TMS Location, Commodity, TMS Driver,
   TMS Vehicle, TMS Settings.
 - Load Order with stops, rates, fuel surcharge, accessorials, totals and margin; Tender; Trip; Desk dispatch board.
@@ -33,6 +35,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
+  activity) with Change Status and Open Form View; double-click or Enter opens the load.
 - Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,
   Equipment and Load Type), Sort and Group By menus, Refresh; filters, sort and grouping are saved per user.
 - The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable

@@ -43,6 +43,23 @@ class TestSpaPage(FrappeTestCase):
 		for key in ("full_name", "roles", "site_name", "vecto_version", "date_format", "currency"):
 			self.assertIn(key, boot)
 
+	def test_boot_carries_translations_including_user_renames(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Translation",
+				"language": "en",
+				"source_text": "Open Load",
+				"translated_text": "View Load",
+			}
+		).insert(ignore_permissions=True)
+		frappe.translate.clear_cache()
+		# The merged dictionary lives in Redis, outside the test's rollback: remove the rename afterwards.
+		self.addCleanup(frappe.translate.clear_cache)
+		self.addCleanup(doc.delete, ignore_permissions=True)
+		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
+		self.assertEqual(boot["lang"], frappe.local.lang)
+		self.assertEqual(boot["translations"].get("Open Load"), "View Load")
+
 	def test_boot_has_workspace_details(self):
 		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
 		self.assertIn("company", boot)

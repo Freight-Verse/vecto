@@ -1,3 +1,4 @@
+import { __ } from "@/translate"
 // App-wide keys (brief 0010). Esc is handled by whatever is open on top; see AppShell.
 export type ShortcutAction = "search" | "assistant" | "help"
 
@@ -18,8 +19,8 @@ export function shortcutFor(event: Key): ShortcutAction | null {
 }
 
 export const SHORTCUTS: { keys: string; label: string }[] = [
-	{ keys: "⌘K", label: "Search" },
-	{ keys: "⌘J", label: "Vecto AI Assistant" },
-	{ keys: "?", label: "Keyboard Shortcuts" },
-	{ keys: "Esc", label: "Close Menu, Dialog or Panel" },
+	{ keys: "⌘K", label: __("Search") },
+	{ keys: "⌘J", label: __("Vecto AI Assistant") },
+	{ keys: "?", label: __("Keyboard Shortcuts") },
+	{ keys: "Esc", label: __("Close Menu, Dialog or Panel") },
 ]

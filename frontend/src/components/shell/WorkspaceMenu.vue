@@ -2,10 +2,10 @@
 	<!-- Workspace menu (canvas board 51): `.pop` 248 px under the workspace button. One site is one workspace. -->
 	<div
 		role="menu"
-		aria-label="Workspaces"
+		:aria-label="__('Workspaces')"
 		class="absolute left-0 top-9.5 z-40 w-ws-menu rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 	>
-		<div class="px-2 py-1 text-label text-vecto-ink-muted">Workspaces</div>
+		<div class="px-2 py-1 text-label text-vecto-ink-muted">{{ __("Workspaces") }}</div>
 		<button
 			type="button"
 			role="menuitemradio"
@@ -38,32 +38,28 @@
 			</svg>
 		</button>
 		<div class="my-1 h-px bg-vecto-line" role="separator" />
-		<button
+		<a
 			v-for="item in items"
 			:key="item.label"
-			type="button"
+			:href="item.href"
 			role="menuitem"
 			class="flex min-h-7 w-full items-center gap-2 whitespace-nowrap rounded-2 px-2 text-left hover:bg-vecto-hover"
-			@click="go(item.href)"
+			@click="emit('close')"
 		>
 			{{ item.label }}
-		</button>
+		</a>
 	</div>
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { workspaceInitials } from "@/notifications"
 
 defineProps<{ company: string | null; siteName: string; memberCount: number }>()
 const emit = defineEmits<{ close: [] }>()
 
 const items = [
-	{ label: "Workspace Settings", href: "/app/tms-settings" },
-	{ label: "Open Desk", href: "/app/vecto" },
+	{ label: __("Workspace Settings"), href: "/app/tms-settings" },
+	{ label: __("Open Desk"), href: "/app/vecto" },
 ]
-
-function go(href: string) {
-	emit("close")
-	window.location.href = href
-}
 </script>
