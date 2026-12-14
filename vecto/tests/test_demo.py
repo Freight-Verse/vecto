@@ -80,6 +80,14 @@ class TestDemoData(FrappeTestCase):
 		self.assertFalse(frappe.db.exists("Vecto Demo Record"))
 		self.assertFalse(frappe.db.exists("Shipper", {"shipper_name": demo.CUSTOMERS[0][0]}))
 
+	def test_tms_admin_user_can_load_and_clear(self):
+		# Administrator skips permission checks; a real TMS Admin must work too (the TMS Settings buttons).
+		frappe.set_user(user_with("TMS Admin"))
+		self.load()
+		result = demo.clear_demo()
+		self.assertEqual((result["deleted"]["Load Order"], result["kept"]), (demo.LOADS, []))
+		self.assertEqual(frappe.db.count("Vecto Demo Record"), 0)
+
 	def test_dispatcher_cannot_load_or_clear(self):
 		frappe.set_user(user_with("Dispatcher"))
 		with self.assertRaises(frappe.PermissionError):
