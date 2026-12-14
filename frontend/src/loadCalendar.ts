@@ -29,7 +29,8 @@ export function localLabel(s: StopEvent): string {
 export function toCalendarEvents(stops: StopEvent[]) {
 	return stops.map((s) => ({
 		id: s.stop,
-		title: s.load_number,
+		// When the facility's clock differs from the grid's, the title carries the local time ("L-00042 · 08:00 CST").
+		title: s.local_start && s.local_start !== s.start ? `${s.load_number} · ${localLabel(s)}` : s.load_number,
 		venue: [
 			`${s.stop_type === "Pickup" ? __("Pickup") : __("Delivery")} · ${s.location_title || "—"}`,
 			localLabel(s),

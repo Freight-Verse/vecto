@@ -128,6 +128,13 @@
 								:class="invalid(`stops.${i + 1}.window_end`)"
 								@update:model-value="(v: string) => (stop.window_end = v || null)"
 							/>
+							<span
+								v-if="zoneOf(stop)"
+								class="text-label text-vecto-ink-muted"
+								:title="zoneOf(stop)?.name"
+							>
+								{{ __("Local time · {0}", [zoneOf(stop)?.abbr ?? ""]) }}
+							</span>
 						</div>
 						<span
 							v-if="fieldErrors[`stops.${i + 1}.window_end`]"
@@ -237,6 +244,13 @@ const APPOINTMENT_TONE: Record<string, string> = {
 	Needed: "text-vecto-warning-ink",
 	Requested: "text-vecto-info-ink",
 	Confirmed: "text-vecto-success-ink",
+}
+
+// The facility zone of a saved stop at its saved location (a moved or new stop shows it after Save).
+function zoneOf(stop: { name?: string; location: string | null }) {
+	const saved = props.load.stops.find((s) => s.name === stop.name)
+	if (!saved?.time_zone || saved.location !== stop.location) return null
+	return { name: saved.time_zone, abbr: saved.time_zone_abbr || saved.time_zone }
 }
 
 const columns = computed(() => [

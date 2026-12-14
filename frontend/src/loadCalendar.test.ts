@@ -15,6 +15,13 @@ const stop = (over: Partial<StopEvent>): StopEvent => ({
 })
 
 describe("toCalendarEvents", () => {
+	it("keeps the title to the load number when the facility's clock matches the grid", () => {
+		const [event] = toCalendarEvents([
+			stop({ local_start: "2026-12-14 08:00:00", local_end: "2026-12-14 10:00:00", time_zone_abbr: "IST" }),
+		])
+		expect(event.title).toBe("L-00042")
+	})
+
 	it("maps stops to timed events: blue pickups, green deliveries, dashed until confirmed", () => {
 		const [pickup, delivery] = toCalendarEvents([
 			stop({}),
@@ -52,6 +59,7 @@ describe("toCalendarEvents", () => {
 			}),
 		])
 		expect(event).toMatchObject({
+			title: "L-00042 · 08:00–10:00 CST",
 			fromTime: "19:30",
 			toTime: "21:30",
 			venue: "Pickup · Acme DC · 08:00–10:00 CST",

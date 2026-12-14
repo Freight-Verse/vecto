@@ -57,9 +57,9 @@ def to_system(value, zone: str) -> datetime | None:
 
 
 def abbreviation(local, zone: str) -> str | None:
-	"""The zone's abbreviation at that local time, e.g. CST or CDT (falls back to the UTC offset)."""
+	"""The zone's abbreviation at that local time, e.g. CST or CDT; at the current time when there is none."""
 	if not local:
-		return None
+		return datetime.now(ZoneInfo(zone)).tzname()
 	return get_datetime(local).replace(tzinfo=ZoneInfo(zone)).tzname()
 
 

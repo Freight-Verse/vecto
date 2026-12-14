@@ -58,6 +58,11 @@ class TestFacilityTimeZone(FrappeTestCase):
 		)
 		self.assertEqual((out["time_zone"], out["time_zone_abbr"]), (CHICAGO, "CST"))
 
+	def test_stop_without_a_window_still_has_an_abbreviation(self):
+		out = load_api.get(self.load.name)["stops"][0]
+		self.assertTrue(out["time_zone_abbr"])
+		self.assertNotIn("/", out["time_zone_abbr"])
+
 	def test_daylight_saving_abbreviation(self):
 		self.save_window("2026-07-14 08:00:00", "2026-07-14 09:00:00")
 		out = load_api.get(self.load.name)["stops"][0]
