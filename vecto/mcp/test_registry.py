@@ -71,10 +71,29 @@ class TestRegistry(FrappeTestCase):
 		search = tools["vecto_load_search"]["input_schema"]
 		self.assertEqual(
 			list(search["properties"]),
-			["query", "status_category", "shipper", "carrier", "pickup_from", "pickup_to", "limit", "cursor"],
+			[
+				"query",
+				"status_category",
+				"status_category_not",
+				"shipper",
+				"shipper_not",
+				"carrier",
+				"carrier_assigned",
+				"load_type",
+				"equipment_type",
+				"pickup_from",
+				"pickup_to",
+				"sort",
+				"limit",
+				"cursor",
+			],
 		)
 		self.assertNotIn("required", search)
-		self.assertIn("In Transit", search["properties"]["status_category"]["enum"])
+		# A list of categories over MCP, or a JSON string over REST GET.
+		category = search["properties"]["status_category"]["anyOf"]
+		self.assertIn("In Transit", category[0]["items"]["enum"])
+		self.assertEqual(category[1], {"type": "string"})
+		self.assertEqual(search["properties"]["carrier_assigned"]["type"], "boolean")
 		self.assertEqual(
 			search["properties"]["limit"],
 			{"type": "integer", "description": "Page size, 1 to 50. Defaults to 20.", "default": 20},

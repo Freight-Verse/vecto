@@ -26,19 +26,43 @@ StatusCategory = Literal[
 ]
 
 
+SortField = Literal[
+	"load_number",
+	"status",
+	"pickup_date",
+	"delivery_date",
+	"equipment_type",
+	"load_type",
+	"po_number",
+	"weight",
+	"miles",
+	"total_sell",
+	"total_buy",
+	"margin",
+	"margin_pct",
+	"modified",
+]
+
+
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
 def search(
 	query: str | None = None,
-	status_category: StatusCategory | None = None,
+	status_category: list[StatusCategory] | str | None = None,
+	status_category_not: list[StatusCategory] | str | None = None,
 	shipper: str | None = None,
+	shipper_not: list[str] | str | None = None,
 	carrier: str | None = None,
+	carrier_assigned: bool | str | None = None,
+	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
+	sort: list[dict] | str | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
 ) -> dict:
-	"""READ: find Load Orders the user can see, newest change first.
+	"""READ: find Load Orders the user can see, newest change first unless you pass `sort`.
 
 	Use to answer "which loads…" questions or to get a load name before calling vecto.api.load.get.
 	Filter by status category, not status name: status names are renamed per company. For one known
@@ -47,29 +71,58 @@ def search(
 	Args:
 		query: Text matched against the load number, PO number and the shipper, origin, destination and
 			carrier names.
-		status_category: Fixed lifecycle category, e.g. "In Transit".
-		shipper: Shipper name.
-		carrier: Assigned Carrier name.
+		status_category: One or more fixed lifecycle categories, e.g. ["Tendering", "Covered"].
+		status_category_not: Categories to leave out, e.g. ["Closed", "Cancelled"].
+		shipper: Shipper record ID (`shipper` from an earlier result).
+		shipper_not: Shipper record IDs to leave out.
+		carrier: Assigned Carrier record ID.
+		carrier_assigned: true for loads with a carrier, false for loads without one.
+		load_type: FTL, LTL or Partial.
+		equipment_type: Equipment Type name, e.g. "Reefer".
 		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
 		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
+		sort: List of {field, dir}; field one of load_number, status, pickup_date, delivery_date,
+			equipment_type, load_type, po_number, weight, miles, total_sell, total_buy, margin, margin_pct,
+			modified; dir asc or desc.
 		limit: Page size, 1 to 50. Defaults to 20.
 		cursor: next_cursor from the previous page.
 
 	Returns:
 		{items: [{name, load_number, status, status_category, shipper, shipper_title, origin, origin_title,
 		destination, destination_title, pickup_date, delivery_date, assigned_carrier, assigned_carrier_title,
-		equipment_type, miles, weight, weight_uom, url}], next_cursor, has_more}. Weight is in weight_uom. `name` is the record ID (UUID); show people the load number and titles.
+		equipment_type, miles, weight, weight_uom, load_type, dispatcher, dispatcher_title, po_number,
+		total_sell, total_buy, margin, margin_pct, modified, url}], total, next_cursor, has_more}. Weight is in
+		weight_uom; money in the site currency. `total` counts every match. `name` is the record ID (UUID); show
+		people the load number and titles. Errors: UNKNOWN_CATEGORY, INVALID_SORT, INVALID_CURSOR.
 	"""
 	return load_query.search_loads(
 		query=query,
-		status_category=status_category,
+		status_category=_list_arg(status_category),
+		status_category_not=_list_arg(status_category_not),
 		shipper=shipper,
+		shipper_not=_list_arg(shipper_not),
 		carrier=carrier,
+		carrier_assigned=None if carrier_assigned in (None, "") else sbool(carrier_assigned),
+		load_type=load_type,
+		equipment_type=equipment_type,
 		pickup_from=pickup_from,
 		pickup_to=pickup_to,
+		sort=_list_arg(sort),
 		limit=limit,
 		cursor=cursor,
 	)
+
+
+def _list_arg(value):
+	"""Lists arrive as lists over MCP and as JSON strings over REST GET; a bare string is one item."""
+	if value in (None, "", []):
+		return None
+	if isinstance(value, str):
+		value = value.strip()
+		if value.startswith("["):
+			return frappe.parse_json(value)
+		return [value]
+	return list(value)
 
 
 @frappe.whitelist(methods=["GET"])

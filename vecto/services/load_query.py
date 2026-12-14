@@ -30,73 +30,174 @@ SEARCH_FIELDS = [
 	"miles",
 	"weight",
 	"weight_uom",
+	"load_type",
+	"dispatcher",
+	"po_number",
+	"total_sell",
+	"total_buy",
+	"margin",
+	"margin_pct",
+	"modified",
 ]
+# Sortable fields (brief 0012). Link fields that hold UUIDs (shipper, carrier, locations) aren't sortable: their
+# IDs don't sort like the names people see.
+SORTABLE = {
+	"load_number",
+	"status",
+	"pickup_date",
+	"delivery_date",
+	"equipment_type",
+	"load_type",
+	"po_number",
+	"weight",
+	"miles",
+	"total_sell",
+	"total_buy",
+	"margin",
+	"margin_pct",
+	"modified",
+}
+DEFAULT_SORT = [{"field": "modified", "dir": "desc"}]
 
 
 def search_loads(
 	*,
 	query: str | None = None,
-	status_category: str | None = None,
+	status_category: str | list[str] | None = None,
+	status_category_not: list[str] | None = None,
 	shipper: str | None = None,
+	shipper_not: list[str] | None = None,
 	carrier: str | None = None,
+	carrier_assigned: bool | None = None,
+	load_type: str | None = None,
+	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
+	sort: list[dict] | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
 ) -> dict:
-	"""Load Orders the user can read, newest change first. Returns {items, next_cursor, has_more}."""
+	"""Load Orders the user can read. Returns {items, total, next_cursor, has_more}; newest change first by default."""
 	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
 	offset = _decode_cursor(cursor)
 
 	filters = []
 	if status_category:
-		if status_category not in STATUS_CATEGORIES:
-			raise VectoError(
-				"UNKNOWN_CATEGORY",
-				_("Unknown status category {0}").format(status_category),
-				_("Use one of: {0}").format(", ".join(STATUS_CATEGORIES)),
-			)
-		statuses = frappe.get_all("Load Status", filters={"category": status_category}, pluck="name")
-		filters.append(["status", "in", statuses or [""]])
+		filters.append(["status", "in", _statuses_in(status_category)])
+	if status_category_not:
+		filters.append(["status", "not in", _statuses_in(status_category_not)])
 	if shipper:
 		filters.append(["shipper", "=", shipper])
+	if shipper_not:
+		filters.append(["shipper", "not in", list(shipper_not)])
 	if carrier:
 		filters.append(["assigned_carrier", "=", carrier])
+	if carrier_assigned is not None:
+		filters.append(["assigned_carrier", "is", "set" if carrier_assigned else "not set"])
+	if load_type:
+		filters.append(["load_type", "=", load_type])
+	if equipment_type:
+		filters.append(["equipment_type", "=", equipment_type])
 	if pickup_from:
 		filters.append(["pickup_date", ">=", getdate(pickup_from)])
 	if pickup_to:
 		filters.append(["pickup_date", "<=", getdate(pickup_to)])
-	or_filters = []
-	if query:
-		like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-		or_filters = [["load_number", "like", like], ["po_number", "like", like], ["name", "=", query]]
-		shippers = ids_matching("Shipper", "shipper_name", query)
-		locations = ids_matching("TMS Location", "location_name", query)
-		carriers = ids_matching("Carrier", "carrier_name", query)
-		if shippers:
-			or_filters.append(["shipper", "in", shippers])
-		if locations:
-			or_filters += [["origin", "in", locations], ["destination", "in", locations]]
-		if carriers:
-			or_filters.append(["assigned_carrier", "in", carriers])
+	or_filters = _text_filters(query) if query else []
 
 	rows = frappe.get_list(
 		"Load Order",
 		filters=filters,
 		or_filters=or_filters,
 		fields=SEARCH_FIELDS,
-		order_by="modified desc, name desc",
+		order_by=_order_by(sort),
 		limit_start=offset,
 		limit_page_length=limit + 1,
 	)
+	counted = frappe.get_list(
+		"Load Order", filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
+	)
+	total = counted[0].total if counted else 0
 	has_more = len(rows) > limit
 	categories = _categories()
 	rows = add_titles(rows[:limit])
+	names = _full_names({row.dispatcher for row in rows if row.dispatcher})
 	return {
-		"items": [_item(row, categories) for row in rows],
+		"items": [_list_item(row, categories, names) for row in rows],
+		"total": total,
 		"next_cursor": _encode_cursor(offset + limit) if has_more else None,
 		"has_more": has_more,
 	}
+
+
+def _statuses_in(categories: str | list[str]) -> list[str]:
+	"""Load Status names in the given fixed categories (ADR-0006: never status names in rules)."""
+	wanted = [categories] if isinstance(categories, str) else list(categories)
+	unknown = [c for c in wanted if c not in STATUS_CATEGORIES]
+	if unknown:
+		raise VectoError(
+			"UNKNOWN_CATEGORY",
+			_("Unknown status category {0}").format(", ".join(unknown)),
+			_("Use one of: {0}").format(", ".join(STATUS_CATEGORIES)),
+		)
+	return frappe.get_all("Load Status", filters={"category": ["in", wanted]}, pluck="name") or [""]
+
+
+def _text_filters(query: str) -> list:
+	like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+	or_filters = [["load_number", "like", like], ["po_number", "like", like], ["name", "=", query]]
+	shippers = ids_matching("Shipper", "shipper_name", query)
+	locations = ids_matching("TMS Location", "location_name", query)
+	carriers = ids_matching("Carrier", "carrier_name", query)
+	if shippers:
+		or_filters.append(["shipper", "in", shippers])
+	if locations:
+		or_filters += [["origin", "in", locations], ["destination", "in", locations]]
+	if carriers:
+		or_filters.append(["assigned_carrier", "in", carriers])
+	return or_filters
+
+
+def _order_by(sort: list[dict] | None) -> str:
+	"""SQL ORDER BY from allow-listed fields only; `name` last keeps pages stable."""
+	parts = []
+	for item in sort or DEFAULT_SORT:
+		field, direction = item.get("field"), str(item.get("dir") or "asc").lower()
+		if field not in SORTABLE or direction not in ("asc", "desc"):
+			raise VectoError(
+				"INVALID_SORT",
+				_("Can't sort by {0} {1}").format(field, direction),
+				_("Sort by one of: {0}; dir asc or desc.").format(", ".join(sorted(SORTABLE))),
+			)
+		parts.append(f"`tabLoad Order`.`{field}` {direction}")
+	return ", ".join([*parts, "`tabLoad Order`.`name` desc"])
+
+
+def _full_names(users: set) -> dict:
+	if not users:
+		return {}
+	return dict(
+		frappe.get_all(
+			"User", filters={"name": ["in", list(users)]}, fields=["name", "full_name"], as_list=True
+		)
+	)
+
+
+def _list_item(row, categories: dict, names: dict) -> dict:
+	item = _item(row, categories)
+	item.update(
+		{
+			"load_type": row.load_type,
+			"dispatcher": row.dispatcher,
+			"dispatcher_title": names.get(row.dispatcher) or row.dispatcher,
+			"po_number": row.po_number,
+			"total_sell": row.total_sell,
+			"total_buy": row.total_buy,
+			"margin": row.margin,
+			"margin_pct": row.margin_pct,
+			"modified": row.modified,
+		}
+	)
+	return item
 
 
 def get_load(name: str) -> dict:

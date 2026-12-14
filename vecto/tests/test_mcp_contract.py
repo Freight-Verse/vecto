@@ -79,6 +79,20 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "source"), "mcp")
 		frappe.db.rollback()
 
+	def test_search_with_list_filters_sort_and_total(self):
+		result = self.call(
+			"vecto.api.load.search",
+			query="_TMCP-1",
+			status_category=["Draft", "Planning"],
+			status_category_not=["Cancelled"],
+			carrier_assigned=False,
+			sort=[{"field": "pickup_date", "dir": "asc"}],
+		)
+		self.assertEqual([i["name"] for i in result["items"]], [self.load.name])
+		self.assertEqual(result["total"], 1)
+		for key in ("dispatcher_title", "total_sell", "margin", "equipment_type", "weight_uom", "modified"):
+			self.assertIn(key, result["items"][0])
+
 	def test_get_and_allowed_transitions(self):
 		summary = self.call("vecto.api.load.get", load=self.load.name)
 		self.assertEqual(summary["name"], self.load.name)
