@@ -10,7 +10,7 @@
 		</Teleport>
 		<Teleport defer to="#page-actions">
 			<template v-if="load">
-				<Button :label="__('Assign Carrier')" @click="tab = 'tender'" />
+				<Button v-if="load.can_tender" :label="__('Assign Carrier')" @click="tab = 'tender'" />
 				<Button
 					:label="__('Change Status')"
 					:disabled="!load.allowed_transitions.length"
@@ -94,7 +94,7 @@
 						/>
 					</TabPanel>
 					<TabPanel value="tender" class="flex flex-col gap-3">
-						<LoadTenderTab :load="load" />
+						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
 					</TabPanel>
 				</div>
 				<LoadRail

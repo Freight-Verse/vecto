@@ -58,7 +58,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
 ## Recommended next steps
 Build order toward v0.1.0 (DECISION_LOG 2026-12-15; release date set by the maintainer, around 28–29 December):
 1. 0016 New Load (boards 39–40).
-2. 0017 Tender and Dispatch, with tender hardening (#140, #141).
+2. 0017 Tender and Dispatch, with tender hardening (#140, #141). Done: #151 (server), part b (tab).
 3. Small gaps: facility time zones (#144), roles (#139), currency (#143).
 4. Demo data command for preview users.
 5. Invoices from loads (#37, #38, #142).

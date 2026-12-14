@@ -15,7 +15,9 @@ from frappe.utils import add_days, add_to_date, cint, flt, get_datetime, get_url
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
 from vecto.services.guards import details_editable
-from vecto.services.status import STATUS_CATEGORIES
+from vecto.services.load_edit import DISPATCH_LOCKED_FROM
+from vecto.services.status import STATUS_CATEGORIES, category_of
+from vecto.services.tendering import TENDERABLE_FROM
 from vecto.services.titles import add_titles, ids_matching
 
 MAX_LIMIT = 50
@@ -395,6 +397,7 @@ def get_load(name: str) -> dict:
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(name))
 
 	doc = frappe.get_doc("Load Order", name)
+	can_write = bool(frappe.has_permission("Load Order", "write", name))
 	appointment = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
 	row = add_titles([doc.as_dict()])[0]
 	out = _item(row, _categories())
@@ -415,6 +418,16 @@ def get_load(name: str) -> dict:
 			"assigned_driver_title": row.get("assigned_driver_title"),
 			"assigned_vehicle": doc.assigned_vehicle,
 			"assigned_vehicle_title": row.get("assigned_vehicle_title"),
+			# Contact data from the driver record: only for users who may read that driver.
+			"assigned_driver_phone": frappe.db.get_value("TMS Driver", doc.assigned_driver, "phone")
+			if doc.assigned_driver and frappe.has_permission("TMS Driver", "read", doc.assigned_driver)
+			else None,
+			"trailer_number": doc.trailer_number,
+			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
+			"can_tender": can_write and category_of(doc.status) in TENDERABLE_FROM,
+			"can_dispatch": can_write
+			and bool(doc.assigned_carrier)
+			and category_of(doc.status) not in DISPATCH_LOCKED_FROM,
 			"load_type": doc.load_type,
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,

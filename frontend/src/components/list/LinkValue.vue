@@ -27,6 +27,7 @@ const props = defineProps<{
 	extra?: string[] // fixed choices shown before the records, e.g. Assigned / Unassigned
 	modelValue: string
 	title?: string
+	filters?: Record<string, unknown> // narrows the choices, e.g. { carrier: "…" } for drivers
 }>()
 const emit = defineEmits<{ "update:modelValue": [value: string, title: string] }>()
 
@@ -53,7 +54,10 @@ async function search() {
 		const rows = await get<Record<string, string>[]>("frappe.client.get_list", {
 			doctype: props.doctype,
 			fields: ["name", props.titleField],
-			filters: query.value ? [[props.titleField, "like", `%${query.value}%`]] : [],
+			filters: [
+				...Object.entries(props.filters ?? {}).map(([k, v]) => [k, "=", v]),
+				...(query.value ? [[props.titleField, "like", `%${query.value}%`]] : []),
+			],
 			order_by: `${props.titleField} asc`,
 			limit_page_length: 20,
 		})

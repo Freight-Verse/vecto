@@ -1,16 +1,87 @@
 <template>
-	<!-- Tender and Dispatch (canvas board 23), read-only: who carries the load and its tenders. Carrier Options,
-	     the waterfall and Confirm Tender come with the tender brief (PHASE_SPEC Known Gaps G2). -->
-	<div class="grid grid-cols-3 gap-2.5">
+	<!-- Tender and Dispatch (canvas board 23, brief 0017): carrier options, tenders with their answers, and dispatch.
+	     Every change goes through a Vecto tool with a preview; what is allowed comes from the server (can_tender,
+	     can_dispatch). Compliance is the carrier's status until FMCSA checks exist (#54). -->
+	<div class="grid grid-cols-4 gap-2.5">
 		<div
-			v-for="stat in assignment"
+			v-for="stat in stats"
 			:key="stat.label"
 			class="rounded-4 border border-vecto-line bg-vecto-raised px-3 py-2.5"
 		>
 			<div class="text-label text-vecto-ink-muted">{{ stat.label }}</div>
-			<div class="mt-0.5 truncate text-base font-semibold">{{ stat.value || "—" }}</div>
+			<div class="mt-0.5 truncate text-base font-semibold">{{ stat.value }}</div>
 		</div>
 	</div>
+
+	<section
+		v-if="load.can_tender"
+		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised"
+		aria-labelledby="carrier-options"
+	>
+		<div class="flex items-center justify-between px-3.5 py-2.5">
+			<h2 id="carrier-options" class="font-semibold">{{ __("Carrier Options") }}</h2>
+			<span class="text-label text-vecto-ink-muted">
+				{{
+					__(
+						"Blocked carriers can't be tendered. Compliance is the carrier's status until FMCSA checks are added.",
+					)
+				}}
+			</span>
+		</div>
+		<table class="w-full table-fixed border-separate border-spacing-0">
+			<thead>
+				<tr>
+					<th v-for="col in OPTION_COLUMNS" :key="col.label" scope="col" :class="[TH, col.width]">
+						<span :class="col.hidden ? 'sr-only' : ''">{{ col.label }}</span>
+					</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr v-for="o in options" :key="o.carrier">
+					<td :class="TD" class="font-medium">{{ o.carrier_title }}</td>
+					<td :class="TD" class="tabular-nums">{{ o.last_offer ? money(o.last_offer) : "—" }}</td>
+					<td :class="TD" class="tabular-nums">
+						{{ o.margin != null ? `${money(o.margin)} · ${formatPercent(o.margin_pct)}` : "—" }}
+					</td>
+					<td :class="TD">
+						<span
+							class="inline-flex h-5 items-center gap-1.25 rounded-2 px-1.75 text-meta font-medium"
+							:class="COMPLIANCE[o.compliance].badge"
+						>
+							<span
+								class="size-1.5 rounded-full"
+								:class="COMPLIANCE[o.compliance].dot"
+								aria-hidden="true"
+							/>
+							{{ __(o.compliance) }}
+						</span>
+					</td>
+					<td :class="TD" class="text-vecto-ink-secondary">
+						{{
+							o.lane_loads === 1
+								? __("1 load on this lane")
+								: o.lane_loads
+									? __("{0} loads on this lane", [o.lane_loads])
+									: __("New on this lane")
+						}}
+					</td>
+					<td :class="TD" class="text-right">
+						<Button
+							:label="o.compliance === 'Blocked' ? __('Blocked') : __('Tender')"
+							:disabled="o.compliance === 'Blocked'"
+							:tooltip="o.blocked_reason || undefined"
+							@click="startTender(o)"
+						/>
+					</td>
+				</tr>
+				<tr v-if="optionsLoaded && !options.length">
+					<td :class="TD" colspan="6" class="text-vecto-ink-muted">
+						{{ __("No carriers yet. Add carriers in Desk.") }}
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</section>
 
 	<section
 		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised"
@@ -23,8 +94,8 @@
 		<table class="w-full table-fixed border-separate border-spacing-0">
 			<thead>
 				<tr>
-					<th v-for="col in COLUMNS" :key="col.label" scope="col" :class="[TH, col.width]">
-						{{ col.label }}
+					<th v-for="col in TENDER_COLUMNS" :key="col.label" scope="col" :class="[TH, col.width]">
+						<span :class="col.hidden ? 'sr-only' : ''">{{ col.label }}</span>
 					</th>
 				</tr>
 			</thead>
@@ -32,44 +103,359 @@
 				<tr v-for="tender in load.tenders" :key="tender.name">
 					<td :class="TD" class="font-mono">{{ tender.tender_number }}</td>
 					<td :class="TD" class="font-medium">{{ tender.carrier_title || tender.carrier }}</td>
-					<td :class="TD">{{ formatMoney(tender.offered_rate, load.currency) }}</td>
+					<td :class="TD">{{ money(tender.offered_rate) }}</td>
 					<td :class="TD">{{ __(tender.status) }}</td>
 					<td :class="TD">
-						{{ tender.expiry_datetime ? tender.expiry_datetime.slice(0, 16) : "—" }}
+						{{ tender.expiry_datetime ? formatStamp(tender.expiry_datetime) : "—" }}
+					</td>
+					<td :class="TD" class="text-right">
+						<Dropdown
+							v-if="tender.status === 'Pending'"
+							:options="tenderActions(tender)"
+							placement="right"
+						>
+							<Button
+								variant="ghost"
+								icon="lucide-more-horizontal"
+								:aria-label="__('Actions for {0}', [tender.tender_number])"
+							/>
+						</Dropdown>
 					</td>
 				</tr>
 				<tr v-if="!load.tenders.length">
-					<td :class="TD" colspan="5" class="text-vecto-ink-muted">
-						{{ __("No tenders yet. Assign a carrier to send one.") }}
+					<td :class="TD" colspan="6" class="text-vecto-ink-muted">
+						{{ __("No tenders yet. Pick a carrier from Carrier Options.") }}
 					</td>
 				</tr>
 			</tbody>
 		</table>
 	</section>
+
+	<section
+		class="rounded-4 border border-vecto-line bg-vecto-raised px-3.5 py-3"
+		aria-labelledby="dispatch"
+	>
+		<div class="mb-2 flex items-center justify-between">
+			<h2 id="dispatch" class="font-semibold">{{ __("Dispatch") }}</h2>
+			<span class="text-label text-vecto-ink-muted">
+				{{
+					load.assigned_carrier
+						? load.assigned_carrier_title
+						: __("Opens after the carrier accepts")
+				}}
+			</span>
+		</div>
+		<div class="grid grid-cols-2 gap-x-3 gap-y-2">
+			<label class="flex min-w-0 flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Assigned Driver") }}</span>
+				<LinkValue
+					v-if="load.can_dispatch"
+					:label="__('Assigned Driver')"
+					doctype="TMS Driver"
+					title-field="driver_name"
+					:filters="{ carrier: load.assigned_carrier }"
+					:model-value="dispatch.driver ?? ''"
+					:title="titles.driver"
+					@update:model-value="(v, t) => ((dispatch.driver = v || null), (titles.driver = t))"
+				/>
+				<div v-else :class="READONLY">{{ load.assigned_driver_title || "—" }}</div>
+			</label>
+			<label class="flex min-w-0 flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Driver Phone") }}</span>
+				<div :class="READONLY">{{ load.assigned_driver_phone || "—" }}</div>
+			</label>
+			<label class="flex min-w-0 flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Assigned Vehicle") }}</span>
+				<LinkValue
+					v-if="load.can_dispatch"
+					:label="__('Assigned Vehicle')"
+					doctype="TMS Vehicle"
+					title-field="plate_number"
+					:filters="{ carrier: load.assigned_carrier }"
+					:model-value="dispatch.vehicle ?? ''"
+					:title="titles.vehicle"
+					@update:model-value="(v, t) => ((dispatch.vehicle = v || null), (titles.vehicle = t))"
+				/>
+				<div v-else :class="READONLY">{{ load.assigned_vehicle_title || "—" }}</div>
+			</label>
+			<label class="flex min-w-0 flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Trailer Number") }}</span>
+				<TextInput
+					v-if="load.can_dispatch"
+					:model-value="dispatch.trailer ?? ''"
+					:placeholder="__('Trailer number')"
+					@update:model-value="(v: string) => (dispatch.trailer = v || null)"
+				/>
+				<div v-else :class="READONLY">{{ load.trailer_number || "—" }}</div>
+			</label>
+		</div>
+		<div v-if="load.can_dispatch" class="mt-2.5 flex justify-end">
+			<Button :label="__('Save Dispatch')" :disabled="!dispatchChanged" @click="dispatchOpen = true" />
+		</div>
+	</section>
+
+	<!-- Tender: offer and expiry, then the preview (board 44). -->
+	<WritePreviewDialog
+		v-model:open="tenderOpen"
+		method="vecto.api.tender.create"
+		:args="{ load: load.name, carrier: picked?.carrier, offered_rate: offer, expiry_hours: expiry }"
+		:title="__('Tender {0} to {1}', [load.load_number, picked?.carrier_title || ''])"
+		:subtitle="__('The carrier gets the offer; record their answer from the Tenders table.')"
+		:confirm-label="__('Confirm Tender')"
+		:disabled="!offer || offer <= 0"
+		:label="label"
+		:show="show"
+		@done="done(__('Tendered {0} to {1}', [load.load_number, picked?.carrier_title || '']))"
+	>
+		<div class="grid grid-cols-2 gap-3">
+			<label class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted"
+					>{{ __("Offer ({0})", [load.currency || ""]) }} *</span
+				>
+				<TextInput
+					type="number"
+					:model-value="offer ?? ''"
+					@update:model-value="(v: string) => (offer = v === '' ? null : Number(v))"
+				/>
+			</label>
+			<label class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Expires In (Hours)") }}</span>
+				<TextInput
+					type="number"
+					:model-value="expiry"
+					@update:model-value="(v: string) => (expiry = Number(v) || 2)"
+				/>
+			</label>
+		</div>
+	</WritePreviewDialog>
+
+	<!-- Accept, reject or cancel a tender. -->
+	<WritePreviewDialog
+		v-if="answer"
+		v-model:open="answerOpen"
+		:method="answer.kind === 'cancel' ? 'vecto.api.tender.cancel' : 'vecto.api.tender.respond'"
+		:args="answerArgs"
+		:title="answerTitle"
+		:confirm-label="answerTitle"
+		:disabled="answer.kind === 'reject' && !reason.trim()"
+		:label="label"
+		:show="show"
+		@done="done(answerTitle)"
+	>
+		<!-- Only Reject asks for input; Accept and Cancel go straight to the preview. -->
+		<template v-if="answer.kind === 'reject'" #default>
+			<label class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Reason") }} *</span>
+				<Textarea v-model="reason" :rows="2" :placeholder="__('Why did the carrier reject?')" />
+			</label>
+		</template>
+	</WritePreviewDialog>
+
+	<!-- Save dispatch. -->
+	<WritePreviewDialog
+		v-model:open="dispatchOpen"
+		method="vecto.api.load.assign_dispatch"
+		:args="dispatchArgs"
+		:title="__('Save Dispatch for {0}', [load.load_number])"
+		:confirm-label="__('Save Dispatch')"
+		:label="label"
+		:show="show"
+		@done="done(__('Saved dispatch for {0}', [load.load_number]))"
+	/>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, reactive, ref, watch } from "vue"
+import { Button, Dropdown, Textarea, TextInput, toast } from "frappe-ui"
+import LinkValue from "@/components/list/LinkValue.vue"
+import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { get } from "@/api"
+import { formatDay, formatMoney, formatPercent, formatStamp } from "@/list/format"
 import { __ } from "@/translate"
-import { formatMoney } from "@/list/format"
-import type { LoadSummary } from "@/types"
+import type { LoadSummary, LoadTender } from "@/types"
+
+export type CarrierOption = {
+	carrier: string
+	carrier_title: string
+	status: string
+	compliance: "Active" | "Review" | "Blocked"
+	blocked_reason: string | null
+	has_equipment: boolean
+	lane_loads: number
+	last_offer: number | null
+	margin: number | null
+	margin_pct: number | null
+}
 
 const props = defineProps<{ load: LoadSummary }>()
+const emit = defineEmits<{ changed: [] }>()
 
 const TH =
 	"h-row border-b border-t border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted first:pl-3.5"
-const TD = "h-row truncate border-b border-vecto-line px-2 py-0 first:pl-3.5 [tr:last-child>&]:border-b-0"
-const COLUMNS = [
-	{ label: __("Tender"), width: "w-[16%]" },
-	{ label: __("Carrier"), width: "w-[32%]" },
-	{ label: __("Offer"), width: "w-[16%]" },
-	{ label: __("Status"), width: "w-[14%]" },
-	{ label: __("Expires"), width: "w-[22%]" },
+const TD =
+	"h-row truncate border-b border-vecto-line px-2 py-0 first:pl-3.5 last:pr-3.5 [tr:last-child>&]:border-b-0"
+const READONLY =
+	"flex h-7 min-w-0 items-center truncate rounded-3 bg-vecto-surface px-2 text-vecto-ink-secondary"
+const OPTION_COLUMNS = [
+	{ label: __("Carrier"), width: "w-[24%]" },
+	{ label: __("Last Offer"), width: "w-[12%]" },
+	{ label: __("Margin"), width: "w-[18%]" },
+	{ label: __("Compliance"), width: "w-[15%]" },
+	{ label: __("Lane History"), width: "w-[18%]" },
+	{ label: __("Action"), width: "w-[13%]", hidden: true },
 ]
+const TENDER_COLUMNS = [
+	{ label: __("Tender"), width: "w-[16%]" },
+	{ label: __("Carrier"), width: "w-[30%]" },
+	{ label: __("Offer"), width: "w-[14%]" },
+	{ label: __("Status"), width: "w-[13%]" },
+	{ label: __("Expires"), width: "w-[19%]" },
+	{ label: __("Actions"), width: "w-[8%]", hidden: true },
+]
+const COMPLIANCE: Record<CarrierOption["compliance"], { badge: string; dot: string }> = {
+	Active: { badge: "bg-vecto-success-tint text-vecto-success-ink", dot: "bg-vecto-success" },
+	Review: { badge: "bg-vecto-warning-tint text-vecto-warning-ink", dot: "bg-vecto-warning" },
+	Blocked: { badge: "bg-vecto-danger-tint text-vecto-danger-ink", dot: "bg-vecto-danger" },
+}
 
-const assignment = computed(() => [
-	{ label: __("Assigned Carrier"), value: props.load.assigned_carrier_title },
-	{ label: __("Driver"), value: props.load.assigned_driver_title },
-	{ label: __("Vehicle"), value: props.load.assigned_vehicle_title },
+const money = (v: number | null | undefined) => formatMoney(v ?? 0, props.load.currency)
+const stats = computed(() => [
+	{ label: __("Total Sell"), value: money(props.load.total_sell) },
+	{ label: __("Total Buy"), value: props.load.total_buy ? money(props.load.total_buy) : "—" },
+	{ label: __("Assigned Carrier"), value: props.load.assigned_carrier_title || __("None yet") },
+	{ label: __("Pickup"), value: formatDay(props.load.pickup_date) },
 ])
+
+// --- carrier options ---------------------------------------------------------------------------------------
+const options = ref<CarrierOption[]>([])
+const optionsLoaded = ref(false)
+async function loadOptions() {
+	optionsLoaded.value = false
+	if (!props.load.can_tender) return
+	options.value = await get<CarrierOption[]>("vecto.api.tender.carrier_options", {
+		load: props.load.name,
+	}).catch(() => [])
+	optionsLoaded.value = true
+}
+watch(() => props.load.modified, loadOptions, { immediate: true })
+
+const tenderOpen = ref(false)
+const picked = ref<CarrierOption | null>(null)
+const offer = ref<number | null>(null)
+const expiry = ref(2)
+function startTender(o: CarrierOption) {
+	picked.value = o
+	offer.value = o.last_offer
+	expiry.value = 2
+	tenderOpen.value = true
+}
+
+// --- answers ---------------------------------------------------------------------------------------------
+type Answer = { kind: "accept" | "reject" | "cancel"; tender: LoadTender }
+const answer = ref<Answer | null>(null)
+const answerOpen = ref(false)
+const reason = ref("")
+const answerTitle = computed(() =>
+	!answer.value
+		? ""
+		: answer.value.kind === "accept"
+			? __("Record Accept")
+			: answer.value.kind === "reject"
+				? __("Record Reject")
+				: __("Cancel Tender"),
+)
+const answerArgs = computed(() =>
+	!answer.value
+		? {}
+		: answer.value.kind === "cancel"
+			? { tender: answer.value.tender.name }
+			: {
+					tender: answer.value.tender.name,
+					answer: answer.value.kind,
+					reason: reason.value || undefined,
+				},
+)
+function tenderActions(tender: LoadTender) {
+	const open = (kind: Answer["kind"]) => () => {
+		answer.value = { kind, tender }
+		reason.value = ""
+		answerOpen.value = true
+	}
+	return [
+		{ label: __("Record Accept"), icon: "lucide-check", onClick: open("accept") },
+		{ label: __("Record Reject"), icon: "lucide-x", onClick: open("reject") },
+		{ label: __("Cancel Tender"), icon: "lucide-ban", onClick: open("cancel") },
+	]
+}
+
+// --- dispatch --------------------------------------------------------------------------------------------
+const dispatch = reactive<{ driver: string | null; vehicle: string | null; trailer: string | null }>({
+	driver: null,
+	vehicle: null,
+	trailer: null,
+})
+const titles = reactive<{ driver?: string; vehicle?: string }>({})
+watch(
+	() => props.load.modified,
+	() => {
+		dispatch.driver = props.load.assigned_driver
+		dispatch.vehicle = props.load.assigned_vehicle
+		dispatch.trailer = props.load.trailer_number
+		titles.driver = props.load.assigned_driver_title ?? undefined
+		titles.vehicle = props.load.assigned_vehicle_title ?? undefined
+	},
+	{ immediate: true },
+)
+const dispatchChanged = computed(
+	() =>
+		(dispatch.driver ?? null) !== (props.load.assigned_driver ?? null) ||
+		(dispatch.vehicle ?? null) !== (props.load.assigned_vehicle ?? null) ||
+		(dispatch.trailer ?? null) !== (props.load.trailer_number ?? null),
+)
+const dispatchOpen = ref(false)
+const dispatchArgs = computed(() => ({
+	load: props.load.name,
+	modified: props.load.modified,
+	// "" clears a field; an unchanged value makes no change on the server.
+	driver: dispatch.driver ?? "",
+	vehicle: dispatch.vehicle ?? "",
+	trailer_number: dispatch.trailer ?? "",
+}))
+
+// --- preview labels and values -------------------------------------------------------------------------------
+const LABELS: Record<string, string> = {
+	carrier: __("Carrier"),
+	offered_rate: __("Offer"),
+	margin_at_offer: __("Margin at Offer"),
+	status_category: __("Status Category"),
+	status: __("Tender Status"),
+	assigned_carrier: __("Assigned Carrier"),
+	total_buy: __("Total Buy"),
+	margin: __("Margin"),
+	assigned_driver: __("Assigned Driver"),
+	assigned_vehicle: __("Assigned Vehicle"),
+	trailer_number: __("Trailer Number"),
+}
+const MONEY = new Set(["offered_rate", "margin_at_offer", "total_buy", "margin"])
+function label(field: string) {
+	return LABELS[field] ?? field
+}
+function show(field: string, value: unknown) {
+	if (value === null || value === undefined || value === "") return "—"
+	if (MONEY.has(field)) return money(Number(value))
+	if (field === "assigned_driver")
+		return value === dispatch.driver
+			? (titles.driver ?? String(value))
+			: (props.load.assigned_driver_title ?? String(value))
+	if (field === "assigned_vehicle")
+		return value === dispatch.vehicle
+			? (titles.vehicle ?? String(value))
+			: (props.load.assigned_vehicle_title ?? String(value))
+	return __(String(value))
+}
+
+function done(message: string) {
+	toast.success(message)
+	emit("changed")
+}
 </script>
