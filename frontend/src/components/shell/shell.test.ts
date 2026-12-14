@@ -208,7 +208,9 @@ describe("NotificationsPanel", () => {
 
 	async function panel() {
 		const { default: NotificationsPanel } = await import("./NotificationsPanel.vue")
-		return mount(NotificationsPanel, { props: { left: 222 } })
+		const router = makeRouter("/")
+		await router.isReady()
+		return mount(NotificationsPanel, { props: { left: 222 }, global: { plugins: [router] } })
 	}
 
 	it("shows the empty state", async () => {
@@ -242,7 +244,8 @@ describe("NotificationsPanel", () => {
 		]
 		store.unread = 1
 		const w = await panel()
-		const rows = w.findAll("li button")
+		const rows = w.findAll("li > a, li > button")
+		expect(rows[0].attributes("href")).toBe("/loads/x") // a Load Order: a real link to its page
 		expect(rows[0].text()).toContain("L-00057 missed two check calls (unread)")
 		expect(rows[1].text()).not.toContain("(unread)")
 		expect(w.find("button").attributes("disabled")).toBeUndefined()

@@ -38,16 +38,16 @@
 			</svg>
 		</button>
 		<div class="my-1 h-px bg-vecto-line" role="separator" />
-		<button
+		<a
 			v-for="item in items"
 			:key="item.label"
-			type="button"
+			:href="item.href"
 			role="menuitem"
 			class="flex min-h-7 w-full items-center gap-2 whitespace-nowrap rounded-2 px-2 text-left hover:bg-vecto-hover"
-			@click="go(item.href)"
+			@click="emit('close')"
 		>
 			{{ item.label }}
-		</button>
+		</a>
 	</div>
 </template>
 
@@ -61,9 +61,4 @@ const items = [
 	{ label: "Workspace Settings", href: "/app/tms-settings" },
 	{ label: "Open Desk", href: "/app/vecto" },
 ]
-
-function go(href: string) {
-	emit("close")
-	window.location.href = href
-}
 </script>

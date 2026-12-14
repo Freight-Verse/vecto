@@ -193,7 +193,6 @@ function onProfile(action: ProfileAction) {
 	if (action === "theme") theme.value = toggleTheme()
 	else if (action === "reset-layout") layout.reset()
 	else if (action === "shortcuts") shortcutsOpen.value = true
-	else if (action === "desk") window.location.href = "/app/vecto"
 	else if (action === "logout") window.location.href = "/api/method/logout"
 }
 

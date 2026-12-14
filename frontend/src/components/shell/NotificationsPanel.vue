@@ -24,10 +24,14 @@
 		<EmptyState v-else-if="!store.items.length" title="No Notifications" class="!p-4" />
 		<ul v-else class="max-h-96 overflow-y-auto">
 			<li v-for="log in store.items" :key="log.name">
-				<button
-					type="button"
+				<!-- A real link to the record: ⌘/Ctrl/middle-click and right-click open it in a new tab. -->
+				<component
+					:is="hrefOf(log) ? 'a' : 'button'"
+					:href="hrefOf(log) || undefined"
+					:type="hrefOf(log) ? undefined : 'button'"
 					class="flex w-full gap-2 rounded-2 px-2 py-1.75 text-left hover:bg-vecto-hover"
-					@click="emit('open', log)"
+					@click="onClick($event, log)"
+					@auxclick="store.markRead(log)"
 				>
 					<span
 						class="mt-1.5 size-1.5 shrink-0 rounded-full"
@@ -41,7 +45,7 @@
 						</span>
 						<span class="block text-label text-vecto-ink-muted">{{ timeAgo(log.creation) }}</span>
 					</span>
-				</button>
+				</component>
 			</li>
 		</ul>
 	</div>
@@ -49,10 +53,28 @@
 
 <script setup lang="ts">
 import EmptyState from "@/components/EmptyState.vue"
-import { plainText, timeAgo, type NotificationLog } from "@/notifications"
+import { useRouter } from "vue-router"
+import { wantsNewTab } from "@/links"
+import { plainText, recordLink, timeAgo, type NotificationLog } from "@/notifications"
 import { useNotifications } from "@/stores/notifications"
 
 defineProps<{ left: number }>()
 const emit = defineEmits<{ open: [log: NotificationLog] }>()
 const store = useNotifications()
+const router = useRouter()
+
+function hrefOf(log: NotificationLog): string | null {
+	const link = recordLink(log)
+	if (!link) return null
+	return "spa" in link ? router.resolve(link.spa).href : link.desk
+}
+
+function onClick(event: MouseEvent, log: NotificationLog) {
+	if (hrefOf(log) && wantsNewTab(event)) {
+		store.markRead(log) // the browser opens the new tab itself
+		return
+	}
+	event.preventDefault()
+	emit("open", log)
+}
 </script>
