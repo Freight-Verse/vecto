@@ -200,6 +200,73 @@ def summary(
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
+def stop_events(
+	start: str,
+	end: str,
+	date_field: Literal["both", "pickup", "delivery"] = "both",
+	query: str | None = None,
+	status: list[str] | str | None = None,
+	status_category: list[StatusCategory] | str | None = None,
+	status_category_not: list[StatusCategory] | str | None = None,
+	shipper: str | None = None,
+	shipper_not: list[str] | str | None = None,
+	carrier: str | None = None,
+	carrier_assigned: bool | str | None = None,
+	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	equipment_type: str | None = None,
+	pickup_from: str | None = None,
+	pickup_to: str | None = None,
+) -> dict:
+	"""READ: pickup and delivery appointments in a date range, for the loads matching the filters.
+
+	Use for "what's picking up tomorrow" or a schedule view. Each event is one stop with its appointment
+	window. Filters work as in vecto.api.load.search. For loads rather than stops, call search.
+
+	Args:
+		start: First day, ISO 8601 (YYYY-MM-DD).
+		end: Last day, inclusive, ISO 8601 (YYYY-MM-DD).
+		date_field: both (pickups and deliveries), pickup or delivery. Defaults to both.
+		query: Text matched like search's query.
+		status: Load Status names to include.
+		status_category: Fixed lifecycle categories to include.
+		status_category_not: Categories to leave out.
+		shipper: Shipper record ID.
+		shipper_not: Shipper record IDs to leave out.
+		carrier: Assigned Carrier record ID.
+		carrier_assigned: true for loads with a carrier, false for loads without one.
+		load_type: FTL, LTL or Partial.
+		equipment_type: Equipment Type name.
+		pickup_from: Only loads picking up on or after this day, ISO 8601 (YYYY-MM-DD); like search's filter.
+		pickup_to: Only loads picking up on or before this day, ISO 8601 (YYYY-MM-DD).
+
+	Returns:
+		{events: [{stop, load, load_number, status, stop_type, location, location_title, start, end,
+		appointment_status, appointment_category}], truncated}. start and end are site-time datetimes: the
+		appointment window, or the scheduled time plus one hour when the stop has no window. appointment_category
+		is Not Needed, Needed, Requested or Confirmed. truncated is true when over 500 loads matched; narrow the
+		filters. Errors: INVALID_DATE_FIELD, INVALID_RANGE, UNKNOWN_CATEGORY.
+	"""
+	return load_query.stop_events(
+		start=start,
+		end=end,
+		date_field=date_field,
+		query=query,
+		status=_list_arg(status),
+		status_category=_list_arg(status_category),
+		status_category_not=_list_arg(status_category_not),
+		shipper=shipper,
+		shipper_not=_list_arg(shipper_not),
+		carrier=carrier,
+		carrier_assigned=None if carrier_assigned in (None, "") else sbool(carrier_assigned),
+		load_type=load_type,
+		equipment_type=equipment_type,
+		pickup_from=pickup_from,
+		pickup_to=pickup_to,
+	)
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
 def get(load: str) -> dict:
 	"""READ: one Load Order as a summary a person can act on.
 

@@ -239,3 +239,96 @@ class TestStatusFilter(FrappeTestCase):
 		)  # REST sends a string
 		groups = {g["key"]: g["count"] for g in load_api.summary(group_by="status", query="_TSF-")["groups"]}
 		self.assertEqual(groups, {draft.status: 1, planning: 1})
+
+
+class TestStopEvents(FrappeTestCase):
+	"""vecto.api.load.stop_events (brief 0015, Calendar): stops in a range, by date field, with permissions."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		cls.load = make_load(po_number="_TSE-1")
+		doc = frappe.get_doc("Load Order", cls.load.name)
+		doc.stops[0].window_start = "2026-12-14 08:00:00"
+		doc.stops[0].window_end = "2026-12-14 10:00:00"
+		doc.append(
+			"stops",
+			{
+				"sequence": 2,
+				"stop_type": "Delivery",
+				"location": doc.destination,
+				"scheduled_datetime": "2026-12-16 13:00:00",
+			},
+		)
+		doc.save()
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_both_stops_in_range_with_window_or_scheduled_hour(self):
+		out = load_api.stop_events(start="2026-12-14", end="2026-12-20", query="_TSE-")
+		events = [(e["stop_type"], e["start"], e["end"]) for e in out["events"]]
+		self.assertEqual(
+			events,
+			[
+				("Pickup", "2026-12-14 08:00:00", "2026-12-14 10:00:00"),
+				("Delivery", "2026-12-16 13:00:00", "2026-12-16 14:00:00"),
+			],
+		)
+		self.assertEqual(out["events"][0]["load_number"], self.load.load_number)
+		self.assertFalse(out["truncated"])
+
+	def test_date_field_and_range_limits(self):
+		self.assertEqual(
+			[
+				e["stop_type"]
+				for e in load_api.stop_events(
+					start="2026-12-14", end="2026-12-20", date_field="delivery", query="_TSE-"
+				)["events"]
+			],
+			["Delivery"],
+		)
+		self.assertEqual(
+			load_api.stop_events(start="2026-12-15", end="2026-12-15", query="_TSE-")["events"], []
+		)
+		self.assertEqual(
+			len(load_api.stop_events(start="2026-12-16", end="2026-12-16", query="_TSE-")["events"]), 1
+		)
+
+	def test_window_overlapping_the_range_start_is_included(self):
+		late = make_load(po_number="_TSE-2")
+		doc = frappe.get_doc("Load Order", late.name)
+		doc.stops[0].window_start = "2026-12-21 22:00:00"
+		doc.stops[0].window_end = "2026-12-22 02:00:00"
+		doc.save()
+		next_day = load_api.stop_events(start="2026-12-22", end="2026-12-22", query="_TSE-2")["events"]
+		self.assertEqual(
+			[(e["start"], e["end"]) for e in next_day], [("2026-12-21 22:00:00", "2026-12-22 02:00:00")]
+		)
+		# A scheduled-only stop (one hour) ending exactly as the range starts doesn't overlap it.
+		self.assertEqual(
+			load_api.stop_events(start="2026-12-17", end="2026-12-17", query="_TSE-1")["events"], []
+		)
+
+	def test_pickup_date_filter_is_shared_with_search(self):
+		args = {"start": "2026-12-14", "end": "2026-12-20", "query": "_TSE-1"}
+		pickup = frappe.db.get_value("Load Order", self.load.name, "pickup_date")
+		self.assertTrue(load_api.stop_events(**args)["events"])
+		if pickup:
+			self.assertEqual(
+				load_api.stop_events(**args, pickup_from=str(pickup), pickup_to=str(pickup))["events"][0][
+					"load"
+				],
+				self.load.name,
+			)
+		self.assertEqual(load_api.stop_events(**args, pickup_from="2030-01-01")["events"], [])
+
+	def test_bad_input_and_permission(self):
+		with self.assertRaises(frappe.ValidationError):
+			load_api.stop_events(start="2026-12-14", end="2026-12-20", date_field="arrival")
+		with self.assertRaises(frappe.ValidationError):
+			load_api.stop_events(start="2026-12-20", end="2026-12-14")
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			load_api.stop_events(start="2026-12-14", end="2026-12-20")

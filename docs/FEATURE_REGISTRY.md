@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0015-2-kanban` on 2026-12-14: 182 server tests, 77 frontend tests.
+Verified on branch `feat/0015-3-calendar` on 2026-12-14: 185 server tests, 79 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -23,7 +23,7 @@ Verified on branch `feat/0015-2-kanban` on 2026-12-14: 182 server tests, 77 fron
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, summary, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, update, add comment | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -167,13 +167,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Form part 3b: Change Status dialog to boards 35/36/38 (allowed statuses grouped by category, Not Allowed
   aside with the rule's reason, Billable tag, reason when required, preview, LOAD_CHANGED back to choosing) and
   Add a Comment in the rail.
-- Load views (brief 0015 part 1): View Switcher in the header (List, Report, Kanban; Calendar marked Coming Soon),
+- Load views (brief 0015 part 1): View Switcher in the header (List, Report, Kanban, Calendar),
   saved per user and in the URL; Report view Margin by Customer with a Frappe UI bar chart, subtotals and total
   from `vecto.api.load.summary` (every filtered load), CSV export, row click opens the Record Preview.
   Kanban view (part 2): a column per active Load Status with count and sum; dragging a card checks the load's
   allowed and blocked moves on the server, refuses with the rule's reason, or opens the Change Status preview with
   the target preselected; card menu (Preview, Open Load, Change Status…) as the keyboard alternative; 40 cards per
-  column, then Load More.
+  column, then Load More. Calendar view (part 3): Frappe UI's Calendar (`frappe-ui/experimental`), Day / Week /
+  Month, pickup and delivery stops from `vecto.api.load.stop_events` (blue pickups, green deliveries, dashed until
+  the appointment is Confirmed), Date Field, event click opens the Record Preview; site time (facility time, #144).
 - **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel

@@ -2,7 +2,7 @@
 	<!-- Loads list (brief 0012, canvas board 01): toolbar with search, filters, sort, group and refresh; table with
 	     column settings and paging; layout saved per user. Record Preview and the selection bar follow. -->
 	<div class="flex h-full min-h-0 flex-col">
-		<!-- View Switcher in the header (board 07): List, Report and Kanban; Calendar follows (brief 0015). -->
+		<!-- View Switcher in the header (board 07): List, Report, Kanban and Calendar (brief 0015). -->
 		<Teleport defer to="#page-actions">
 			<ViewSwitcher :views="VIEWS" :model-value="view" @update:model-value="setView" />
 		</Teleport>
@@ -67,8 +67,14 @@
 		</div>
 
 		<div class="relative flex min-h-0 flex-1">
+			<CalendarView
+				v-if="view === 'calendar'"
+				ref="calendarView"
+				:search-args="searchArgs"
+				@open-load="previewByNumber"
+			/>
 			<KanbanView
-				v-if="view === 'kanban'"
+				v-else-if="view === 'kanban'"
 				ref="kanbanView"
 				:search-args="searchArgs"
 				:currency="currency"
@@ -197,6 +203,8 @@ import LoadPreview from "@/components/loads/LoadPreview.vue"
 const ReportView = defineAsyncComponent(() => import("@/components/loads/ReportView.vue"))
 import ViewSwitcher, { type ViewOption } from "@/components/list/ViewSwitcher.vue"
 import KanbanView from "@/components/loads/KanbanView.vue"
+// The calendar comes from frappe-ui/experimental: load it only when the Calendar opens.
+const CalendarView = defineAsyncComponent(() => import("@/components/loads/CalendarView.vue"))
 import SelectionBar from "@/components/list/SelectionBar.vue"
 import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
@@ -248,7 +256,7 @@ const VIEWS: ViewOption[] = [
 	{ key: "list", label: __("List View"), icon: "viewList", ready: true },
 	{ key: "report", label: __("Report View"), icon: "viewReport", ready: true },
 	{ key: "kanban", label: __("Kanban View"), icon: "viewKanban", ready: true },
-	{ key: "calendar", label: __("Calendar View"), icon: "viewCalendar", ready: false },
+	{ key: "calendar", label: __("Calendar View"), icon: "viewCalendar", ready: true },
 ]
 const isView = (v: unknown): v is string => VIEWS.some((x) => x.ready && x.key === v)
 
@@ -287,6 +295,7 @@ const columns = computed(() => layoutColumns(allColumns, layout.state.value.colu
 const view = computed(() => layout.state.value.view)
 const reportView = ref<{ reload: () => void } | null>(null)
 const kanbanView = ref<{ reload: () => void } | null>(null)
+const calendarView = ref<{ reload: () => void } | null>(null)
 // What the list searches with; the Report uses the same, so switching views keeps search and filters.
 const searchArgs = computed(() => ({
 	query: appliedQuery.value,
@@ -359,6 +368,7 @@ function applyFilters(conditions: Condition[]) {
 function refresh() {
 	if (view.value === "report") reportView.value?.reload()
 	else if (view.value === "kanban") kanbanView.value?.reload()
+	else if (view.value === "calendar") calendarView.value?.reload()
 	else fetchPage(page.value)
 }
 
@@ -427,6 +437,17 @@ function preview(row: LoadRow) {
 	previewRow.value = row
 	// One side panel at a time: the assistant makes room unless a role keeps it open.
 	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
+}
+
+// Calendar events carry the load number: find the load's row and open its Record Preview.
+async function previewByNumber(loadNumber: string) {
+	try {
+		const result = await get<SearchResult>("vecto.api.load.search", { query: loadNumber, limit: 5 })
+		const row = result.items.find((r) => r.load_number === loadNumber)
+		if (row) preview(row)
+	} catch {
+		/* the preview is a convenience; the calendar stays usable */
+	}
 }
 
 // A Kanban move changed this load's status: the open preview shows the new status and refetches its summary.
