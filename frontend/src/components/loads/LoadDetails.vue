@@ -302,6 +302,14 @@ const fields = computed<Field[]>(() => {
 			edit: link("Equipment Type", "equipment_name"),
 		},
 		{ key: "miles", label: __("Miles"), value: l.miles ? formatNumber(l.miles) : null, edit: number },
+		// Every amount on the load is in this currency; it changes only while details are editable (brief 0018).
+		{
+			key: "currency",
+			label: __("Currency"),
+			value: l.currency,
+			required: true,
+			edit: link("Currency", "currency_name"),
+		},
 	]
 })
 

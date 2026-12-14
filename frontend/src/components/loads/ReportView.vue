@@ -13,7 +13,10 @@
 			<Button
 				:label="showChart ? __('Hide Chart') : __('Show Chart')"
 				:aria-pressed="showChart"
-				:disabled="!summary?.groups.length"
+				:disabled="!summary?.groups.length || !oneCurrency"
+				:tooltip="
+					oneCurrency ? undefined : __('The chart needs loads in one currency. Filter by currency.')
+				"
 				@click="showChart = !showChart"
 			/>
 			<Button :label="__('Export')" :disabled="!rows.length" @click="exportCsv" />
@@ -21,14 +24,14 @@
 
 		<div class="min-h-0 flex-1 overflow-auto">
 			<div
-				v-if="showChart && summary?.groups.length"
+				v-if="showChart && oneCurrency && summary?.groups.length"
 				class="h-[190px] border-b border-vecto-line px-4 pb-2 pt-3"
 			>
 				<BarChart
 					:data="chartData"
 					x="customer"
 					:y="['margin']"
-					:y-axis="{ format: money }"
+					:y-axis="{ format: (v: number) => formatMoney(v, summary?.total.currency || currency) }"
 					:series-config="{ margin: { label: __('Margin') } }"
 					:title="__('Margin per Customer')"
 				/>
@@ -70,10 +73,10 @@
 							<td :class="[TD, 'font-semibold']" class="overflow-visible" colspan="3">
 								{{ group.title || __("No Customer") }} · {{ group.count }}
 							</td>
-							<td :class="[TD, NUM, 'font-semibold']">{{ money(group.total_sell) }}</td>
-							<td :class="[TD, NUM, 'font-semibold']">{{ money(group.total_buy) }}</td>
-							<td :class="[TD, NUM, 'font-semibold']">{{ money(group.margin) }}</td>
-							<td :class="[TD, NUM, 'font-semibold']">{{ formatPercent(group.margin_pct) }}</td>
+							<td :class="[TD, NUM, 'font-semibold']">{{ parts(group, "total_sell") }}</td>
+							<td :class="[TD, NUM, 'font-semibold']">{{ parts(group, "total_buy") }}</td>
+							<td :class="[TD, NUM, 'font-semibold']">{{ parts(group, "margin") }}</td>
+							<td :class="[TD, NUM, 'font-semibold']">{{ pct(group) }}</td>
 						</tr>
 						<tr
 							v-for="row in group.rows"
@@ -86,9 +89,9 @@
 							<td :class="[TD, 'font-mono text-meta font-medium']">{{ row.load_number }}</td>
 							<td :class="TD" :title="lane(row)">{{ lane(row) }}</td>
 							<td :class="TD">{{ formatDay(row.delivery_date) }}</td>
-							<td :class="[TD, NUM]">{{ money(row.total_sell) }}</td>
-							<td :class="[TD, NUM]">{{ money(row.total_buy) }}</td>
-							<td :class="[TD, NUM]">{{ money(row.margin) }}</td>
+							<td :class="[TD, NUM]">{{ money(row.total_sell, row) }}</td>
+							<td :class="[TD, NUM]">{{ money(row.total_buy, row) }}</td>
+							<td :class="[TD, NUM]">{{ money(row.margin, row) }}</td>
 							<td :class="[TD, NUM]">{{ formatPercent(row.margin_pct) }}</td>
 						</tr>
 					</template>
@@ -98,10 +101,10 @@
 						<td :class="[FT]" colspan="3">
 							{{ __("Total · {0} Loads", [summary.total.count]) }}
 						</td>
-						<td :class="[FT, NUM]">{{ money(summary.total.total_sell) }}</td>
-						<td :class="[FT, NUM]">{{ money(summary.total.total_buy) }}</td>
-						<td :class="[FT, NUM]">{{ money(summary.total.margin) }}</td>
-						<td :class="[FT, NUM]">{{ formatPercent(summary.total.margin_pct) }}</td>
+						<td :class="[FT, NUM]">{{ parts(summary.total, "total_sell") }}</td>
+						<td :class="[FT, NUM]">{{ parts(summary.total, "total_buy") }}</td>
+						<td :class="[FT, NUM]">{{ parts(summary.total, "margin") }}</td>
+						<td :class="[FT, NUM]">{{ pct(summary.total) }}</td>
 					</tr>
 				</tfoot>
 			</table>
@@ -129,16 +132,19 @@ import { BarChart } from "frappe-ui/charts"
 import EmptyState from "@/components/EmptyState.vue"
 import { ApiError, get } from "@/api"
 import { downloadCsv, toCsv } from "@/list/csv"
-import { formatDay, formatMoney, formatPercent } from "@/list/format"
+import { formatDay, formatMoney, formatMoneyParts, formatPercent, type CurrencyPart } from "@/list/format"
 import { __ } from "@/translate"
 import type { LoadRow, SearchResult } from "@/types"
 
 export type SummaryRow = {
 	count: number
-	total_sell: number
-	total_buy: number
-	margin: number
-	margin_pct: number
+	// Set only when one currency covers the row; else null and `by_currency` has the amounts (brief 0018).
+	currency: string | null
+	total_sell: number | null
+	total_buy: number | null
+	margin: number | null
+	margin_pct: number | null
+	by_currency: (CurrencyPart & { count: number; margin_pct: number })[]
 }
 export type LoadSummaryResult = {
 	groups: (SummaryRow & { key: string | null; title: string | null })[]
@@ -177,7 +183,15 @@ const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const showChart = ref(false)
 
-const money = (v: number | null | undefined) => formatMoney(v ?? 0, props.currency)
+const money = (v: number | null | undefined, r: LoadRow) => formatMoney(v ?? 0, r.currency || props.currency)
+const parts = (row: SummaryRow, key: "total_sell" | "total_buy" | "margin") =>
+	formatMoneyParts(row.by_currency, key, props.currency)
+const pct = (row: SummaryRow) =>
+	row.by_currency.length > 1
+		? row.by_currency.map((p) => formatPercent(p.margin_pct)).join(" · ")
+		: formatPercent(row.margin_pct ?? 0)
+// The chart compares margins in one currency; with several, it would compare unlike amounts.
+const oneCurrency = computed(() => (summary.value?.total.by_currency.length ?? 0) <= 1)
 const lane = (r: LoadRow) => `${r.origin_title || "—"} → ${r.destination_title || "—"}`
 
 // Groups in the summary's order (largest sell first), each with its loaded rows.
@@ -188,7 +202,10 @@ const tableGroups = computed(() =>
 	})),
 )
 const chartData = computed(() =>
-	(summary.value?.groups ?? []).map((g) => ({ customer: g.title || __("No Customer"), margin: g.margin })),
+	(summary.value?.groups ?? []).map((g) => ({
+		customer: g.title || __("No Customer"),
+		margin: g.margin ?? 0,
+	})),
 )
 
 let run = 0
@@ -233,6 +250,7 @@ function exportCsv() {
 		{ label: __("Load Number"), value: (r: LoadRow) => r.load_number },
 		{ label: __("Lane"), value: lane },
 		{ label: __("Delivered"), value: (r: LoadRow) => r.delivery_date },
+		{ label: __("Currency"), value: (r: LoadRow) => r.currency },
 		{ label: __("Customer Rate"), value: (r: LoadRow) => r.total_sell },
 		{ label: __("Carrier Cost"), value: (r: LoadRow) => r.total_buy },
 		{ label: __("Margin"), value: (r: LoadRow) => r.margin },

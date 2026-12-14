@@ -16,6 +16,18 @@ export function formatMoney(value: number | null | undefined, currency: string |
 	}
 }
 
+// Money for a group of loads, never converted (brief 0018): one amount per currency, largest first,
+// "$12,400 · €3,100". With no loads, zero in the fallback currency.
+export type CurrencyPart = { currency: string | null; total_sell: number; total_buy: number; margin: number }
+export function formatMoneyParts(
+	parts: CurrencyPart[] | undefined,
+	key: "total_sell" | "total_buy" | "margin",
+	fallback: string | null,
+): string {
+	if (!parts?.length) return formatMoney(0, fallback)
+	return parts.map((p) => formatMoney(p[key], p.currency || fallback)).join(" · ")
+}
+
 /** "2026-12-14" → "Mon 14 Dec". Dates are calendar days; no time zone shift. */
 export function formatDay(value: string | null | undefined): string {
 	if (!value) return "—"

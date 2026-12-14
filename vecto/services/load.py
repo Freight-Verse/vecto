@@ -58,9 +58,20 @@ def resolve_load(ref: str | None) -> str | None:
 
 
 def apply_load_defaults(doc):
-	"""Weight carries a unit (AGENTS §4): default it from TMS Settings when the load has a weight but no unit."""
+	"""Weight carries a unit (AGENTS §4): default it from TMS Settings when the load has a weight but no unit.
+	Money carries a currency: default it from the customer (brief 0018)."""
 	if flt(doc.weight) and not doc.weight_uom:
 		doc.weight_uom = frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
+	if not doc.currency:
+		doc.currency = default_currency(doc.shipper)
+
+
+def default_currency(shipper: str | None) -> str | None:
+	"""The shipper's ERPNext Customer billing currency when set, else the site currency (brief 0018). Only the
+	currency code is read, to default a field the user can see and change."""
+	customer = frappe.db.get_value("Shipper", shipper, "erpnext_customer") if shipper else None
+	currency = frappe.db.get_value("Customer", customer, "default_currency") if customer else None
+	return currency or frappe.db.get_default("currency")
 
 
 def apply_lane_from_stops(doc):

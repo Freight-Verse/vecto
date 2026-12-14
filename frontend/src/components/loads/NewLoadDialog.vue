@@ -50,6 +50,7 @@
 							:label="f.label"
 							:doctype="f.link.doctype"
 							:title-field="f.link.titleField"
+							:filters="f.link.filters"
 							:model-value="String(values[f.key] ?? '')"
 							:class="invalid(f.key)"
 							@update:model-value="(v) => (values[f.key] = v || null)"
@@ -121,12 +122,11 @@ type Field = {
 	key: string
 	label: string
 	required?: boolean
-	link?: { doctype: string; titleField: string }
+	link?: { doctype: string; titleField: string; filters?: Record<string, unknown> }
 	date?: boolean
 	number?: boolean
 }
 const weightUnit = uomSymbol(session.boot?.default_weight_uom)
-const currency = session.boot?.currency
 const FIELDS: Field[] = [
 	{
 		key: "shipper",
@@ -156,7 +156,13 @@ const FIELDS: Field[] = [
 	},
 	{ key: "weight", label: weightUnit ? __("Weight ({0})", [weightUnit]) : __("Weight"), number: true },
 	{ key: "po_number", label: __("PO Number") },
-	{ key: "sell_rate", label: currency ? __("Sell Rate ({0})", [currency]) : __("Sell Rate"), number: true },
+	{ key: "sell_rate", label: __("Sell Rate"), number: true },
+	// Empty: the customer's billing currency, else the site's (brief 0018).
+	{
+		key: "currency",
+		label: __("Currency"),
+		link: { doctype: "Currency", titleField: "currency_name", filters: { enabled: 1 } },
+	},
 ]
 
 const values = reactive<Record<string, string | number | null>>({})

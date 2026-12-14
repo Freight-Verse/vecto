@@ -38,6 +38,7 @@
   "assigned_vehicle",
   "trailer_number",
   "rates_section",
+  "currency",
   "sell_rate",
   "fsc_sell",
   "column_break_6",
@@ -231,14 +232,25 @@
    "label": "Rates"
   },
   {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "description": "From the customer's billing currency, else the site currency. Every amount on this load is in it."
+  },
+  {
    "fieldname": "sell_rate",
    "fieldtype": "Currency",
-   "label": "Sell Rate"
+   "label": "Sell Rate",
+   "options": "currency"
   },
   {
    "fieldname": "fsc_sell",
    "fieldtype": "Currency",
-   "label": "FSC Sell"
+   "label": "FSC Sell",
+   "options": "currency"
   },
   {
    "fieldname": "column_break_6",
@@ -247,12 +259,14 @@
   {
    "fieldname": "buy_rate",
    "fieldtype": "Currency",
-   "label": "Buy Rate"
+   "label": "Buy Rate",
+   "options": "currency"
   },
   {
    "fieldname": "fsc_buy",
    "fieldtype": "Currency",
-   "label": "FSC Buy"
+   "label": "FSC Buy",
+   "options": "currency"
   },
   {
    "fieldname": "rate_override",
@@ -276,13 +290,15 @@
    "fieldname": "total_sell",
    "fieldtype": "Currency",
    "label": "Total Sell",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "total_buy",
    "fieldtype": "Currency",
    "label": "Total Buy",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "column_break_7",
@@ -292,7 +308,8 @@
    "fieldname": "margin",
    "fieldtype": "Currency",
    "label": "Margin",
-   "read_only": 1
+   "read_only": 1,
+   "options": "currency"
   },
   {
    "fieldname": "margin_pct",
@@ -401,7 +418,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-15 12:00:00.000000",
+ "modified": "2026-12-14 18:34:49.955083",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

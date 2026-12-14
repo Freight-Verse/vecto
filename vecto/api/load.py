@@ -99,7 +99,7 @@ def search(
 		destination, destination_title, pickup_date, delivery_date, assigned_carrier, assigned_carrier_title,
 		equipment_type, miles, weight, weight_uom, load_type, dispatcher, dispatcher_title, po_number,
 		total_sell, total_buy, margin, margin_pct, modified, url}], total, next_cursor, has_more}. Weight is in
-		weight_uom; money in the site currency. `total` counts every match. `name` is the record ID (UUID); show
+		weight_uom, currency; money in the load's currency. `total` counts every match. `name` is the record ID (UUID); show
 		people the load number and titles. Errors: UNKNOWN_CATEGORY, INVALID_SORT, INVALID_GROUP_BY, INVALID_CURSOR.
 	"""
 	return load_query.search_loads(
@@ -175,9 +175,11 @@ def summary(
 		costed: true for loads with a carrier cost only (margin reports), false for loads without one.
 
 	Returns:
-		{groups: [{key, title, count, total_sell, total_buy, margin, margin_pct}], total: {count, total_sell,
-		total_buy, margin, margin_pct}}. Groups are largest total_sell first; key is the group value (an ID for
-		shipper and carrier), title its display name. Money in the site currency. Errors: INVALID_GROUP_BY,
+		{groups: [{key, title, count, currency, total_sell, total_buy, margin, margin_pct, by_currency}], total:
+		{same without key and title}}. Money is never converted: by_currency lists {currency, count, total_sell,
+		total_buy, margin, margin_pct} per currency; the flat money fields are set only when one currency covers
+		the group (else null, so read by_currency). Groups are largest sell first; key is the group value (an ID
+		for shipper and carrier), title its display name. Errors: INVALID_GROUP_BY,
 		UNKNOWN_CATEGORY.
 	"""
 	return load_query.summarize_loads(
@@ -390,7 +392,7 @@ def update(
 	Args:
 		load: Load Order ID or load number, e.g. L-00042.
 		changes: Fields to set: any of shipper, po_number, load_type, commodity, weight, weight_uom, pieces,
-			dispatcher, equipment_type, miles; and `stops`, the full new list in order: [{name (keep an
+			dispatcher, equipment_type, miles, currency (ISO code); and `stops`, the full new list in order: [{name (keep an
 			existing stop; leave out to add one), stop_type, location, window_start, window_end, contact_name,
 			contact_phone, appointment_status, instructions}]. Stops left out are removed.
 		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is
@@ -449,6 +451,7 @@ def create(
 	weight: float | str | None = None,
 	po_number: str | None = None,
 	sell_rate: float | str | None = None,
+	currency: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -467,13 +470,14 @@ def create(
 		commodity: Commodity name.
 		weight: Weight in the default weight unit (TMS Settings).
 		po_number: The customer's PO number.
-		sell_rate: Linehaul sell rate in the site currency.
+		sell_rate: Linehaul sell rate, in the load's currency.
+		currency: ISO currency code (e.g. USD). Defaults to the customer's billing currency, else the site's.
 		dry_run: Preview only; nothing is created. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended load.
 
 	Returns:
 		{ok, dry_run, replayed, load, load_number, url, preview: {changes}, errors: [{code, message, hint, field}]}.
-		Codes: REQUIRED, LINK_NOT_FOUND, INVALID_OPTION, INVALID_NUMBER, DELIVERY_BEFORE_PICKUP, FIELD_NOT_EDITABLE,
+		Codes: REQUIRED, LINK_NOT_FOUND, INVALID_CURRENCY, INVALID_OPTION, INVALID_NUMBER, DELIVERY_BEFORE_PICKUP, FIELD_NOT_EDITABLE,
 		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	values = {
@@ -487,6 +491,7 @@ def create(
 		"weight": weight,
 		"po_number": po_number,
 		"sell_rate": sell_rate,
+		"currency": currency,
 	}
 	return load_edit.create_load({k: v for k, v in values.items() if v is not None}, dry_run=sbool(dry_run))
 

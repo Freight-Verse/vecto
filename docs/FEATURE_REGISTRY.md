@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0017-tender-tab` on 2026-12-15: 207 server tests, 84 frontend tests.
+Verified on branch `feat/0018a-load-currency` on 2026-12-15: 218 server tests, 85 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -71,6 +71,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** currency fields have no explicit currency field (AGENTS.md §4) and Buy Rate shows no symbol;
   the list badge shows docstatus, not Load Status; no Shipment Order (deferred, PHASE_SPEC).
 
+- **Currency (brief 0018a):** `Load Order.currency` defaults from the customer (`services/load.py::default_currency`,
+  `LoadOrder.insert`); summary per currency (`load_query._money_group`). Tests: `test_load_currency.py`,
+  `reportView.test.ts`.
 ### F-004 Configurable load statuses — Tested
 - **Objective:** users rename and add statuses; code relies on ten fixed categories.
 - **Code:** Load Status DocType, `vecto/services/status.py`, `install.py`, patch `v0_1.set_load_status_categories`.

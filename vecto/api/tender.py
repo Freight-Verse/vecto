@@ -27,7 +27,7 @@ def carrier_options(load: str) -> list[dict]:
 	Returns:
 		[{carrier, carrier_title, status, compliance (Active, Review, Blocked), blocked_reason, has_equipment,
 		lane_loads, last_offer, margin, margin_pct}]. last_offer is the carrier's latest offer on this lane; margin is
-		what the load would make at that offer (full carrier cost), in the site currency.
+		what the load would make at that offer (full carrier cost), in the load's currency.
 	"""
 	return tendering.carrier_options(resolve_load(load))
 
@@ -49,7 +49,7 @@ def create(
 	Args:
 		load: Load Order ID or load number.
 		carrier: Carrier record ID (from carrier_options).
-		offered_rate: The linehaul offered to the carrier, site currency.
+		offered_rate: The linehaul offered to the carrier, in the load's currency.
 		expiry_hours: Hours until the offer expires. Defaults to 2.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.

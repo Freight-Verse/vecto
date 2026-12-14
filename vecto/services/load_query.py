@@ -42,6 +42,7 @@ SEARCH_FIELDS = [
 	"total_buy",
 	"margin",
 	"margin_pct",
+	"currency",
 	"modified",
 ]
 # Sortable fields (brief 0012). Link fields that hold UUIDs (shipper, carrier, locations) aren't sortable: their
@@ -179,32 +180,53 @@ def summarize_loads(*, group_by: str = "shipper", **filter_args) -> dict:
 		or_filters=or_filters,
 		fields=[
 			group_by,
+			"currency",
 			{"COUNT": "name", "as": "count"},
 			{"SUM": "total_sell", "as": "total_sell"},
 			{"SUM": "total_buy", "as": "total_buy"},
 		],
-		group_by=group_by,
-		order_by="total_sell desc",
+		group_by=f"{group_by}, currency",
 	)
 	titles = {}
 	if group_by in SUMMARY_TITLES:
 		doctype, field = SUMMARY_TITLES[group_by]
-		keys = [r[group_by] for r in rows if r[group_by]]
+		keys = list({r[group_by] for r in rows if r[group_by]})
 		titles = dict(
 			frappe.get_all(doctype, filters={"name": ["in", keys]}, fields=["name", field], as_list=True)
 		)
+	by_key: dict = {}
+	for r in rows:
+		by_key.setdefault(r[group_by], []).append(r)
 	groups = [
-		_money_row({"key": r[group_by], "title": titles.get(r[group_by], r[group_by])}, r) for r in rows
+		_money_group({"key": key, "title": titles.get(key, key)}, parts) for key, parts in by_key.items()
 	]
-	total = _money_row(
-		{},
-		{
-			"count": sum(g["count"] for g in groups),
-			"total_sell": sum(g["total_sell"] for g in groups),
-			"total_buy": sum(g["total_buy"] for g in groups),
-		},
+	groups.sort(key=lambda g: max((c["total_sell"] for c in g["by_currency"]), default=0), reverse=True)
+	return {"groups": groups, "total": _money_group({}, rows)}
+
+
+def _money_group(out: dict, parts: list) -> dict:
+	"""Money for a set of (currency, count, total_sell, total_buy) rows, never converted (brief 0018):
+	`by_currency` has one entry per currency, largest sell first. The flat totals are set when every row shares
+	one currency (`currency`); with mixed currencies they are None, because the sums would mean nothing."""
+	per: dict = {}
+	for p in parts:
+		c = per.setdefault(p["currency"], {"count": 0, "total_sell": 0, "total_buy": 0})
+		c["count"] += cint(p["count"])
+		c["total_sell"] += flt(p["total_sell"])
+		c["total_buy"] += flt(p["total_buy"])
+	by_currency = sorted(
+		(_money_row({"currency": cur}, v) for cur, v in per.items()), key=lambda c: -c["total_sell"]
 	)
-	return {"groups": groups, "total": total}
+	out["count"] = sum(c["count"] for c in by_currency)
+	out["by_currency"] = by_currency
+	if len(by_currency) == 1:
+		single = by_currency[0]
+		out.update({k: single[k] for k in ("currency", "total_sell", "total_buy", "margin", "margin_pct")})
+	elif not by_currency:
+		out.update(currency=None, total_sell=0, total_buy=0, margin=0, margin_pct=0)
+	else:
+		out.update(currency=None, total_sell=None, total_buy=None, margin=None, margin_pct=None)
+	return out
 
 
 STOP_TYPES_BY_FIELD = {"both": ("Pickup", "Delivery"), "pickup": ("Pickup",), "delivery": ("Delivery",)}
@@ -383,6 +405,7 @@ def _list_item(row, categories: dict, names: dict) -> dict:
 			"total_buy": row.total_buy,
 			"margin": row.margin,
 			"margin_pct": row.margin_pct,
+			"currency": row.currency,
 			"modified": row.modified,
 		}
 	)
@@ -456,7 +479,7 @@ def get_load(name: str) -> dict:
 			"total_buy": doc.total_buy,
 			"margin": doc.margin,
 			"margin_pct": doc.margin_pct,
-			"currency": frappe.db.get_default("currency"),
+			"currency": doc.currency,
 			"tenders": _tenders(name),
 			"trips": _trips(name),
 			"recent_status_log": [
