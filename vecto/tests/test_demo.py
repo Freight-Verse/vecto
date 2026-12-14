@@ -29,7 +29,10 @@ def demo_loads():
 class TestDemoData(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.count("Vecto Demo Record"), 0, "start without demo data")
+		# A site may already hold demo data; clear it inside this test's transaction (tearDown rolls it back).
+		if frappe.db.count("Vecto Demo Record"):
+			demo.clear_demo()
+		self.assertEqual(frappe.db.count("Vecto Demo Record"), 0)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
