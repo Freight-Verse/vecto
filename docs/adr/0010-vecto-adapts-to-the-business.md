@@ -1,5 +1,5 @@
 # ADR-0010: Vecto is a composable logistics platform: one component registry, workspaces built from it, and a builder
-Status: **Proposed** (2026-12-15), revised after Anupam's architecture review on #163 · Decider: Anupam
+Status: **Accepted** (2026-12-15) · Proposed and revised after Anupam's architecture review on #163 · Decider: Anupam
 
 > **Vecto adapts to your business; you don't adapt to Vecto.**
 
