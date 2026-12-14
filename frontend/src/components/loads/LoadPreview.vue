@@ -1,0 +1,148 @@
+<template>
+	<!-- Record Preview (canvas board 03): the clicked load at a glance, beside the list. -->
+	<aside
+		aria-label="Record Preview"
+		class="flex w-96 shrink-0 flex-col border-l border-vecto-line bg-vecto-raised text-shell"
+		:class="overlay ? 'absolute inset-y-0 right-0 z-30 shadow-overlay' : 'relative'"
+		@keydown.esc.stop="emit('close')"
+	>
+		<div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line pl-3.5 pr-2">
+			<span class="flex-1 text-label text-vecto-ink-muted">Record Preview</span>
+			<Button variant="ghost" size="sm" label="Open Form View" @click="emit('open-form')" />
+			<Button
+				variant="ghost"
+				icon="lucide-x"
+				aria-label="Close Preview"
+				tooltip="Close (Esc)"
+				@click="emit('close')"
+			/>
+		</div>
+		<div class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-3.5">
+			<div>
+				<div class="flex items-center gap-2">
+					<span class="text-base font-semibold">{{ row.load_number }}</span>
+					<StatusBadge :status="row.status" />
+				</div>
+				<div class="mt-0.5 text-vecto-ink-secondary">{{ subtitle }}</div>
+			</div>
+
+			<div class="flex flex-col gap-2 rounded-4 border border-vecto-line px-3 py-2.5">
+				<div class="flex gap-2.5">
+					<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-vecto-ink" aria-hidden="true" />
+					<div>
+						<div class="text-label text-vecto-ink-muted">
+							Pickup · {{ formatDay(row.pickup_date) }}
+						</div>
+						<div class="font-medium">{{ row.origin_title || "—" }}</div>
+					</div>
+				</div>
+				<div class="flex gap-2.5">
+					<span
+						class="mt-1.5 size-1.5 shrink-0 rounded-full bg-vecto-ink-muted"
+						aria-hidden="true"
+					/>
+					<div>
+						<div class="text-label text-vecto-ink-muted">
+							Delivery · {{ formatDay(row.delivery_date) }}
+						</div>
+						<div class="font-medium">{{ row.destination_title || "—" }}</div>
+					</div>
+				</div>
+			</div>
+
+			<dl class="grid grid-cols-2 gap-x-3 gap-y-2.5">
+				<div v-for="f in fields" :key="f.label" class="min-w-0">
+					<dt class="text-label text-vecto-ink-muted">{{ f.label }}</dt>
+					<dd class="truncate font-medium">{{ f.value }}</dd>
+				</div>
+			</dl>
+
+			<div class="flex flex-wrap gap-1.5">
+				<Button
+					label="Change Status"
+					:disabled="!summary?.allowed_transitions.length"
+					@click="emit('change-status')"
+				/>
+				<Button label="Open in Desk" @click="openDesk" />
+			</div>
+
+			<div>
+				<div class="mb-1 font-semibold">Activity</div>
+				<div v-if="loading" class="space-y-2" aria-busy="true">
+					<div v-for="i in 3" :key="i" class="h-2.5 animate-pulse rounded-1 bg-vecto-line" />
+				</div>
+				<p v-else-if="!activity.length" class="text-vecto-ink-muted">No status changes yet.</p>
+				<div v-for="a in activity" v-else :key="a.key" class="grid grid-cols-[70px_1fr] gap-2 py-1">
+					<span class="text-label text-vecto-ink-muted">{{ a.time }}</span>
+					<span>{{ a.text }}</span>
+				</div>
+			</div>
+		</div>
+	</aside>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from "vue"
+import { Button } from "frappe-ui"
+import StatusBadge from "@/components/StatusBadge.vue"
+import { get } from "@/api"
+import { formatDay, formatMoney, formatPercent, formatWeight } from "@/list/format"
+import { timeAgo } from "@/notifications"
+import type { LoadRow, LoadSummary } from "@/types"
+
+const props = defineProps<{ row: LoadRow; currency: string | null; overlay: boolean }>()
+const emit = defineEmits<{ close: []; "open-form": []; "change-status": [] }>()
+
+const summary = ref<LoadSummary | null>(null)
+const loading = ref(false)
+
+const subtitle = computed(() =>
+	[
+		props.row.shipper_title,
+		props.row.equipment_type,
+		props.row.weight ? formatWeight(props.row.weight, props.row.weight_uom) : null,
+	]
+		.filter(Boolean)
+		.join(" · "),
+)
+const fields = computed(() => {
+	const r = props.row
+	const money = (v: number | null) => formatMoney(v, props.currency)
+	return [
+		{ label: "Carrier", value: r.assigned_carrier_title || "Not Covered" },
+		{ label: "Dispatcher", value: r.dispatcher_title || "—" },
+		{ label: "Customer Rate", value: money(r.total_sell) },
+		{ label: "Carrier Cost", value: r.total_buy ? money(r.total_buy) : "—" },
+		{ label: "Margin", value: r.total_buy ? `${money(r.margin)} · ${formatPercent(r.margin_pct)}` : "—" },
+		{ label: "PO Number", value: r.po_number || "—" },
+	]
+})
+const activity = computed(() =>
+	(summary.value?.recent_status_log ?? []).map((l, i) => ({
+		key: `${l.timestamp}-${i}`,
+		time: timeAgo(l.timestamp),
+		text: `Status set to ${l.status}${l.source ? ` (${l.source})` : ""}`,
+	})),
+)
+
+watch(
+	() => props.row.name,
+	async (name) => {
+		loading.value = true
+		summary.value = null
+		try {
+			const result = await get<LoadSummary>("vecto.api.load.get", { load: name })
+			if (props.row.name === name) summary.value = result
+		} catch {
+			summary.value = null
+		} finally {
+			loading.value = false
+		}
+	},
+	{ immediate: true },
+)
+
+function openDesk() {
+	window.location.href = `/app/load-order/${props.row.name}`
+}
+</script>

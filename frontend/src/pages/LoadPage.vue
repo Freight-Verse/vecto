@@ -152,6 +152,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { Button, Dialog } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
@@ -171,10 +172,18 @@ const needsReason = computed(
 	() => !!load.value?.allowed_transitions.find((t) => t.status === toStatus.value)?.requires_reason,
 )
 
+const route = useRoute()
+const router = useRouter()
+
 async function fetchLoad() {
 	error.value = null
 	try {
 		load.value = await get<LoadSummary>("vecto.api.load.get", { load: props.loadRef })
+		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
+		if (route.query.action === "change-status" && load.value.allowed_transitions.length) {
+			router.replace({ query: {} })
+			openDialog()
+		}
 	} catch (e) {
 		error.value = e as ApiError
 	}

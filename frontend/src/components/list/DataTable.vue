@@ -267,6 +267,8 @@ function onRowKey(event: KeyboardEvent, row: Row) {
 			event.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling
 		) as HTMLElement | null
 		next?.focus()
+	} else if (event.key === "p" || event.key === "P") {
+		emit("open", row) // canvas: P toggles the Record Preview for the focused row
 	} else if (event.key === "Enter") {
 		emit("open-form", row)
 	} else if (event.key === " ") {
