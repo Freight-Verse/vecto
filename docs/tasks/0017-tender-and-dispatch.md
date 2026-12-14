@@ -85,4 +85,6 @@ with a dry run, so agents follow the same rules. The tender gaps G2 and G4 are f
 ## Notes for the implementer
 - Lane history: count of this carrier's loads with the same origin and destination; the last offer is its latest
   tender on that lane.
-- Margin at offer = Total Sell − offer (+ carrier accessorials), with the same rounding as `compute_load_totals`.
+- Margin at offer = Total Sell − (offer + `fsc_buy` + carrier accessorials): what `compute_load_totals` gives once
+  the offer becomes `buy_rate` on accept. Compute it with that function on a copy of the load, with the offer as
+  `buy_rate`, so the preview, the options table and the load after acceptance always agree.
