@@ -66,6 +66,7 @@ GROUPABLE = {"status", "shipper", "assigned_carrier", "equipment_type", "load_ty
 def _filters(
 	*,
 	query: str | None = None,
+	status: list[str] | None = None,
 	status_category: str | list[str] | None = None,
 	status_category_not: list[str] | None = None,
 	shipper: str | None = None,
@@ -80,6 +81,8 @@ def _filters(
 ) -> tuple[list, list]:
 	"""(filters, or_filters) for the load filters search and summary share, so they always agree."""
 	filters = []
+	if status:
+		filters.append(["status", "in", list(status)])  # Load Status names as data (Kanban columns)
 	if status_category:
 		filters.append(["status", "in", _statuses_in(status_category)])
 	if status_category_not:

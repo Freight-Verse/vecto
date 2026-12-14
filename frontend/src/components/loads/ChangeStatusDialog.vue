@@ -243,14 +243,18 @@ const reason = ref("")
 const tried = ref(false)
 
 // Each time the dialog opens: a fresh flow, the preselected status (Cancel Load), empty reason.
-watch(open, (isOpen) => {
-	if (!isOpen) return
-	flow.value = createStatusChange(props.load.name)
-	query.value = ""
-	reason.value = ""
-	tried.value = false
-	picked.value = props.initialStatus ?? null
-})
+watch(
+	open,
+	(isOpen) => {
+		if (!isOpen) return
+		flow.value = createStatusChange(props.load.name)
+		query.value = ""
+		reason.value = ""
+		tried.value = false
+		picked.value = props.initialStatus ?? null
+	},
+	{ immediate: true }, // also when mounted already open (Kanban drop)
+)
 
 const pick = computed(() => props.load.allowed_transitions.find((t) => t.status === picked.value) ?? null)
 const reasonMissing = computed(() => tried.value && !!pick.value?.requires_reason && !reason.value.trim())

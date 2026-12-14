@@ -342,5 +342,11 @@ describe("LoadPreview", () => {
 		expect(text).toContain("Status set to In Transit (System)")
 		await w.find('[aria-label="Close Preview"]').trigger("click")
 		expect(w.emitted("close")).toBeTruthy()
+
+		// Moved elsewhere (e.g. on the Kanban): a new status refetches the summary for the same load.
+		const calls = (fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length
+		await w.setProps({ row: { ...row, status: "Delivered" } } as never)
+		await new Promise((r) => setTimeout(r))
+		expect((fetch as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(calls + 1)
 	})
 })

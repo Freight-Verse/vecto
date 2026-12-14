@@ -1,7 +1,7 @@
 <template>
 	<!-- Report view (canvas board 12): Margin by Customer over the list's search and filters. Subtotals and the total
 	     come from vecto.api.load.summary, so they cover every filtered load, not only the rows shown. -->
-	<div class="flex min-h-0 flex-1 flex-col bg-vecto-raised">
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col bg-vecto-raised">
 		<div
 			class="flex h-9 shrink-0 items-center gap-2.5 border-b border-vecto-line bg-vecto-surface px-3 text-meta text-vecto-ink-secondary"
 		>

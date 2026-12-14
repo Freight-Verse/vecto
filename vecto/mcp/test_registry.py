@@ -73,6 +73,7 @@ class TestRegistry(FrappeTestCase):
 			list(search["properties"]),
 			[
 				"query",
+				"status",
 				"status_category",
 				"status_category_not",
 				"shipper",
