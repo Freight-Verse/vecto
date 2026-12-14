@@ -1,6 +1,6 @@
 <template>
 	<!-- Filters (canvas boards 05, 06): hover shows the applied conditions; click opens the Filter Builder. -->
-	<HoverCard :hover-delay="350" side="bottom" align="end" :open="open ? false : undefined">
+	<HoverCard v-model:open="summaryOpen" :hover-delay="350" side="bottom" align="end">
 		<template #trigger>
 			<span class="inline-flex">
 				<Popover v-model:open="open" side="bottom" align="end" :offset="6">
@@ -168,6 +168,12 @@ const props = defineProps<{ fields: FilterField[]; applied: Condition[]; viewNam
 const emit = defineEmits<{ apply: [conditions: Condition[]] }>()
 
 const open = ref(false)
+// The hover summary never shows while the Filter Builder is open, and closes as soon as it opens.
+const hoverOpen = ref(false)
+const summaryOpen = computed({
+	get: () => hoverOpen.value && !open.value,
+	set: (value: boolean) => (hoverOpen.value = value && !open.value),
+})
 const draft = ref<Condition[]>([])
 
 const countLabel = computed(() =>
@@ -197,6 +203,7 @@ function toggle() {
 	open.value = !open.value
 }
 watch(open, (isOpen) => {
+	if (isOpen) hoverOpen.value = false
 	if (isOpen)
 		draft.value = props.applied.map((c) => ({
 			...c,
