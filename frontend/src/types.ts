@@ -34,19 +34,70 @@ export type SearchResult = { items: LoadRow[]; total: number; next_cursor: strin
 
 export type Transition = { status: string; category: string; color: string | null; requires_reason: boolean }
 
+export type LoadStop = {
+	name: string
+	sequence: number
+	stop_type: string
+	location: string
+	location_title: string | null
+	location_place: string | null
+	scheduled_datetime: string | null
+	window_start: string | null
+	window_end: string | null
+	appointment_status: string | null
+	appointment_category: "Not Needed" | "Needed" | "Requested" | "Confirmed" | null
+	actual_datetime: string | null
+	contact_name: string | null
+	contact_phone: string | null
+	instructions: string | null
+}
+
+export type LoadTender = {
+	name: string
+	tender_number: string
+	carrier: string
+	carrier_title: string | null
+	offered_rate: number | null
+	status: string
+	expiry_datetime: string | null
+}
+
 export type LoadSummary = LoadItem & {
+	shipper: string
+	assigned_carrier: string | null
+	modified: string
+	creation: string
+	dispatcher: string | null
+	dispatcher_title: string | null
+	assigned_driver: string | null
+	assigned_driver_title: string | null
+	assigned_vehicle: string | null
+	assigned_vehicle_title: string | null
 	load_type: string | null
 	commodity: string | null
 	pieces: number | null
 	po_number: string | null
-	stops: { sequence: number; stop_type: string; location: string; scheduled_datetime: string | null }[]
+	stops: LoadStop[]
 	total_sell: number
 	total_buy: number
 	margin: number
+	margin_pct: number
 	currency: string | null
+	tenders: LoadTender[]
+	trips: { name: string; trip_number: string; status: string; trip_date: string | null }[]
 	recent_status_log: { timestamp: string; status: string; source: string | null; updated_by: string }[]
 	allowed_transitions: Transition[]
 }
+
+// vecto.api.load.activity, newest first.
+export type ActivityEvent = { at: string; by: string | null; by_title: string | null } & (
+	| { kind: "status"; status: string; source: string | null; notes: string | null }
+	| {
+			kind: "change"
+			changes: { field: string; label: string; from: unknown; to: unknown; row: number | null }[]
+	  }
+	| { kind: "comment"; text: string }
+)
 
 export type TransitionResult = {
 	ok: boolean

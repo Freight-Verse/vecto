@@ -13,8 +13,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, cstr, strip_html
 
-# Version entries for these fields duplicate the status log or are computed from other fields.
-SKIP_FIELDS = {"status", "total_sell", "total_buy", "margin", "margin_pct", "modified"}
+# Version entries for these fields duplicate the status log, are computed, or are Frappe bookkeeping.
+SKIP_FIELDS = {"status", "total_sell", "total_buy", "margin", "margin_pct", "modified", "docstatus", "idx"}
 SKIP_TABLES = {"status_log"}
 MAX_LIMIT = 50
 

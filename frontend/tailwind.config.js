@@ -38,6 +38,7 @@ export default {
 				popover: "330px",
 				"filter-summary": "340px",
 				"filter-builder": "620px",
+				"form-rail": "300px", // Load Form right rail (board 11)
 			},
 			// Canvas type: Inter 13/18 with no extra tracking (Frappe UI's text-sm adds 0.02em and weight 420).
 			fontSize: {
