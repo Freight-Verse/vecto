@@ -1078,7 +1078,6 @@ failure paths, plus the guards and naming from 0005–0007 and ADR-0008.
 
 Still open:
 - Load Status Transition rows (roles, required fields, conditions) are not built (G3, #6).
-- `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5, #142).
 
 ---
 

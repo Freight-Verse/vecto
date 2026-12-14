@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0019-demo-data` on 2026-12-15: 237 server tests, 87 frontend tests.
+Verified on branch `feat/0020a-invoice-service` on 2026-12-15: 247 server tests, 87 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -38,7 +38,7 @@ Verified on branch `feat/0019-demo-data` on 2026-12-15: 237 server tests, 87 fro
 | F-024 | Dispatch: assign carrier/driver/equipment, rate confirmation | Vecto | P0 (M1) | Planned | — |
 | F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
 | F-026 | Load documents (BOL, POD) | Vecto | P0 (M1) | Planned | — |
-| F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Planned | — |
+| F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Partially Implemented | v0.1.0 |
 
 M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
 `FEATURE_MAP.md` until it is planned.
@@ -212,6 +212,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Per-company business types controlling what is shown; hybrid broker + carrier load model. Needs an ADR.
   Outline in `IMPLEMENTATION_PLAN.md` → Later.
 
-### F-021 – F-027 M1 broker flow — Planned
+### F-021 – F-026 M1 broker flow — Planned
 - Order and recipe in `IMPLEMENTATION_PLAN.md` → M1. Carrier compliance follows ADR-0005 and
   `docs/integrations/CARRIER_COMPLIANCE.md`. No briefs yet.
+
+### F-027 Billing — Partially Implemented
+- **Brief 0020 part a:** `vecto/services/billing.py` (draft ERPNext Sales/Purchase Invoices from a load, party links
+  on first use, undo Billing on a cancelled customer invoice), `vecto/api/invoice.py`, custom field
+  `vecto_load_order`, TMS Settings line Items, the Vecto Finance Role Profile (`install.setup_billing`), demo invoices.
+  **Tests:** `test_billing.py`, `test_demo.py`, `test_mcp_contract.py`.
+- **Not yet:** the Load Form's Billing tab (part b), the Billing Queue (board 28), auto-invoice on delivery.

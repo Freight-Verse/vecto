@@ -95,6 +95,7 @@ def transition(
 	idempotency_key: str | None = None,
 	source: str = "User",
 	modified: str | None = None,
+	undo_billing: bool = False,
 ) -> dict:
 	"""Validate and apply a status change.
 
@@ -152,7 +153,7 @@ def transition(
 		)
 		return result
 
-	errors = _validate(load, current, target, to_status, reason)
+	errors = _validate(load, current, target, to_status, reason, undo_billing=undo_billing)
 	if errors:
 		result["errors"] = errors
 		return result
@@ -210,7 +211,9 @@ def move_to_category(load_name: str, category: str, **kwargs) -> dict:
 	return transition(load_name, to_status, **kwargs)
 
 
-def _validate(load, current, target, to_status: str, reason: str | None) -> list[dict]:
+def _validate(
+	load, current, target, to_status: str, reason: str | None, *, undo_billing: bool = False
+) -> list[dict]:
 	if not target:
 		return [error("STATUS_NOT_FOUND", _("Load Status {0} not found").format(to_status))]
 	if not target.is_active:
@@ -219,7 +222,10 @@ def _validate(load, current, target, to_status: str, reason: str | None) -> list
 		return [error("NO_CHANGE", _("Load {0} is already {1}").format(load.name, to_status))]
 	if current:
 		guard = check_category_move(
-			current.category, target.category, from_billable_cancellation=bool(current.billable_cancellation)
+			current.category,
+			target.category,
+			from_billable_cancellation=bool(current.billable_cancellation),
+			undo_billing=undo_billing,
 		)
 		if guard:
 			return [guard]
@@ -235,7 +241,7 @@ def _validate(load, current, target, to_status: str, reason: str | None) -> list
 				_("Add at least one stop before moving {0} out of Draft.").format(load.load_number),
 			)
 		]
-	if target.category == "Cancelled" and not (reason or "").strip():
+	if target.category == "Cancelled" and not undo_billing and not (reason or "").strip():
 		return [
 			error(
 				"REASON_REQUIRED",
