@@ -12,7 +12,7 @@ export default {
 				mono: ["JetBrains Mono", "ui-monospace", "monospace"],
 			},
 			boxShadow: { overlay: v("shadow-overlay"), "inset-line": "inset 0 0 0 1px var(--v-line)" },
-			borderRadius: { marker: "2px" },
+			borderRadius: { marker: "2px", segment: "7px" },
 			lineHeight: { shell: "18px", stack: "15px" },
 			// Shell sizes from the Design canvas (brief 0010).
 			spacing: {
@@ -29,11 +29,15 @@ export default {
 				crumb: "26px",
 				profile: "38px",
 				avatar: "22px",
+				select: "34px",
+				"4.5": "18px",
+				popover: "330px",
 			},
 			// Canvas type: Inter 13/18 with no extra tracking (Frappe UI's text-sm adds 0.02em and weight 420).
 			fontSize: {
 				shell: ["13px", { lineHeight: "18px", letterSpacing: "0", fontWeight: "400" }],
 				label: ["11px", { lineHeight: "16px", letterSpacing: "0" }],
+				meta: ["12px", { lineHeight: "18px", letterSpacing: "0", fontWeight: "400" }],
 				"2xs": ["10px", { lineHeight: "14px", letterSpacing: "0" }],
 			},
 			colors: {

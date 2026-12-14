@@ -33,6 +33,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable
+  columns, Column Settings (show, pin, reorder, density), page totals and paging; each user's setup is saved.
 - `vecto.api.load.search`: several status categories, "is not" filters, carrier assigned or not, load type,
   equipment, multi-field sort, a `total` count and the list's money, dispatcher and freight fields.
 - Carrier equipment types use the Equipment Type master instead of a fixed list.

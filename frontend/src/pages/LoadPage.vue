@@ -1,5 +1,5 @@
 <template>
-	<div class="mx-auto max-w-5xl">
+	<div class="mx-auto max-w-5xl p-6">
 		<!-- Actions sit in the shell header (canvas board 11); the breadcrumb links back to Loads. -->
 		<Teleport defer to="#page-actions">
 			<template v-if="load">

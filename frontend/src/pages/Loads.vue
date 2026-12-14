@@ -1,110 +1,214 @@
 <template>
-	<div class="mx-auto max-w-6xl">
-		<div class="mb-4 flex flex-wrap items-center gap-3">
-			<h1 class="mr-auto text-xl font-semibold">Loads</h1>
-			<input
+	<!-- Loads list (brief 0012, canvas board 01). Part 2: table, column settings, paging, saved layout.
+	     The canvas toolbar (filters, sort, saved views) and Record Preview arrive in part 3. -->
+	<div class="flex h-full min-h-0 flex-col">
+		<div
+			role="toolbar"
+			aria-label="View Toolbar"
+			class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-raised pl-3 pr-2"
+		>
+			<span class="px-1.5 font-semibold">
+				All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
+			</span>
+			<TextInput
 				id="loads-search"
 				v-model="query"
 				type="search"
-				placeholder="Load number, PO, shipper, location, carrier"
-				aria-label="Filter Loads"
-				class="w-80 rounded-3 border border-vecto-line bg-vecto-raised px-3 py-1.5 text-sm"
+				aria-label="Search Loads"
+				placeholder="Search load, PO, customer, city…"
+				class="w-60"
 				@keydown.enter="reload"
-			/>
-			<select
-				v-model="category"
-				aria-label="Status category"
-				class="rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5 text-sm"
-				@change="reload"
 			>
-				<option value="">All Categories</option>
-				<option v-for="c in STATUS_CATEGORIES" :key="c" :value="c">{{ c }}</option>
-			</select>
+				<template #prefix>
+					<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
+				</template>
+			</TextInput>
+			<Select
+				v-model="category"
+				aria-label="Status Category"
+				class="w-40"
+				:options="CATEGORY_OPTIONS"
+				@update:model-value="reload"
+			/>
 		</div>
 
-		<ErrorState v-if="error" :error="error" />
-		<div v-else class="overflow-x-auto rounded-4 border border-vecto-line bg-vecto-raised">
-			<table class="w-full text-left text-sm">
-				<thead class="bg-vecto-surface text-vecto-ink-secondary">
-					<tr>
-						<th class="px-4 py-2 font-medium">Load</th>
-						<th class="px-4 py-2 font-medium">Status</th>
-						<th class="px-4 py-2 font-medium">Shipper</th>
-						<th class="px-4 py-2 font-medium">Lane</th>
-						<th class="px-4 py-2 font-medium">Pickup</th>
-						<th class="px-4 py-2 font-medium">Carrier</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr
-						v-for="load in items"
-						:key="load.name"
-						class="cursor-pointer border-t border-vecto-line hover:bg-vecto-surface"
-						tabindex="0"
-						@click="open(load)"
-						@keydown.enter="open(load)"
-					>
-						<td class="px-4 py-2 font-mono">{{ load.load_number }}</td>
-						<td class="px-4 py-2"><StatusBadge :status="load.status" /></td>
-						<td class="px-4 py-2">{{ load.shipper_title }}</td>
-						<td class="px-4 py-2 text-vecto-ink-secondary">
-							{{ [load.origin_title, load.destination_title].filter(Boolean).join(" → ") }}
-						</td>
-						<td class="px-4 py-2">{{ load.pickup_date }}</td>
-						<td class="px-4 py-2">{{ load.assigned_carrier_title || "—" }}</td>
-					</tr>
-					<tr v-if="loading">
-						<td colspan="6" class="px-4 py-3">
-							<div class="h-4 animate-pulse rounded-1 bg-vecto-line" />
-						</td>
-					</tr>
-				</tbody>
-			</table>
-			<EmptyState
-				v-if="!loading && !items.length"
-				title="No Loads Match"
-				text="Try another search or category."
-			/>
+		<div class="relative isolate min-h-0 flex-1 overflow-auto bg-vecto-raised">
+			<div
+				v-if="error"
+				role="alert"
+				class="m-6 flex items-center gap-3 rounded-4 border border-vecto-danger-tint bg-vecto-danger-tint px-4 py-3.5 text-vecto-danger-ink"
+			>
+				<span class="flex-1"
+					><b>Couldn't load loads.</b> {{ error.errors[0]?.message }} Your search is kept.</span
+				>
+				<Button label="Retry" @click="fetchPage(page)" />
+			</div>
+			<template v-else>
+				<DataTable
+					:columns="columns"
+					:rows="rows"
+					:row-key="(r: LoadRow) => r.name"
+					:row-label="(r: LoadRow) => r.load_number"
+					:sorts="layout.state.value.sort"
+					:density="layout.state.value.columns.density"
+					:selected="selected"
+					:loading="loading && !rows.length"
+					@sort="onSort"
+					@resize="
+						(key: string, w: number) =>
+							updateColumns(resizeColumn(layout.state.value.columns, key, w))
+					"
+					@open="open"
+					@open-form="open"
+					@toggle="toggle"
+					@toggle-all="toggleAll"
+				>
+					<template #settings>
+						<IconButton
+							label="Column Settings"
+							side="left"
+							:pressed="settingsOpen"
+							class="!size-crumb"
+							@click="settingsOpen = !settingsOpen"
+						>
+							<VIcon name="gear" :size="15" />
+						</IconButton>
+						<ColumnSettings
+							v-if="settingsOpen"
+							:columns="allColumns"
+							:state="layout.state.value.columns"
+							:locked="layout.locked('columns')"
+							@update="updateColumns"
+							@reset="resetColumns"
+							@close="settingsOpen = false"
+						/>
+					</template>
+					<template #row-actions="{ row }">
+						<Dropdown :options="rowActions(row)">
+							<IconButton
+								:label="`Actions for ${row.load_number}`"
+								tooltip="Row Actions"
+								side="left"
+								class="!size-6"
+							>
+								<VIcon name="more" :size="14" :stroke-width="3" />
+							</IconButton>
+						</Dropdown>
+					</template>
+				</DataTable>
+				<EmptyState
+					v-if="!loading && !rows.length"
+					title="No Loads Match"
+					text="Try another search or category."
+				>
+					<Button label="Clear Search and Filters" class="mt-2" @click="clearSearch" />
+				</EmptyState>
+			</template>
 		</div>
-		<div v-if="nextCursor" class="mt-3 flex justify-center">
-			<Button label="Load More" :loading="loading" @click="fetchPage" />
-		</div>
+
+		<PagingFooter
+			:page="page"
+			:size="PAGE_SIZE"
+			:shown="rows.length"
+			:total="total"
+			noun="Loads"
+			:has-more="hasMore"
+			:totals="pageTotals"
+			@page="fetchPage"
+		/>
 	</div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button } from "frappe-ui"
+import { Button, Dropdown, Select, TextInput } from "frappe-ui"
+import ColumnSettings from "@/components/list/ColumnSettings.vue"
+import DataTable from "@/components/list/DataTable.vue"
+import PagingFooter from "@/components/list/PagingFooter.vue"
 import EmptyState from "@/components/EmptyState.vue"
-import ErrorState from "@/components/ErrorState.vue"
-import StatusBadge from "@/components/StatusBadge.vue"
+import IconButton from "@/components/IconButton.vue"
+import VIcon from "@/components/VIcon.vue"
 import { ApiError, get } from "@/api"
-import { STATUS_CATEGORIES, type LoadItem, type SearchResult } from "@/types"
+import {
+	defaultState,
+	layoutColumns,
+	nextSort,
+	normalizeState,
+	resizeColumn,
+	type ColumnState,
+	type Sort,
+} from "@/list/columns"
+import { formatMoney } from "@/list/format"
+import { usePageLayout } from "@/list/pageLayout"
+import { LOAD_HIDDEN, LOAD_LIST_PAGE, LOAD_PINNED, loadColumns } from "@/modules/loads"
+import { useSession } from "@/stores/session"
+import { STATUS_CATEGORIES, type LoadRow, type SearchResult } from "@/types"
+
+const PAGE_SIZE = 30 // canvas: "Rows per Page 30"
+const ALL = "all" // Select options can't use an empty value
+const CATEGORY_OPTIONS = [
+	{ label: "All Categories", value: ALL },
+	...STATUS_CATEGORIES.map((c) => ({ label: c, value: c })),
+]
 
 const route = useRoute()
 const router = useRouter()
+const session = useSession()
+const currency = session.boot?.currency ?? null
+const allColumns = loadColumns(currency)
+const baseColumns = defaultState(allColumns, LOAD_PINNED, LOAD_HIDDEN)
+
+type ListLayout = { columns: ColumnState; sort: Sort[] }
+const layout = usePageLayout<ListLayout>(LOAD_LIST_PAGE, (saved) => ({
+	columns: normalizeState(saved?.columns, baseColumns),
+	sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
+}))
+
 const query = ref(String(route.query.q || ""))
-const category = ref(String(route.query.category || ""))
-const items = ref<LoadItem[]>([])
-const nextCursor = ref<string | null>(null)
+const category = ref(String(route.query.category || ALL))
+const rows = ref<LoadRow[]>([])
+const total = ref(0)
+const page = ref(0)
+const cursors = ref<(string | null)[]>([null]) // the cursor for each page reached so far
+const hasMore = ref(false)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
+const selected = ref(new Set<string>())
+const settingsOpen = ref(false)
 
-async function fetchPage() {
+const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
+const pageTotals = computed(() => {
+	if (!rows.value.length) return ""
+	const sum = (pick: (r: LoadRow) => number | null) => rows.value.reduce((a, r) => a + (pick(r) || 0), 0)
+	return `Page totals · Revenue ${formatMoney(
+		sum((r) => r.total_sell),
+		currency,
+	)} · Margin ${formatMoney(
+		sum((r) => r.margin),
+		currency,
+	)}`
+})
+
+async function fetchPage(target: number) {
+	if (target < 0 || target >= cursors.value.length) return
 	loading.value = true
 	error.value = null
 	try {
-		const page = await get<SearchResult>("vecto.api.load.search", {
+		const result = await get<SearchResult>("vecto.api.load.search", {
 			query: query.value,
-			status_category: category.value,
-			cursor: nextCursor.value,
-			limit: 25,
+			status_category: category.value === ALL ? undefined : category.value,
+			sort: layout.state.value.sort.length ? layout.state.value.sort : undefined,
+			cursor: cursors.value[target],
+			limit: PAGE_SIZE,
 		})
-		items.value.push(...page.items)
-		nextCursor.value = page.next_cursor
+		rows.value = result.items
+		total.value = result.total
+		hasMore.value = result.has_more
+		page.value = target
+		cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
 	} catch (e) {
-		error.value = e as ApiError
+		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	} finally {
 		loading.value = false
 	}
@@ -114,16 +218,61 @@ function reload() {
 	router.replace({
 		query: {
 			...(query.value && { q: query.value }),
-			...(category.value && { category: category.value }),
+			...(category.value !== ALL && { category: category.value }),
 		},
 	})
-	items.value = []
-	nextCursor.value = null
-	fetchPage()
+	cursors.value = [null]
+	selected.value = new Set()
+	fetchPage(0)
 }
 
-function open(load: LoadItem) {
-	router.push({ name: "load", params: { loadRef: load.load_number || load.name } })
+function clearSearch() {
+	query.value = ""
+	category.value = ALL
+	reload()
+}
+
+function onSort(field: string, add: boolean) {
+	if (layout.locked("sort")) return
+	layout.state.value = { ...layout.state.value, sort: nextSort(layout.state.value.sort, field, add) }
+	reload()
+}
+
+function updateColumns(next: ColumnState) {
+	if (layout.locked("columns")) return
+	layout.state.value = { ...layout.state.value, columns: next }
+}
+
+function resetColumns() {
+	updateColumns(baseColumns)
+}
+
+function toggle(row: LoadRow) {
+	const next = new Set(selected.value)
+	if (next.has(row.name)) next.delete(row.name)
+	else next.add(row.name)
+	selected.value = next
+}
+
+function toggleAll() {
+	const all = rows.value.every((r) => selected.value.has(r.name))
+	const next = new Set(selected.value)
+	for (const r of rows.value) {
+		if (all) next.delete(r.name)
+		else next.add(r.name)
+	}
+	selected.value = next
+}
+
+function open(row: LoadRow) {
+	router.push({ name: "load", params: { loadRef: row.load_number || row.name } })
+}
+
+function rowActions(row: LoadRow) {
+	return [
+		{ label: "Open", onClick: () => open(row) },
+		{ label: "Open in Desk", onClick: () => (window.location.href = `/app/load-order/${row.name}`) },
+	]
 }
 
 watch(
@@ -135,5 +284,9 @@ watch(
 		}
 	},
 )
-onMounted(fetchPage)
+
+onMounted(async () => {
+	await layout.load()
+	fetchPage(0)
+})
 </script>
