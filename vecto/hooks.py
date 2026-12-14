@@ -70,6 +70,11 @@ doc_events = {
 	"Tender": {
 		"on_update": "vecto.vecto.doctype.tender.tender.sync_load_order_status",
 	},
+	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
+	"Sales Invoice": {
+		"on_cancel": "vecto.services.billing.on_sales_invoice_gone",
+		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
+	},
 }
 
 # Scheduled Tasks

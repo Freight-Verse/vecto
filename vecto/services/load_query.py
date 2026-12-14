@@ -22,10 +22,10 @@ from frappe.utils import (
 )
 
 from vecto.exceptions import VectoError
-from vecto.services import load_lifecycle
+from vecto.services import billing, load_lifecycle
 from vecto.services.guards import details_editable
 from vecto.services.load_edit import DISPATCH_LOCKED_FROM
-from vecto.services.status import STATUS_CATEGORIES, category_of
+from vecto.services.status import STATUS_CATEGORIES, category_of, get_status
 from vecto.services.tendering import TENDERABLE_FROM
 from vecto.services.time_zones import abbreviation, iso, location_zones, to_local
 from vecto.services.titles import add_titles, ids_matching
@@ -469,6 +469,10 @@ def get_load(name: str) -> dict:
 			"can_tender": can_write
 			and bool(frappe.has_permission("Tender", "create"))
 			and category_of(doc.status) in TENDERABLE_FROM,
+			# Billing (brief 0020): what this user can invoice now; the tools check again.
+			"can_invoice": _can_bill(doc, "Sales Invoice"),
+			"can_bill_carrier": _can_bill(doc, "Purchase Invoice"),
+			"invoices": billing.load_invoices(doc.name),
 			"can_dispatch": can_write
 			and bool(doc.assigned_carrier)
 			and category_of(doc.status) not in DISPATCH_LOCKED_FROM,
@@ -545,6 +549,21 @@ def _tenders(load_name: str) -> list[dict]:
 		order_by="creation desc",
 	)
 	return add_titles(rows, {"carrier": ("Carrier", "carrier_name")})
+
+
+def _can_bill(doc, doctype: str) -> bool:
+	if not frappe.has_permission(doctype, "create"):
+		return False
+	status = get_status(doc.status)
+	if not status:
+		return False
+	if doctype == "Sales Invoice":
+		allowed = status.category in billing.SALES_FROM or (
+			status.category == "Cancelled" and bool(status.billable_cancellation)
+		)
+	else:
+		allowed = status.category in billing.PURCHASE_FROM and bool(doc.assigned_carrier)
+	return allowed and not billing.open_invoices(doctype, doc.name)
 
 
 def _trips(load_name: str) -> list[dict]:

@@ -78,9 +78,16 @@ def default_status(category: str) -> str:
 
 
 def check_category_move(
-	from_category: str, to_category: str, *, from_billable_cancellation: bool = False
+	from_category: str,
+	to_category: str,
+	*,
+	from_billable_cancellation: bool = False,
+	undo_billing: bool = False,
 ) -> dict | None:
-	"""Apply the fixed guards. None if the move is allowed, else a CATEGORY_GUARD error."""
+	"""Apply the fixed guards. None if the move is allowed, else a CATEGORY_GUARD error.
+
+	`undo_billing`: the load's Sales Invoice was cancelled, so it goes back from Billing to where it was (Delivered,
+	or Cancelled for a billable cancellation). Only the billing service passes it (brief 0020)."""
 
 	def guard(message):
 		return error(
@@ -89,6 +96,9 @@ def check_category_move(
 
 	if from_category == to_category:
 		return None  # guard 4: same-category moves
+
+	if undo_billing and from_category == "Billing" and to_category in ("Delivered", "Cancelled"):
+		return None
 
 	if from_category == "Cancelled":
 		if to_category == "Billing" and from_billable_cancellation:

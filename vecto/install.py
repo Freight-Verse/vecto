@@ -65,6 +65,7 @@ def after_install():
 	create_default_appointment_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
+	setup_billing()
 	frappe.db.commit()
 
 
@@ -77,6 +78,74 @@ def after_migrate():
 	create_default_appointment_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
+	setup_billing()
+
+
+# --- billing (brief 0020) ---------------------------------------------------------------------------------
+BILLING_ITEMS = {
+	"linehaul_item": ("Freight Linehaul", "Linehaul charge for a load"),
+	"fsc_item": ("Fuel Surcharge", "Fuel surcharge for a load"),
+	"accessorial_item": ("Accessorial Charge", "Accessorial charge for a load (detention, lumper, ...)"),
+}
+# ERPNext roles that billing needs, bundled with TMS Finance; ERPNext's own permissions are not changed.
+VECTO_FINANCE_ROLES = ("TMS Finance", "Accounts User", "Sales User", "Purchase Master Manager")
+
+
+def setup_billing():
+	"""Load Order link on ERPNext invoices, the invoice line Items, and the Vecto Finance Role Profile."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	link = {
+		"fieldname": "vecto_load_order",
+		"label": "Load Order",
+		"fieldtype": "Link",
+		"options": "Load Order",
+		"insert_after": "customer",
+		"read_only": 1,
+		"in_standard_filter": 1,
+		"no_copy": 1,
+	}
+	create_custom_fields(
+		{"Sales Invoice": [link], "Purchase Invoice": [{**link, "insert_after": "supplier"}]}, update=True
+	)
+	settings = frappe.get_single("TMS Settings")
+	changed = False
+	for field, (item_code, description) in BILLING_ITEMS.items():
+		if settings.get(field):
+			continue
+		if not frappe.db.exists("Item", item_code):
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": item_code,
+					"item_name": item_code,
+					"description": description,
+					"item_group": _leaf("Item Group", "Services"),
+					"stock_uom": "Nos" if frappe.db.exists("UOM", "Nos") else "Unit",
+					"is_stock_item": 0,
+					"include_item_in_manufacturing": 0,
+				}
+			).insert(ignore_permissions=True)  # installer runs as Administrator; config, not user data
+		settings.set(field, item_code)
+		changed = True
+	if changed:
+		settings.flags.ignore_mandatory = True
+		settings.save(ignore_permissions=True)  # installer, as above
+	roles = [r for r in VECTO_FINANCE_ROLES if frappe.db.exists("Role", r)]
+	if not frappe.db.exists("Role Profile", "Vecto Finance"):
+		frappe.get_doc(
+			{
+				"doctype": "Role Profile",
+				"role_profile": "Vecto Finance",
+				"roles": [{"role": r} for r in roles],
+			}
+		).insert(ignore_permissions=True)  # installer, as above
+
+
+def _leaf(doctype: str, preferred: str) -> str | None:
+	if frappe.db.exists(doctype, {"name": preferred, "is_group": 0}):
+		return preferred
+	return frappe.db.get_value(doctype, {"is_group": 0}) or frappe.db.get_value(doctype, {})
 
 
 def create_tms_roles():
