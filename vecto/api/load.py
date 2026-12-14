@@ -433,3 +433,58 @@ def add_comment(
 		INVALID_COMMENT, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return load_activity.add_comment(resolve_load(load), text, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def create(
+	shipper: str | None = None,
+	origin: str | None = None,
+	destination: str | None = None,
+	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	pickup_date: str | None = None,
+	delivery_date: str | None = None,
+	commodity: str | None = None,
+	weight: float | str | None = None,
+	po_number: str | None = None,
+	sell_rate: float | str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: create a Draft Load Order with a Pickup stop at the origin and a Delivery stop at the destination.
+
+	Call with dry_run=true first and show the preview; then dry_run=false with an idempotency_key. Vecto assigns
+	the load number. Add more stops, rates and documents afterwards with vecto.api.load.update.
+
+	Args:
+		shipper: Shipper record ID (the customer). Required.
+		origin: TMS Location ID of the pickup. Required.
+		destination: TMS Location ID of the delivery. Required.
+		load_type: FTL, LTL or Partial.
+		pickup_date: ISO 8601 date (YYYY-MM-DD).
+		delivery_date: ISO 8601 date, on or after pickup_date.
+		commodity: Commodity name.
+		weight: Weight in the default weight unit (TMS Settings).
+		po_number: The customer's PO number.
+		sell_rate: Linehaul sell rate in the site currency.
+		dry_run: Preview only; nothing is created. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended load.
+
+	Returns:
+		{ok, dry_run, replayed, load, load_number, url, preview: {changes}, errors: [{code, message, hint, field}]}.
+		Codes: REQUIRED, LINK_NOT_FOUND, INVALID_OPTION, INVALID_NUMBER, DELIVERY_BEFORE_PICKUP, FIELD_NOT_EDITABLE,
+		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
+	"""
+	values = {
+		"shipper": shipper,
+		"origin": origin,
+		"destination": destination,
+		"load_type": load_type,
+		"pickup_date": pickup_date,
+		"delivery_date": delivery_date,
+		"commodity": commodity,
+		"weight": weight,
+		"po_number": po_number,
+		"sell_rate": sell_rate,
+	}
+	return load_edit.create_load({k: v for k, v in values.items() if v is not None}, dry_run=sbool(dry_run))

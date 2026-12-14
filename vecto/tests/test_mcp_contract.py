@@ -71,6 +71,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"transition",
 			"update",
 			"add_comment",
+			"create",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 

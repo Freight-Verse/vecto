@@ -10,7 +10,7 @@ previews and applies.
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, get_datetime
+from frappe.utils import cstr, formatdate, get_datetime, get_url_to_form, getdate
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
@@ -77,6 +77,103 @@ def update_load(
 
 	result["ok"] = True
 	result["modified"] = cstr(doc.modified)
+	return result
+
+
+# The New Load dialog (brief 0016, canvas boards 39 and 40).
+CREATE_FIELDS = (
+	"shipper",
+	"load_type",
+	"origin",
+	"destination",
+	"pickup_date",
+	"delivery_date",
+	"commodity",
+	"weight",
+	"po_number",
+	"sell_rate",
+)
+NUMBER_FIELDS = ("weight", "sell_rate")
+
+
+def create_load(values: dict, *, dry_run: bool = True) -> dict:
+	"""Preview (dry run) or create a Draft Load Order with a Pickup and a Delivery stop.
+
+	A dry run checks and previews without inserting, so no document number is used (ADR-0008). Returns {ok,
+	dry_run, replayed, load, load_number, url, preview, errors: [{code, message, hint, field}]}.
+	"""
+	if not frappe.has_permission("Load Order", "create"):
+		raise frappe.PermissionError(_("Not permitted to create Load Orders"))
+	values = {k: (None if v == "" else v) for k, v in (values or {}).items()}
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"load": None,
+		"load_number": None,
+		"url": None,
+		"preview": None,
+		"errors": [],
+	}
+	errors = [
+		_error("FIELD_NOT_EDITABLE", _("{0} can't be set here.").format(field), field=field)
+		for field in values
+		if field not in CREATE_FIELDS
+	]
+	meta = frappe.get_meta("Load Order")
+	for field in CREATE_FIELDS:
+		if field in NUMBER_FIELDS and values.get(field) is not None:
+			try:
+				if float(values[field]) < 0:
+					raise ValueError
+			except (TypeError, ValueError):
+				errors.append(
+					_error(
+						"INVALID_NUMBER",
+						_("{0}: enter a number, like 40000.").format(_(meta.get_label(field))),
+						field=field,
+					)
+				)
+				continue
+		errors += _check_value(meta, field, values.get(field), field)
+	pickup, delivery = values.get("pickup_date"), values.get("delivery_date")
+	if pickup and delivery and getdate(delivery) < getdate(pickup):
+		errors.append(
+			_error(
+				"DELIVERY_BEFORE_PICKUP",
+				_("Delivery can't be before pickup ({0}).").format(formatdate(pickup)),
+				field="delivery_date",
+			)
+		)
+	if errors:
+		result["errors"] = errors
+		return result
+
+	result["preview"] = preview(
+		changes=[
+			field_change("Load Order", None, field, None, values[field])
+			for field in CREATE_FIELDS
+			if values.get(field) is not None
+		]
+	)
+	if dry_run:
+		result["ok"] = True
+		return result
+
+	doc = frappe.get_doc(
+		{
+			"doctype": "Load Order",
+			**{field: values.get(field) for field in CREATE_FIELDS},
+			"stops": [
+				{"sequence": 1, "stop_type": "Pickup", "location": values["origin"]},
+				{"sequence": 2, "stop_type": "Delivery", "location": values["destination"]},
+			],
+		}
+	)
+	doc.insert()  # status: the Draft category's default; weight unit: TMS Settings (controller)
+	result.update(
+		ok=True, load=doc.name, load_number=doc.load_number, url=get_url_to_form("Load Order", doc.name)
+	)
 	return result
 
 
