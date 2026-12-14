@@ -69,3 +69,5 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-14 | The SPA labels the Shipper link "Customer" (canvas); the DocType keeps its name (PHASE_SPEC name mapping) | Confirmed | 0012, 0013 |
 | 2026-12-14 | Load form shows only built tabs (Details, Tender and Dispatch now; Tracking, Documents, Billing with their M1 epics) | Confirmed | 0013 |
 | 2026-12-14 | Equipment, miles, weight unit and stop appointments are added to the data model first (brief 0014) | Confirmed | 0014 |
+| 2026-12-14 | Equipment Type and Appointment Status are configurable masters named by their label (like Load Status); Appointment Status has four fixed categories (Not Needed, Needed, Requested, Confirmed); Carrier's equipment list uses the same master | Default (brief 0014) | `equipment_type`, `appointment_status` |
+| 2026-12-14 | Weight keeps its value in `weight` with `weight_uom`; the default unit is set in TMS Settings (Pound when ERPNext's UOM list has it) | Default (brief 0014) | `services/load.py`, `install.py` |

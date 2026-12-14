@@ -31,7 +31,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Briefs 0012–0015: the load module to the Design canvas (boards 01–14).
+- Load module to the Design canvas (boards 01–14): 0014 load data (`feat/0014-load-data`), then 0012 list.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).

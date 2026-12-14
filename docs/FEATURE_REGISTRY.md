@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0011-workspace-and-notifications` on 2026-12-14: 134 server tests, 37 frontend tests.
+Verified on branch `feat/0014-load-data` on 2026-12-14: 141 server tests, 37 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -63,8 +63,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-003 Load Order — Tested
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,
-  automatic totals and margin, status history.
-- **Code:** `vecto/vecto/doctype/load_order/`, `vecto/services/load.py`. **Tests:** `test_phase2.py`.
+  automatic totals and margin, status history; equipment type, miles, weight with its unit, and stop appointment
+  windows with a configurable Appointment Status (brief 0014).
+- **Code:** `vecto/vecto/doctype/load_order/`, `vecto/services/load.py`, Equipment Type and Appointment Status
+  masters, `install.py` defaults. **Tests:** `test_phase2.py`, `test_load_data.py`.
 - **Limitations:** currency fields have no explicit currency field (AGENTS.md §4) and Buy Rate shows no symbol;
   the list badge shows docstatus, not Load Status; no Shipment Order (deferred, PHASE_SPEC).
 
