@@ -33,9 +33,11 @@ Draft category, and the Load Form opens for stops, rates and documents.
   `create_load(values: dict, *, dry_run: bool = True) -> dict`.
   - **Allow-list:** shipper, load_type, origin, destination, pickup_date, delivery_date, commodity, weight,
     po_number, sell_rate. Anything else returns `FIELD_NOT_EDITABLE`.
-  - **Stops:** a Pickup at the origin (window start from the pickup date) and a Delivery at the destination (from
-    the delivery date). The status is the Draft category's default (ADR-0006); the weight unit comes from TMS
-    Settings.
+  - **Stops:** a Pickup at the origin and a Delivery at the destination. The dates go on the load (Pickup Date,
+    Delivery Date); stop windows are set on the Load Form, since a date alone isn't an appointment. The status is
+    the Draft category's default (ADR-0006); the weight unit comes from TMS Settings.
+  - **Dry run:** the same checks without inserting, so no document number is used up (numbers come from a
+    sequence; ADR-0008).
   - **Errors** with a `field`: `REQUIRED`, `LINK_NOT_FOUND`, `INVALID_OPTION`, `INVALID_NUMBER`,
     `DELIVERY_BEFORE_PICKUP`.
   - **Permission:** create on Load Order.
