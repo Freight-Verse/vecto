@@ -40,11 +40,17 @@
 			<div class="h-24 animate-pulse rounded-4 bg-vecto-line" />
 		</div>
 		<Tabs v-else v-model="tab" class="flex min-h-0 flex-1 flex-col">
+			<!-- Canvas `.tab`: label centred in the full 36 px, 2 px ink underline (Frappe UI draws 1 px under a 28 px pill). -->
 			<TabList
 				:aria-label="__('Form Sections')"
-				class="h-9 shrink-0 !gap-4.5 border-b border-vecto-line bg-vecto-raised px-4"
+				class="h-9 shrink-0 !gap-4.5 border-b border-vecto-line bg-vecto-raised px-4 [&>div]:!h-0.5 [&>div]:!bg-vecto-ink"
 			>
-				<TabTrigger v-for="t in TABS" :key="t.value" :value="t.value" class="h-9 !px-0.5">
+				<TabTrigger
+					v-for="t in TABS"
+					:key="t.value"
+					:value="t.value"
+					class="h-9 !px-0.5 [&>span]:!h-full"
+				>
 					{{ t.label }}
 				</TabTrigger>
 			</TabList>
