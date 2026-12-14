@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0017-tender-service` on 2026-12-15: 206 server tests, 82 frontend tests.
+Verified on branch `feat/0017-tender-tab` on 2026-12-15: 207 server tests, 84 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -18,7 +18,7 @@ Verified on branch `feat/0017-tender-service` on 2026-12-15: 206 server tests, 8
 | F-004 | Configurable load statuses with categories | Vecto | P0 | Tested | v0.1.0 |
 | F-005 | Load lifecycle service and Change Status | Vecto | P0 | Tested | v0.1.0 |
 | F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
-| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard) | Vecto | P0 | Partially Implemented | v0.1.0 |
+| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Implemented | v0.1.0 |
 | F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
@@ -87,12 +87,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Status Transition rows (allowed roles, required fields, conditions, mode/customer scope). Deferred out of
   0003; needs its own brief. Depends on F-005.
 
-### F-007 Tendering — Partially Implemented
-- **Code:** Tender DocType, `vecto/api/v1/loads.py::tender_load`, `tender.sync_load_order_status`,
-  `vecto/tasks.py::expire_pending_tenders`. **Tests:** `test_phase2.py`, `test_load_lifecycle.py` (category-based accept).
-- **Limitations (PHASE_SPEC Known Gaps):** second accept replaces carrier and rate; accept saves with
-  `ignore_permissions`; "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering;
-  expiry uses `db.set_value`; `tender_load` isn't a `@vecto_tool` (no dry run or idempotency).
+### F-007 Tendering — Implemented
+- **Code:** `vecto/services/tendering.py` (options, tender, respond, cancel, expiry, accept hook), `guards.carrier_from_tender`,
+  `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
+  `frontend/src/components/loads/LoadTenderTab.vue`, `WritePreviewDialog.vue`, `src/writeFlow.ts`.
+- **Tests:** `test_tendering.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
+- **Limitations:** compliance is the carrier's status until FMCSA checks (#54); tender statuses are the Tender's own
+  fixed Select; no waterfall (tender several carriers in sequence) yet.
 
 ### F-008 Trips — Implemented
 - **Code:** Trip, Trip Sheet Detail. **Tests:** total miles (`test_phase2.py`).

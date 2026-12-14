@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Form → Tender and Dispatch tab: Carrier Options with margin at the last offer and compliance, Tender with a
+  preview, Record Accept / Reject / Cancel on each tender, and Dispatch (driver, vehicle, trailer number) with a preview.
 - Tendering tools: carrier options with margin at offer, tender, record accept or reject, cancel; dispatch assignment
   (driver, vehicle, trailer number).
 - New Load: create a load from the SPA (button or the N key); it starts as a Draft with a pickup and a delivery stop.

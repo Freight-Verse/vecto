@@ -1,0 +1,146 @@
+<template>
+	<!-- A write with a preview (ADR-0003, the board 36 pattern): optional inputs, then "Preview · nothing has changed
+	     yet" with Field / Now / After Confirm, then Confirm once. Used by Tender and Dispatch (brief 0017). -->
+	<Dialog v-model:open="open" size="xl" bare>
+		<div class="flex max-h-[calc(100vh-48px)] flex-col text-shell">
+			<div class="flex items-start gap-2.5 border-b border-vecto-line px-4 pb-3 pt-3.5">
+				<div class="min-w-0 flex-1">
+					<Dialog.Title class="text-[15px] font-semibold tracking-[-0.01em]">
+						{{ title }}
+					</Dialog.Title>
+					<div v-if="subtitle" class="mt-0.5 text-meta text-vecto-ink-muted">{{ subtitle }}</div>
+				</div>
+				<Button
+					variant="ghost"
+					icon="lucide-x"
+					:aria-label="__('Close')"
+					:tooltip="__('Close (Esc)')"
+					@click="open = false"
+				/>
+			</div>
+
+			<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3.5">
+				<template v-if="flow.state.step === 'input'">
+					<slot />
+				</template>
+				<template v-else>
+					<div class="flex items-center gap-1.5 text-meta font-medium text-vecto-ink-secondary">
+						<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
+						{{ __("Preview · nothing has changed yet") }}
+					</div>
+					<div class="overflow-clip rounded-4 border border-vecto-line">
+						<table class="w-full table-fixed border-collapse">
+							<thead>
+								<tr>
+									<th scope="col" :class="[TH, 'w-[34%]']">{{ __("Field") }}</th>
+									<th scope="col" :class="[TH, 'w-[33%]']">{{ __("Now") }}</th>
+									<th scope="col" :class="[TH, 'w-[33%]']">{{ __("After Confirm") }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr v-for="(row, i) in rows" :key="i">
+									<td :class="TD" class="text-vecto-ink-secondary">{{ row.label }}</td>
+									<td :class="TD" class="text-vecto-ink-muted line-through">
+										{{ row.from }}
+									</td>
+									<td :class="TD" class="font-medium">{{ row.to }}</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="text-label text-vecto-ink-muted">
+						{{
+							__(
+								"Confirm sends the same request again with one key, so a double click acts only once.",
+							)
+						}}
+					</div>
+				</template>
+				<ErrorState v-if="flow.state.error" :error="flow.state.error" />
+			</div>
+
+			<div class="flex items-center gap-2 border-t border-vecto-line bg-vecto-surface px-4 py-2.5">
+				<Button
+					v-if="flow.state.step === 'preview' && hasInputs"
+					variant="ghost"
+					:label="__('Back')"
+					@click="flow.back()"
+				/>
+				<span class="flex-1" />
+				<Button :label="__('Cancel')" @click="open = false" />
+				<Button
+					v-if="flow.state.step === 'input'"
+					variant="solid"
+					:label="__('Preview')"
+					:disabled="disabled"
+					:loading="flow.state.busy"
+					@click="flow.runPreview(args)"
+				/>
+				<Button
+					v-else
+					variant="solid"
+					:label="confirmLabel"
+					:loading="flow.state.busy"
+					@click="confirm"
+				/>
+			</div>
+		</div>
+	</Dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, useSlots, watch } from "vue"
+import { Button, Dialog } from "frappe-ui"
+import ErrorState from "@/components/ErrorState.vue"
+import { createWriteFlow, type WriteResult } from "@/writeFlow"
+import { __ } from "@/translate"
+
+const props = defineProps<{
+	method: string
+	args: Record<string, unknown>
+	title: string
+	subtitle?: string
+	confirmLabel: string
+	disabled?: boolean
+	// How preview changes read: labels per field, and a formatter for values (titles, money).
+	label: (field: string) => string
+	show: (field: string, value: unknown) => string
+}>()
+const emit = defineEmits<{ done: [result: WriteResult] }>()
+const open = defineModel<boolean>("open", { default: false })
+
+const TH =
+	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
+const TD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
+
+const slots = useSlots()
+const hasInputs = computed(() => !!slots.default)
+const flow = ref(createWriteFlow(props.method))
+
+// Each time it opens: a fresh flow; without inputs, go straight to the preview.
+watch(
+	open,
+	(isOpen) => {
+		if (!isOpen) return
+		flow.value = createWriteFlow(props.method)
+		if (!hasInputs.value) flow.value.runPreview(props.args)
+	},
+	{ immediate: true },
+)
+
+const rows = computed(() =>
+	(flow.value.state.preview?.preview?.changes ?? []).map((c) => ({
+		label: props.label(c.field),
+		from: props.show(c.field, c.from),
+		to: props.show(c.field, c.to),
+	})),
+)
+
+async function confirm() {
+	await flow.value.confirm()
+	if (flow.value.state.step === "done" && flow.value.state.result) {
+		open.value = false
+		emit("done", flow.value.state.result)
+	}
+}
+</script>

@@ -74,6 +74,10 @@ export type LoadSummary = LoadItem & {
 	modified: string
 	creation: string
 	editable: boolean
+	can_tender: boolean
+	can_dispatch: boolean
+	trailer_number: string | null
+	assigned_driver_phone: string | null
 	dispatcher: string | null
 	dispatcher_title: string | null
 	assigned_driver: string | null
