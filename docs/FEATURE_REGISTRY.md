@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0015-1-view-switcher-report` on 2026-12-14: SERVER_COUNT server tests, FRONT_COUNT frontend tests.
+Verified on branch `feat/0015-1-view-switcher-report` on 2026-12-14: 181 server tests, 74 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
