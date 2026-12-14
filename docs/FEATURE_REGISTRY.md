@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0015-1-view-switcher-report` on 2026-12-14: 181 server tests, 74 frontend tests.
+Verified on branch `feat/0015-2-kanban` on 2026-12-14: 182 server tests, 77 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -167,9 +167,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Form part 3b: Change Status dialog to boards 35/36/38 (allowed statuses grouped by category, Not Allowed
   aside with the rule's reason, Billable tag, reason when required, preview, LOAD_CHANGED back to choosing) and
   Add a Comment in the rail.
-- Load views (brief 0015 part 1): View Switcher in the header (List, Report; Kanban and Calendar marked Coming Soon),
+- Load views (brief 0015 part 1): View Switcher in the header (List, Report, Kanban; Calendar marked Coming Soon),
   saved per user and in the URL; Report view Margin by Customer with a Frappe UI bar chart, subtotals and total
   from `vecto.api.load.summary` (every filtered load), CSV export, row click opens the Record Preview.
+  Kanban view (part 2): a column per active Load Status with count and sum; dragging a card checks the load's
+  allowed and blocked moves on the server, refuses with the rule's reason, or opens the Change Status preview with
+  the target preselected; card menu (Preview, Open Load, Change Status…) as the keyboard alternative; 40 cards per
+  column, then Load More.
 - **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel

@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Kanban view: a column per status; drag a card to change its status through the usual preview and confirm, or
+  see why the move isn't allowed.
 - Load Form: a clearer Change Status dialog (allowed statuses by stage, why others aren't allowed, preview, and a
   warning when someone changed the load first) and Add a Comment in the activity rail.
 - Load Report view: margin by customer with a chart, subtotals and a total over every filtered load, and CSV

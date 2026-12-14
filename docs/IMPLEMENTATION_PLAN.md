@@ -27,7 +27,7 @@ Frontend stack: Vue 3 + Frappe UI (ADR-0004, accepted). MCP: Frappe's built-in s
 | 0012 | Load list to the Design canvas (list framework, part 1) | 0011 | search tool extended; toolbar, filter builder, sort, table with pinned columns and column settings, paging, selection, Record Preview; per-user list layout | done |
 | 0013 | Load form to the Design canvas | 0012 | header and actions, Details (fields and stops) and read-only Tender and Dispatch tabs, right rail; new write tool `vecto.api.load.update` with preview and conflict check | done: `update` tool, layout, editing, Change Status dialogs and comments |
 | 0014 | Load data the canvas screens need | — | equipment type, miles, weight unit; stop appointment window and configurable Appointment Status | done |
-| 0015 | Load views: View Switcher, Report, Kanban, Calendar | 0012, 0014 | summary read tool; Kanban moves through the transition preview; calendar from stop windows | in progress: part 1 (View Switcher, Report) |
+| 0015 | Load views: View Switcher, Report, Kanban, Calendar | 0012, 0014 | summary read tool; Kanban moves through the transition preview; calendar from stop windows | in progress: parts 1 (View Switcher, Report) and 2 (Kanban) |
 
 0004 can run in parallel with everything. 0008 can run in parallel with 0005–0007.
 
