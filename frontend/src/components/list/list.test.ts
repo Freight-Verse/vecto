@@ -275,10 +275,14 @@ describe("ToolbarMenus", () => {
 		sortOptions[0].options![1].onClick()
 		expect(w.emitted("sort")?.[0]).toEqual(["pickup_date", false])
 		const groupOptions = groupMenu.props("options") as {
-			options: { label: string; selected: boolean; onClick: () => void }[]
+			label?: string
+			options?: { label: string; icon?: string }[]
+			onClick?: () => void
 		}[]
-		expect(groupOptions[0].options.find((o) => o.selected)?.label).toBe("Status")
-		groupOptions[0].options[0].onClick()
+		expect(groupOptions[0].options!.map((o) => o.label)).toEqual(["Status"]) // no "None"
+		expect(groupOptions[0].options![0].icon).toBe("lucide-check")
+		expect(groupOptions[1].label).toBe("Clear Grouping")
+		groupOptions[1].onClick!()
 		expect(w.emitted("group")?.[0]).toEqual([null])
 	})
 })

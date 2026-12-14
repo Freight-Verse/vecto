@@ -24,7 +24,7 @@
 				</template>
 			</TextInput>
 			<span class="flex-1" />
-			<div class="flex items-center gap-0.5">
+			<div class="flex items-center gap-1.5">
 				<FilterButton
 					ref="filterButton"
 					:fields="LOAD_FILTER_FIELDS"

@@ -69,7 +69,11 @@
 		<tbody v-else>
 			<template v-for="segment in segments" :key="segment.label">
 				<tr v-if="groupOf" class="bg-vecto-surface">
-					<td :colspan="columns.length + 2" :class="[TD, 'h-8 p-0']">
+					<!-- No overflow clipping here: it would make the cell the sticky label's scroll container. -->
+					<td
+						:colspan="columns.length + 2"
+						class="h-8 whitespace-nowrap border-b border-vecto-line p-0"
+					>
 						<span class="sticky left-0 inline-flex items-center gap-1.5 pl-2 font-semibold">
 							<Button
 								variant="ghost"

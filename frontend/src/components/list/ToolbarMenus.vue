@@ -51,7 +51,7 @@ const sortOptions = computed(() => [
 		group: "Sort By · shift-click headers to add",
 		options: props.sortFields.map((s) => ({
 			label: mark(s.field) ? `${s.label}  ${mark(s.field)}` : s.label,
-			selected: !!mark(s.field),
+			...(mark(s.field) && { icon: "lucide-check" }),
 			onClick: () => emit("sort", s.field, false),
 		})),
 	},
@@ -60,17 +60,18 @@ const sortOptions = computed(() => [
 		: []),
 ])
 
+// The active grouping carries a check; Clear Grouping appears only while one is set (like Clear Sort).
 const groupOptions = computed(() => [
 	{
 		group: "Group By",
-		options: [
-			{ label: "None", selected: !props.groupBy, onClick: () => emit("group", null) },
-			...props.groups.map((g) => ({
-				label: g.label,
-				selected: props.groupBy === g.key,
-				onClick: () => emit("group", g.key),
-			})),
-		],
+		options: props.groups.map((g) => ({
+			label: g.label,
+			...(props.groupBy === g.key && { icon: "lucide-check" }),
+			onClick: () => emit("group", g.key),
+		})),
 	},
+	...(props.groupBy
+		? [{ label: "Clear Grouping", icon: "lucide-x", onClick: () => emit("group", null) }]
+		: []),
 ])
 </script>
