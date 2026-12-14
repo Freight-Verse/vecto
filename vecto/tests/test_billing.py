@@ -126,6 +126,21 @@ class TestBilling(FrappeTestCase):
 		frappe.db.set_value("Load Order", bare.name, "status", default_status("Delivered"))
 		self.assertEqual(billing.purchase_invoice(bare.name)["errors"][0]["code"], "NO_CARRIER")
 
+	def test_carrier_bill_merges_same_items_when_buying_settings_refuse_them(self):
+		load = self.delivered("_TBIL-9")
+		with patch.object(frappe.db, "get_single_value", wraps=frappe.db.get_single_value) as spy:
+			spy.side_effect = lambda dt, f, *a, **k: (
+				0
+				if (dt, f) == ("Buying Settings", "allow_multiple_items")
+				else frappe.db.get_value(dt, dt, f)
+			)
+			done = billing.purchase_invoice(load.name)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(done["net_total"], 920)
+		# Linehaul, FSC and one accessorial line for Lumper and Tolls (50 + 20).
+		accessorials = [line for line in done["lines"] if line["item_code"] == "Accessorial Charge"]
+		self.assertEqual((len(done["lines"]), len(accessorials), accessorials[0]["amount"]), (3, 1, 70))
+
 	def test_not_billable_before_delivery(self):
 		load = make_load(po_number="_TBIL-4", sell_rate=500)
 		self.assertEqual(billing.sales_invoice(load.name)["errors"][0]["code"], "NOT_BILLABLE")

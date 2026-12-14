@@ -200,6 +200,9 @@ class _Run:
 				}
 			).insert()
 		if frappe.db.exists("Company", DEMO_COMPANY):
+			from vecto.install import setup_billing
+
+			setup_billing()  # line Items, when install ran before ERPNext's setup made UOMs
 			billing.complete_company_defaults(DEMO_COMPANY)
 			if not frappe.db.get_single_value("TMS Settings", "default_company"):
 				frappe.db.set_single_value("TMS Settings", "default_company", DEMO_COMPANY)

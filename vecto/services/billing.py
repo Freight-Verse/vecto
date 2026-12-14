@@ -63,6 +63,20 @@ def invoice_lines(load, side: str) -> list[dict]:
 	return lines
 
 
+def merge_same_items(lines: list[dict]) -> list[dict]:
+	"""One line per item: ERPNext refuses a Purchase Invoice with the same item twice unless Buying Settings allows
+	it. Merged lines keep the total (qty 1, rate = the sum) and join the descriptions."""
+	merged: dict = {}
+	for line in lines:
+		if line["item_code"] not in merged:
+			merged[line["item_code"]] = dict(line)
+			continue
+		first = merged[line["item_code"]]
+		amount = flt(first["qty"] * first["rate"]) + flt(line["qty"] * line["rate"])
+		first.update(qty=1, rate=amount, description=f"{first['description']}; {line['description']}")
+	return list(merged.values())
+
+
 def _line(item_code: str, description: str, qty: float, rate: float) -> dict:
 	return {"item_code": item_code, "description": description, "qty": flt(qty), "rate": flt(rate)}
 
@@ -170,6 +184,8 @@ def _create(load, side: str, result: dict, dry_run: bool, **extra) -> dict:
 	sales = side == "sales"
 	doctype = "Sales Invoice" if sales else "Purchase Invoice"
 	lines = invoice_lines(load, side)
+	if not sales and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items"):
+		lines = merge_same_items(lines)
 	expected = flt(load.total_sell if sales else load.total_buy)
 	result.update(
 		lines=[{**line, "amount": flt(line["qty"] * line["rate"])} for line in lines], currency=load.currency
