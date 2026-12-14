@@ -165,6 +165,18 @@ class TestDispatchAssignment(FrappeTestCase):
 		doc = frappe.get_doc("Load Order", self.load.name)
 		self.assertEqual((doc.assigned_driver, doc.trailer_number), (self.driver, "TR-12"))
 
+	def test_get_says_what_the_tab_can_do(self):
+		out = load_api.get(self.load.name)
+		self.assertTrue(out["can_tender"])
+		self.assertFalse(out["can_dispatch"])  # no carrier yet
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		assign_dispatch(self.load.name, driver=self.driver, trailer_number="TR-9", dry_run=False)
+		out = load_api.get(self.load.name)
+		self.assertEqual((out["can_tender"], out["can_dispatch"]), (False, True))
+		self.assertEqual(out["trailer_number"], "TR-9")
+		self.assertIn("assigned_driver_phone", out)
+
 	def test_api_preview(self):
 		result = load_api.assign_dispatch(self.load.name, trailer_number="X")
 		self.assertEqual(result["errors"][0]["code"], "NO_CARRIER")
