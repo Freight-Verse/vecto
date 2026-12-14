@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Roles Account Manager (customers and loads, no tendering), Tracking Rep (read loads, trips, tenders) and Vecto
+  Agent (marks automation users; no permissions of its own).
 - Facilities have a time zone; stop windows show and are entered in the facility's local time ("08:00–10:00 CST"),
   and Calendar events carry the local time while sitting on the site-time grid.
 - Every load has a currency (from the customer's billing currency, else the site's); amounts show in it, and

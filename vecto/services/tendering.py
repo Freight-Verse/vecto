@@ -131,6 +131,9 @@ def create_tender(
 	load_name: str, carrier: str, offered_rate=None, expiry_hours: float = 2, *, dry_run: bool = True
 ) -> dict:
 	"""Offer the load to a carrier; the load moves to the Tendering category if it isn't there yet."""
+	if not frappe.has_permission("Tender", "create"):
+		# Editing a load doesn't include tendering it (Account Manager, brief 0018).
+		raise frappe.PermissionError(_("Not permitted to tender loads"))
 	load = _load(load_name)
 	result = _result(dry_run=bool(dry_run), load=load.name, tender=None, tender_number=None)
 	category = category_of(load.status)
@@ -334,6 +337,8 @@ def expire_pending() -> int:
 def _tender(name: str):
 	if not frappe.db.exists("Tender", name):
 		raise frappe.DoesNotExistError(_("Tender {0} not found").format(name))
+	if not frappe.has_permission("Tender", "write", name):
+		raise frappe.PermissionError(_("Not permitted to change Tender {0}").format(name))
 	return frappe.get_doc("Tender", name)
 
 

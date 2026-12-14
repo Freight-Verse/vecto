@@ -466,7 +466,9 @@ def get_load(name: str) -> dict:
 			else None,
 			"trailer_number": doc.trailer_number,
 			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
-			"can_tender": can_write and category_of(doc.status) in TENDERABLE_FROM,
+			"can_tender": can_write
+			and bool(frappe.has_permission("Tender", "create"))
+			and category_of(doc.status) in TENDERABLE_FROM,
 			"can_dispatch": can_write
 			and bool(doc.assigned_carrier)
 			and category_of(doc.status) not in DISPATCH_LOCKED_FROM,
@@ -546,7 +548,9 @@ def _tenders(load_name: str) -> list[dict]:
 
 
 def _trips(load_name: str) -> list[dict]:
-	"""Trips carrying the load that the user may read."""
+	"""Trips carrying the load that the user may read; none for a role without Trip access (Account Manager)."""
+	if not frappe.has_permission("Trip", "read"):
+		return []
 	parents = frappe.get_all(
 		"Trip Sheet Detail", filters={"load_order": load_name, "parenttype": "Trip"}, pluck="parent"
 	)

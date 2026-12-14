@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0018b-facility-time-zones` on 2026-12-15: 225 server tests, 87 frontend tests.
+Verified on branch `feat/0018c-roles` on 2026-12-15: 231 server tests, 87 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -48,9 +48,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-001 App skeleton, roles, settings — Partially Implemented
 - **Objective:** `vecto` installs on Frappe ≥ 16.54 + ERPNext v16 with roles, settings and a workspace.
 - **Code:** `vecto/hooks.py`, `vecto/install.py`, `vecto/fixtures/role.json`, `vecto/vecto/workspace/vecto/`,
-  TMS Settings. **Tests:** `vecto/tests/test_phase1.py`, `test_install.py`.
-- **Limitations:** roles Account Manager, Tracking Rep, Vecto Agent missing (PHASE_SPEC Known Gaps); workspace
-  has no links to Load Order or the dispatch board; Frappe version range is a comment in `pyproject.toml`, not
+  TMS Settings. **Tests:** `vecto/tests/test_phase1.py`, `test_install.py`, `test_roles.py` (Account Manager,
+  Tracking Rep, Vecto Agent; brief 0018c).
+- **Limitations:** workspace has no links to Load Order or the dispatch board; Frappe version range is a comment in `pyproject.toml`, not
   `[tool.bench.frappe-dependencies]` (ADR-0007 §1). **Decisions:** ADR-0001. Issue #4.
 
 ### F-002 Master data — Implemented
