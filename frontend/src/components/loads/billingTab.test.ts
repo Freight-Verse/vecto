@@ -46,7 +46,7 @@ const base = {
 	assigned_carrier: "c1",
 	can_invoice: true,
 	can_bill_carrier: true,
-	can_see_invoices: true,
+	can_open_invoices: true,
 	invoices: [],
 } as unknown as LoadSummary
 
@@ -58,10 +58,31 @@ function render(over: Partial<LoadSummary>) {
 }
 
 describe("LoadBillingTab", () => {
-	it("tells people without invoice access who to ask, and shows no tables", () => {
-		const w = render({ can_see_invoices: false })
-		expect(w.text()).toContain("Invoices are visible to finance")
-		expect(w.findAll("table")).toHaveLength(0)
+	it("shows people without invoice access a summary: no party, no link", () => {
+		const w = render({
+			can_invoice: false,
+			can_bill_carrier: false,
+			can_open_invoices: false,
+			invoices: [
+				{
+					doctype: "Sales Invoice",
+					name: "ACC-SINV-3",
+					status: "Unpaid",
+					docstatus: 1,
+					party: null,
+					posting_date: "2026-12-14",
+					grand_total: 2300,
+					outstanding_amount: 2300,
+					currency: "USD",
+					url: null,
+					summary_only: true,
+				},
+			],
+		})
+		const row = w.findAll("tbody tr")[0]
+		expect(row.text()).toContain("ACC-SINV-3")
+		expect(row.find("a").exists()).toBe(false)
+		expect(w.text()).toContain("A summary of this load's invoices")
 	})
 
 	it("offers both drafts once delivered, and lists each side's invoices", () => {

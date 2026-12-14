@@ -475,7 +475,8 @@ def get_load(name: str) -> dict:
 			"invoices": billing.load_invoices(doc.name),
 			"can_submit_invoice": bool(frappe.has_permission("Sales Invoice", "submit")),
 			"can_submit_bill": bool(frappe.has_permission("Purchase Invoice", "submit")),
-			"can_see_invoices": bool(
+			# Everyone who reads the load sees its invoices; without invoice access, as a summary.
+			"can_open_invoices": bool(
 				frappe.has_permission("Sales Invoice", "read")
 				or frappe.has_permission("Purchase Invoice", "read")
 			),

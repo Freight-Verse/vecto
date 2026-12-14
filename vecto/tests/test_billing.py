@@ -212,6 +212,14 @@ class TestBilling(FrappeTestCase):
 		self.assertTrue(billing.sales_invoice(load.name, dry_run=False)["ok"])
 		self.assertTrue(billing.purchase_invoice(load.name, dry_run=False)["ok"])
 		self.assertTrue(frappe.db.get_value("Carrier", self.carrier, "erpnext_supplier"))
+		# A Dispatcher sees the load's invoices as a summary: no party, no link.
+		frappe.set_user(user_with("Dispatcher"))
+		seen = load_api.get(load.name)
+		self.assertFalse(seen["can_open_invoices"])
+		self.assertEqual({r["doctype"] for r in seen["invoices"]}, {"Sales Invoice", "Purchase Invoice"})
+		self.assertTrue(
+			all(r["summary_only"] and r["party"] is None and r["url"] is None for r in seen["invoices"])
+		)
 
 	def test_api_commit_replays_and_lists(self):
 		load = self.delivered("_TBIL-8")
