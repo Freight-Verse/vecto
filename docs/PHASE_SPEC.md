@@ -1124,11 +1124,7 @@ failure paths, plus the guards and naming from 0005–0007 and ADR-0008.
 
 Still open:
 - Roles Account Manager, Tracking Rep, Vecto Agent are missing (G1, #139).
-- Tendering: a second accept replaces the carrier and buy rate; the accept saves with `ignore_permissions=True`;
-  "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering and expiry uses
-  `db.set_value`; `tender_load` has no `dry_run` / `idempotency_key` (G2, #140).
 - Load Status Transition rows (roles, required fields, conditions) are not built (G3, #6).
-- `Load Order.assigned_carrier` can be set directly with no guard; only a tender accept should set it (G4, #141).
 - `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5, #142).
 - Load Order money has no explicit currency field (G6, #143).
 

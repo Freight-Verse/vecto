@@ -74,6 +74,11 @@ Maintained here as tools land.
 | `vecto.api.load.add_comment` | `vecto_load_add_comment` | W | Add a plain-text comment to a load's activity (anyone who can read the load); `dry_run` defaults to true, commit needs `idempotency_key` | `load_activity.add_comment` |
 | `vecto.api.load.update` | `vecto_load_update` | W | Edit a Load Order's details (allow-list) and stops until it's dispatched (ADR-0009) (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
 | `vecto.api.load.create` | `vecto_load_create` | W | Create a Draft Load Order with a Pickup stop at the origin and a Delivery stop at the destination (customer, origin, destination required; dates, commodity, weight, PO, sell rate); field errors; `dry_run` defaults to true and creates nothing, commit needs `idempotency_key` | `load_edit.create_load` |
+| `vecto.api.load.assign_dispatch` | `vecto_load_assign_dispatch` | W | Set a load's driver, vehicle (both of the assigned carrier) and trailer number until it's Delivered; `modified` check; `dry_run` defaults to true | `load_edit.assign_dispatch` |
+| `vecto.api.tender.carrier_options` | `vecto_tender_carrier_options` | R | Carriers for a load, best first: compliance (carrier status until FMCSA), equipment, loads on this lane, last offer and the margin at it (full carrier cost); blocked carriers last | `tendering.carrier_options` |
+| `vecto.api.tender.create` | `vecto_tender_create` | W | Offer a load to a carrier; the load moves to Tendering; blocked carriers and duplicate open offers refused | `tendering.create_tender` |
+| `vecto.api.tender.respond` | `vecto_tender_respond` | W | Record accept (carrier and rate on the load, Covered, other offers cancelled; a second accept refused) or reject (reason; back to Planning when no offer is open) | `tendering.respond` |
+| `vecto.api.tender.cancel` | `vecto_tender_cancel` | W | Withdraw an open tender; back to Planning when no offer is open | `tendering.cancel_tender` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 
