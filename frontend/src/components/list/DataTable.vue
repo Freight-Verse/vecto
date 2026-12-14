@@ -7,12 +7,11 @@
 		<thead>
 			<tr>
 				<th scope="col" :class="[TH, 'left-0 z-40 w-select cursor-default pl-2.5 pr-0']">
-					<input
-						type="checkbox"
+					<Checkbox
 						aria-label="Select All On This Page"
-						:checked="allSelected"
-						:indeterminate.prop="someSelected && !allSelected"
-						@change="emit('toggle-all')"
+						:model-value="allSelected"
+						:indeterminate="someSelected && !allSelected"
+						@update:model-value="emit('toggle-all')"
 					/>
 				</th>
 				<th
@@ -84,12 +83,11 @@
 				@dblclick="emit('open-form', row)"
 				@keydown="onRowKey($event, row)"
 			>
-				<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']">
-					<input
-						type="checkbox"
+				<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']" @click.stop>
+					<Checkbox
 						:aria-label="`Select ${rowLabel(row)}`"
-						:checked="selected.has(rowKey(row))"
-						@click.stop="emit('toggle', row)"
+						:model-value="selected.has(rowKey(row))"
+						@update:model-value="emit('toggle', row)"
 					/>
 				</td>
 				<td
@@ -123,6 +121,7 @@
 
 <script setup lang="ts" generic="Row">
 import { computed } from "vue"
+import { Checkbox } from "frappe-ui"
 import StatusBadge from "@/components/StatusBadge.vue"
 import {
 	ariaSort,

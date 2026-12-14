@@ -10,32 +10,26 @@
 			<span class="px-1.5 font-semibold">
 				All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
 			</span>
-			<label class="relative flex items-center">
-				<span class="sr-only">Search Loads</span>
-				<VIcon
-					name="search"
-					:size="14"
-					:stroke-width="2"
-					class="absolute left-2 text-vecto-ink-muted"
-				/>
-				<input
-					id="loads-search"
-					v-model="query"
-					type="search"
-					placeholder="Search load, PO, customer, city…"
-					class="h-7 w-60 rounded-3 border border-vecto-line bg-vecto-raised py-0 pl-7 pr-2 text-shell placeholder:text-vecto-ink-muted"
-					@keydown.enter="reload"
-				/>
-			</label>
-			<select
+			<TextInput
+				id="loads-search"
+				v-model="query"
+				type="search"
+				aria-label="Search Loads"
+				placeholder="Search load, PO, customer, city…"
+				class="w-60"
+				@keydown.enter="reload"
+			>
+				<template #prefix>
+					<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
+				</template>
+			</TextInput>
+			<Select
 				v-model="category"
 				aria-label="Status Category"
-				class="h-7 rounded-3 border border-vecto-line bg-vecto-raised py-0 pl-2 pr-7 text-shell"
-				@change="reload"
-			>
-				<option value="">All Categories</option>
-				<option v-for="c in STATUS_CATEGORIES" :key="c" :value="c">{{ c }}</option>
-			</select>
+				class="w-40"
+				:options="CATEGORY_OPTIONS"
+				@update:model-value="reload"
+			/>
 		</div>
 
 		<div class="relative isolate min-h-0 flex-1 overflow-auto bg-vecto-raised">
@@ -128,7 +122,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dropdown } from "frappe-ui"
+import { Button, Dropdown, Select, TextInput } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import DataTable from "@/components/list/DataTable.vue"
 import PagingFooter from "@/components/list/PagingFooter.vue"
@@ -152,6 +146,11 @@ import { useSession } from "@/stores/session"
 import { STATUS_CATEGORIES, type LoadRow, type SearchResult } from "@/types"
 
 const PAGE_SIZE = 30 // canvas: "Rows per Page 30"
+const ALL = "all" // Select options can't use an empty value
+const CATEGORY_OPTIONS = [
+	{ label: "All Categories", value: ALL },
+	...STATUS_CATEGORIES.map((c) => ({ label: c, value: c })),
+]
 
 const route = useRoute()
 const router = useRouter()
@@ -167,7 +166,7 @@ const layout = usePageLayout<ListLayout>(LOAD_LIST_PAGE, (saved) => ({
 }))
 
 const query = ref(String(route.query.q || ""))
-const category = ref(String(route.query.category || ""))
+const category = ref(String(route.query.category || ALL))
 const rows = ref<LoadRow[]>([])
 const total = ref(0)
 const page = ref(0)
@@ -198,7 +197,7 @@ async function fetchPage(target: number) {
 	try {
 		const result = await get<SearchResult>("vecto.api.load.search", {
 			query: query.value,
-			status_category: category.value,
+			status_category: category.value === ALL ? undefined : category.value,
 			sort: layout.state.value.sort.length ? layout.state.value.sort : undefined,
 			cursor: cursors.value[target],
 			limit: PAGE_SIZE,
@@ -219,7 +218,7 @@ function reload() {
 	router.replace({
 		query: {
 			...(query.value && { q: query.value }),
-			...(category.value && { category: category.value }),
+			...(category.value !== ALL && { category: category.value }),
 		},
 	})
 	cursors.value = [null]
@@ -229,7 +228,7 @@ function reload() {
 
 function clearSearch() {
 	query.value = ""
-	category.value = ""
+	category.value = ALL
 	reload()
 }
 

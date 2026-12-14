@@ -1,6 +1,7 @@
 <template>
 	<!-- Column Settings (canvas board 08): 330 px popover under the gear in the table's top-right corner. -->
 	<div
+		ref="root"
 		role="dialog"
 		aria-label="Column Settings"
 		class="absolute right-1.5 top-select z-40 w-popover overflow-clip rounded-4 border border-vecto-line bg-vecto-overlay text-left text-shell font-normal text-vecto-ink shadow-overlay"
@@ -17,21 +18,11 @@
 			</IconButton>
 		</div>
 		<div class="px-3 pb-2">
-			<label class="relative flex items-center">
-				<span class="sr-only">Find a Column</span>
-				<VIcon
-					name="search"
-					:size="13"
-					:stroke-width="2"
-					class="absolute left-2.25 text-vecto-ink-muted"
-				/>
-				<input
-					ref="find"
-					v-model="query"
-					class="h-row w-full rounded-3 border border-vecto-line bg-vecto-raised py-0 pl-7 pr-2 text-shell placeholder:text-vecto-ink-muted"
-					placeholder="Find a column"
-				/>
-			</label>
+			<TextInput v-model="query" aria-label="Find a Column" placeholder="Find a column" class="w-full">
+				<template #prefix>
+					<VIcon name="search" :size="13" :stroke-width="2" class="text-vecto-ink-muted" />
+				</template>
+			</TextInput>
 		</div>
 		<div class="max-h-popover overflow-auto border-t border-vecto-line px-1.5 pb-1.5">
 			<template v-for="group in groups" :key="group.label">
@@ -80,62 +71,29 @@
 					>
 						<VIcon name="pin" :stroke-width="1.8" />
 					</IconButton>
-					<button
-						type="button"
-						role="switch"
-						:aria-checked="!state.hidden.includes(col.key)"
+					<Switch
+						:model-value="!state.hidden.includes(col.key)"
 						:aria-label="`Show ${col.label}`"
 						:disabled="locked"
-						class="relative h-4.5 w-row shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-						:class="state.hidden.includes(col.key) ? 'bg-vecto-line-strong' : 'bg-vecto-primary'"
-						@click="emit('update', toggleHidden(state, col.key))"
-						@keydown.alt.up.prevent="moveBy(col.key, -1)"
-						@keydown.alt.down.prevent="moveBy(col.key, 1)"
-					>
-						<span
-							class="absolute top-0.5 size-3.5 rounded-full bg-vecto-raised shadow transition-[left]"
-							:class="state.hidden.includes(col.key) ? 'left-0.5' : 'left-3.5'"
-						/>
-					</button>
+						@update:model-value="emit('update', toggleHidden(state, col.key))"
+					/>
 				</div>
 			</template>
 		</div>
 		<div class="border-t border-vecto-line px-3 pb-2.5 pt-2">
 			<div class="mb-1.5 text-label font-medium text-vecto-ink-muted">Row Density</div>
-			<div
-				role="radiogroup"
+			<TabButtons
 				aria-label="Row Density"
-				class="grid grid-cols-3 gap-0.5 rounded-segment bg-vecto-hover p-0.5"
-			>
-				<button
-					v-for="d in DENSITIES"
-					:key="d.value"
-					type="button"
-					role="radio"
-					:aria-checked="state.density === d.value"
-					:disabled="locked"
-					class="h-crumb rounded-2 text-meta font-medium"
-					:class="
-						state.density === d.value
-							? 'bg-vecto-raised text-vecto-ink shadow-inset-line'
-							: 'text-vecto-ink-secondary'
-					"
-					@click="emit('update', { ...state, density: d.value })"
-				>
-					{{ d.label }}
-				</button>
-			</div>
+				class="w-full"
+				:options="DENSITIES.map((d) => ({ ...d, disabled: locked }))"
+				:model-value="state.density"
+				@update:model-value="(d) => emit('update', { ...state, density: d as Density })"
+			/>
 		</div>
 		<div class="flex items-center border-t border-vecto-line bg-vecto-surface py-2 pl-1.5 pr-2.5">
-			<button
-				type="button"
-				class="flex h-7 items-center gap-1.5 rounded-3 px-2.5 font-medium text-vecto-ink-secondary hover:bg-vecto-hover"
-				:disabled="locked"
-				@click="emit('reset')"
-			>
-				<VIcon name="reset" :size="13" :stroke-width="2" />
-				Reset to Default
-			</button>
+			<Button variant="ghost" label="Reset to Default" :disabled="locked" @click="emit('reset')">
+				<template #prefix><VIcon name="reset" :size="13" :stroke-width="2" /></template>
+			</Button>
 			<span class="flex-1" />
 			<span class="text-label text-vecto-ink-muted">Saved for You</span>
 		</div>
@@ -144,6 +102,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue"
+import { Button, Switch, TabButtons, TextInput } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import { moveColumn, toggleHidden, togglePinned, type ColumnState, type Density } from "@/list/columns"
@@ -162,7 +121,7 @@ const DENSITIES: { value: Density; label: string }[] = [
 ]
 const query = ref("")
 const dragging = ref<string | null>(null)
-const find = ref<HTMLInputElement | null>(null)
+const root = ref<HTMLElement | null>(null)
 
 const ordered = computed(() => {
 	const byKey = new Map(props.columns.map((c) => [c.key, c]))
@@ -188,5 +147,5 @@ function moveBy(key: string, step: number) {
 	if (target && !props.locked) emit("update", moveColumn(props.state, key, target))
 }
 
-onMounted(() => find.value?.focus())
+onMounted(() => root.value?.querySelector<HTMLInputElement>('input[aria-label="Find a Column"]')?.focus())
 </script>

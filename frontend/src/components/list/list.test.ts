@@ -10,6 +10,73 @@ import { defaultState, layoutColumns, type Column } from "@/list/columns"
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h: hh } = await import("vue")
 	return {
+		// Stand-in with the same contract: v-model on a checkbox input, attrs on the input.
+		Checkbox: dc({
+			inheritAttrs: false,
+			props: { modelValue: Boolean, indeterminate: Boolean },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					hh("input", {
+						...attrs,
+						type: "checkbox",
+						checked: p.modelValue,
+						onChange: () => emit("update:modelValue", !p.modelValue),
+					}),
+		}),
+		Switch: dc({
+			inheritAttrs: false,
+			props: { modelValue: Boolean, disabled: Boolean },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					hh("button", {
+						...attrs,
+						role: "switch",
+						"aria-checked": String(p.modelValue),
+						disabled: p.disabled,
+						onClick: () => emit("update:modelValue", !p.modelValue),
+					}),
+		}),
+		TabButtons: dc({
+			props: { options: Array, modelValue: String },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { emit }) =>
+				() =>
+					hh(
+						"div",
+						{ role: "radiogroup" },
+						(p.options as { label: string; value: string; disabled?: boolean }[]).map((o) =>
+							hh(
+								"button",
+								{
+									role: "radio",
+									"aria-checked": String(o.value === p.modelValue),
+									disabled: o.disabled,
+									onClick: () => emit("update:modelValue", o.value),
+								},
+								o.label,
+							),
+						),
+					),
+		}),
+		TextInput: dc({
+			inheritAttrs: false,
+			props: { modelValue: String },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					hh("input", {
+						...attrs,
+						value: p.modelValue,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
+					}),
+		}),
+		Button: dc({ props: { label: String }, setup: (p) => () => hh("button", p.label) }),
 		Tooltip: dc({
 			props: { text: String, side: String, disabled: Boolean },
 			setup:
@@ -84,7 +151,7 @@ describe("DataTable", () => {
 		const w = table()
 		const rows = w.findAll("tbody tr")
 		expect(rows[1].attributes("aria-selected")).toBe("true")
-		await rows[0].find("input").trigger("click")
+		await rows[0].find("input").trigger("change")
 		expect(w.emitted("toggle")?.[0]?.[0]).toMatchObject({ id: "a" })
 		await rows[0].trigger("keydown", { key: "Enter" })
 		expect(w.emitted("open-form")?.[0]?.[0]).toMatchObject({ id: "a" })
