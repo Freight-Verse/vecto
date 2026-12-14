@@ -284,7 +284,8 @@ def get(load: str) -> dict:
 		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
 		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), equipment_type, miles, weight,
 		weight_uom, url, modified, creation, editable (details and stops can change now), can_tender, can_dispatch,
-		trailer_number, assigned_driver_phone, dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
+		trailer_number, assigned_driver_phone, can_invoice, can_bill_carrier, can_see_invoices, invoices [{doctype, name,
+		status, docstatus, party, posting_date, grand_total, outstanding_amount, currency, url}], dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
 		(+_title), location_place ("City, ST"), time_zone, time_zone_abbr, scheduled_datetime, window_start,
 		window_end, appointment_status, appointment_category, actual_datetime, contact_name, contact_phone,

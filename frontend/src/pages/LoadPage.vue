@@ -96,6 +96,9 @@
 					<TabPanel value="tender" class="flex flex-col gap-3">
 						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
 					</TabPanel>
+					<TabPanel value="billing" class="flex flex-col gap-3">
+						<LoadBillingTab :load="load" @changed="fetchLoad(true)" />
+					</TabPanel>
 				</div>
 				<LoadRail
 					v-if="!overlayRail || railOpen"
@@ -188,6 +191,7 @@ import StatusBadge from "@/components/StatusBadge.vue"
 import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
 import LoadDetails from "@/components/loads/LoadDetails.vue"
 import LoadRail from "@/components/loads/LoadRail.vue"
+import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
 import { ApiError, get } from "@/api"
 import {
@@ -205,10 +209,11 @@ import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
 const props = defineProps<{ loadRef: string }>()
-// Only built tabs show (brief 0013): Tracking, Documents and Billing come with their epics.
+// Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
 const TABS = [
 	{ value: "details", label: __("Details") },
 	{ value: "tender", label: __("Tender and Dispatch") },
+	{ value: "billing", label: __("Billing") },
 ]
 const tab = ref("details")
 const load = ref<LoadSummary | null>(null)

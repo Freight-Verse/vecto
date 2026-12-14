@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest"
+import { mount } from "@vue/test-utils"
+
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	const passthrough = dc({
+		setup:
+			(_p, { slots }) =>
+			() =>
+				h("div", slots.default?.()),
+	})
+	return {
+		Button: dc({
+			props: { label: String },
+			emits: ["click"],
+			setup:
+				(p, { emit }) =>
+				() =>
+					h("button", { onClick: () => emit("click") }, p.label),
+		}),
+		TextInput: passthrough,
+		DatePicker: passthrough,
+		toast: { success: vi.fn() },
+	}
+})
+
+import LoadBillingTab from "./LoadBillingTab.vue"
+import type { LoadSummary } from "@/types"
+
+const base = {
+	name: "id-1",
+	load_number: "L-00042",
+	status: "Delivered",
+	currency: "USD",
+	total_sell: 2300,
+	total_buy: 1800,
+	margin: 500,
+	assigned_carrier: "c1",
+	can_invoice: true,
+	can_bill_carrier: true,
+	can_see_invoices: true,
+	invoices: [],
+} as unknown as LoadSummary
+
+function render(over: Partial<LoadSummary>) {
+	return mount(LoadBillingTab, {
+		props: { load: { ...base, ...over } as LoadSummary },
+		global: { stubs: { WritePreviewDialog: true } },
+	})
+}
+
+describe("LoadBillingTab", () => {
+	it("tells people without invoice access who to ask, and shows no tables", () => {
+		const w = render({ can_see_invoices: false })
+		expect(w.text()).toContain("Invoices are visible to finance")
+		expect(w.findAll("table")).toHaveLength(0)
+	})
+
+	it("offers both drafts once delivered, and lists each side's invoices", () => {
+		const w = render({})
+		const labels = w.findAll("button").map((b) => b.text())
+		expect(labels).toEqual(["Create Customer Invoice", "Create Carrier Bill"])
+		const listed = render({
+			can_invoice: false,
+			invoices: [
+				{
+					doctype: "Sales Invoice",
+					name: "ACC-SINV-1",
+					status: "Unpaid",
+					docstatus: 1,
+					party: "Acme",
+					posting_date: "2026-12-14",
+					grand_total: 2300,
+					outstanding_amount: 2300,
+					currency: "USD",
+					url: "/desk/sales-invoice/ACC-SINV-1",
+				},
+			],
+		})
+		const rows = listed.findAll("tbody tr").map((r) => r.text().replace(/\s+/g, " "))
+		expect(rows[0]).toContain("ACC-SINV-1")
+		expect(rows[0]).toContain("$2,300")
+		expect(rows[1]).toContain("No carrier bill yet.")
+	})
+
+	it("explains why the carrier bill waits when no carrier is assigned", () => {
+		const w = render({ can_invoice: false, can_bill_carrier: false, assigned_carrier: null })
+		expect(w.text()).toContain("Needs an assigned carrier")
+	})
+})

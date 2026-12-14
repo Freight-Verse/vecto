@@ -174,7 +174,7 @@ class TestBilling(FrappeTestCase):
 					"email": finance,
 					"first_name": "Finance",
 					"send_welcome_email": 0,
-					"role_profile_name": "Vecto Finance",
+					"role_profiles": [{"role_profile": "Vecto Finance"}],
 				}
 			).insert(ignore_permissions=True)
 		frappe.set_user(user_with("Dispatcher"))

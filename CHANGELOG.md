@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Form → Billing tab: the load's customer invoice and carrier bill with status and totals, and Create Customer
+  Invoice / Create Carrier Bill (carrier invoice number and date) with a preview of the lines.
 - Invoices from loads: draft ERPNext Sales Invoice (customer) and Purchase Invoice (carrier) with a preview; the
   ERPNext Customer or Supplier is created on first use; the customer invoice moves the load to Billing and a cancelled
   one moves it back. Vecto Finance Role Profile. Demo data adds a US company and draft invoices.
