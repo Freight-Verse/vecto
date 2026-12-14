@@ -601,6 +601,8 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
   Dispatched on (`DETAILS_LOCKED`, ADR-0009).
 - Leaving the Draft category needs at least one stop (`STOPS_REQUIRED`, lifecycle service); `shipper`,
   `origin` and `destination` are mandatory fields.
+- `origin` follows the first Pickup stop's location and `destination` the last Delivery stop's, on every save;
+  a load without such stops keeps the values it was given.
 - Status changes on a saved load must come through the lifecycle service (`load.flags.via_lifecycle`). Setting `status` directly is rejected once #6 lands.
 
 **Tender creation:** Never auto-create a Tender when a load is saved. Create tenders through the Desk action or the API `tender_load(load_order, carrier, offered_rate)` when the dispatcher selects a carrier; this moves the load to the default **Tendering** status. When a Tender is Accepted, move the load to the default **Covered** status through the lifecycle service and copy the carrier and buy rate onto the load. On reject or expiry, move it back to **Planning**.
@@ -1126,7 +1128,7 @@ Still open:
   "Do Not Use" carriers can be tendered; all-expired tenders leave the load in Tendering and expiry uses
   `db.set_value`; `tender_load` has no `dry_run` / `idempotency_key` (G2).
 - Load Status Transition rows (roles, required fields, conditions) are not built (G3).
-- `Load Order.assigned_carrier` is `allow_on_submit` with no guard (G4).
+- `Load Order.assigned_carrier` can be set directly with no guard; only a tender accept should set it (G4).
 - `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5).
 - Load Order money has no explicit currency field (G6).
 

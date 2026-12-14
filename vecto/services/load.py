@@ -63,6 +63,18 @@ def apply_load_defaults(doc):
 		doc.weight_uom = frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
 
 
+def apply_lane_from_stops(doc):
+	"""Origin is the first Pickup stop's location and Destination the last Delivery stop's (DECISION_LOG
+	2026-12-14). A load without such stops keeps the Origin and Destination it was given."""
+	stops = sorted(doc.stops or [], key=lambda s: (s.sequence or 0, s.idx or 0))
+	pickups = [s.location for s in stops if s.stop_type == "Pickup" and s.location]
+	deliveries = [s.location for s in stops if s.stop_type == "Delivery" and s.location]
+	if pickups:
+		doc.origin = pickups[0]
+	if deliveries:
+		doc.destination = deliveries[-1]
+
+
 def validate_stops(doc):
 	"""An appointment window must not end before it starts; the planned time follows the window's start."""
 	for stop in doc.stops or []:

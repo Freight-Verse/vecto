@@ -119,7 +119,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** `test_load_query.py`, `test_load_update.py`, `test_load_activity.py`, `test_mcp_contract.py`, `test_numbering.py`.
 - **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
   aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
-  `update` (brief 0013) edits until Covered (ADR-0009); it doesn't move origin and destination when stops change.
+  `update` (brief 0013) edits until Covered (ADR-0009); Origin and Destination follow the stops.
 
 ### F-013 Write-tool framework — Tested
 - **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,

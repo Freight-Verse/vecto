@@ -10,6 +10,7 @@ from frappe.model.document import Document
 from vecto.services import guards
 from vecto.services.load import (
 	append_status_log,
+	apply_lane_from_stops,
 	apply_load_defaults,
 	compute_load_totals,
 	validate_stops,
@@ -39,6 +40,7 @@ class LoadOrder(Document):
 		guards.details_unlocked(self)
 		apply_load_defaults(self)
 		validate_stops(self)
+		apply_lane_from_stops(self)
 		compute_load_totals(self)
 		if self.is_new() or self.has_value_changed("status"):
 			append_status_log(self)

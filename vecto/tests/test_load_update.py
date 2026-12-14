@@ -145,3 +145,26 @@ class TestLoadUpdate(FrappeTestCase):
 		self.assertEqual(out["modified"], str(self.load.modified))
 		self.assertEqual(out["stops"][0]["name"], self.stop)
 		self.assertIn("contact_name", out["stops"][0])
+
+	def test_origin_and_destination_follow_the_stops(self):
+		other = ensure(
+			"TMS Location",
+			"_Test Other LC",
+			{"location_name": "_Test Other LC", "location_type": "Warehouse"},
+		)
+		stops = [
+			{"stop_type": "Pickup", "location": other.name},
+			{"name": self.stop, "stop_type": "Pickup"},
+			{"stop_type": "Delivery", "location": self.load.origin},
+			{"stop_type": "Delivery", "location": self.dest.name},
+		]
+		result = update_load(self.load.name, {"stops": stops}, dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+		doc = self.fresh()
+		self.assertEqual((doc.origin, doc.destination), (other.name, self.dest.name))
+
+	def test_lane_kept_without_pickup_or_delivery_stops(self):
+		before = (self.load.origin, self.load.destination)
+		update_load(self.load.name, {"stops": [{"name": self.stop, "stop_type": "Stop"}]}, dry_run=False)
+		doc = self.fresh()
+		self.assertEqual((doc.origin, doc.destination), before)
