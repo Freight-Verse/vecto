@@ -99,3 +99,5 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-14 | Calendar places events in the site time zone and labels them in facility-local time; the Load Form shows and takes facility-local time | Maintainer (brief 0018) | same |
 | 2026-12-14 | New roles get narrow defaults; Vecto Agent has no permissions of its own (ADR-0007) | Maintainer (brief 0018) | same |
 | 2026-12-14 | Screenshots in PRs and demos show USD; the dev site's default currency is USD | Maintainer | — |
+| 2026-12-15 | Demo data loads and clears via `bench vecto-demo` and TMS Settings buttons; created records are logged in a Vecto Demo Record DocType, and Clear removes exactly those; the dev site's prototype set is replaced | Maintainer (brief 0019) | `docs/tasks/0019-demo-data.md` |
+| 2026-12-15 | The dev site (localhost.v16) runs on America/Chicago | Maintainer | — |
