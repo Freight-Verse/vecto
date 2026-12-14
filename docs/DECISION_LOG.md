@@ -65,3 +65,7 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-14 | The shell matches the canvas's rendered styles exactly (216 px sidebar, 30 px rows, 6 px radius, Inter 13/18 with no tracking, 44 px header) | Confirmed | brief 0010, `AppSidebar.vue`, `AppHeader.vue` |
 | 2026-12-14 | Frappe UI 1.2 names radii `rounded-1`…`rounded-9` (4, 5, 6, 8 px…); `rounded-md/lg` don't exist and rendered square. Use the numbered classes; the shell uses the `text-shell` size, not Frappe UI's `text-sm` (it adds 0.02em tracking and weight 420) | Default | `frontend/`, `.claude/skills/vecto-ui-component` |
 | 2026-12-14 | Notifications use Frappe's Notification Log and its own methods; Vecto adds no DocType. Unread items show an `info` dot, read ones `line-strong`; the bell's dot is `danger` (Notification Type has no colour, so board 49's per-item colours aren't shown) | Default (brief 0011) | `notifications.ts`, `NotificationsPanel.vue` |
+| 2026-12-14 | The load module is done when canvas boards 01–14 are built: list framework (0012), form (0013), data (0014), views (0015) | Confirmed | briefs 0012–0015 |
+| 2026-12-14 | The SPA labels the Shipper link "Customer" (canvas); the DocType keeps its name (PHASE_SPEC name mapping) | Confirmed | 0012, 0013 |
+| 2026-12-14 | Load form shows only built tabs (Details, Tender and Dispatch now; Tracking, Documents, Billing with their M1 epics) | Confirmed | 0013 |
+| 2026-12-14 | Equipment, miles, weight unit and stop appointments are added to the data model first (brief 0014) | Confirmed | 0014 |
