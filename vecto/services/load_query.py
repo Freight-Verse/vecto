@@ -8,7 +8,8 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_url_to_form, getdate
+from frappe.query_builder.functions import Coalesce
+from frappe.utils import add_days, add_to_date, cint, flt, get_datetime, get_url_to_form, getdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
@@ -201,6 +202,88 @@ def summarize_loads(*, group_by: str = "shipper", **filter_args) -> dict:
 		},
 	)
 	return {"groups": groups, "total": total}
+
+
+STOP_TYPES_BY_FIELD = {"both": ("Pickup", "Delivery"), "pickup": ("Pickup",), "delivery": ("Delivery",)}
+MAX_CALENDAR_LOADS = 500
+
+
+def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args) -> dict:
+	"""Pickup and delivery stops on the calendar between `start` and `end` (inclusive dates), for the loads
+	matching the search filters that the user can read (Calendar view, brief 0015).
+
+	A stop's time is its appointment window; without one, its scheduled time (one hour). Times are in the site
+	time zone. Returns {events: [...], truncated} where truncated is true when more than 500 loads matched.
+	"""
+	if date_field not in STOP_TYPES_BY_FIELD:
+		raise VectoError(
+			"INVALID_DATE_FIELD",
+			_("Unknown date field {0}").format(date_field),
+			_("Use one of: {0}").format(", ".join(STOP_TYPES_BY_FIELD)),
+		)
+	start_dt = get_datetime(getdate(start))
+	end_dt = add_days(get_datetime(getdate(end)), 1)  # end date inclusive
+	if end_dt <= start_dt:
+		raise VectoError("INVALID_RANGE", _("The end date is before the start date."))
+	filters, or_filters = _filters(**filter_args)
+	loads = frappe.get_list(
+		"Load Order",
+		filters=filters,
+		or_filters=or_filters,
+		fields=["name", "load_number", "status"],
+		limit_page_length=MAX_CALENDAR_LOADS + 1,
+	)
+	truncated = len(loads) > MAX_CALENDAR_LOADS
+	loads = {row.name: row for row in loads[:MAX_CALENDAR_LOADS]}
+	if not loads:
+		return {"events": [], "truncated": False}
+
+	# Child rows of loads the user may read (checked above): one query for every stop in the range.
+	stop = frappe.qb.DocType("Load Stop Detail")
+	when = Coalesce(stop.window_start, stop.scheduled_datetime)
+	rows = (
+		frappe.qb.from_(stop)
+		.select(
+			stop.name,
+			stop.parent,
+			stop.stop_type,
+			stop.location,
+			stop.window_start,
+			stop.window_end,
+			stop.scheduled_datetime,
+			stop.appointment_status,
+		)
+		.where(stop.parenttype == "Load Order")
+		.where(stop.parent.isin(list(loads)))
+		.where(stop.stop_type.isin(list(STOP_TYPES_BY_FIELD[date_field])))
+		.where(when >= start_dt)
+		.where(when < end_dt)
+		.orderby(when)
+		.run(as_dict=True)
+	)
+	rows = add_titles(rows, {"location": ("TMS Location", "location_name")})
+	categories = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
+	events = []
+	for r in rows:
+		begin = r.window_start or r.scheduled_datetime
+		finish = r.window_end if r.window_start and r.window_end else add_to_date(begin, hours=1)
+		load = loads[r.parent]
+		events.append(
+			{
+				"stop": r.name,
+				"load": load.name,
+				"load_number": load.load_number,
+				"status": load.status,
+				"stop_type": r.stop_type,
+				"location": r.location,
+				"location_title": r.location_title,
+				"start": str(begin),
+				"end": str(finish),
+				"appointment_status": r.appointment_status,
+				"appointment_category": categories.get(r.appointment_status),
+			}
+		)
+	return {"events": events, "truncated": truncated}
 
 
 def _money_row(out: dict, row) -> dict:

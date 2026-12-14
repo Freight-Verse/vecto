@@ -64,6 +64,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in (
 			"search",
 			"summary",
+			"stop_events",
 			"get",
 			"activity",
 			"allowed_transitions",
