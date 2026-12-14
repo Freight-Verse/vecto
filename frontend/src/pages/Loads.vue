@@ -2,7 +2,7 @@
 	<!-- Loads list (brief 0012, canvas board 01): toolbar with search, filters, sort, group and refresh; table with
 	     column settings and paging; layout saved per user. Record Preview and the selection bar follow. -->
 	<div class="flex h-full min-h-0 flex-col">
-		<!-- View Switcher in the header (board 07): List and Report now; Kanban and Calendar follow (brief 0015). -->
+		<!-- View Switcher in the header (board 07): List, Report and Kanban; Calendar follows (brief 0015). -->
 		<Teleport defer to="#page-actions">
 			<ViewSwitcher :views="VIEWS" :model-value="view" @update:model-value="setView" />
 		</Teleport>
@@ -67,8 +67,16 @@
 		</div>
 
 		<div class="relative flex min-h-0 flex-1">
+			<KanbanView
+				v-if="view === 'kanban'"
+				ref="kanbanView"
+				:search-args="searchArgs"
+				:currency="currency"
+				:active-key="previewRow?.name ?? null"
+				@preview="preview"
+			/>
 			<ReportView
-				v-if="view === 'report'"
+				v-else-if="view === 'report'"
 				ref="reportView"
 				:search-args="searchArgs"
 				:currency="currency"
@@ -187,6 +195,7 @@ import LoadPreview from "@/components/loads/LoadPreview.vue"
 // The Report carries the chart library: load it only when the Report is opened.
 const ReportView = defineAsyncComponent(() => import("@/components/loads/ReportView.vue"))
 import ViewSwitcher, { type ViewOption } from "@/components/list/ViewSwitcher.vue"
+import KanbanView from "@/components/loads/KanbanView.vue"
 import SelectionBar from "@/components/list/SelectionBar.vue"
 import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
@@ -237,7 +246,7 @@ const baseColumns = defaultState(allColumns, LOAD_PINNED, LOAD_HIDDEN)
 const VIEWS: ViewOption[] = [
 	{ key: "list", label: __("List View"), icon: "viewList", ready: true },
 	{ key: "report", label: __("Report View"), icon: "viewReport", ready: true },
-	{ key: "kanban", label: __("Kanban View"), icon: "viewKanban", ready: false },
+	{ key: "kanban", label: __("Kanban View"), icon: "viewKanban", ready: true },
 	{ key: "calendar", label: __("Calendar View"), icon: "viewCalendar", ready: false },
 ]
 const isView = (v: unknown): v is string => VIEWS.some((x) => x.ready && x.key === v)
@@ -276,6 +285,7 @@ const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.valu
 const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
 const view = computed(() => layout.state.value.view)
 const reportView = ref<{ reload: () => void } | null>(null)
+const kanbanView = ref<{ reload: () => void } | null>(null)
 // What the list searches with; the Report uses the same, so switching views keeps search and filters.
 const searchArgs = computed(() => ({
 	query: appliedQuery.value,
@@ -347,6 +357,7 @@ function applyFilters(conditions: Condition[]) {
 
 function refresh() {
 	if (view.value === "report") reportView.value?.reload()
+	else if (view.value === "kanban") kanbanView.value?.reload()
 	else fetchPage(page.value)
 }
 

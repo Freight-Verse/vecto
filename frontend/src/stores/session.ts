@@ -2,7 +2,13 @@ import { defineStore } from "pinia"
 import type { Boot } from "@/env"
 import { get } from "@/api"
 
-type StatusRow = { name: string; color: string | null; category: string }
+export type StatusRow = {
+	name: string
+	color: string | null
+	category: string
+	sequence: number
+	is_active: 0 | 1
+}
 
 // Who is signed in, plus Load Status colours for badges. Boot data comes from the www page.
 export const useSession = defineStore("session", {
@@ -22,7 +28,8 @@ export const useSession = defineStore("session", {
 			}
 			const rows = await get<StatusRow[]>("frappe.client.get_list", {
 				doctype: "Load Status",
-				fields: ["name", "color", "category"],
+				fields: ["name", "color", "category", "sequence", "is_active"],
+				order_by: "sequence asc",
 				limit_page_length: 0,
 			})
 			this.statuses = rows
