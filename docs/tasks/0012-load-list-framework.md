@@ -1,6 +1,6 @@
 # Task 0012: Load list to the Design canvas (list framework, part 1)
 Issue: #TBD · Branch: `feat/0012-load-list` · Phase: M0 follow-up · Modules: UI (`frontend/`), Vecto (`vecto.api.load`)
-Depends on: 0010, 0011 merged. Canvas: "Vecto UI foundation prototype", boards 01, 03, 05, 06, 08, 09, 10, 17,
+Depends on: 0010, 0011 merged; 0014 (equipment, miles, weight unit). Canvas: "Vecto UI foundation prototype", boards 01, 03, 05, 06, 08, 09, 10, 17,
 18, 19, 20, 61 (`Main.dc.html`, Loads module).
 
 ## Goal
@@ -28,8 +28,9 @@ is built as a reusable framework so Carriers, Billing Queue and the other lists 
   scroll for the rest; resizable columns; sortable headers with `aria-sort`; status badge from Load Status
   colours; money right-aligned in the site currency; selected row uses `signal-tint`.
   Columns, in canvas order where data exists: Load Number, Status, Customer, Origin, Destination, Pickup Date,
-  Delivery Date, Carrier, Customer Rate, Carrier Cost, Margin, Margin %, Dispatcher, PO Number, Last Update,
-  Load Type.
+  Delivery Date, Carrier, Equipment, Weight (with its unit), Miles, Customer Rate, Carrier Cost, Margin,
+  Margin %, Dispatcher (full name), PO Number, Last Update, Load Type. "Customer" is the UI label for the
+  Shipper link (DocType name unchanged).
 - **Column Settings** (board 08): find a column, Pinned and Scrolling groups, show/hide, reorder, pin/unpin,
   Row Density, Rows per Page (30 default).
 - **Paging footer**: rows per page, range ("1–30 of 124"), Previous / Next.
@@ -46,10 +47,9 @@ is built as a reusable framework so Carriers, Billing Queue and the other lists 
 
 ## Out of scope (do NOT build)
 - Saved Views (named, shared or private views; board 01 menu): needs its own DocType and sharing rules.
-- Grid, Report, Kanban and Calendar views and the View Switcher (boards 07, 12–14, 32).
 - Group By, Share View, Import/Export menu, Customize Module.
 - Bulk Assign Carrier, Update Status, Add Tag, Post to Load Board, Print, Delete (each needs a preview flow).
-- Equipment, Miles and Weight columns (see open questions).
+- Grid, Report, Kanban, Calendar and the View Switcher: brief 0015.
 
 ## Design notes
 - Framework pieces in `frontend/src/components/list/` (ListToolbar, FilterBuilder, DataTable, ColumnSettings,
@@ -78,9 +78,5 @@ is built as a reusable framework so Carriers, Billing Queue and the other lists 
 - Ship as stacked PRs: (1) backend search; (2) table, column settings, paging, persistence; (3) toolbar, filters,
   sort, selection, preview and states.
 
-## Open questions (Anupam)
-- **Customer or Shipper?** The canvas says "Customer"; the DocType is Shipper (PHASE_SPEC). Label the column
-  "Customer" in the UI?
-- **Equipment, Miles, Weight:** Load Order has no equipment type or miles, and `weight` has no unit (AGENTS §4:
-  value + UOM). Add them in a data-model brief, or leave the columns out until then?
-- **Dispatcher:** show `dispatcher` (User) as the person's full name?
+## Decisions (2026-12-14)
+- UI label "Customer" for the Shipper link; Equipment, Miles and Weight come from brief 0014.

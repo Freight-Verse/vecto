@@ -1,6 +1,7 @@
 # Task 0013: Load form to the Design canvas
 Issue: #TBD · Branch: `feat/0013-load-form` · Phase: M0 follow-up · Modules: UI (`frontend/`), Vecto (`vecto.api.load`)
-Depends on: 0012 (list framework: Record Preview opens the form). Canvas: "Vecto UI foundation prototype",
+Depends on: 0012 (list framework: Record Preview opens the form), 0014 (stop windows, appointment status,
+weight unit, equipment, miles). Canvas: "Vecto UI foundation prototype",
 boards 11, 23, 34, 35, 36, 41, 42 (`FormBody.dc.html`, `Main.dc.html`, `Dialogs.dc.html`).
 
 ## Goal
@@ -15,8 +16,8 @@ with a preview, so Desk, the SPA, MCP and chat follow the same rules.
 - **Tabs:** Details and Tender and Dispatch. Tracking, Documents and Billing appear with their M1 epics (only
   built screens show, as in the sidebar).
 - **Details** (board 11): Load Details grid (Customer, PO Number, Load Type, Commodity, Weight, Pieces,
-  Dispatcher, Created; required marks as on the board); Stops table (Stop Type, Location, Scheduled, Contact,
-  Instructions) with Add Stop, reorder and remove while the load is editable. The Route Map slot is out of scope.
+  Dispatcher, Created, plus Equipment and Miles; required marks as on the board); Stops table (Stop Type,
+  Location, Appointment Window, Contact, Appointment status) with Add Stop, reorder and remove while the load is editable. The Route Map slot is out of scope.
 - **Tender and Dispatch** (board 23), read-only in this brief: assigned carrier, driver and vehicle; the load's
   tenders (carrier, offer, status, expiry). Carrier Options, the waterfall and Confirm Tender come with the tender
   brief (PHASE_SPEC Known Gaps G2).
@@ -51,8 +52,6 @@ with a preview, so Desk, the SPA, MCP and chat follow the same rules.
   permission denial; MCP contract test for `vecto.api.load.update`.
 - Vitest / `@vue/test-utils`: dirty tracking, save flow (preview → confirm → one call), leave guard.
 
-## Open questions (Anupam)
-- **Stops:** the board shows an appointment window and an appointment status (Confirmed / Required / Not
-  Requested); Load Stop Detail has one scheduled time and no status. Add them in a data-model brief?
-- **Weight unit:** `weight` has no UOM (AGENTS §4). Same data-model brief?
-- **Which tabs show:** only built tabs (as proposed), or all five with "Coming with M1" placeholders?
+## Decisions (2026-12-14)
+- Only built tabs show (Details, Tender and Dispatch); stop windows, appointment status and the weight unit come
+  from brief 0014; the UI says "Customer" for the Shipper link.

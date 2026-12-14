@@ -7,9 +7,8 @@ What's happening now. Keep it short and current; Git history is the record of th
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
-1. Approve briefs 0012 (load list) and 0013 (load form), then build them. Later briefs from the canvas: Home
-   (22), New Load (39–40), Search Everything (48), Saved Views; data-model brief for equipment, miles, weight
-   unit and stop appointments.
+1. Build the load module in order: 0014 data → 0012 list → 0013 form → 0015 views. Later briefs from the
+   canvas: Home (22), New Load (39–40), Search Everything (48), Saved Views.
 2. Decide v0.1.0 scope (Q7), then the next briefs (tender fixes, transition rows, skeleton cleanup).
 
 ## Recently completed (merged to `develop`)
@@ -32,7 +31,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Briefs 0012 (load list) and 0013 (load form) to the Design canvas.
+- Briefs 0012–0015: the load module to the Design canvas (boards 01–14).
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
