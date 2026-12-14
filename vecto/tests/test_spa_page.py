@@ -60,6 +60,12 @@ class TestSpaPage(FrappeTestCase):
 		self.assertEqual(boot["lang"], frappe.local.lang)
 		self.assertEqual(boot["translations"].get("Open Load"), "View Load")
 
+	def test_boot_carries_configured_vocabulary(self):
+		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
+		configured = frappe.get_meta("Load Order").get_field("load_type").options.split("\n")
+		self.assertEqual(boot["load_types"], [o for o in configured if o])
+		self.assertIn("Pickup", boot["stop_types"])
+
 	def test_boot_has_workspace_details(self):
 		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
 		self.assertIn("company", boot)

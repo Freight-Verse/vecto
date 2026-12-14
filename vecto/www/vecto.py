@@ -38,6 +38,12 @@ def get_boot() -> dict:
 		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
 		"currency": frappe.db.get_default("currency"),
+		# New Load labels its weight in this unit (brief 0016).
+		"default_weight_uom": frappe.db.get_single_value("TMS Settings", "default_weight_uom"),
+		"can_create_load": bool(frappe.has_permission("Load Order", "create")),
+		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
+		"load_types": _options("Load Order", "load_type"),
+		"stop_types": _options("Load Stop Detail", "stop_type"),
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
 		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
 		# label can be translated or renamed without a code change.
@@ -51,3 +57,9 @@ def get_boot() -> dict:
 			{"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
 		),
 	}
+
+
+def _options(doctype: str, fieldname: str) -> list[str]:
+	"""A Select field's configured options, as set in the DocType or Customize Form."""
+	df = frappe.get_meta(doctype).get_field(fieldname)
+	return [o for o in (df.options or "").split("\n") if o] if df else []
