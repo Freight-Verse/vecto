@@ -15,14 +15,15 @@
 				aria-label="Change Status"
 				:tooltip="summary?.allowed_transitions.length ? 'Change Status' : 'No status change allowed'"
 				:disabled="!summary?.allowed_transitions.length"
-				@click="emit('change-status')"
+				:route="formRoute(true)"
 			/>
+			<!-- route makes these real links: ⌘-click or right-click opens the load in a new tab. -->
 			<Button
 				variant="ghost"
 				icon="lucide-maximize-2"
-				aria-label="Open Form View"
-				tooltip="Open Form View (Enter)"
-				@click="emit('open-form')"
+				aria-label="Open Load"
+				tooltip="Open Load (Enter)"
+				:route="formRoute()"
 			/>
 			<Button
 				variant="ghost"
@@ -97,7 +98,15 @@ import { timeAgo } from "@/notifications"
 import type { LoadRow, LoadSummary } from "@/types"
 
 const props = defineProps<{ row: LoadRow; currency: string | null; overlay: boolean }>()
-const emit = defineEmits<{ close: []; "open-form": []; "change-status": [] }>()
+const emit = defineEmits<{ close: [] }>()
+
+function formRoute(changeStatus = false) {
+	return {
+		name: "load",
+		params: { loadRef: props.row.load_number || props.row.name },
+		...(changeStatus && { query: { action: "change-status" } }),
+	}
+}
 
 const summary = ref<LoadSummary | null>(null)
 const loading = ref(false)

@@ -83,6 +83,14 @@ vi.mock("frappe-ui", async () => {
 				() =>
 					hh("button", [p.label, slots.default?.()]),
 		}),
+		ContextMenu: dc({
+			name: "ContextMenu",
+			props: { options: Array },
+			setup:
+				(_p, { slots }) =>
+				() =>
+					slots.default?.(),
+		}),
 		Dropdown: dc({
 			name: "Dropdown",
 			props: { options: Array, align: String },

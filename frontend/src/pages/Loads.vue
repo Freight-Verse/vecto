@@ -84,6 +84,9 @@
 						:selected="selected"
 						:loading="loading && !rows.length"
 						:group-of="group?.value"
+						:row-href="loadHref"
+						:active-key="previewRow?.name ?? null"
+						:row-menu="rowMenu"
 						@sort="onSort"
 						@resize="
 							(key: string, w: number) =>
@@ -142,8 +145,6 @@
 				:currency="currency"
 				:overlay="overlayPanels"
 				@close="previewRow = null"
-				@open-form="openForm(previewRow)"
-				@change-status="openForm(previewRow, true)"
 			/>
 		</div>
 
@@ -185,6 +186,7 @@ import {
 	type Sort,
 } from "@/list/columns"
 import { downloadCsv, toCsv } from "@/list/csv"
+import { openInNewTab } from "@/links"
 import { formatMoney } from "@/list/format"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
@@ -373,11 +375,28 @@ function openForm(row: LoadRow, changeStatus = false) {
 	})
 }
 
+// The load page's URL, so rows can open in a new tab and be copied as links.
+function loadHref(row: LoadRow) {
+	return router.resolve({ name: "load", params: { loadRef: row.load_number || row.name } }).href
+}
+
+// Right-click menu: Open in New Tab and Copy Link come from the table; these sit between them.
+function rowMenu(row: LoadRow) {
+	return [
+		{ label: "Open Load", icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{ label: "Preview", icon: "lucide-panel-right", onClick: () => preview(row) },
+	]
+}
+
 function rowActions(row: LoadRow) {
 	return [
-		{ label: "Preview", onClick: () => preview(row) },
-		{ label: "Open Form View", onClick: () => openForm(row) },
-		{ label: "Open in Desk", onClick: () => (window.location.href = `/app/load-order/${row.name}`) },
+		{ label: "Preview", icon: "lucide-panel-right", onClick: () => preview(row) },
+		{ label: "Open Load", icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{
+			label: "Open in New Tab",
+			icon: "lucide-external-link",
+			onClick: () => openInNewTab(loadHref(row)),
+		},
 	]
 }
 
@@ -409,8 +428,10 @@ function onKey(event: KeyboardEvent) {
 		(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
 	)
 		return
-	if (event.key === "Escape" && previewRow.value) previewRow.value = null
-	else if (event.key === "r" || event.key === "R") refresh()
+	// Esc closes the top layer only: an open menu or dialog first, the preview after.
+	if (event.key === "Escape" && previewRow.value) {
+		if (!document.querySelector('[role="menu"], [role="dialog"]')) previewRow.value = null
+	} else if (event.key === "r" || event.key === "R") refresh()
 	else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
 }
 

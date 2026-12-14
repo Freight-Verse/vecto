@@ -1,156 +1,184 @@
 <template>
-	<!-- List table (canvas boards 01, 10, 20; Main.dc.html `.dt`): sticky header, pinned columns, resize, sort. -->
-	<table
-		class="border-separate border-spacing-0 text-shell"
-		:style="{ width: `${tableWidth(columns)}px`, minWidth: '100%', tableLayout: 'fixed' }"
-	>
-		<thead>
-			<tr>
-				<th scope="col" :class="[TH, 'left-0 z-40 w-select cursor-default pl-2.5 pr-0']">
-					<Checkbox
-						aria-label="Select All On This Page"
-						:model-value="allSelected"
-						:indeterminate="someSelected && !allSelected"
-						@update:model-value="emit('toggle-all')"
-					/>
-				</th>
-				<th
-					v-for="col in columns"
-					:key="col.key"
-					scope="col"
-					:class="[
-						TH,
-						col.pinned ? 'z-30' : 'z-20',
-						col.sortField ? 'cursor-pointer hover:text-vecto-ink' : '',
-					]"
-					:style="cellStyle(col)"
-					:aria-sort="ariaSort(sorts, col.sortField)"
-					:title="col.sortField ? `${col.label} · click to sort, shift-click to add` : col.label"
-					@click="col.sortField && emit('sort', col.sortField, $event.shiftKey)"
-				>
-					<span class="inline-flex items-center gap-1">
-						{{ col.label }}
-						<span v-if="sortMark(col.sortField)" class="text-vecto-signal-text">{{
-							sortMark(col.sortField)
-						}}</span>
-					</span>
-					<span
-						class="absolute inset-y-0 right-0 w-1.75 cursor-col-resize border-r border-vecto-line hover:border-r-2 hover:border-vecto-signal"
-						aria-hidden="true"
-						@pointerdown.stop.prevent="startResize(col.key, col.w, $event)"
-						@click.stop
-					/>
-				</th>
-				<th
-					scope="col"
-					:class="[
-						TH,
-						'right-0 z-40 w-10 cursor-default overflow-visible border-l border-vecto-line p-0 text-center',
-					]"
-				>
-					<slot name="settings" />
-				</th>
-			</tr>
-		</thead>
-		<tbody v-if="loading">
-			<tr v-for="i in 12" :key="i" :style="{ height: `${rowHeight}px` }" class="bg-vecto-raised">
-				<td :class="[TD, 'sticky left-0 pl-2.5']">
-					<div class="h-2.5 w-3 animate-pulse rounded-1 bg-vecto-line" />
-				</td>
-				<td v-for="col in columns" :key="col.key" :class="TD" :style="cellStyle(col)">
-					<div
-						class="h-2.5 animate-pulse rounded-1 bg-vecto-line"
-						:style="{ width: `${40 + ((i * 7 + col.w) % 45)}%` }"
-					/>
-				</td>
-				<td :class="[TD, 'sticky right-0']" />
-			</tr>
-		</tbody>
-		<tbody v-else>
-			<template v-for="segment in segments" :key="segment.label">
-				<tr v-if="groupOf" class="bg-vecto-surface">
-					<!-- No overflow clipping here: it would make the cell the sticky label's scroll container. -->
-					<td
-						:colspan="columns.length + 2"
-						class="h-8 whitespace-nowrap border-b border-vecto-line p-0"
-					>
-						<span class="sticky left-0 inline-flex items-center gap-1.5 pl-2 font-semibold">
-							<Button
-								variant="ghost"
-								size="xs"
-								:icon="
-									collapsed.has(segment.label)
-										? 'lucide-chevron-right'
-										: 'lucide-chevron-down'
-								"
-								:aria-label="`${collapsed.has(segment.label) ? 'Expand' : 'Collapse'} ${segment.label}`"
-								:aria-expanded="!collapsed.has(segment.label)"
-								@click="toggleGroup(segment.label)"
-							/>
-							{{ segment.label }}
-							<span class="text-label font-normal text-vecto-ink-muted">{{
-								segment.rows.length
-							}}</span>
-						</span>
-					</td>
-				</tr>
-				<tr
-					v-for="row in segment.rows"
-					v-show="!collapsed.has(segment.label)"
-					:key="rowKey(row)"
-					tabindex="0"
-					:aria-selected="selected.has(rowKey(row))"
-					:style="{ height: `${rowHeight}px` }"
-					class="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-vecto-signal"
-					:class="
-						selected.has(rowKey(row))
-							? 'bg-vecto-signal-tint'
-							: 'bg-vecto-raised hover:bg-vecto-hover'
-					"
-					@click="emit('open', row)"
-					@dblclick="emit('open-form', row)"
-					@keydown="onRowKey($event, row)"
-				>
-					<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']" @click.stop>
+	<!-- List table (canvas boards 01, 10, 20; Main.dc.html `.dt`): sticky header, pinned columns, resize, sort.
+	     Rows behave like links: ⌘/Ctrl/Shift/middle-click opens the record in a new tab, right-click shows a menu. -->
+	<ContextMenu :options="contextOptions">
+		<table
+			class="border-separate border-spacing-0 text-shell"
+			:style="{ width: `${tableWidth(columns)}px`, minWidth: '100%', tableLayout: 'fixed' }"
+		>
+			<thead>
+				<tr>
+					<th scope="col" :class="[TH, 'left-0 z-40 w-select cursor-default pl-2.5 pr-0']">
 						<Checkbox
-							:aria-label="`Select ${rowLabel(row)}`"
-							:model-value="selected.has(rowKey(row))"
-							@update:model-value="emit('toggle', row)"
+							aria-label="Select All On This Page"
+							:model-value="allSelected"
+							:indeterminate="someSelected && !allSelected"
+							@update:model-value="emit('toggle-all')"
 						/>
-					</td>
-					<td
+					</th>
+					<th
 						v-for="col in columns"
 						:key="col.key"
-						:class="[TD, KIND[col.kind], col.pinned ? 'z-10 bg-inherit' : '']"
-						:style="cellStyle(col)"
-						:title="col.title?.(row) ?? String(col.value(row) ?? '')"
-					>
-						<StatusBadge
-							v-if="col.kind === 'badge' && col.value(row)"
-							:status="String(col.value(row))"
-						/>
-						<span v-else :class="isEmpty(col.value(row)) ? 'text-vecto-ink-muted' : ''">
-							{{ isEmpty(col.value(row)) ? "—" : col.value(row) }}
-						</span>
-					</td>
-					<td
+						scope="col"
 						:class="[
-							TD,
-							'sticky right-0 z-10 w-10 overflow-visible border-l border-vecto-line bg-inherit p-0 text-center',
+							TH,
+							col.pinned ? 'z-30' : 'z-20',
+							col.sortField ? 'cursor-pointer hover:text-vecto-ink' : '',
 						]"
-						@click.stop
+						:style="cellStyle(col)"
+						:aria-sort="ariaSort(sorts, col.sortField)"
+						:title="
+							col.sortField ? `${col.label} · click to sort, shift-click to add` : col.label
+						"
+						@click="col.sortField && emit('sort', col.sortField, $event.shiftKey)"
 					>
-						<slot name="row-actions" :row="row" />
-					</td>
+						<span class="inline-flex items-center gap-1">
+							{{ col.label }}
+							<span v-if="sortMark(col.sortField)" class="text-vecto-signal-text">{{
+								sortMark(col.sortField)
+							}}</span>
+						</span>
+						<span
+							class="absolute inset-y-0 right-0 w-1.75 cursor-col-resize border-r border-vecto-line hover:border-r-2 hover:border-vecto-signal"
+							aria-hidden="true"
+							@pointerdown.stop.prevent="startResize(col.key, col.w, $event)"
+							@click.stop
+						/>
+					</th>
+					<th
+						scope="col"
+						:class="[
+							TH,
+							'right-0 z-40 w-10 cursor-default overflow-visible border-l border-vecto-line p-0 text-center',
+						]"
+					>
+						<slot name="settings" />
+					</th>
 				</tr>
-			</template>
-		</tbody>
-	</table>
+			</thead>
+			<tbody v-if="loading">
+				<tr v-for="i in 12" :key="i" :style="{ height: `${rowHeight}px` }" class="bg-vecto-raised">
+					<td :class="[TD, 'sticky left-0 pl-2.5']">
+						<div class="h-2.5 w-3 animate-pulse rounded-1 bg-vecto-line" />
+					</td>
+					<td v-for="col in columns" :key="col.key" :class="TD" :style="cellStyle(col)">
+						<div
+							class="h-2.5 animate-pulse rounded-1 bg-vecto-line"
+							:style="{ width: `${40 + ((i * 7 + col.w) % 45)}%` }"
+						/>
+					</td>
+					<td :class="[TD, 'sticky right-0']" />
+				</tr>
+			</tbody>
+			<tbody v-else>
+				<template v-for="segment in segments" :key="segment.label">
+					<tr v-if="groupOf" class="bg-vecto-surface">
+						<!-- No overflow clipping here: it would make the cell the sticky label's scroll container. -->
+						<td
+							:colspan="columns.length + 2"
+							class="h-8 whitespace-nowrap border-b border-vecto-line p-0"
+						>
+							<span class="sticky left-0 inline-flex items-center gap-1.5 pl-2 font-semibold">
+								<Button
+									variant="ghost"
+									size="xs"
+									:icon="
+										collapsed.has(segment.label)
+											? 'lucide-chevron-right'
+											: 'lucide-chevron-down'
+									"
+									:aria-label="`${collapsed.has(segment.label) ? 'Expand' : 'Collapse'} ${segment.label}`"
+									:aria-expanded="!collapsed.has(segment.label)"
+									@click="toggleGroup(segment.label)"
+								/>
+								{{ segment.label }}
+								<span class="text-label font-normal text-vecto-ink-muted">{{
+									segment.rows.length
+								}}</span>
+							</span>
+						</td>
+					</tr>
+					<tr
+						v-for="row in segment.rows"
+						v-show="!collapsed.has(segment.label)"
+						:key="rowKey(row)"
+						tabindex="0"
+						:aria-selected="selected.has(rowKey(row))"
+						:style="{ height: `${rowHeight}px` }"
+						class="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-vecto-signal"
+						:aria-current="activeKey === rowKey(row) || undefined"
+						:class="
+							selected.has(rowKey(row))
+								? 'bg-vecto-signal-tint'
+								: activeKey === rowKey(row)
+									? 'bg-vecto-hover'
+									: 'bg-vecto-raised hover:bg-vecto-hover'
+						"
+						@click="onRowClick($event, row)"
+						@auxclick="onRowClick($event, row)"
+						@dblclick="emit('open-form', row)"
+						@contextmenu="setContextRow(row)"
+						@keydown="onRowKey($event, row)"
+					>
+						<td
+							:class="[
+								TD,
+								'sticky left-0 z-10 w-select bg-inherit pl-2.5',
+								activeKey === rowKey(row) ? 'shadow-active-row' : '',
+							]"
+							@click.stop
+						>
+							<Checkbox
+								:aria-label="`Select ${rowLabel(row)}`"
+								:model-value="selected.has(rowKey(row))"
+								@update:model-value="emit('toggle', row)"
+							/>
+						</td>
+						<td
+							v-for="col in columns"
+							:key="col.key"
+							:class="[TD, KIND[col.kind], col.pinned ? 'z-10 bg-inherit' : '']"
+							:style="cellStyle(col)"
+							:title="col.title?.(row) ?? String(col.value(row) ?? '')"
+						>
+							<StatusBadge
+								v-if="col.kind === 'badge' && col.value(row)"
+								:status="String(col.value(row))"
+							/>
+							<!-- The record number is a real link, so the browser's own link menu and ⌘-click work on it. -->
+							<a
+								v-else-if="col.kind === 'id' && rowHref"
+								:href="rowHref(row)"
+								class="text-vecto-ink hover:underline"
+								@click.prevent.stop="onRowClick($event, row)"
+								@auxclick.prevent.stop="onRowClick($event, row)"
+							>
+								{{ col.value(row) }}
+							</a>
+							<span v-else :class="isEmpty(col.value(row)) ? 'text-vecto-ink-muted' : ''">
+								{{ isEmpty(col.value(row)) ? "—" : col.value(row) }}
+							</span>
+						</td>
+						<td
+							:class="[
+								TD,
+								'sticky right-0 z-10 w-10 overflow-visible border-l border-vecto-line bg-inherit p-0 text-center',
+							]"
+							@click.stop
+						>
+							<slot name="row-actions" :row="row" />
+						</td>
+					</tr>
+				</template>
+			</tbody>
+		</table>
+	</ContextMenu>
 </template>
 
 <script setup lang="ts" generic="Row">
-import { computed, ref } from "vue"
-import { Button, Checkbox } from "frappe-ui"
+import { computed, ref, shallowRef } from "vue"
+import { Button, Checkbox, ContextMenu } from "frappe-ui"
+import { copyLink, openInNewTab, wantsNewTab } from "@/links"
 import StatusBadge from "@/components/StatusBadge.vue"
 import {
 	ariaSort,
@@ -172,6 +200,9 @@ const props = defineProps<{
 	selected: Set<string>
 	loading?: boolean
 	groupOf?: (row: Row) => string // rows arrive grouped (search `group_by`); a header row starts each group
+	rowHref?: (row: Row) => string // the record's own page, for new tabs and Copy Link
+	activeKey?: string | null // the row shown in the Record Preview
+	rowMenu?: (row: Row) => { label: string; icon?: string; onClick: () => void }[] // more right-click items
 }>()
 const emit = defineEmits<{
 	sort: [field: string, add: boolean]
@@ -199,6 +230,35 @@ const KIND: Record<ColumnKind, string> = {
 
 const rowHeight = computed(() => ROW_HEIGHT[props.density])
 const collapsed = ref(new Set<string>())
+const contextRow = shallowRef<Row | null>(null)
+function setContextRow(row: Row) {
+	contextRow.value = row
+}
+
+// Right-click menu for the row under the pointer (Frappe UI ContextMenu around the whole table).
+const contextOptions = computed(() => {
+	const row = contextRow.value
+	if (!row) return []
+	const href = props.rowHref?.(row)
+	return [
+		...(href
+			? [{ label: "Open in New Tab", icon: "lucide-external-link", onClick: () => openInNewTab(href) }]
+			: []),
+		...(props.rowMenu?.(row) ?? []),
+		...(href ? [{ label: "Copy Link", icon: "lucide-link", onClick: () => copyLink(href) }] : []),
+	]
+})
+
+function onRowClick(event: MouseEvent, row: Row) {
+	if (event.button === 2) return
+	const href = props.rowHref?.(row)
+	if (href && wantsNewTab(event)) {
+		event.preventDefault()
+		openInNewTab(href)
+	} else if (event.button === 0) {
+		emit("open", row)
+	}
+}
 const segments = computed(() => {
 	if (!props.groupOf) return [{ label: "", rows: props.rows }]
 	const out: { label: string; rows: Row[] }[] = []

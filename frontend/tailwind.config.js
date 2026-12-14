@@ -11,7 +11,11 @@ export default {
 				sans: ["Inter", "system-ui", "sans-serif"],
 				mono: ["JetBrains Mono", "ui-monospace", "monospace"],
 			},
-			boxShadow: { overlay: v("shadow-overlay"), "inset-line": "inset 0 0 0 1px var(--v-line)" },
+			boxShadow: {
+				overlay: v("shadow-overlay"),
+				"inset-line": "inset 0 0 0 1px var(--v-line)",
+				"active-row": "inset 2px 0 0 var(--v-ink)", // the row open in the Record Preview
+			},
 			borderRadius: { marker: "2px", segment: "7px" },
 			lineHeight: { shell: "18px", stack: "15px" },
 			// Shell sizes from the Design canvas (brief 0010).
