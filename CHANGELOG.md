@@ -64,6 +64,7 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- Desk shows the Vecto mark in the sidebar app switcher instead of a "V" letter.
 - Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
   permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
   set by accepting a tender.
