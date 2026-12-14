@@ -208,14 +208,16 @@ import { __ } from "@/translate"
 import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
-const props = defineProps<{ loadRef: string }>()
+const props = defineProps<{ loadRef: string; tab?: string }>()
 // Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
 const TABS = [
 	{ value: "details", label: __("Details") },
 	{ value: "tender", label: __("Tender and Dispatch") },
 	{ value: "billing", label: __("Billing") },
 ]
-const tab = ref("details")
+// The open tab follows the URL (/loads/L-00042/billing) and switching tabs updates it; Details has no suffix.
+const tabFromUrl = (value?: string) => (TABS.some((t) => t.value === value) ? value! : "details")
+const tab = ref(tabFromUrl(props.tab))
 const load = ref<LoadSummary | null>(null)
 const activity = ref<ActivityEvent[] | null>(null)
 // Below 1366 px the rail overlays the form and opens from the header (brief 0013).
@@ -447,6 +449,24 @@ function guard(to: RouteLocationNormalized) {
 }
 onBeforeRouteLeave((to) => guard(to))
 onBeforeRouteUpdate((to, from) => (to.params.loadRef === from.params.loadRef ? true : guard(to)))
+
+watch(
+	() => props.tab,
+	(value) => (tab.value = tabFromUrl(value)),
+)
+watch(
+	tab,
+	(value) => {
+		const wanted = value === "details" ? undefined : value
+		if ((props.tab || undefined) !== wanted)
+			router.replace({
+				name: "load",
+				params: { loadRef: props.loadRef, tab: wanted },
+				query: route.query,
+			})
+	},
+	{ immediate: true }, // an unknown /loads/L-1/whatever settles on Details
+)
 
 // Last, so everything it touches is declared.
 watch(
