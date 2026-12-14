@@ -398,7 +398,10 @@ def update(
 			dispatcher, equipment_type, miles, currency (ISO code); and `stops`, the full new list in order: [{name (keep an
 			existing stop; leave out to add one), stop_type, location, window_start, window_end, contact_name,
 			contact_phone, appointment_status, instructions}]. Stops left out are removed. window_start and
-			window_end are in the stop's facility time zone, as vecto.api.load.get returns them.
+			window_end are in the stop's facility time zone, as vecto.api.load.get returns them. In the hour that
+			repeats when daylight saving ends (or is skipped when it starts), add the UTC offset, e.g.
+			2026-11-01 01:30:00-05:00; without it AMBIGUOUS_TIME or NONEXISTENT_TIME is returned. A window sent
+			back unchanged keeps its stored moment.
 		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is
 			written and LOAD_CHANGED is returned. Leave out to skip the check.
 		dry_run: Preview only; nothing is written. Defaults to true.

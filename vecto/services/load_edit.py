@@ -17,7 +17,7 @@ from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.load import default_currency
 from vecto.services.preview import field_change, preview
 from vecto.services.status import category_of, error
-from vecto.services.time_zones import iso, location_zones, to_local, to_system
+from vecto.services.time_zones import LocalTimeError, iso, location_zones, to_local, to_system
 
 # Fields with their own door keep the code of the guard that would refuse them.
 OWN_DOOR = {"status": "USE_LIFECYCLE", "load_number": "NUMBER_FIXED"}
@@ -52,9 +52,10 @@ def update_load(
 	}
 
 	changes = dict(changes or {})
+	time_errors = []
 	if isinstance(changes.get("stops"), list):
-		changes["stops"] = _stops_to_system(doc, changes["stops"])
-	errors = _check(doc, changes, modified)
+		changes["stops"], time_errors = _stops_to_system(doc, changes["stops"])
+	errors = time_errors + _check(doc, changes, modified)
 	if errors:
 		result["errors"] = errors
 		return result
@@ -392,23 +393,60 @@ def _check_stops(doc, stops) -> list[dict]:
 STOP_TIMES = ("window_start", "window_end")
 
 
-def _stops_to_system(doc, stops: list) -> list:
-	current = {row.name: row.location for row in doc.stops}
-	locations = [s.get("location") or current.get(s.get("name")) for s in stops if isinstance(s, dict)]
+def _stops_to_system(doc, stops: list) -> tuple[list, list[dict]]:
+	"""Stop windows from facility-local to system time. A window that matches what the stop already has keeps its
+	stored moment unchanged, so the repeated hour at the end of daylight saving can't shift it on a save."""
+	current = {row.name: row for row in doc.stops}
+	locations = [
+		s.get("location") or (current[s["name"]].location if s.get("name") in current else None)
+		for s in stops
+		if isinstance(s, dict)
+	]
 	zones = location_zones(locations)
-	out = []
-	for stop in stops:
+	out, errors = [], []
+	for i, stop in enumerate(stops, start=1):
 		if isinstance(stop, dict) and any(stop.get(f) for f in STOP_TIMES):
-			zone = zones.get(stop.get("location") or current.get(stop.get("name"))) or get_system_timezone()
+			row = current.get(stop.get("name"))
+			location = stop.get("location") or (row.location if row else None)
+			zone = zones.get(location) or get_system_timezone()
 			stop = dict(stop)
 			for field in STOP_TIMES:
-				if stop.get(field):
-					try:
-						stop[field] = iso(to_system(stop[field], zone))
-					except Exception:
-						pass  # left as given; the save reports the bad value
+				value = stop.get(field)
+				if not value:
+					continue
+				stored = row.get(field) if row and row.location == location else None
+				if stored and iso(to_local(stored, zone)) == _plain(value):
+					stop[field] = iso(stored)
+					continue
+				try:
+					stop[field] = iso(to_system(value, zone))
+				except LocalTimeError as e:
+					errors.append(_local_time_error(e.code, i, field, value, zone))
+				except ValueError:
+					pass  # left as given; the save reports the bad value
 		out.append(stop)
-	return out
+	return out, errors
+
+
+def _plain(value) -> str | None:
+	try:
+		return iso(get_datetime(value))
+	except Exception:
+		return None
+
+
+def _local_time_error(code: str, i: int, field: str, value, zone: str) -> dict:
+	message = (
+		_("Stop {0}: {1} happens twice in {2} (clocks go back).")
+		if code == "AMBIGUOUS_TIME"
+		else _("Stop {0}: {1} doesn't exist in {2} (clocks go forward).")
+	).format(i, value, zone)
+	return _error(
+		code,
+		message,
+		_("Add the UTC offset to say which moment, like 2026-11-01 01:30:00-05:00, or pick another time."),
+		field=f"stops.{i}.{field}",
+	)
 
 
 def _local_times(doc, diff: list[dict]) -> list[dict]:

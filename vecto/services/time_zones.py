@@ -48,12 +48,34 @@ def to_local(value, zone: str) -> datetime | None:
 	return get_datetime(value).replace(tzinfo=system).astimezone(ZoneInfo(zone)).replace(tzinfo=None)
 
 
+class LocalTimeError(ValueError):
+	"""A local time that names no single moment: `code` is AMBIGUOUS_TIME or NONEXISTENT_TIME."""
+
+	def __init__(self, code: str):
+		super().__init__(code)
+		self.code = code
+
+
 def to_system(value, zone: str) -> datetime | None:
-	"""A naive local time in `zone` as a system-time datetime for storage."""
+	"""A local time in `zone` as a system-time datetime for storage.
+
+	A value with a UTC offset ("2026-11-01 01:30:00-05:00") is that exact moment. A value without one must name a
+	single moment: the repeated hour when daylight saving ends raises AMBIGUOUS_TIME, the skipped hour when it
+	starts NONEXISTENT_TIME, rather than silently picking a moment.
+	"""
 	if not value:
 		return None
 	system = ZoneInfo(get_system_timezone())
-	return get_datetime(value).replace(tzinfo=ZoneInfo(zone)).astimezone(system).replace(tzinfo=None)
+	parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("T", " "))
+	if parsed.tzinfo is not None:
+		return parsed.astimezone(system).replace(tzinfo=None)
+	tz = ZoneInfo(zone)
+	first, second = parsed.replace(tzinfo=tz, fold=0), parsed.replace(tzinfo=tz, fold=1)
+	if first.utcoffset() != second.utcoffset():
+		# Both folds round-trip in a repeated hour; in a skipped hour neither does.
+		back = first.astimezone(ZoneInfo("UTC")).astimezone(tz).replace(tzinfo=None)
+		raise LocalTimeError("AMBIGUOUS_TIME" if back == parsed else "NONEXISTENT_TIME")
+	return first.astimezone(system).replace(tzinfo=None)
 
 
 def abbreviation(local, zone: str) -> str | None:
