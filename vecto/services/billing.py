@@ -90,28 +90,44 @@ def open_invoices(doctype: str, load_name: str, exclude: str | None = None) -> l
 	return frappe.get_all(doctype, filters=filters, pluck="name")
 
 
+SUMMARY_FIELDS = [
+	"name",
+	"status",
+	"docstatus",
+	"posting_date",
+	"grand_total",
+	"outstanding_amount",
+	"currency",
+]
+
+
 def load_invoices(load_name: str) -> list[dict]:
-	"""The load's Sales and Purchase Invoices that the user may read, newest first."""
+	"""The load's Sales and Purchase Invoices, newest first.
+
+	A user who may read the invoice DocType gets the full row (party, url). Anyone else who may read the load gets a
+	summary of the load's own invoices: number, status, date, totals; no party and no link (maintainer, 2026-12-15:
+	ERPNext has no read-only invoice role, and its permissions stay untouched).
+	"""
+	if not frappe.has_permission("Load Order", "read", load_name):
+		return []
 	out = []
 	for doctype, party in (("Sales Invoice", "customer"), ("Purchase Invoice", "supplier")):
-		if not frappe.has_permission(doctype, "read"):
-			continue
-		for row in frappe.get_list(
+		full = bool(frappe.has_permission(doctype, "read"))
+		reader = (
+			frappe.get_list if full else frappe.get_all
+		)  # get_all: the summary, for this load's invoices only
+		for row in reader(
 			doctype,
 			filters={"vecto_load_order": load_name},
-			fields=[
-				"name",
-				"status",
-				"docstatus",
-				party,
-				"posting_date",
-				"grand_total",
-				"outstanding_amount",
-				"currency",
-			],
+			fields=SUMMARY_FIELDS + ([party] if full else []),
 			order_by="creation desc",
 		):
-			row.update(doctype=doctype, party=row.pop(party), url=get_url_to_form(doctype, row.name))
+			row.update(
+				doctype=doctype,
+				party=row.pop(party) if full else None,
+				url=get_url_to_form(doctype, row.name) if full else None,
+				summary_only=not full,
+			)
 			out.append(row)
 	return out
 

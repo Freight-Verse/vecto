@@ -82,7 +82,7 @@ export type LoadSummary = LoadItem & {
 	can_dispatch: boolean
 	can_invoice: boolean
 	can_bill_carrier: boolean
-	can_see_invoices: boolean
+	can_open_invoices: boolean
 	can_submit_invoice: boolean
 	can_submit_bill: boolean
 	invoices: LoadInvoice[]
@@ -151,10 +151,11 @@ export type LoadInvoice = {
 	name: string
 	status: string
 	docstatus: 0 | 1 | 2
-	party: string
+	party: string | null
 	posting_date: string
 	grand_total: number
 	outstanding_amount: number
 	currency: string
-	url: string
+	url: string | null // null for a summary (no invoice access)
+	summary_only?: boolean
 }
