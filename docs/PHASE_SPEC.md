@@ -38,7 +38,7 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 | Load | Load Order | One doc = one move. A separate Shipment Order (1..n loads) is deferred until a customer needs it. |
 | Load Stop / Load Charge | Load Stop Detail / Load Accessorial Detail + rate fields | Child suffix stays `Detail`. |
 | Customer (ERPNext) | Shipper → `erpnext_customer` | Shipper is the TMS profile; ERPNext Customer stays the ledger party. |
-| Facility | TMS Location | Add `time_zone` (IANA) for facility-local appointment windows (#144). |
+| Facility | TMS Location | `time_zone` (IANA) for facility-local appointment windows (#144, brief 0018). |
 | Vecto Settings | TMS Settings | |
 | Carrier → Supplier | Carrier → `erpnext_supplier` | Same pattern. |
 | Driver / Equipment | TMS Driver / TMS Vehicle | |
