@@ -67,6 +67,7 @@ export type LoadSummary = LoadItem & {
 	assigned_carrier: string | null
 	modified: string
 	creation: string
+	editable: boolean
 	dispatcher: string | null
 	dispatcher_title: string | null
 	assigned_driver: string | null

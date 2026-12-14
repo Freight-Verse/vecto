@@ -32,10 +32,15 @@ export function formatNumber(value: number | null | undefined, digits = 0): stri
 
 const UOM_SYMBOL: Record<string, string> = { pound: "lb", kg: "kg", kilogram: "kg", tonne: "t", ton: "t" }
 
+/** "lb" for Pound: the unit's symbol when it is a common one, else its name. */
+export function uomSymbol(uom: string | null | undefined): string {
+	return uom ? (UOM_SYMBOL[uom.toLowerCase()] ?? uom) : ""
+}
+
 /** Weight with its unit symbol when the UOM is a common one. */
 export function formatWeight(value: number | null | undefined, uom: string | null | undefined): string {
 	if (!value) return "—"
-	const symbol = uom ? (UOM_SYMBOL[uom.toLowerCase()] ?? uom) : ""
+	const symbol = uomSymbol(uom)
 	return `${formatNumber(value)}${symbol ? ` ${symbol}` : ""}`
 }
 

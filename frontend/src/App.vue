@@ -3,10 +3,13 @@
 	<AppShell v-else-if="ready">
 		<RouterView />
 	</AppShell>
+	<ToastProvider />
+	<Dialogs />
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
+import { Dialogs, ToastProvider } from "frappe-ui"
 import AppShell from "@/layouts/AppShell.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import { useLayout } from "@/stores/layout"
