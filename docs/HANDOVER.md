@@ -7,12 +7,14 @@ What's happening now. Keep it short and current; Git history is the record of th
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
-1. Screen design in the Design canvas "Vecto UI foundation prototype"; briefs follow from its boards.
+1. Merge 0010 (shell to canvas); then briefs for page bodies from the canvas boards (Home 22, list framework
+   01/05–10, load form 11/23–26, status flows 35–38) and Search Everything (48).
 2. Decide v0.1.0 scope (Q7), then the next briefs (tender fixes, transition rows, skeleton cleanup).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #120 | Brief 0010: rebuild the SPA shell to the Design canvas |
 | #119 | Title Case labels, tablet widths, sparkle and lock icons, doc fixes; shell to be rebuilt by 0010 |
 | #116–#118 | UI decisions (assistant styling, Title Case, canvas as UI source, tablet), `vecto-ui-component` skill, Vecto AI decisions and module |
 | #113–#114 | Per-role/per-user SPA layouts: Vecto Layout, locks, reset (0009) |
@@ -27,7 +29,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Brief 0010: rebuild the SPA shell to the Design canvas (sidebar, header, profile menu, assistant panel).
+- 0010 shell rebuilt to the Design canvas (`feat/0010-shell-to-canvas`).
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).

@@ -3,6 +3,7 @@ import { get, post } from "@/api"
 import {
 	DEFAULT_SHELL,
 	LAYOUT_VERSION,
+	clampPanelWidth,
 	createLayoutSync,
 	isLocked,
 	toShell,
@@ -13,12 +14,21 @@ import {
 // The shell's regions (nav, chat) are the layout page "shell". Saved per user on the server (brief 0009).
 export const SHELL_PAGE = "shell"
 
-type LayoutState = ShellLayout & { lockedPaths: string[]; source: ResolvedLayout["source"] }
+type LayoutState = ShellLayout & {
+	lockedPaths: string[]
+	lockedBy: string | null
+	source: ResolvedLayout["source"]
+}
 
 const sync = createLayoutSync((layout) => post("vecto.api.layout.save", { page: SHELL_PAGE, layout }))
 
 export const useLayout = defineStore("layout", {
-	state: (): LayoutState => ({ ...structuredClone(DEFAULT_SHELL), lockedPaths: [], source: null }),
+	state: (): LayoutState => ({
+		...structuredClone(DEFAULT_SHELL),
+		lockedPaths: [],
+		lockedBy: null,
+		source: null,
+	}),
 	getters: {
 		locked: (state) => (path: string) => isLocked(state.lockedPaths, path),
 		body: (state) => ({ version: LAYOUT_VERSION, nav: { ...state.nav }, chat: { ...state.chat } }),
@@ -26,7 +36,12 @@ export const useLayout = defineStore("layout", {
 	actions: {
 		apply(resolved: ResolvedLayout) {
 			const shell = toShell(resolved.layout)
-			this.$patch({ ...shell, lockedPaths: resolved.locked_paths, source: resolved.source })
+			this.$patch({
+				...shell,
+				lockedPaths: resolved.locked_paths,
+				lockedBy: resolved.locked_by ?? null,
+				source: resolved.source,
+			})
 			sync.baseline(this.body)
 		},
 		async load() {
@@ -46,6 +61,9 @@ export const useLayout = defineStore("layout", {
 			if (this.locked(path)) return
 			const [region, key] = path.split(".") as ["nav" | "chat", string]
 			;(this[region] as Record<string, boolean>)[key] = value
+		},
+		setPanelWidth(width: number) {
+			if (!this.locked("chat.width")) this.chat.width = clampPanelWidth(width)
 		},
 	},
 })

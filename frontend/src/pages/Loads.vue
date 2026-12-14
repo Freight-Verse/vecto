@@ -3,17 +3,18 @@
 		<div class="mb-4 flex flex-wrap items-center gap-3">
 			<h1 class="mr-auto text-xl font-semibold">Loads</h1>
 			<input
+				id="loads-search"
 				v-model="query"
 				type="search"
 				placeholder="Load number, PO, shipper, location, carrier"
 				aria-label="Filter Loads"
-				class="w-80 rounded-md border border-vecto-line bg-vecto-raised px-3 py-1.5 text-sm"
+				class="w-80 rounded-3 border border-vecto-line bg-vecto-raised px-3 py-1.5 text-sm"
 				@keydown.enter="reload"
 			/>
 			<select
 				v-model="category"
 				aria-label="Status category"
-				class="rounded-md border border-vecto-line bg-vecto-raised px-2 py-1.5 text-sm"
+				class="rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5 text-sm"
 				@change="reload"
 			>
 				<option value="">All Categories</option>
@@ -22,7 +23,7 @@
 		</div>
 
 		<ErrorState v-if="error" :error="error" />
-		<div v-else class="overflow-x-auto rounded-lg border border-vecto-line bg-vecto-raised">
+		<div v-else class="overflow-x-auto rounded-4 border border-vecto-line bg-vecto-raised">
 			<table class="w-full text-left text-sm">
 				<thead class="bg-vecto-surface text-vecto-ink-secondary">
 					<tr>
@@ -54,7 +55,7 @@
 					</tr>
 					<tr v-if="loading">
 						<td colspan="6" class="px-4 py-3">
-							<div class="h-4 animate-pulse rounded bg-vecto-line" />
+							<div class="h-4 animate-pulse rounded-1 bg-vecto-line" />
 						</td>
 					</tr>
 				</tbody>

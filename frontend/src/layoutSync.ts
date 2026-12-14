@@ -5,19 +5,28 @@ export const LAYOUT_VERSION = 1
 
 export type ShellLayout = {
 	nav: { collapsed: boolean }
-	chat: { open: boolean; fullScreen: boolean }
+	chat: { open: boolean; fullScreen: boolean; width: number }
+}
+
+// Assistant panel width in px: resizable within these bounds (canvas board 04).
+export const PANEL_WIDTH = { min: 300, max: 640, default: 384 }
+
+export function clampPanelWidth(width: unknown): number {
+	if (typeof width !== "number" || !Number.isFinite(width)) return PANEL_WIDTH.default
+	return Math.round(Math.min(PANEL_WIDTH.max, Math.max(PANEL_WIDTH.min, width)))
 }
 
 export type ResolvedLayout = {
 	page: string
 	layout: { version: number } & Record<string, unknown>
 	locked_paths: string[]
+	locked_by?: string | null
 	source: "App" | "Role" | "User" | null
 }
 
 export const DEFAULT_SHELL: ShellLayout = {
 	nav: { collapsed: false },
-	chat: { open: false, fullScreen: false },
+	chat: { open: false, fullScreen: false, width: PANEL_WIDTH.default },
 }
 
 /** The resolved server layout on top of the built-in defaults; unknown or mistyped keys are ignored. */
@@ -30,6 +39,7 @@ export function toShell(layout: Record<string, unknown>): ShellLayout {
 		chat: {
 			open: bool(chat.open, DEFAULT_SHELL.chat.open),
 			fullScreen: bool(chat.fullScreen, DEFAULT_SHELL.chat.fullScreen),
+			width: clampPanelWidth(chat.width),
 		},
 	}
 }

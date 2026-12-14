@@ -1,7 +1,7 @@
 <template>
 	<div
 		role="alert"
-		class="rounded-lg border border-vecto-line bg-vecto-danger-tint p-4 text-vecto-danger-ink"
+		class="rounded-4 border border-vecto-line bg-vecto-danger-tint p-4 text-vecto-danger-ink"
 	>
 		<p v-for="(e, i) in error.errors" :key="i" class="text-sm">
 			<span class="font-medium">{{ e.message }}</span>

@@ -1,31 +1,31 @@
 <template>
 	<div class="mx-auto max-w-5xl">
-		<RouterLink :to="{ name: 'loads' }" class="text-sm text-vecto-ink-muted hover:text-vecto-ink"
-			>← Loads</RouterLink
-		>
+		<!-- Actions sit in the shell header (canvas board 11); the breadcrumb links back to Loads. -->
+		<Teleport defer to="#page-actions">
+			<template v-if="load">
+				<Button label="Open in Desk" @click="openDesk" />
+				<Button
+					variant="solid"
+					label="Change Status"
+					:disabled="!load.allowed_transitions.length"
+					@click="openDialog"
+				/>
+			</template>
+		</Teleport>
 		<ErrorState v-if="error" :error="error" class="mt-4" />
 		<div v-else-if="!load" class="mt-4 space-y-3">
-			<div class="h-8 w-48 animate-pulse rounded bg-vecto-line" />
-			<div class="h-32 animate-pulse rounded-lg bg-vecto-line" />
+			<div class="h-8 w-48 animate-pulse rounded-1 bg-vecto-line" />
+			<div class="h-32 animate-pulse rounded-4 bg-vecto-line" />
 		</div>
 		<template v-else>
 			<div class="mt-2 flex flex-wrap items-center gap-3">
 				<h1 class="font-mono text-2xl font-semibold">{{ load.load_number }}</h1>
 				<StatusBadge :status="load.status" />
 				<span class="text-sm text-vecto-ink-muted">{{ load.status_category }}</span>
-				<div class="ml-auto flex gap-2">
-					<Button
-						variant="solid"
-						label="Change Status"
-						:disabled="!load.allowed_transitions.length"
-						@click="openDialog"
-					/>
-					<Button label="Open in Desk" @click="openDesk" />
-				</div>
 			</div>
 
 			<div class="mt-6 grid gap-4 md:grid-cols-3">
-				<section class="rounded-lg border border-vecto-line bg-vecto-raised p-4 md:col-span-2">
+				<section class="rounded-4 border border-vecto-line bg-vecto-raised p-4 md:col-span-2">
 					<h2 class="mb-3 text-sm font-medium text-vecto-ink-secondary">Lane</h2>
 					<p class="text-lg">{{ load.origin_title }} → {{ load.destination_title }}</p>
 					<dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
@@ -51,7 +51,7 @@
 					</ol>
 				</section>
 				<section class="space-y-4">
-					<div class="rounded-lg border border-vecto-line bg-vecto-raised p-4 text-sm">
+					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
 						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Totals</h2>
 						<dl class="grid grid-cols-2 gap-y-1">
 							<dt class="text-vecto-ink-muted">Sell</dt>
@@ -62,7 +62,7 @@
 							<dd class="text-right font-medium">{{ money(load.margin) }}</dd>
 						</dl>
 					</div>
-					<div class="rounded-lg border border-vecto-line bg-vecto-raised p-4 text-sm">
+					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
 						<h2 class="mb-3 font-medium text-vecto-ink-secondary">Recent Status Changes</h2>
 						<ul class="space-y-2">
 							<li v-for="row in load.recent_status_log" :key="row.timestamp + row.status">
@@ -84,7 +84,7 @@
 						New Status
 						<select
 							v-model="toStatus"
-							class="mt-1 w-full rounded-md border border-vecto-line bg-vecto-raised px-2 py-1.5"
+							class="mt-1 w-full rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5"
 						>
 							<option v-for="t in load?.allowed_transitions" :key="t.status" :value="t.status">
 								{{ t.status }} ({{ t.category }})
@@ -96,7 +96,7 @@
 						<textarea
 							v-model="reason"
 							rows="3"
-							class="mt-1 w-full rounded-md border border-vecto-line bg-vecto-raised px-2 py-1.5"
+							class="mt-1 w-full rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1.5"
 						/>
 					</label>
 				</div>
@@ -109,7 +109,7 @@
 						<b>{{ flow.state.preview.from_status }}</b> ({{ flow.state.preview.from_category }})
 						to <b>{{ flow.state.preview.to_status }}</b> ({{ flow.state.preview.to_category }})?
 					</p>
-					<ul class="rounded-md bg-vecto-surface p-2 text-xs">
+					<ul class="rounded-3 bg-vecto-surface p-2 text-xs">
 						<li v-for="(c, i) in flow.state.preview.preview?.changes" :key="i">
 							{{ c.field }}: {{ c.from }} → {{ c.to }}
 						</li>

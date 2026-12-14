@@ -10,13 +10,13 @@
 				v-for="category in STATUS_CATEGORIES"
 				:key="category"
 				:to="{ path: '/loads', query: { category } }"
-				class="rounded-lg border border-vecto-line bg-vecto-raised p-4 hover:border-vecto-line-strong"
+				class="rounded-4 border border-vecto-line bg-vecto-raised p-4 hover:border-vecto-line-strong"
 			>
 				<p class="text-sm text-vecto-ink-secondary">{{ category }}</p>
 				<p class="mt-1 text-2xl font-semibold">
 					<span
 						v-if="counts[category] === undefined"
-						class="inline-block h-7 w-8 animate-pulse rounded bg-vecto-line"
+						class="inline-block h-7 w-8 animate-pulse rounded-1 bg-vecto-line"
 					/>
 					<template v-else>{{ counts[category] }}</template>
 				</p>

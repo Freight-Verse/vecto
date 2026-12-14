@@ -1,8 +1,11 @@
 import { onBeforeUnmount, onMounted, ref } from "vue"
 
-// The SPA works down to tablet (DECISION_LOG 2026-12-13): below 1024 px the sidebar starts collapsed and side
-// panels open over the content. Narrow-screen choices are not saved to the user's layout.
+// Widths (brief 0010): below 1366 px side panels overlay the content (canvas board 61); below 1024 px the
+// sidebar starts collapsed and opens over the content (DECISION_LOG 2026-12-13). Narrow states aren't saved.
 export const NARROW_BELOW = 1024
+export const SIDEBAR_WIDTH = 220 // = tailwind `w-sidebar`
+export const RAIL_WIDTH = 52 // = tailwind `w-rail`
+export const OVERLAY_PANELS_BELOW = 1366
 
 export function isNarrow(width: number): boolean {
 	return width < NARROW_BELOW
@@ -13,17 +16,17 @@ export function navCollapsed(saved: boolean, narrow: boolean, openedOnNarrow: bo
 	return narrow ? !openedOnNarrow : saved
 }
 
-/** Reactive `narrow` flag that follows the window width. */
-export function useNarrow() {
-	const query = `(max-width: ${NARROW_BELOW - 1}px)`
-	const narrow = ref(typeof window !== "undefined" && window.matchMedia(query).matches)
+/** Reactive flag for `(max-width: below - 1px)`. */
+export function useBelow(below: number) {
+	const query = `(max-width: ${below - 1}px)`
+	const matches = ref(typeof window !== "undefined" && window.matchMedia(query).matches)
 	let media: MediaQueryList | null = null
-	const update = (event: MediaQueryListEvent) => (narrow.value = event.matches)
+	const update = (event: MediaQueryListEvent) => (matches.value = event.matches)
 	onMounted(() => {
 		media = window.matchMedia(query)
-		narrow.value = media.matches
+		matches.value = media.matches
 		media.addEventListener("change", update)
 	})
 	onBeforeUnmount(() => media?.removeEventListener("change", update))
-	return narrow
+	return matches
 }
