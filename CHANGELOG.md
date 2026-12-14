@@ -33,6 +33,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
+  activity) with Change Status and Open Form View; double-click or Enter opens the load.
 - Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,
   Equipment and Load Type), Sort and Group By menus, Refresh; filters, sort and grouping are saved per user.
 - The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable

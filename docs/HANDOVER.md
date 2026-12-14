@@ -14,6 +14,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #127–#128 | Load list table, Column Settings, toolbar with filters, sort, group by and refresh (0012 parts 2, 3) |
 | #124–#126 | Briefs 0012–0015; load data (0014); load search for the canvas list (0012 part 1) |
 | #123 | Sidebar workspace menu and notifications bell (0011) |
 | #121–#122 | Shell rebuilt to the Design canvas (0010); Frappe links point to GitHub |
@@ -32,8 +33,8 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Load module to the Design canvas (boards 01–14): 0012 list part 3 toolbar (`feat/0012-3-toolbar`, stacked on
-  part 2); next the selection bar with Export and Record Preview, then 0013 form and 0015 views.
+- Load module to the Design canvas (boards 01–14): 0012 list part 4 (selection bar, Export Selected, Record
+  Preview; `feat/0012-4-preview`) completes the list; next 0013 form, then 0015 views.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
