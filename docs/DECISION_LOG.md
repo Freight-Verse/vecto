@@ -107,3 +107,4 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-15 | Demo data adds a fictional US company in USD; the dev site's India company stays | Maintainer (brief 0020) | same |
 | 2026-12-15 | Invoice permissions come from Role Profiles shipped by Vecto (e.g. Vecto Finance = TMS Finance + ERPNext accounting roles); ERPNext DocPerms are not changed. Only finance creates invoices | Maintainer (brief 0020) | `docs/tasks/0020-invoices-from-loads.md` |
 | 2026-12-15 | PHASE_SPEC Phase 5 rewritten to ERPNext invoices (no Freight Invoice / Carrier Settlement) | Maintainer approved | `docs/PHASE_SPEC.md` |
+| 2026-12-15 | Billing may fill `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` for a user who can read the record and create that ERPNext party, without write on the Shipper or Carrier (billing data) | Default (brief 0020, review) | `services/billing.py::_link` |

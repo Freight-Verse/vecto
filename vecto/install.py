@@ -110,18 +110,22 @@ def setup_billing():
 	)
 	settings = frappe.get_single("TMS Settings")
 	changed = False
+	uom = next((u for u in ("Nos", "Unit") if frappe.db.exists("UOM", u)), None)
+	group = _leaf("Item Group", "Services")
 	for field, (item_code, description) in BILLING_ITEMS.items():
 		if settings.get(field):
 			continue
 		if not frappe.db.exists("Item", item_code):
+			if not (uom and group):
+				continue  # before ERPNext's setup wizard: no UOMs or item groups yet; a later migrate adds them
 			frappe.get_doc(
 				{
 					"doctype": "Item",
 					"item_code": item_code,
 					"item_name": item_code,
 					"description": description,
-					"item_group": _leaf("Item Group", "Services"),
-					"stock_uom": "Nos" if frappe.db.exists("UOM", "Nos") else "Unit",
+					"item_group": group,
+					"stock_uom": uom,
 					"is_stock_item": 0,
 					"include_item_in_manufacturing": 0,
 				}

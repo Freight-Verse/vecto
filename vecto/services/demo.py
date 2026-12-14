@@ -82,6 +82,12 @@ def load_demo(*, today: date | str | None = None) -> dict:
 		return _fail("DEMO_EXISTS", _("Demo data is already loaded. Clear it first."))
 	today = getdate(today) if today else getdate()
 	run = _Run()
+	try:
+		# ERPNext's company setup commits part of its work, so it runs before the savepoint the rest relies on.
+		run.company()
+	except Exception as e:
+		frappe.clear_last_message()
+		return _fail("DEMO_FAILED", _("The demo company couldn't be set up. {0}").format(e))
 	frappe.db.savepoint("vecto_demo")
 	try:
 		run.masters()
@@ -208,7 +214,6 @@ class _Run:
 		)
 
 	def masters(self):
-		self.company()
 		for name in EQUIPMENT:
 			self.equipment[name] = self.reuse_or_insert(
 				"Equipment Type", name, {"equipment_name": name, "is_active": 1}

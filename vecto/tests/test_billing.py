@@ -42,6 +42,9 @@ class TestBilling(FrappeTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		frappe.set_user("Administrator")
+		from vecto.install import setup_billing
+
+		setup_billing()  # a fresh site (CI) gets the line Items once ERPNext's setup has made UOMs
 		frappe.db.set_single_value("TMS Settings", "default_company", ensure_company())
 		frappe.clear_document_cache("TMS Settings", "TMS Settings")
 		cls.carrier = carrier("_Test Carrier BIL")
@@ -144,7 +147,10 @@ class TestBilling(FrappeTestCase):
 		self.assertEqual(self.cat(load), "Delivered")
 
 	def test_vecto_finance_profile_can_bill_and_dispatcher_cannot(self):
+		# A fresh carrier and customer with no ERPNext links: finance creates and links both.
+		self.carrier = carrier("_Test Carrier BIL Fresh")
 		load = self.delivered("_TBIL-7")
+		self.assertFalse(frappe.db.get_value("Carrier", self.carrier, "erpnext_supplier"))
 		finance = "_test_vecto_finance@example.com"
 		if not frappe.db.exists("User", finance):
 			frappe.get_doc(
@@ -164,6 +170,7 @@ class TestBilling(FrappeTestCase):
 		self.assertTrue(load_api.get(load.name)["can_invoice"])
 		self.assertTrue(billing.sales_invoice(load.name, dry_run=False)["ok"])
 		self.assertTrue(billing.purchase_invoice(load.name, dry_run=False)["ok"])
+		self.assertTrue(frappe.db.get_value("Carrier", self.carrier, "erpnext_supplier"))
 
 	def test_api_commit_replays_and_lists(self):
 		load = self.delivered("_TBIL-8")

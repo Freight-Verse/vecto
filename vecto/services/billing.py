@@ -318,9 +318,13 @@ def ensure_supplier(load, carrier: str) -> tuple[str, tuple | None]:
 
 
 def _link(doctype: str, name: str, field: str, value: str) -> None:
-	if not frappe.has_permission(doctype, "write", name):
+	"""Store the ERPNext party on the Shipper or Carrier. Billing data, not a detail edit: allowed to a user who may
+	read the record and create that party (DECISION_LOG 2026-12-15, brief 0020), so finance can bill a carrier it
+	may not otherwise edit."""
+	party = "Customer" if field == "erpnext_customer" else "Supplier"
+	if not (frappe.has_permission(doctype, "read", name) and frappe.has_permission(party, "create")):
 		raise frappe.PermissionError(_("Not permitted to link {0} {1} to ERPNext").format(_(doctype), name))
-	frappe.db.set_value(doctype, name, field, value)  # a link fill on a record the user may write
+	frappe.db.set_value(doctype, name, field, value, update_modified=False)
 
 
 def _leaf(doctype: str, settings: str, field: str) -> str | None:
@@ -398,6 +402,8 @@ def _load(load_name: str, doctype: str):
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(load_name))
 	if not frappe.has_permission(doctype, "create"):
 		raise frappe.PermissionError(_("Not permitted to create a {0}").format(_(doctype)))
+	# Row lock until the transaction ends, so two users can't both pass the "already invoiced" check.
+	frappe.db.get_value("Load Order", load_name, "name", for_update=True)
 	return frappe.get_doc("Load Order", load_name)
 
 
