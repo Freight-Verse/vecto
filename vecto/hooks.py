@@ -26,6 +26,9 @@ fixtures = [
 					"TMS Finance",
 					"TMS Customer",
 					"TMS Carrier Portal",
+					"Account Manager",
+					"Tracking Rep",
+					"Vecto Agent",
 				],
 			]
 		],

@@ -19,6 +19,5 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |
 |---|---|---|---|
-| G1 | Roles Account Manager, Tracking Rep, Vecto Agent missing | `install.py`, `fixtures/role.json` | #139 (skeleton-cleanup brief) |
 | G3 | Configurable transition rows (roles, required fields, conditions) | — | #6 (transition-rows brief, F-006) |
 | G5 | `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be billed | masters | #142 (billing brief) |

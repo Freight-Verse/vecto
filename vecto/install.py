@@ -16,6 +16,11 @@ TMS_ROLES = [
 	"TMS Finance",
 	"TMS Customer",
 	"TMS Carrier Portal",
+	# Brief 0018 part c (G1). Vecto Agent has no DocType permissions: it marks automation users, which act with
+	# the person's other roles (ADR-0007).
+	"Account Manager",
+	"Tracking Rep",
+	"Vecto Agent",
 ]
 
 # Defaults per category (ADR-0006). Users rename, add and hide statuses freely; these names are used only
@@ -76,7 +81,7 @@ def after_migrate():
 
 def create_tms_roles():
 	"""Ensure TMS roles exist and are assignable from User."""
-	portal_roles = {"TMS Customer", "TMS Carrier Portal"}
+	portal_roles = {"TMS Customer", "TMS Carrier Portal", "Vecto Agent"}  # no Desk
 	for role_name in TMS_ROLES:
 		if frappe.db.exists("Role", role_name):
 			continue
