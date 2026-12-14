@@ -15,30 +15,44 @@ export function createStatusChange(load: string, send: Send = post) {
 		preview: null as TransitionResult | null,
 		result: null as TransitionResult | null,
 		error: null as ApiError | null,
+		conflict: "", // LOAD_CHANGED: someone changed the load first (board 38); pick again
 		key: "",
 	})
 
-	async function runPreview(toStatus: string, reason?: string) {
+	// LOAD_CHANGED sends the user back to choosing, with the server's message; other errors stay where they are.
+	function fail(e: unknown) {
+		const err = e as ApiError
+		const changed = err.errors?.find((x) => x.code === "LOAD_CHANGED")
+		if (changed) {
+			state.conflict = changed.message
+			state.step = "choose"
+			state.key = ""
+		} else state.error = err
+	}
+
+	async function runPreview(toStatus: string, reason?: string, modified?: string) {
 		if (state.busy) return
 		state.busy = true
 		state.error = null
+		state.conflict = ""
 		try {
 			state.preview = await send<TransitionResult>("vecto.api.load.transition", {
 				load,
 				to_status: toStatus,
 				reason,
+				modified,
 				dry_run: true,
 			})
 			state.key = newKey()
 			state.step = "preview"
 		} catch (e) {
-			state.error = e as ApiError
+			fail(e)
 		} finally {
 			state.busy = false
 		}
 	}
 
-	async function confirm(toStatus: string, reason?: string) {
+	async function confirm(toStatus: string, reason?: string, modified?: string) {
 		if (state.busy || !state.key) return
 		state.busy = true
 		state.error = null
@@ -47,18 +61,25 @@ export function createStatusChange(load: string, send: Send = post) {
 				load,
 				to_status: toStatus,
 				reason,
+				modified,
 				dry_run: false,
 				idempotency_key: state.key,
 			})
 			state.step = "done"
 		} catch (e) {
-			state.error = e as ApiError
+			fail(e)
 		} finally {
 			state.busy = false
 		}
 	}
 
-	return { state, runPreview, confirm }
+	function back() {
+		state.step = "choose"
+		state.key = ""
+		state.error = null
+	}
+
+	return { state, runPreview, confirm, back }
 }
 
 function newKey(): string {
