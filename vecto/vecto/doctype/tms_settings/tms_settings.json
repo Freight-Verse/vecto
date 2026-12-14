@@ -7,6 +7,7 @@
   "default_currency",
   "column_break_1",
   "fsc_update_frequency",
+  "default_weight_uom",
   "numbers_section",
   "number_formats",
   "accounts_section",
@@ -127,6 +128,13 @@
    "fieldname": "truckstop_api_key",
    "fieldtype": "Password",
    "label": "Truckstop API Key"
+  },
+  {
+   "fieldname": "default_weight_uom",
+   "fieldtype": "Link",
+   "label": "Default Weight UOM",
+   "options": "UOM",
+   "description": "Used when a load's weight has no unit."
   }
  ],
  "permissions": [

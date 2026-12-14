@@ -28,7 +28,12 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 - SPA layouts saved per user on the server: App → Frappe Role → User, with role locks and "Reset layout to
   role default" (Vecto Layout).
 
+### Added (load data)
+- Load Order: Equipment Type, Miles and Weight UOM (default from TMS Settings); stops: appointment window and
+  Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
+
 ### Changed
+- Carrier equipment types use the Equipment Type master instead of a fixed list.
 - The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
   Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that
   overlays the content below 1366 px. Shortcuts: ⌘K, ⌘J, ?, Esc.
