@@ -8,10 +8,10 @@
  "fields": [
   {
    "fieldname": "equipment_type",
-   "fieldtype": "Select",
+   "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Equipment Type",
-   "options": "Dry Van\nReefer\nFlatbed\nStep Deck\nLTL\nContainer\nRGN",
+   "options": "Equipment Type",
    "reqd": 1
   }
  ],

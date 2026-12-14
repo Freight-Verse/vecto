@@ -7,6 +7,9 @@
   "stop_type",
   "location",
   "scheduled_datetime",
+  "window_start",
+  "window_end",
+  "appointment_status",
   "actual_datetime",
   "contact_name",
   "contact_phone",
@@ -61,6 +64,24 @@
    "fieldname": "instructions",
    "fieldtype": "Small Text",
    "label": "Instructions"
+  },
+  {
+   "fieldname": "window_start",
+   "fieldtype": "Datetime",
+   "label": "Window Start",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "window_end",
+   "fieldtype": "Datetime",
+   "label": "Window End"
+  },
+  {
+   "fieldname": "appointment_status",
+   "fieldtype": "Link",
+   "label": "Appointment Status",
+   "options": "Appointment Status",
+   "in_list_view": 1
   }
  ],
  "permissions": [],

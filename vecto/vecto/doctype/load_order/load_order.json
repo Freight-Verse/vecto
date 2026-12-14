@@ -21,8 +21,11 @@
   "freight_section",
   "commodity",
   "weight",
+  "weight_uom",
   "column_break_3",
   "pieces",
+  "equipment_type",
+  "miles",
   "lane_section",
   "origin",
   "column_break_4",
@@ -65,7 +68,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "bold": 1,
-   "description": "Set on save from the format in TMS Settings → Document Numbers.",
+   "description": "Set on save from the format in TMS Settings \u2192 Document Numbers.",
    "set_only_once": 1
   },
   {
@@ -334,6 +337,27 @@
    "read_only": 1,
    "no_copy": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "weight_uom",
+   "fieldtype": "Link",
+   "label": "Weight UOM",
+   "options": "UOM",
+   "description": "Unit of the weight (default from TMS Settings)."
+  },
+  {
+   "fieldname": "equipment_type",
+   "fieldtype": "Link",
+   "label": "Equipment Type",
+   "options": "Equipment Type",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "miles",
+   "fieldtype": "Float",
+   "label": "Miles",
+   "precision": "1",
+   "description": "Loaded miles."
   }
  ],
  "permissions": [
