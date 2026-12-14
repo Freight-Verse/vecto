@@ -8,6 +8,7 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- `vecto.api.load.update`: edit a draft load's details and stops with a preview, idempotent commit and a stale-edit check.
 - SPA labels are translatable, and admins can rename any label with a Desk Translation record.
 - Records in lists, notifications and menus open in a new tab with ⌘/Ctrl/middle-click, and right-click has Open in New Tab and Copy Link.
 - Masters on top of ERPNext: Shipper, Carrier (with equipment types), TMS Location, Commodity, TMS Driver,

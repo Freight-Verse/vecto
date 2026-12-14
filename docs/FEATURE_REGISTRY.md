@@ -23,7 +23,7 @@ Verified on branch `feat/load-order-not-submittable` on 2026-12-14: 152 server t
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, get, allowed transitions, transition | Vecto | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, get, allowed transitions, transition, update | Vecto | P0 | Tested | v0.1.0 |
 | F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
 | F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
 | F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
@@ -113,10 +113,12 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   still says the decorator whitelists; in fact `@frappe.whitelist` is written above it. Brief 0005, PRs #98–#100.
 
 ### F-012 Load tools — Tested
-- **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/titles.py`.
-  **Tests:** `test_load_query.py`, `test_mcp_contract.py`, `test_numbering.py`.
+- **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/load_edit.py`,
+  `vecto/services/titles.py`.
+  **Tests:** `test_load_query.py`, `test_load_update.py`, `test_mcp_contract.py`, `test_numbering.py`.
 - **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
   aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
+  `update` (brief 0013) edits drafts only; it doesn't move origin and destination when stops change.
 
 ### F-013 Write-tool framework — Tested
 - **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,
