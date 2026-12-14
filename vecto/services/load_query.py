@@ -220,11 +220,23 @@ def get_load(name: str) -> dict:
 
 	doc = frappe.get_doc("Load Order", name)
 	appointment = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
-	out = _item(add_titles([doc.as_dict()])[0], _categories())
+	row = add_titles([doc.as_dict()])[0]
+	out = _item(row, _categories())
+	stops = add_titles(
+		[s.as_dict() for s in sorted(doc.stops, key=lambda s: s.sequence or 0)],
+		{"location": ("TMS Location", "location_name")},
+	)
+	places = _places({s.location for s in stops if s.location})
 	out.update(
 		{
 			"modified": str(doc.modified),
+			"creation": str(doc.creation),
 			"dispatcher": doc.dispatcher,
+			"dispatcher_title": _full_names({doc.dispatcher} - {None}).get(doc.dispatcher),
+			"assigned_driver": doc.assigned_driver,
+			"assigned_driver_title": row.get("assigned_driver_title"),
+			"assigned_vehicle": doc.assigned_vehicle,
+			"assigned_vehicle_title": row.get("assigned_vehicle_title"),
 			"load_type": doc.load_type,
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,
@@ -235,6 +247,8 @@ def get_load(name: str) -> dict:
 					"sequence": s.sequence,
 					"stop_type": s.stop_type,
 					"location": s.location,
+					"location_title": s.location_title,
+					"location_place": places.get(s.location),
 					"scheduled_datetime": s.scheduled_datetime,
 					"window_start": s.window_start,
 					"window_end": s.window_end,
@@ -245,12 +259,15 @@ def get_load(name: str) -> dict:
 					"contact_phone": s.contact_phone,
 					"instructions": s.instructions,
 				}
-				for s in sorted(doc.stops, key=lambda s: s.sequence or 0)
+				for s in stops
 			],
 			"total_sell": doc.total_sell,
 			"total_buy": doc.total_buy,
 			"margin": doc.margin,
+			"margin_pct": doc.margin_pct,
 			"currency": frappe.db.get_default("currency"),
+			"tenders": _tenders(name),
+			"trips": _trips(name),
 			"recent_status_log": [
 				{"timestamp": r.timestamp, "status": r.status, "source": r.source, "updated_by": r.updated_by}
 				for r in sorted(doc.status_log, key=lambda r: r.timestamp or 0, reverse=True)[:5]
@@ -259,6 +276,39 @@ def get_load(name: str) -> dict:
 		}
 	)
 	return out
+
+
+def _places(locations: set) -> dict:
+	"""'City, ST' per TMS Location, for the stops table."""
+	if not locations:
+		return {}
+	rows = frappe.get_all(
+		"TMS Location", filters={"name": ["in", list(locations)]}, fields=["name", "city", "state"]
+	)
+	return {r.name: ", ".join(p for p in (r.city, r.state) if p) or None for r in rows}
+
+
+def _tenders(load_name: str) -> list[dict]:
+	"""The load's tenders the user may read, newest first."""
+	rows = frappe.get_list(
+		"Tender",
+		filters={"load_order": load_name},
+		fields=["name", "tender_number", "carrier", "offered_rate", "status", "expiry_datetime"],
+		order_by="creation desc",
+	)
+	return add_titles(rows, {"carrier": ("Carrier", "carrier_name")})
+
+
+def _trips(load_name: str) -> list[dict]:
+	"""Trips carrying the load that the user may read."""
+	parents = frappe.get_all(
+		"Trip Sheet Detail", filters={"load_order": load_name, "parenttype": "Trip"}, pluck="parent"
+	)
+	if not parents:
+		return []
+	return frappe.get_list(
+		"Trip", filters={"name": ["in", parents]}, fields=["name", "trip_number", "status", "trip_date"]
+	)
 
 
 def _item(row, categories: dict) -> dict:

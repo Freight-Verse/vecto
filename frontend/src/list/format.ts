@@ -42,3 +42,35 @@ export function formatWeight(value: number | null | undefined, uom: string | nul
 export function formatPercent(value: number | null | undefined): string {
 	return value === null || value === undefined ? "—" : `${Number(value).toFixed(1)}%`
 }
+
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
+
+function parse(value: string): Date | null {
+	const date = new Date(value.replace(" ", "T"))
+	return Number.isNaN(date.getTime()) ? null : date
+}
+
+/** An appointment window: "Mon 14 Dec, 08:00–10:00", or both ends in full when it spans days. */
+export function formatWindow(start: string | null | undefined, end: string | null | undefined): string {
+	const from = start ? parse(start) : null
+	const to = end ? parse(end) : null
+	if (!from) return "—"
+	const day = formatDay(start)
+	if (!to) return `${day}, ${TIME.format(from)}`
+	if (start?.slice(0, 10) === end?.slice(0, 10)) return `${day}, ${TIME.format(from)}–${TIME.format(to)}`
+	return `${day}, ${TIME.format(from)} – ${formatDay(end)}, ${TIME.format(to)}`
+}
+
+/** Activity times: "10:05" today, else "14 Dec" (the canvas's 46 px column). */
+export function formatShortTime(value: string | null | undefined, now: Date = new Date()): string {
+	const date = value ? parse(value) : null
+	if (!date) return "—"
+	return date.toDateString() === now.toDateString() ? TIME.format(date) : DAY_MONTH.format(date)
+}
+
+/** A record time: "14 Dec 2026, 08:47". */
+export function formatStamp(value: string | null | undefined): string {
+	const date = value ? parse(value) : null
+	if (!date) return "—"
+	return `${DAY_MONTH.format(date)} ${date.getFullYear()}, ${TIME.format(date)}`
+}

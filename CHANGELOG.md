@@ -8,6 +8,9 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Form layout: status in the breadcrumb, Assign Carrier, Change Status and More (Open in Desk, Cancel Load),
+  Details and Tender and Dispatch tabs, and a right rail with totals, related records and activity.
+- `vecto.api.load.activity`: a load's status changes, edits and comments, newest first.
 - `vecto.api.load.update`: edit a load's details and stops until it's dispatched, with a preview, idempotent commit and a stale-edit check.
 - SPA labels are translatable, and admins can rename any label with a Desk Translation record.
 - Records in lists, notifications and menus open in a new tab with ⌘/Ctrl/middle-click, and right-click has Open in New Tab and Copy Link.

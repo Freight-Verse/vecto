@@ -1,83 +1,77 @@
 <template>
-	<div class="mx-auto max-w-5xl p-6">
-		<!-- Actions sit in the shell header (canvas board 11); the breadcrumb links back to Loads. -->
+	<!-- Load Form (brief 0013, canvas boards 11 and 23): header actions, tabs, and the right rail. -->
+	<div class="relative flex h-full min-h-0 flex-col bg-vecto-paper text-shell">
+		<Teleport defer to="#page-crumb-extra">
+			<StatusBadge v-if="load" :status="load.status" />
+		</Teleport>
 		<Teleport defer to="#page-actions">
 			<template v-if="load">
-				<Button :label="__('Open in Desk')" @click="openDesk" />
+				<Button :label="__('Assign Carrier')" @click="tab = 'tender'" />
 				<Button
-					variant="solid"
 					:label="__('Change Status')"
 					:disabled="!load.allowed_transitions.length"
-					@click="openDialog"
+					@click="openDialog()"
 				/>
+				<Dropdown :options="moreActions" placement="right">
+					<Button
+						variant="ghost"
+						icon="lucide-more-horizontal"
+						:aria-label="__('More Actions')"
+						:tooltip="__('More Actions')"
+					/>
+				</Dropdown>
+				<Button
+					v-if="overlayRail"
+					variant="ghost"
+					icon="lucide-panel-right"
+					:aria-label="__('Load Summary')"
+					:tooltip="__('Load Summary')"
+					:aria-pressed="railOpen"
+					@click="railOpen = !railOpen"
+				/>
+				<Button variant="solid" :label="__('Save')" :tooltip="__('Save (⌘S)')" disabled />
 			</template>
 		</Teleport>
-		<ErrorState v-if="error" :error="error" class="mt-4" />
-		<div v-else-if="!load" class="mt-4 space-y-3">
-			<div class="h-8 w-48 animate-pulse rounded-1 bg-vecto-line" />
-			<div class="h-32 animate-pulse rounded-4 bg-vecto-line" />
-		</div>
-		<template v-else>
-			<div class="mt-2 flex flex-wrap items-center gap-3">
-				<h1 class="font-mono text-2xl font-semibold">{{ load.load_number }}</h1>
-				<StatusBadge :status="load.status" />
-				<span class="text-sm text-vecto-ink-muted">{{ load.status_category }}</span>
-			</div>
 
-			<div class="mt-6 grid gap-4 md:grid-cols-3">
-				<section class="rounded-4 border border-vecto-line bg-vecto-raised p-4 md:col-span-2">
-					<h2 class="mb-3 text-sm font-medium text-vecto-ink-secondary">{{ __("Lane") }}</h2>
-					<p class="text-lg">{{ load.origin_title }} → {{ load.destination_title }}</p>
-					<dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-						<dt class="text-vecto-ink-muted">{{ __("Shipper") }}</dt>
-						<dd>{{ load.shipper_title }}</dd>
-						<dt class="text-vecto-ink-muted">{{ __("Carrier") }}</dt>
-						<dd>{{ load.assigned_carrier_title || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">{{ __("Pickup") }}</dt>
-						<dd>{{ load.pickup_date || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">{{ __("Delivery") }}</dt>
-						<dd>{{ load.delivery_date || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">{{ __("PO Number") }}</dt>
-						<dd>{{ load.po_number || "—" }}</dd>
-						<dt class="text-vecto-ink-muted">{{ __("Type") }}</dt>
-						<dd>{{ load.load_type || "—" }}</dd>
-					</dl>
-					<h2 class="mb-2 mt-6 text-sm font-medium text-vecto-ink-secondary">{{ __("Stops") }}</h2>
-					<ol class="space-y-1 text-sm">
-						<li v-for="stop in load.stops" :key="stop.sequence">
-							{{ stop.sequence }}. {{ stop.stop_type }} ·
-							{{ stop.scheduled_datetime || "unscheduled" }}
-						</li>
-					</ol>
-				</section>
-				<section class="space-y-4">
-					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
-						<h2 class="mb-3 font-medium text-vecto-ink-secondary">{{ __("Totals") }}</h2>
-						<dl class="grid grid-cols-2 gap-y-1">
-							<dt class="text-vecto-ink-muted">{{ __("Sell") }}</dt>
-							<dd class="text-right">{{ money(load.total_sell) }}</dd>
-							<dt class="text-vecto-ink-muted">{{ __("Buy") }}</dt>
-							<dd class="text-right">{{ money(load.total_buy) }}</dd>
-							<dt class="font-medium">{{ __("Margin") }}</dt>
-							<dd class="text-right font-medium">{{ money(load.margin) }}</dd>
-						</dl>
-					</div>
-					<div class="rounded-4 border border-vecto-line bg-vecto-raised p-4 text-sm">
-						<h2 class="mb-3 font-medium text-vecto-ink-secondary">
-							{{ __("Recent Status Changes") }}
-						</h2>
-						<ul class="space-y-2">
-							<li v-for="row in load.recent_status_log" :key="row.timestamp + row.status">
-								<StatusBadge :status="row.status" />
-								<span class="ml-2 text-xs text-vecto-ink-muted"
-									>{{ row.timestamp.slice(0, 16) }} · {{ __(row.source || "User") }}</span
-								>
-							</li>
-						</ul>
-					</div>
-				</section>
+		<ErrorState v-if="error" :error="error" class="m-4" />
+		<div v-else-if="!load" class="flex flex-col gap-3 p-4" aria-busy="true">
+			<div class="h-9 w-72 animate-pulse rounded-3 bg-vecto-line" />
+			<div class="h-40 animate-pulse rounded-4 bg-vecto-line" />
+			<div class="h-24 animate-pulse rounded-4 bg-vecto-line" />
+		</div>
+		<Tabs v-else v-model="tab" class="flex min-h-0 flex-1 flex-col">
+			<!-- Canvas `.tab`: label centred in the full 36 px, 2 px ink underline (Frappe UI draws 1 px under a 28 px pill). -->
+			<TabList
+				:aria-label="__('Form Sections')"
+				class="h-9 shrink-0 !gap-4.5 border-b border-vecto-line bg-vecto-raised px-4 [&>div]:!h-0.5 [&>div]:!bg-vecto-ink"
+			>
+				<TabTrigger
+					v-for="t in TABS"
+					:key="t.value"
+					:value="t.value"
+					class="h-9 !px-0.5 [&>span]:!h-full"
+				>
+					{{ t.label }}
+				</TabTrigger>
+			</TabList>
+			<div class="flex min-h-0 flex-1 overflow-auto">
+				<div class="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3.5">
+					<TabPanel value="details" class="flex flex-col gap-3">
+						<LoadDetails :load="load" />
+					</TabPanel>
+					<TabPanel value="tender" class="flex flex-col gap-3">
+						<LoadTenderTab :load="load" />
+					</TabPanel>
+				</div>
+				<LoadRail
+					v-if="!overlayRail || railOpen"
+					:load="load"
+					:activity="activity"
+					:overlay="overlayRail"
+					@open-tenders="tab = 'tender'"
+				/>
 			</div>
-		</template>
+		</Tabs>
 
 		<Dialog v-model="dialogOpen" :options="{ title: __('Change Status') }">
 			<template #default>
@@ -157,17 +151,39 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dialog } from "frappe-ui"
+import { Button, Dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
+import LoadDetails from "@/components/loads/LoadDetails.vue"
+import LoadRail from "@/components/loads/LoadRail.vue"
+import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
 import { ApiError, get } from "@/api"
 import { createStatusChange } from "@/statusChange"
-import type { LoadSummary } from "@/types"
+import { __ } from "@/translate"
+import type { ActivityEvent, LoadSummary } from "@/types"
+import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
 const props = defineProps<{ loadRef: string }>()
+// Only built tabs show (brief 0013): Tracking, Documents and Billing come with their epics.
+const TABS = [
+	{ value: "details", label: __("Details") },
+	{ value: "tender", label: __("Tender and Dispatch") },
+]
+const tab = ref("details")
 const load = ref<LoadSummary | null>(null)
+const activity = ref<ActivityEvent[] | null>(null)
+// Below 1366 px the rail overlays the form and opens from the header (brief 0013).
+const overlayRail = useBelow(OVERLAY_PANELS_BELOW)
+const railOpen = ref(false)
+function onKey(event: KeyboardEvent) {
+	// Esc closes the overlay rail, after any open menu or dialog.
+	if (event.key === "Escape" && railOpen.value && !document.querySelector('[role="menu"], [role="dialog"]'))
+		railOpen.value = false
+}
+onMounted(() => window.addEventListener("keydown", onKey))
+onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
 const error = ref<ApiError | null>(null)
 const dialogOpen = ref(false)
 const toStatus = ref("")
@@ -183,8 +199,12 @@ const router = useRouter()
 
 async function fetchLoad() {
 	error.value = null
+	activity.value = null
 	try {
 		load.value = await get<LoadSummary>("vecto.api.load.get", { load: props.loadRef })
+		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
+			.then((events) => (activity.value = events))
+			.catch(() => (activity.value = []))
 		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
 		if (route.query.action === "change-status" && load.value.allowed_transitions.length) {
 			router.replace({ query: {} })
@@ -195,9 +215,24 @@ async function fetchLoad() {
 	}
 }
 
-function openDialog() {
+// Cancel Load is a status change to a Cancelled-category status (ADR-0009), offered when one is allowed.
+const cancelTo = computed(() => load.value?.allowed_transitions.find((t) => t.category === "Cancelled"))
+const moreActions = computed(() => [
+	{ label: __("Open in Desk"), icon: "lucide-external-link", onClick: openDesk },
+	...(cancelTo.value
+		? [
+				{
+					label: __("Cancel Load…"),
+					icon: "lucide-ban",
+					onClick: () => openDialog(cancelTo.value?.status),
+				},
+			]
+		: []),
+])
+
+function openDialog(status?: string) {
 	flow.value = createStatusChange(load.value?.name || props.loadRef)
-	toStatus.value = load.value?.allowed_transitions[0]?.status || ""
+	toStatus.value = status || load.value?.allowed_transitions[0]?.status || ""
 	reason.value = ""
 	dialogOpen.value = true
 }
@@ -209,13 +244,6 @@ function closeDone() {
 
 function openDesk() {
 	if (load.value) window.location.href = `/app/load-order/${load.value.name}`
-}
-
-function money(value: number) {
-	const currency = load.value?.currency || undefined
-	return new Intl.NumberFormat(undefined, { style: currency ? "currency" : "decimal", currency }).format(
-		value || 0,
-	)
 }
 
 watch(() => props.loadRef, fetchLoad, { immediate: true })

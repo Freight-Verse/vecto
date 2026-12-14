@@ -33,6 +33,8 @@
 					{{ crumb.label }}
 				</span>
 			</template>
+			<!-- Pages add to the breadcrumb (status badge, Unsaved changes) with <Teleport defer to="#page-crumb-extra">. -->
+			<span id="page-crumb-extra" class="flex min-w-0 items-center gap-1.5" />
 		</nav>
 		<IconButton
 			:label="__('Vecto AI Assistant')"

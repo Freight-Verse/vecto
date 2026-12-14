@@ -9,7 +9,7 @@ import frappe
 from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
-from vecto.services import load_edit, load_lifecycle, load_query
+from vecto.services import load_activity, load_edit, load_lifecycle, load_query
 from vecto.services.load import resolve_load
 
 StatusCategory = Literal[
@@ -143,13 +143,35 @@ def get(load: str) -> dict:
 	Returns:
 		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
 		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), equipment_type, miles, weight,
-		weight_uom, url, modified, dispatcher, load_type, commodity, pieces, po_number, stops
-		[{name, sequence, stop_type, location, scheduled_datetime, window_start, window_end, appointment_status,
+		weight_uom, url, modified, creation, dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
+		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
+		(+_title), location_place ("City, ST"), scheduled_datetime, window_start, window_end, appointment_status,
 		appointment_category, actual_datetime, contact_name, contact_phone, instructions}], total_sell,
-		total_buy, margin, currency, recent_status_log, allowed_transitions}. Pass `modified` to update.
+		total_buy, margin, margin_pct, currency, tenders [{name, tender_number, carrier (+_title), offered_rate,
+		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
+		allowed_transitions}. Pass `modified` to update.
 		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
 	"""
 	return load_query.get_load(resolve_load(load))
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def activity(load: str, limit: int = 20) -> list[dict]:
+	"""READ: what happened to a Load Order, newest first: status changes, field edits and comments.
+
+	Use to answer "what changed on this load" or "who moved it". Totals and the status log itself aren't
+	repeated as edits.
+
+	Args:
+		load: Load Order ID or load number, e.g. L-00042.
+		limit: Most events to return, 1 to 50. Defaults to 20.
+
+	Returns:
+		[{at, kind, by, by_title, ...}]. kind "status": {status, source, notes}; "change": {changes: [{field,
+		label, from, to, row}]} where row is the stop number for stop edits; "comment": {text}.
+	"""
+	return load_activity.load_activity(resolve_load(load), limit)
 
 
 @frappe.whitelist(methods=["GET"])
