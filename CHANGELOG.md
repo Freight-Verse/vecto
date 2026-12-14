@@ -33,6 +33,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
 ### Changed
+- `vecto.api.load.search`: several status categories, "is not" filters, carrier assigned or not, load type,
+  equipment, multi-field sort, a `total` count and the list's money, dispatcher and freight fields.
 - Carrier equipment types use the Equipment Type master instead of a fixed list.
 - The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
   Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that

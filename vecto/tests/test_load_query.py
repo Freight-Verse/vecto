@@ -103,3 +103,69 @@ class TestLoadQuery(FrappeTestCase):
 		self.assertRaises(frappe.PermissionError, load_query.search_loads, query=self.prefix)
 		frappe.set_user("Administrator")
 		self.assertRaises(frappe.DoesNotExistError, load_query.get_load, "LOAD-NOPE")
+
+
+class TestLoadListQuery(FrappeTestCase):
+	"""Brief 0012: list filters, sort, total and the extra fields the list shows."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		from vecto import install
+
+		install.create_default_equipment_types()
+		self.prefix = f"TL{frappe.generate_hash(length=6)}"
+		self.carrier = frappe.get_doc(
+			{"doctype": "Carrier", "carrier_name": f"_Test Carrier {self.prefix}"}
+		).insert(ignore_permissions=True)
+		self.a = make_load(po_number=f"{self.prefix}-a", load_type="FTL", equipment_type="Reefer", miles=900)
+		self.b = make_load(po_number=f"{self.prefix}-b", load_type="LTL", equipment_type="Dry Van", miles=100)
+		self.c = make_load(
+			po_number=f"{self.prefix}-c", load_type="FTL", dispatcher="Administrator", miles=500
+		)
+		frappe.db.set_value("Load Order", self.c.name, "assigned_carrier", self.carrier.name)
+
+	def names(self, **kwargs):
+		return [i["name"] for i in load_query.search_loads(query=self.prefix, **kwargs)["items"]]
+
+	def test_filters(self):
+		self.assertEqual(set(self.names(load_type="FTL")), {self.a.name, self.c.name})
+		self.assertEqual(self.names(equipment_type="Reefer"), [self.a.name])
+		self.assertEqual(self.names(carrier_assigned=True), [self.c.name])
+		self.assertEqual(set(self.names(carrier_assigned=False)), {self.a.name, self.b.name})
+		self.assertEqual(
+			set(self.names(status_category=["Draft", "Planning"])), {self.a.name, self.b.name, self.c.name}
+		)
+		self.assertEqual(self.names(status_category_not=["Draft"]), [])
+		self.assertEqual(self.names(shipper_not=[self.a.shipper]), [])
+
+	def test_sort_and_total(self):
+		result = load_query.search_loads(query=self.prefix, sort=[{"field": "miles", "dir": "desc"}], limit=2)
+		self.assertEqual([i["name"] for i in result["items"]], [self.a.name, self.c.name])
+		self.assertEqual(result["total"], 3)
+		self.assertTrue(result["has_more"])
+		with self.assertRaises(VectoError) as ctx:
+			load_query.search_loads(sort=[{"field": "shipper", "dir": "asc"}])
+		self.assertEqual(ctx.exception.code, "INVALID_SORT")
+		with self.assertRaises(VectoError):
+			load_query.search_loads(sort=[{"field": "miles", "dir": "sideways"}])
+
+	def test_list_fields(self):
+		item = next(
+			i for i in load_query.search_loads(query=f"{self.prefix}-c")["items"] if i["name"] == self.c.name
+		)
+		self.assertEqual(item["dispatcher_title"], frappe.utils.get_fullname("Administrator"))
+		self.assertEqual(item["assigned_carrier_title"], self.carrier.carrier_name)
+		for key in ("load_type", "po_number", "total_sell", "total_buy", "margin", "margin_pct", "modified"):
+			self.assertIn(key, item)
+
+	def test_rest_arguments_arrive_as_json_strings(self):
+		from vecto.api import load as load_api
+
+		with patch.object(load_api.frappe, "enqueue"):
+			result = load_api.search(
+				query=self.prefix,
+				status_category='["Draft"]',
+				sort='[{"field": "miles", "dir": "asc"}]',
+				carrier_assigned="0",
+			)
+		self.assertEqual([i["name"] for i in result["items"]], [self.b.name, self.a.name])

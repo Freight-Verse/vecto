@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0014-load-data` on 2026-12-14: 141 server tests, 37 frontend tests.
+Verified on branch `feat/0012-1-search` on 2026-12-14: 146 server tests, 37 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -114,7 +114,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-012 Load tools — Tested
 - **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/titles.py`.
   **Tests:** `test_load_query.py`, `test_mcp_contract.py`, `test_numbering.py`.
-- **Limitations:** search cursor is offset-based (opaque, can change).
+- **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
+  aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
 
 ### F-013 Write-tool framework — Tested
 - **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,
