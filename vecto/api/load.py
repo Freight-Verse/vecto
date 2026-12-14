@@ -214,6 +214,8 @@ def stop_events(
 	carrier_assigned: bool | str | None = None,
 	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
 	equipment_type: str | None = None,
+	pickup_from: str | None = None,
+	pickup_to: str | None = None,
 ) -> dict:
 	"""READ: pickup and delivery appointments in a date range, for the loads matching the filters.
 
@@ -234,6 +236,8 @@ def stop_events(
 		carrier_assigned: true for loads with a carrier, false for loads without one.
 		load_type: FTL, LTL or Partial.
 		equipment_type: Equipment Type name.
+		pickup_from: Only loads picking up on or after this day, ISO 8601 (YYYY-MM-DD); like search's filter.
+		pickup_to: Only loads picking up on or before this day, ISO 8601 (YYYY-MM-DD).
 
 	Returns:
 		{events: [{stop, load, load_number, status, stop_type, location, location_title, start, end,
@@ -256,6 +260,8 @@ def stop_events(
 		carrier_assigned=None if carrier_assigned in (None, "") else sbool(carrier_assigned),
 		load_type=load_type,
 		equipment_type=equipment_type,
+		pickup_from=pickup_from,
+		pickup_to=pickup_to,
 	)
 
 

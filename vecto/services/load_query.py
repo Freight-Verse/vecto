@@ -8,6 +8,7 @@ import json
 
 import frappe
 from frappe import _
+from frappe.query_builder import Case, Interval
 from frappe.query_builder.functions import Coalesce
 from frappe.utils import add_days, add_to_date, cint, flt, get_datetime, get_url_to_form, getdate
 
@@ -241,6 +242,12 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 	# Child rows of loads the user may read (checked above): one query for every stop in the range.
 	stop = frappe.qb.DocType("Load Stop Detail")
 	when = Coalesce(stop.window_start, stop.scheduled_datetime)
+	# Same end as the events below: the window's end, else an hour after the start.
+	until = (
+		Case()
+		.when(stop.window_start.isnotnull() & stop.window_end.isnotnull(), stop.window_end)
+		.else_(when + Interval(hours=1))
+	)
 	rows = (
 		frappe.qb.from_(stop)
 		.select(
@@ -256,8 +263,9 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 		.where(stop.parenttype == "Load Order")
 		.where(stop.parent.isin(list(loads)))
 		.where(stop.stop_type.isin(list(STOP_TYPES_BY_FIELD[date_field])))
-		.where(when >= start_dt)
+		# Overlap with the range, so a window that started the evening before still shows the next morning.
 		.where(when < end_dt)
+		.where(until > start_dt)
 		.orderby(when)
 		.run(as_dict=True)
 	)
