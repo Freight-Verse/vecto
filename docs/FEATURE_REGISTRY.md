@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0018a-load-currency` on 2026-12-15: 218 server tests, 85 frontend tests.
+Verified on branch `feat/0018b-facility-time-zones` on 2026-12-15: 225 server tests, 87 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -74,6 +74,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Currency (brief 0018a):** `Load Order.currency` defaults from the customer (`services/load.py::default_currency`,
   `LoadOrder.insert`); summary per currency (`load_query._money_group`). Tests: `test_load_currency.py`,
   `reportView.test.ts`.
+- **Facility time zones (brief 0018b):** `TMS Location.time_zone` (IANA); `services/time_zones.py`; stop windows
+  in facility-local time in `get_load`, `update_load`, `stop_events`. Tests: `test_facility_time_zone.py`,
+  `loadCalendar.test.ts`.
 ### F-004 Configurable load statuses — Tested
 - **Objective:** users rename and add statuses; code relies on ten fixed categories.
 - **Code:** Load Status DocType, `vecto/services/status.py`, `install.py`, patch `v0_1.set_load_status_categories`.

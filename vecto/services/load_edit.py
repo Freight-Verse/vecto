@@ -10,13 +10,14 @@ previews and applies.
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, formatdate, get_datetime, get_url_to_form, getdate
+from frappe.utils import cstr, formatdate, get_datetime, get_system_timezone, get_url_to_form, getdate
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.load import default_currency
 from vecto.services.preview import field_change, preview
 from vecto.services.status import category_of, error
+from vecto.services.time_zones import LocalTimeError, iso, location_zones, to_local, to_system
 
 # Fields with their own door keep the code of the guard that would refuse them.
 OWN_DOOR = {"status": "USE_LIFECYCLE", "load_number": "NUMBER_FIXED"}
@@ -50,12 +51,16 @@ def update_load(
 		"errors": [],
 	}
 
-	errors = _check(doc, changes or {}, modified)
+	changes = dict(changes or {})
+	time_errors = []
+	if isinstance(changes.get("stops"), list):
+		changes["stops"], time_errors = _stops_to_system(doc, changes["stops"])
+	errors = time_errors + _check(doc, changes, modified)
 	if errors:
 		result["errors"] = errors
 		return result
 
-	diff = _apply(doc, changes or {})
+	diff = _local_times(doc, _apply(doc, changes))
 	result["preview"] = preview(changes=diff)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change: the values match the load."))]
@@ -382,6 +387,78 @@ def _check_stops(doc, stops) -> list[dict]:
 				)
 			)
 	return errors
+
+
+# Stop windows arrive and are previewed in the facility's time zone; they are stored in system time (brief 0018).
+STOP_TIMES = ("window_start", "window_end")
+
+
+def _stops_to_system(doc, stops: list) -> tuple[list, list[dict]]:
+	"""Stop windows from facility-local to system time. A window that matches what the stop already has keeps its
+	stored moment unchanged, so the repeated hour at the end of daylight saving can't shift it on a save."""
+	current = {row.name: row for row in doc.stops}
+	locations = [
+		s.get("location") or (current[s["name"]].location if s.get("name") in current else None)
+		for s in stops
+		if isinstance(s, dict)
+	]
+	zones = location_zones(locations)
+	out, errors = [], []
+	for i, stop in enumerate(stops, start=1):
+		if isinstance(stop, dict) and any(stop.get(f) for f in STOP_TIMES):
+			row = current.get(stop.get("name"))
+			location = stop.get("location") or (row.location if row else None)
+			zone = zones.get(location) or get_system_timezone()
+			stop = dict(stop)
+			for field in STOP_TIMES:
+				value = stop.get(field)
+				if not value:
+					continue
+				stored = row.get(field) if row and row.location == location else None
+				if stored and iso(to_local(stored, zone)) == _plain(value):
+					stop[field] = iso(stored)
+					continue
+				try:
+					stop[field] = iso(to_system(value, zone))
+				except LocalTimeError as e:
+					errors.append(_local_time_error(e.code, i, field, value, zone))
+				except ValueError:
+					pass  # left as given; the save reports the bad value
+		out.append(stop)
+	return out, errors
+
+
+def _plain(value) -> str | None:
+	try:
+		return iso(get_datetime(value))
+	except Exception:
+		return None
+
+
+def _local_time_error(code: str, i: int, field: str, value, zone: str) -> dict:
+	message = (
+		_("Stop {0}: {1} happens twice in {2} (clocks go back).")
+		if code == "AMBIGUOUS_TIME"
+		else _("Stop {0}: {1} doesn't exist in {2} (clocks go forward).")
+	).format(i, value, zone)
+	return _error(
+		code,
+		message,
+		_("Add the UTC offset to say which moment, like 2026-11-01 01:30:00-05:00, or pick another time."),
+		field=f"stops.{i}.{field}",
+	)
+
+
+def _local_times(doc, diff: list[dict]) -> list[dict]:
+	"""Preview stop windows in the facility's time zone, like the form shows them."""
+	rows = {row.name: row.location for row in doc.stops}
+	zones = location_zones(rows.values())
+	for change in diff:
+		if change["doctype"] == "Load Stop Detail" and change["field"] in STOP_TIMES:
+			zone = zones.get(rows.get(change["name"])) or get_system_timezone()
+			change["from"] = iso(to_local(change["from"], zone))
+			change["to"] = iso(to_local(change["to"], zone))
+	return diff
 
 
 def _apply(doc, changes: dict) -> list[dict]:

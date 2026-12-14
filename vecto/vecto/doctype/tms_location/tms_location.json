@@ -15,6 +15,7 @@
   "column_break_1",
   "state",
   "zip_code",
+  "time_zone",
   "geo_section",
   "latitude",
   "column_break_2",
@@ -73,6 +74,12 @@
    "fieldname": "zip_code",
    "fieldtype": "Data",
    "label": "ZIP"
+  },
+  {
+   "fieldname": "time_zone",
+   "fieldtype": "Autocomplete",
+   "label": "Time Zone",
+   "description": "IANA name, e.g. America/Chicago. Appointment windows at this location are shown and entered in it. Defaults to the site time zone."
   },
   {
    "fieldname": "geo_section",
@@ -194,7 +201,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-12 14:59:19.000000",
+ "modified": "2026-12-14 19:00:50.494075",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

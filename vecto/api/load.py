@@ -243,8 +243,10 @@ def stop_events(
 
 	Returns:
 		{events: [{stop, load, load_number, status, stop_type, location, location_title, start, end,
-		appointment_status, appointment_category}], truncated}. start and end are site-time datetimes: the
-		appointment window, or the scheduled time plus one hour when the stop has no window. appointment_category
+		time_zone, local_start, local_end, time_zone_abbr, appointment_status, appointment_category}],
+		truncated}. start and end are site-time datetimes: the appointment window, or the scheduled time plus
+		one hour when the stop has no window. local_start and local_end are the same moments in the facility's
+		time zone (IANA time_zone, abbreviation like CST); show those to people. appointment_category
 		is Not Needed, Needed, Requested or Confirmed. truncated is true when over 500 loads matched; narrow the
 		filters. Errors: INVALID_DATE_FIELD, INVALID_RANGE, UNKNOWN_CATEGORY.
 	"""
@@ -284,8 +286,9 @@ def get(load: str) -> dict:
 		weight_uom, url, modified, creation, editable (details and stops can change now), can_tender, can_dispatch,
 		trailer_number, assigned_driver_phone, dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
-		(+_title), location_place ("City, ST"), scheduled_datetime, window_start, window_end, appointment_status,
-		appointment_category, actual_datetime, contact_name, contact_phone, instructions}], total_sell,
+		(+_title), location_place ("City, ST"), time_zone, time_zone_abbr, scheduled_datetime, window_start,
+		window_end, appointment_status, appointment_category, actual_datetime, contact_name, contact_phone,
+		instructions}]. Stop times are in the facility's time zone (IANA time_zone, e.g. America/Chicago). total_sell,
 		total_buy, margin, margin_pct, currency, blocked_transitions [{category, reason}], tenders [{name, tender_number, carrier (+_title), offered_rate,
 		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
 		allowed_transitions}. Pass `modified` to update.
@@ -394,7 +397,11 @@ def update(
 		changes: Fields to set: any of shipper, po_number, load_type, commodity, weight, weight_uom, pieces,
 			dispatcher, equipment_type, miles, currency (ISO code); and `stops`, the full new list in order: [{name (keep an
 			existing stop; leave out to add one), stop_type, location, window_start, window_end, contact_name,
-			contact_phone, appointment_status, instructions}]. Stops left out are removed.
+			contact_phone, appointment_status, instructions}]. Stops left out are removed. window_start and
+			window_end are in the stop's facility time zone, as vecto.api.load.get returns them. In the hour that
+			repeats when daylight saving ends (or is skipped when it starts), add the UTC offset, e.g.
+			2026-11-01 01:30:00-05:00; without it AMBIGUOUS_TIME or NONEXISTENT_TIME is returned. A window sent
+			back unchanged keeps its stored moment.
 		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is
 			written and LOAD_CHANGED is returned. Leave out to skip the check.
 		dry_run: Preview only; nothing is written. Defaults to true.
