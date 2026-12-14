@@ -101,3 +101,9 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-14 | Screenshots in PRs and demos show USD; the dev site's default currency is USD | Maintainer | — |
 | 2026-12-15 | Demo data loads and clears via `bench vecto-demo` and TMS Settings buttons; created records are logged in a Vecto Demo Record DocType, and Clear removes exactly those; the dev site's prototype set is replaced | Maintainer (brief 0019) | `docs/tasks/0019-demo-data.md` |
 | 2026-12-15 | The dev site (localhost.v16) runs on America/Chicago | Maintainer | — |
+| 2026-12-15 | Invoices are ERPNext Sales/Purchase Invoices created as drafts from a load (Load Order link field); no Freight Invoice or Carrier Settlement DocTypes. PHASE_SPEC Phase 5 to be updated by the maintainer | Maintainer (brief 0020) | `docs/tasks/0020-invoices-from-loads.md` |
+| 2026-12-15 | Billing creates the ERPNext Customer/Supplier on first use and links it (G5) | Maintainer (brief 0020) | same |
+| 2026-12-15 | Creating the draft Sales Invoice moves the load to Billing; cancelling it moves the load back to Delivered | Maintainer (brief 0020) | same |
+| 2026-12-15 | Demo data adds a fictional US company in USD; the dev site's India company stays | Maintainer (brief 0020) | same |
+| 2026-12-15 | Invoice permissions come from Role Profiles shipped by Vecto (e.g. Vecto Finance = TMS Finance + ERPNext accounting roles); ERPNext DocPerms are not changed. Only finance creates invoices | Maintainer (brief 0020) | `docs/tasks/0020-invoices-from-loads.md` |
+| 2026-12-15 | PHASE_SPEC Phase 5 rewritten to ERPNext invoices (no Freight Invoice / Carrier Settlement) | Maintainer approved | `docs/PHASE_SPEC.md` |
