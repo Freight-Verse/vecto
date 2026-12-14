@@ -548,7 +548,9 @@ def _tenders(load_name: str) -> list[dict]:
 
 
 def _trips(load_name: str) -> list[dict]:
-	"""Trips carrying the load that the user may read."""
+	"""Trips carrying the load that the user may read; none for a role without Trip access (Account Manager)."""
+	if not frappe.has_permission("Trip", "read"):
+		return []
 	parents = frappe.get_all(
 		"Trip Sheet Detail", filters={"load_order": load_name, "parenttype": "Trip"}, pluck="parent"
 	)
