@@ -67,61 +67,90 @@
 			</tr>
 		</tbody>
 		<tbody v-else>
-			<tr
-				v-for="row in rows"
-				:key="rowKey(row)"
-				tabindex="0"
-				:aria-selected="selected.has(rowKey(row))"
-				:style="{ height: `${rowHeight}px` }"
-				class="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-vecto-signal"
-				:class="
-					selected.has(rowKey(row))
-						? 'bg-vecto-signal-tint'
-						: 'bg-vecto-raised hover:bg-vecto-hover'
-				"
-				@click="emit('open', row)"
-				@dblclick="emit('open-form', row)"
-				@keydown="onRowKey($event, row)"
-			>
-				<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']" @click.stop>
-					<Checkbox
-						:aria-label="`Select ${rowLabel(row)}`"
-						:model-value="selected.has(rowKey(row))"
-						@update:model-value="emit('toggle', row)"
-					/>
-				</td>
-				<td
-					v-for="col in columns"
-					:key="col.key"
-					:class="[TD, KIND[col.kind], col.pinned ? 'z-10 bg-inherit' : '']"
-					:style="cellStyle(col)"
-					:title="col.title?.(row) ?? String(col.value(row) ?? '')"
+			<template v-for="segment in segments" :key="segment.label">
+				<tr v-if="groupOf" class="bg-vecto-surface">
+					<!-- No overflow clipping here: it would make the cell the sticky label's scroll container. -->
+					<td
+						:colspan="columns.length + 2"
+						class="h-8 whitespace-nowrap border-b border-vecto-line p-0"
+					>
+						<span class="sticky left-0 inline-flex items-center gap-1.5 pl-2 font-semibold">
+							<Button
+								variant="ghost"
+								size="xs"
+								:icon="
+									collapsed.has(segment.label)
+										? 'lucide-chevron-right'
+										: 'lucide-chevron-down'
+								"
+								:aria-label="`${collapsed.has(segment.label) ? 'Expand' : 'Collapse'} ${segment.label}`"
+								:aria-expanded="!collapsed.has(segment.label)"
+								@click="toggleGroup(segment.label)"
+							/>
+							{{ segment.label }}
+							<span class="text-label font-normal text-vecto-ink-muted">{{
+								segment.rows.length
+							}}</span>
+						</span>
+					</td>
+				</tr>
+				<tr
+					v-for="row in segment.rows"
+					v-show="!collapsed.has(segment.label)"
+					:key="rowKey(row)"
+					tabindex="0"
+					:aria-selected="selected.has(rowKey(row))"
+					:style="{ height: `${rowHeight}px` }"
+					class="cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-vecto-signal"
+					:class="
+						selected.has(rowKey(row))
+							? 'bg-vecto-signal-tint'
+							: 'bg-vecto-raised hover:bg-vecto-hover'
+					"
+					@click="emit('open', row)"
+					@dblclick="emit('open-form', row)"
+					@keydown="onRowKey($event, row)"
 				>
-					<StatusBadge
-						v-if="col.kind === 'badge' && col.value(row)"
-						:status="String(col.value(row))"
-					/>
-					<span v-else :class="isEmpty(col.value(row)) ? 'text-vecto-ink-muted' : ''">
-						{{ isEmpty(col.value(row)) ? "—" : col.value(row) }}
-					</span>
-				</td>
-				<td
-					:class="[
-						TD,
-						'sticky right-0 z-10 w-10 overflow-visible border-l border-vecto-line bg-inherit p-0 text-center',
-					]"
-					@click.stop
-				>
-					<slot name="row-actions" :row="row" />
-				</td>
-			</tr>
+					<td :class="[TD, 'sticky left-0 z-10 w-select bg-inherit pl-2.5']" @click.stop>
+						<Checkbox
+							:aria-label="`Select ${rowLabel(row)}`"
+							:model-value="selected.has(rowKey(row))"
+							@update:model-value="emit('toggle', row)"
+						/>
+					</td>
+					<td
+						v-for="col in columns"
+						:key="col.key"
+						:class="[TD, KIND[col.kind], col.pinned ? 'z-10 bg-inherit' : '']"
+						:style="cellStyle(col)"
+						:title="col.title?.(row) ?? String(col.value(row) ?? '')"
+					>
+						<StatusBadge
+							v-if="col.kind === 'badge' && col.value(row)"
+							:status="String(col.value(row))"
+						/>
+						<span v-else :class="isEmpty(col.value(row)) ? 'text-vecto-ink-muted' : ''">
+							{{ isEmpty(col.value(row)) ? "—" : col.value(row) }}
+						</span>
+					</td>
+					<td
+						:class="[
+							TD,
+							'sticky right-0 z-10 w-10 overflow-visible border-l border-vecto-line bg-inherit p-0 text-center',
+						]"
+						@click.stop
+					>
+						<slot name="row-actions" :row="row" />
+					</td>
+				</tr>
+			</template>
 		</tbody>
 	</table>
 </template>
 
 <script setup lang="ts" generic="Row">
-import { computed } from "vue"
-import { Checkbox } from "frappe-ui"
+import { computed, ref } from "vue"
+import { Button, Checkbox } from "frappe-ui"
 import StatusBadge from "@/components/StatusBadge.vue"
 import {
 	ariaSort,
@@ -142,6 +171,7 @@ const props = defineProps<{
 	density: Density
 	selected: Set<string>
 	loading?: boolean
+	groupOf?: (row: Row) => string // rows arrive grouped (search `group_by`); a header row starts each group
 }>()
 const emit = defineEmits<{
 	sort: [field: string, add: boolean]
@@ -168,6 +198,24 @@ const KIND: Record<ColumnKind, string> = {
 }
 
 const rowHeight = computed(() => ROW_HEIGHT[props.density])
+const collapsed = ref(new Set<string>())
+const segments = computed(() => {
+	if (!props.groupOf) return [{ label: "", rows: props.rows }]
+	const out: { label: string; rows: Row[] }[] = []
+	for (const row of props.rows) {
+		const label = props.groupOf(row)
+		if (out.at(-1)?.label === label) out.at(-1)!.rows.push(row)
+		else out.push({ label, rows: [row] })
+	}
+	return out
+})
+
+function toggleGroup(label: string) {
+	const next = new Set(collapsed.value)
+	if (next.has(label)) next.delete(label)
+	else next.add(label)
+	collapsed.value = next
+}
 const allSelected = computed(
 	() => props.rows.length > 0 && props.rows.every((r) => props.selected.has(props.rowKey(r))),
 )

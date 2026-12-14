@@ -149,6 +149,16 @@ class TestLoadListQuery(FrappeTestCase):
 		with self.assertRaises(VectoError):
 			load_query.search_loads(sort=[{"field": "miles", "dir": "sideways"}])
 
+	def test_group_by_keeps_groups_together(self):
+		result = load_query.search_loads(
+			query=self.prefix, group_by="load_type", sort=[{"field": "miles", "dir": "asc"}]
+		)
+		self.assertEqual([i["load_type"] for i in result["items"]], ["FTL", "FTL", "LTL"])
+		self.assertEqual([i["name"] for i in result["items"]][:2], [self.c.name, self.a.name])
+		with self.assertRaises(VectoError) as ctx:
+			load_query.search_loads(group_by="notes")
+		self.assertEqual(ctx.exception.code, "INVALID_GROUP_BY")
+
 	def test_list_fields(self):
 		item = next(
 			i for i in load_query.search_loads(query=f"{self.prefix}-c")["items"] if i["name"] == self.c.name

@@ -76,7 +76,21 @@ vi.mock("frappe-ui", async () => {
 						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
 					}),
 		}),
-		Button: dc({ props: { label: String }, setup: (p) => () => hh("button", p.label) }),
+		Button: dc({
+			props: { label: String, icon: String },
+			setup:
+				(p, { slots }) =>
+				() =>
+					hh("button", [p.label, slots.default?.()]),
+		}),
+		Dropdown: dc({
+			name: "Dropdown",
+			props: { options: Array, align: String },
+			setup:
+				(_p, { slots }) =>
+				() =>
+					hh("div", slots.default?.()),
+		}),
 		Tooltip: dc({
 			props: { text: String, side: String, disabled: Boolean },
 			setup:
@@ -204,5 +218,71 @@ describe("PagingFooter", () => {
 		await w.find('[aria-label="Previous Page"]').trigger("click")
 		await w.find('[aria-label="Next Page"]').trigger("click")
 		expect(w.emitted("page")).toEqual([[0], [2]])
+	})
+})
+
+describe("DataTable groups", () => {
+	beforeEach(() => setActivePinia(createPinia()))
+
+	it("starts a header row for each group and collapses one", async () => {
+		const rows: Row[] = [
+			{ id: "a", num: "L-1", status: "Draft", miles: 1 },
+			{ id: "b", num: "L-2", status: "Draft", miles: 2 },
+			{ id: "c", num: "L-3", status: "Covered", miles: 3 },
+		]
+		const w = mount(DataTable, {
+			props: {
+				columns: layoutColumns(COLS, defaultState(COLS)),
+				rows,
+				rowKey: (r: Row) => r.id,
+				rowLabel: (r: Row) => r.num,
+				sorts: [],
+				density: "compact",
+				selected: new Set(),
+				groupOf: (r: Row) => r.status,
+			} as never,
+		})
+		const headers = w.findAll("tbody tr.bg-vecto-surface")
+		expect(headers.map((h) => h.text())).toEqual(["Draft 2", "Covered 1"])
+		await w.find('[aria-label="Collapse Draft"]').trigger("click")
+		const hidden = w
+			.findAll("tbody tr[aria-selected]")
+			.filter((r) => (r.element as HTMLElement).style.display === "none")
+		expect(hidden.length).toBe(2)
+	})
+})
+
+describe("ToolbarMenus", () => {
+	it("marks the current sort and group and emits choices", async () => {
+		const { default: ToolbarMenus } = await import("./ToolbarMenus.vue")
+		const w = mount(ToolbarMenus, {
+			props: {
+				sortFields: [
+					{ field: "margin", label: "Margin" },
+					{ field: "pickup_date", label: "Pickup Date" },
+				],
+				sorts: [{ field: "margin", dir: "desc" as const }],
+				groups: [{ key: "status", label: "Status" }],
+				groupBy: "status",
+			},
+		})
+		const [sortMenu, groupMenu] = w.findAllComponents({ name: "Dropdown" })
+		const sortOptions = sortMenu.props("options") as {
+			group?: string
+			options?: { label: string; onClick: () => void }[]
+		}[]
+		expect(sortOptions[0].options!.map((o) => o.label)).toEqual(["Margin  ↓", "Pickup Date"])
+		sortOptions[0].options![1].onClick()
+		expect(w.emitted("sort")?.[0]).toEqual(["pickup_date", false])
+		const groupOptions = groupMenu.props("options") as {
+			label?: string
+			options?: { label: string; icon?: string }[]
+			onClick?: () => void
+		}[]
+		expect(groupOptions[0].options!.map((o) => o.label)).toEqual(["Status"]) // no "None"
+		expect(groupOptions[0].options![0].icon).toBe("lucide-check")
+		expect(groupOptions[1].label).toBe("Clear Grouping")
+		groupOptions[1].onClick!()
+		expect(w.emitted("group")?.[0]).toEqual([null])
 	})
 })

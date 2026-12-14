@@ -38,6 +38,7 @@ stays on 3.x with the Frappe UI preset. Adding any UI dependency needs a DECISIO
   and `rounded-lg` don't exist and render square. Shell text uses `text-shell` (Inter 13/18, no tracking), as
   on the canvas; Frappe UI's `text-sm` adds 0.02em tracking and weight 420. 12 px text is `text-meta` and
   11 px `text-label`, not `text-xs`. Frappe UI's base styles pad inputs and table cells: add `py-0`.
+- **Read `.claude/skills/frappe-ui/CORE.md` first** for the real props and slots of Frappe UI 1.2.
 - **Form controls come from Frappe UI**, never hand-built: Checkbox, Switch, TextInput (icon in `#prefix`), Select,
   TabButtons (segmented choices), Button. They pass `aria-label` and listeners to the real control. Select
   options can't use an empty value.

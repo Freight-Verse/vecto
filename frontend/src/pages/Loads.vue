@@ -1,6 +1,6 @@
 <template>
-	<!-- Loads list (brief 0012, canvas board 01). Part 2: table, column settings, paging, saved layout.
-	     The canvas toolbar (filters, sort, saved views) and Record Preview arrive in part 3. -->
+	<!-- Loads list (brief 0012, canvas board 01): toolbar with search, filters, sort, group and refresh; table with
+	     column settings and paging; layout saved per user. Record Preview and the selection bar follow. -->
 	<div class="flex h-full min-h-0 flex-col">
 		<div
 			role="toolbar"
@@ -23,13 +23,34 @@
 					<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
 				</template>
 			</TextInput>
-			<Select
-				v-model="category"
-				aria-label="Status Category"
-				class="w-40"
-				:options="CATEGORY_OPTIONS"
-				@update:model-value="reload"
-			/>
+			<span class="flex-1" />
+			<div class="flex items-center gap-1.5">
+				<FilterButton
+					ref="filterButton"
+					:fields="LOAD_FILTER_FIELDS"
+					:applied="layout.state.value.filters"
+					view-name="All Loads"
+					@apply="applyFilters"
+				/>
+				<ToolbarMenus
+					:sort-fields="LOAD_SORTS"
+					:sorts="layout.state.value.sort"
+					:groups="LOAD_GROUPS"
+					:group-by="layout.state.value.groupBy"
+					@sort="onSort"
+					@clear-sort="setLayout({ sort: [] })"
+					@group="(key) => setLayout({ groupBy: key })"
+				/>
+				<Button
+					variant="ghost"
+					aria-label="Refresh"
+					tooltip="Refresh (R)"
+					:loading="loading"
+					@click="refresh"
+				>
+					<template #icon><VIcon name="refresh" :stroke-width="1.8" /></template>
+				</Button>
+			</div>
 		</div>
 
 		<div class="relative isolate min-h-0 flex-1 overflow-auto bg-vecto-raised">
@@ -53,6 +74,7 @@
 					:density="layout.state.value.columns.density"
 					:selected="selected"
 					:loading="loading && !rows.length"
+					:group-of="group?.value"
 					@sort="onSort"
 					@resize="
 						(key: string, w: number) =>
@@ -120,10 +142,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dropdown, Select, TextInput } from "frappe-ui"
+import { Button, Dropdown, TextInput } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
+import FilterButton from "@/components/list/FilterButton.vue"
+import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
 import PagingFooter from "@/components/list/PagingFooter.vue"
 import EmptyState from "@/components/EmptyState.vue"
@@ -141,16 +165,21 @@ import {
 } from "@/list/columns"
 import { formatMoney } from "@/list/format"
 import { usePageLayout } from "@/list/pageLayout"
-import { LOAD_HIDDEN, LOAD_LIST_PAGE, LOAD_PINNED, loadColumns } from "@/modules/loads"
+import type { Condition } from "@/list/filters"
+import {
+	LOAD_FILTER_FIELDS,
+	LOAD_GROUPS,
+	LOAD_HIDDEN,
+	LOAD_LIST_PAGE,
+	LOAD_PINNED,
+	LOAD_SORTS,
+	loadColumns,
+	loadSearchArgs,
+} from "@/modules/loads"
 import { useSession } from "@/stores/session"
 import { STATUS_CATEGORIES, type LoadRow, type SearchResult } from "@/types"
 
 const PAGE_SIZE = 30 // canvas: "Rows per Page 30"
-const ALL = "all" // Select options can't use an empty value
-const CATEGORY_OPTIONS = [
-	{ label: "All Categories", value: ALL },
-	...STATUS_CATEGORIES.map((c) => ({ label: c, value: c })),
-]
 
 const route = useRoute()
 const router = useRouter()
@@ -159,14 +188,17 @@ const currency = session.boot?.currency ?? null
 const allColumns = loadColumns(currency)
 const baseColumns = defaultState(allColumns, LOAD_PINNED, LOAD_HIDDEN)
 
-type ListLayout = { columns: ColumnState; sort: Sort[] }
+type ListLayout = { columns: ColumnState; sort: Sort[]; filters: Condition[]; groupBy: string | null }
 const layout = usePageLayout<ListLayout>(LOAD_LIST_PAGE, (saved) => ({
 	columns: normalizeState(saved?.columns, baseColumns),
 	sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
+	filters: Array.isArray(saved?.filters)
+		? saved.filters.filter((c) => LOAD_FILTER_FIELDS.some((f) => f.key === c?.field))
+		: [],
+	groupBy: LOAD_GROUPS.some((g) => g.key === saved?.groupBy) ? (saved?.groupBy as string) : null,
 }))
 
 const query = ref(String(route.query.q || ""))
-const category = ref(String(route.query.category || ALL))
 const rows = ref<LoadRow[]>([])
 const total = ref(0)
 const page = ref(0)
@@ -176,6 +208,8 @@ const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const selected = ref(new Set<string>())
 const settingsOpen = ref(false)
+const filterButton = ref<{ toggle: () => void } | null>(null)
+const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.value.groupBy))
 
 const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
 const pageTotals = computed(() => {
@@ -197,8 +231,9 @@ async function fetchPage(target: number) {
 	try {
 		const result = await get<SearchResult>("vecto.api.load.search", {
 			query: query.value,
-			status_category: category.value === ALL ? undefined : category.value,
+			...loadSearchArgs(layout.state.value.filters),
 			sort: layout.state.value.sort.length ? layout.state.value.sort : undefined,
+			group_by: group.value?.field,
 			cursor: cursors.value[target],
 			limit: PAGE_SIZE,
 		})
@@ -216,10 +251,7 @@ async function fetchPage(target: number) {
 
 function reload() {
 	router.replace({
-		query: {
-			...(query.value && { q: query.value }),
-			...(category.value !== ALL && { category: category.value }),
-		},
+		query: { ...(query.value && { q: query.value }) },
 	})
 	cursors.value = [null]
 	selected.value = new Set()
@@ -228,14 +260,25 @@ function reload() {
 
 function clearSearch() {
 	query.value = ""
-	category.value = ALL
+	setLayout({ filters: [] })
+}
+
+function setLayout(patch: Partial<ListLayout>) {
+	if (Object.keys(patch).some((k) => layout.locked(k))) return
+	layout.state.value = { ...layout.state.value, ...patch }
 	reload()
 }
 
+function applyFilters(conditions: Condition[]) {
+	setLayout({ filters: conditions })
+}
+
+function refresh() {
+	fetchPage(page.value)
+}
+
 function onSort(field: string, add: boolean) {
-	if (layout.locked("sort")) return
-	layout.state.value = { ...layout.state.value, sort: nextSort(layout.state.value.sort, field, add) }
-	reload()
+	setLayout({ sort: nextSort(layout.state.value.sort, field, add) })
 }
 
 function updateColumns(next: ColumnState) {
@@ -285,8 +328,34 @@ watch(
 	},
 )
 
+// Home links here with ?category=X: show that status category (a one-off filter, not saved).
+function categoryFromRoute(): Condition[] | null {
+	const category = String(route.query.category || "")
+	return (STATUS_CATEGORIES as readonly string[]).includes(category)
+		? [{ field: "status_category", op: "Is", value: [category] }]
+		: null
+}
+
+// R refreshes and F opens the filters (canvas board 05), unless the user is typing.
+function onKey(event: KeyboardEvent) {
+	const el = event.target as HTMLElement | null
+	if (
+		event.metaKey ||
+		event.ctrlKey ||
+		event.altKey ||
+		(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
+	)
+		return
+	if (event.key === "r" || event.key === "R") refresh()
+	else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
+}
+
 onMounted(async () => {
+	window.addEventListener("keydown", onKey)
 	await layout.load()
+	const fromRoute = categoryFromRoute()
+	if (fromRoute) layout.state.value = { ...layout.state.value, filters: fromRoute }
 	fetchPage(0)
 })
+onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
 </script>

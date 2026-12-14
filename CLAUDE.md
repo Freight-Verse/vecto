@@ -50,6 +50,8 @@ Run from the bench root (`~/develop/frappe-v16/`); local site `localhost.v16`.
 
 ## Skills
 - `.claude/skills/vecto-ui-component`: use it for any component in `frontend/`, including the Vecto AI chat pieces.
+- `.claude/skills/frappe-ui`: Frappe UI's own agent skill (v1.2.0, matching `frontend/package.json`). Read its
+  `CORE.md` for component props and slots before writing markup; pick a Frappe UI component before writing one.
 
 ## Scoped rules
 `.claude/rules/` loads extra rules by path: backend (`vecto/**/*.py`), tools (`vecto/api`, `vecto/mcp`,

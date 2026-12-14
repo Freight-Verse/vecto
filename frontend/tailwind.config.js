@@ -32,6 +32,8 @@ export default {
 				select: "34px",
 				"4.5": "18px",
 				popover: "330px",
+				"filter-summary": "340px",
+				"filter-builder": "620px",
 			},
 			// Canvas type: Inter 13/18 with no extra tracking (Frappe UI's text-sm adds 0.02em and weight 420).
 			fontSize: {

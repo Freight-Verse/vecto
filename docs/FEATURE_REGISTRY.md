@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0012-2-table` on 2026-12-14: 146 server tests, 50 frontend tests.
+Verified on branch `feat/0012-3-toolbar` on 2026-12-14: 147 server tests, 55 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -145,7 +145,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
   Pages: Home (counts per status category), load list on the canvas list framework (brief 0012 part 2: sticky
   table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
-  per-user layout `load-list`), load page with Change Status (preview → confirm).
+  per-user layout `load-list`; part 3: Filters with hover summary and Filter Builder, Sort, Group By with
+  collapsible groups, Refresh, keys F and R), load page with Change Status (preview → confirm).
 - **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
   `components/shell/`, `navigation.ts`, `shortcuts.ts`, `viewport.ts`; `vecto/www/vecto.py`, `website_route_rules`.
   **Tests:** Vitest unit tests and `@vue/test-utils` component tests (`components/shell/shell.test.ts`: sidebar,

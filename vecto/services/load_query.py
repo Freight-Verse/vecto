@@ -58,6 +58,8 @@ SORTABLE = {
 	"modified",
 }
 DEFAULT_SORT = [{"field": "modified", "dir": "desc"}]
+# Group By (brief 0012): rows of one group come back together, so a page shows whole groups in order.
+GROUPABLE = {"status", "shipper", "assigned_carrier", "equipment_type", "load_type"}
 
 
 def search_loads(
@@ -74,6 +76,7 @@ def search_loads(
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
 	sort: list[dict] | None = None,
+	group_by: str | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
 ) -> dict:
@@ -109,7 +112,7 @@ def search_loads(
 		filters=filters,
 		or_filters=or_filters,
 		fields=SEARCH_FIELDS,
-		order_by=_order_by(sort),
+		order_by=_order_by(sort, group_by),
 		limit_start=offset,
 		limit_page_length=limit + 1,
 	)
@@ -157,9 +160,17 @@ def _text_filters(query: str) -> list:
 	return or_filters
 
 
-def _order_by(sort: list[dict] | None) -> str:
-	"""SQL ORDER BY from allow-listed fields only; `name` last keeps pages stable."""
+def _order_by(sort: list[dict] | None, group_by: str | None = None) -> str:
+	"""SQL ORDER BY from allow-listed fields only; the group field first; `name` last keeps pages stable."""
 	parts = []
+	if group_by:
+		if group_by not in GROUPABLE:
+			raise VectoError(
+				"INVALID_GROUP_BY",
+				_("Can't group by {0}").format(group_by),
+				_("Group by one of: {0}.").format(", ".join(sorted(GROUPABLE))),
+			)
+		parts.append(f"`tabLoad Order`.`{group_by}` asc")
 	for item in sort or DEFAULT_SORT:
 		field, direction = item.get("field"), str(item.get("dir") or "asc").lower()
 		if field not in SORTABLE or direction not in ("asc", "desc"):
