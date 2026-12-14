@@ -42,3 +42,11 @@ class TestSpaPage(FrappeTestCase):
 		self.assertEqual(boot["user"], "Administrator")
 		for key in ("full_name", "roles", "site_name", "vecto_version", "date_format", "currency"):
 			self.assertIn(key, boot)
+
+	def test_boot_has_workspace_details(self):
+		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
+		self.assertIn("company", boot)
+		expected = frappe.db.count(
+			"User", {"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]}
+		)
+		self.assertEqual(boot["member_count"], expected)

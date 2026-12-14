@@ -49,6 +49,10 @@ const sidebarProps = {
 	theme: "light" as const,
 	fullName: "Demo Dispatcher",
 	profileOpen: false,
+	workspace: "FreightVerse Demo",
+	workspaceOpen: false,
+	notificationsOpen: false,
+	unread: 0,
 }
 
 describe("AppSidebar", () => {
@@ -137,7 +141,11 @@ describe("AssistantPanel", () => {
 })
 
 describe("AppShell keyboard", () => {
-	beforeEach(() => setActivePinia(createPinia()))
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		// The shell asks Frappe for the unread count on mount.
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 0 }) }))
+	})
 
 	async function shell() {
 		const router = makeRouter("/loads")
@@ -179,5 +187,66 @@ describe("AppShell keyboard", () => {
 		await flushPromises()
 		expect(w.find("#chat").exists()).toBe(true)
 		w.unmount()
+	})
+})
+
+describe("WorkspaceMenu", () => {
+	it("shows the current workspace with its site and members, then Desk links", async () => {
+		const { default: WorkspaceMenu } = await import("./WorkspaceMenu.vue")
+		const w = mount(WorkspaceMenu, {
+			props: { company: "FreightVerse Demo", siteName: "localhost.v16", memberCount: 9 },
+		})
+		expect(w.find('[role="menuitemradio"]').text()).toContain("FD")
+		expect(w.find('[role="menuitemradio"]').text()).toContain("FreightVerse Demo")
+		expect(w.find('[role="menuitemradio"]').text()).toContain("localhost.v16 · 9 members")
+		expect(w.findAll('[role="menuitem"]').map((b) => b.text())).toEqual(["Workspace Settings", "Open Desk"])
+	})
+})
+
+describe("NotificationsPanel", () => {
+	beforeEach(() => setActivePinia(createPinia()))
+
+	async function panel() {
+		const { default: NotificationsPanel } = await import("./NotificationsPanel.vue")
+		return mount(NotificationsPanel, { props: { left: 222 } })
+	}
+
+	it("shows the empty state", async () => {
+		const w = await panel()
+		expect(w.text()).toContain("No Notifications")
+		expect(w.find("button").attributes("disabled")).toBeDefined() // Mark All Read
+	})
+
+	it("lists notifications as plain text, marks unread, and opens one", async () => {
+		const { useNotifications } = await import("@/stores/notifications")
+		const store = useNotifications()
+		store.items = [
+			{
+				name: "n1",
+				subject: "<b>L-00057</b> missed two check calls",
+				type: "Alert",
+				read: 0,
+				creation: "2026-12-14 09:00:00",
+				document_type: "Load Order",
+				document_name: "x",
+			},
+			{
+				name: "n2",
+				subject: "POD received",
+				type: "Alert",
+				read: 1,
+				creation: "2026-12-01 09:00:00",
+				document_type: null,
+				document_name: null,
+			},
+		]
+		store.unread = 1
+		const w = await panel()
+		const rows = w.findAll("li button")
+		expect(rows[0].text()).toContain("L-00057 missed two check calls (unread)")
+		expect(rows[1].text()).not.toContain("(unread)")
+		expect(w.find("button").attributes("disabled")).toBeUndefined()
+		await rows[0].trigger("click")
+		expect(w.emitted("open")?.[0]?.[0]).toMatchObject({ name: "n1" })
 	})
 })

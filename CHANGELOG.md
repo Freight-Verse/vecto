@@ -32,6 +32,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 - The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
   Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that
   overlays the content below 1366 px. Shortcuts: ⌘K, ⌘J, ?, Esc.
+- Sidebar workspace menu (company, site, members, Workspace Settings, Open Desk) and a notifications bell with
+  an unread dot and a panel of the user's notifications, with Mark All Read.
 - SPA labels use Title Case; the sidebar starts collapsed below 1024 px and the assistant panel opens over the
   content on tablets; the assistant is marked with the sparkle icon.
 - Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.

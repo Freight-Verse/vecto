@@ -9,6 +9,7 @@
 		]"
 		class="flex shrink-0 flex-col border-r border-vecto-line bg-vecto-surface px-2 pb-2 text-shell text-vecto-ink"
 	>
+		<!-- Top row (boards 01, 02, 49, 51): workspace button and notifications bell. -->
 		<div
 			:class="
 				collapsed
@@ -16,16 +17,47 @@
 					: 'flex h-11 items-center justify-between gap-1'
 			"
 		>
-			<RouterLink
-				to="/"
-				aria-label="Vecto Home"
-				class="flex h-8 items-center rounded-3 hover:bg-vecto-hover"
-				:class="collapsed ? 'w-9 justify-center' : 'px-1.5'"
-				@click="emit('navigate')"
+			<div class="relative min-w-0">
+				<Tooltip text="Switch Workspace" side="right">
+					<button
+						type="button"
+						:aria-label="`Vecto · ${workspace} · Switch Workspace`"
+						aria-haspopup="menu"
+						:aria-expanded="workspaceOpen"
+						class="flex h-8 items-center gap-1.5 rounded-3 border border-transparent hover:bg-vecto-hover"
+						:class="collapsed ? 'w-9 justify-center' : 'px-1.5'"
+						@click="emit('toggle-workspace')"
+					>
+						<img v-if="collapsed" :src="mark" alt="" class="size-avatar" />
+						<template v-else>
+							<img :src="lockup" alt="" class="h-5 w-auto" />
+							<VIcon
+								name="chevronDown"
+								:size="14"
+								:stroke-width="2"
+								class="text-vecto-ink-muted"
+							/>
+						</template>
+					</button>
+				</Tooltip>
+				<slot name="workspace-menu" />
+			</div>
+			<IconButton
+				:label="`Notifications, ${unread} unread`"
+				:tooltip="`Notifications · ${unread} Unread`"
+				:side="collapsed ? 'right' : 'bottom'"
+				:pressed="notificationsOpen"
+				aria-haspopup="dialog"
+				:aria-expanded="notificationsOpen"
+				@click="emit('toggle-notifications')"
 			>
-				<img v-if="collapsed" :src="mark" alt="" class="size-avatar" />
-				<img v-else :src="lockup" alt="" class="h-5 w-auto" />
-			</RouterLink>
+				<VIcon name="bell" />
+				<span
+					v-if="unread"
+					class="absolute right-1.5 top-1.25 size-1.75 rounded-full bg-vecto-danger ring-2 ring-vecto-surface"
+					aria-hidden="true"
+				/>
+			</IconButton>
 		</div>
 
 		<Tooltip text="Search Everything (⌘K)" side="right">
@@ -126,6 +158,7 @@
 import { computed } from "vue"
 import { useRoute } from "vue-router"
 import { Tooltip } from "frappe-ui"
+import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import { initials, navFor, navGroups, profileRole, type NavItem } from "@/navigation"
 import lockupLight from "../../../../docs/brand/vecto/vecto-lockup-light.svg"
@@ -140,8 +173,18 @@ const props = defineProps<{
 	fullName: string
 	roles: string[]
 	profileOpen: boolean
+	workspace: string
+	workspaceOpen: boolean
+	notificationsOpen: boolean
+	unread: number
 }>()
-const emit = defineEmits<{ search: []; navigate: []; "toggle-profile": [] }>()
+const emit = defineEmits<{
+	search: []
+	navigate: []
+	"toggle-profile": []
+	"toggle-workspace": []
+	"toggle-notifications": []
+}>()
 
 const route = useRoute()
 const groups = computed(() => navGroups(props.roles))
