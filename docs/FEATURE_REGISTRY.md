@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0013-3b-status-dialog-comments` on 2026-12-14: 175 server tests, 72 frontend tests.
+Verified on branch `feat/0013-3b-status-dialog-comments` on 2026-12-14: 177 server tests, 72 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
