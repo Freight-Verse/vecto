@@ -10,7 +10,16 @@ import frappe
 from frappe import _
 from frappe.query_builder import Case, Interval
 from frappe.query_builder.functions import Coalesce
-from frappe.utils import add_days, add_to_date, cint, flt, get_datetime, get_url_to_form, getdate
+from frappe.utils import (
+	add_days,
+	add_to_date,
+	cint,
+	flt,
+	get_datetime,
+	get_system_timezone,
+	get_url_to_form,
+	getdate,
+)
 
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
@@ -18,6 +27,7 @@ from vecto.services.guards import details_editable
 from vecto.services.load_edit import DISPATCH_LOCKED_FROM
 from vecto.services.status import STATUS_CATEGORIES, category_of
 from vecto.services.tendering import TENDERABLE_FROM
+from vecto.services.time_zones import abbreviation, iso, location_zones, to_local
 from vecto.services.titles import add_titles, ids_matching
 
 MAX_LIMIT = 50
@@ -237,8 +247,8 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 	"""Pickup and delivery stops on the calendar between `start` and `end` (inclusive dates), for the loads
 	matching the search filters that the user can read (Calendar view, brief 0015).
 
-	A stop's time is its appointment window; without one, its scheduled time (one hour). Times are in the site
-	time zone. Returns {events: [...], truncated} where truncated is true when more than 500 loads matched.
+	A stop's time is its appointment window; without one, its scheduled time (one hour). `start` and `end` are
+	in the site time zone (the calendar grid); `local_start`, `local_end` and `time_zone_abbr` are the facility's. Returns {events: [...], truncated} where truncated is true when more than 500 loads matched.
 	"""
 	if date_field not in STOP_TYPES_BY_FIELD:
 		raise VectoError(
@@ -295,6 +305,8 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 	)
 	rows = add_titles(rows, {"location": ("TMS Location", "location_name")})
 	categories = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
+	zones = location_zones([r.location for r in rows])
+	zones[None] = get_system_timezone()
 	events = []
 	for r in rows:
 		begin = r.window_start or r.scheduled_datetime
@@ -311,6 +323,11 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 				"location_title": r.location_title,
 				"start": str(begin),
 				"end": str(finish),
+				# The grid uses site time; the label uses the facility's (brief 0018).
+				"time_zone": zones.get(r.location),
+				"local_start": iso(to_local(begin, zones.get(r.location))),
+				"local_end": iso(to_local(finish, zones.get(r.location))),
+				"time_zone_abbr": abbreviation(to_local(begin, zones.get(r.location)), zones.get(r.location)),
 				"appointment_status": r.appointment_status,
 				"appointment_category": categories.get(r.appointment_status),
 			}
@@ -429,6 +446,8 @@ def get_load(name: str) -> dict:
 		{"location": ("TMS Location", "location_name")},
 	)
 	places = _places({s.location for s in stops if s.location})
+	zones = location_zones([s.location for s in stops])
+	system_zone = get_system_timezone()
 	out.update(
 		{
 			"modified": str(doc.modified),
@@ -455,20 +474,30 @@ def get_load(name: str) -> dict:
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,
 			"po_number": doc.po_number,
+			# Stop times are in the facility's own time zone (brief 0018), with its abbreviation at that time.
 			"stops": [
 				{
 					"name": s.name,
+					"time_zone": zones.get(s.location) or system_zone,
+					"time_zone_abbr": abbreviation(
+						to_local(
+							s.window_start or s.scheduled_datetime, zones.get(s.location) or system_zone
+						),
+						zones.get(s.location) or system_zone,
+					),
 					"sequence": s.sequence,
 					"stop_type": s.stop_type,
 					"location": s.location,
 					"location_title": s.location_title,
 					"location_place": places.get(s.location),
-					"scheduled_datetime": s.scheduled_datetime,
-					"window_start": s.window_start,
-					"window_end": s.window_end,
+					"scheduled_datetime": iso(
+						to_local(s.scheduled_datetime, zones.get(s.location) or system_zone)
+					),
+					"window_start": iso(to_local(s.window_start, zones.get(s.location) or system_zone)),
+					"window_end": iso(to_local(s.window_end, zones.get(s.location) or system_zone)),
 					"appointment_status": s.appointment_status,
 					"appointment_category": appointment.get(s.appointment_status),
-					"actual_datetime": s.actual_datetime,
+					"actual_datetime": iso(to_local(s.actual_datetime, zones.get(s.location) or system_zone)),
 					"contact_name": s.contact_name,
 					"contact_phone": s.contact_phone,
 					"instructions": s.instructions,

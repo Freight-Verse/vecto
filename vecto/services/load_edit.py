@@ -10,13 +10,14 @@ previews and applies.
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, formatdate, get_datetime, get_url_to_form, getdate
+from frappe.utils import cstr, formatdate, get_datetime, get_system_timezone, get_url_to_form, getdate
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.load import default_currency
 from vecto.services.preview import field_change, preview
 from vecto.services.status import category_of, error
+from vecto.services.time_zones import iso, location_zones, to_local, to_system
 
 # Fields with their own door keep the code of the guard that would refuse them.
 OWN_DOOR = {"status": "USE_LIFECYCLE", "load_number": "NUMBER_FIXED"}
@@ -50,12 +51,15 @@ def update_load(
 		"errors": [],
 	}
 
-	errors = _check(doc, changes or {}, modified)
+	changes = dict(changes or {})
+	if isinstance(changes.get("stops"), list):
+		changes["stops"] = _stops_to_system(doc, changes["stops"])
+	errors = _check(doc, changes, modified)
 	if errors:
 		result["errors"] = errors
 		return result
 
-	diff = _apply(doc, changes or {})
+	diff = _local_times(doc, _apply(doc, changes))
 	result["preview"] = preview(changes=diff)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change: the values match the load."))]
@@ -382,6 +386,41 @@ def _check_stops(doc, stops) -> list[dict]:
 				)
 			)
 	return errors
+
+
+# Stop windows arrive and are previewed in the facility's time zone; they are stored in system time (brief 0018).
+STOP_TIMES = ("window_start", "window_end")
+
+
+def _stops_to_system(doc, stops: list) -> list:
+	current = {row.name: row.location for row in doc.stops}
+	locations = [s.get("location") or current.get(s.get("name")) for s in stops if isinstance(s, dict)]
+	zones = location_zones(locations)
+	out = []
+	for stop in stops:
+		if isinstance(stop, dict) and any(stop.get(f) for f in STOP_TIMES):
+			zone = zones.get(stop.get("location") or current.get(stop.get("name"))) or get_system_timezone()
+			stop = dict(stop)
+			for field in STOP_TIMES:
+				if stop.get(field):
+					try:
+						stop[field] = iso(to_system(stop[field], zone))
+					except Exception:
+						pass  # left as given; the save reports the bad value
+		out.append(stop)
+	return out
+
+
+def _local_times(doc, diff: list[dict]) -> list[dict]:
+	"""Preview stop windows in the facility's time zone, like the form shows them."""
+	rows = {row.name: row.location for row in doc.stops}
+	zones = location_zones(rows.values())
+	for change in diff:
+		if change["doctype"] == "Load Stop Detail" and change["field"] in STOP_TIMES:
+			zone = zones.get(rows.get(change["name"])) or get_system_timezone()
+			change["from"] = iso(to_local(change["from"], zone))
+			change["to"] = iso(to_local(change["to"], zone))
+	return diff
 
 
 def _apply(doc, changes: dict) -> list[dict]:
