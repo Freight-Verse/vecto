@@ -147,7 +147,7 @@ def get(load: str) -> dict:
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
 		(+_title), location_place ("City, ST"), scheduled_datetime, window_start, window_end, appointment_status,
 		appointment_category, actual_datetime, contact_name, contact_phone, instructions}], total_sell,
-		total_buy, margin, margin_pct, currency, tenders [{name, tender_number, carrier (+_title), offered_rate,
+		total_buy, margin, margin_pct, currency, blocked_transitions [{category, reason}], tenders [{name, tender_number, carrier (+_title), offered_rate,
 		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
 		allowed_transitions}. Pass `modified` to update.
 		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
@@ -186,7 +186,8 @@ def allowed_transitions(load: str) -> list[dict]:
 		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
-		[{status, category, color, requires_reason}] in Load Status sequence order.
+		[{status, category, color, requires_reason, billable}] in Load Status sequence order. billable marks a
+		cancellation status that can still be invoiced.
 	"""
 	return load_lifecycle.allowed_transitions(resolve_load(load))
 
@@ -197,6 +198,7 @@ def transition(
 	load: str,
 	to_status: str,
 	reason: str | None = None,
+	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -210,13 +212,16 @@ def transition(
 		load: Load Order ID or load number, e.g. L-00042.
 		to_status: Load Status name to move to (see allowed_transitions).
 		reason: Why. Required when moving to a Cancelled-category status.
+		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is written
+			and LOAD_CHANGED is returned. Leave out to skip the check.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
 		{ok, dry_run, replayed, load, from_status, to_status, from_category, to_category, status_log,
 		preview: {changes, money, notifications}, errors: [{code, message, hint}]}. Codes:
-		STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD, REASON_REQUIRED, IDEMPOTENCY_CONFLICT,
+		STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD, REASON_REQUIRED, LOAD_CHANGED,
+		STOPS_REQUIRED, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return load_lifecycle.transition(
@@ -226,6 +231,7 @@ def transition(
 		dry_run=sbool(dry_run),
 		idempotency_key=idempotency_key,
 		source=service_source(),
+		modified=modified,
 	)
 
 
@@ -265,3 +271,29 @@ def update(
 	if isinstance(changes, str):
 		changes = frappe.parse_json(changes)
 	return load_edit.update_load(resolve_load(load), changes, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def add_comment(
+	load: str,
+	text: str,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: add a comment to a Load Order's activity.
+
+	Use for notes people should see on the load (a call with the shipper, a dock instruction). Call with
+	dry_run=true first and show the text; then dry_run=false with an idempotency_key. Plain text only.
+
+	Args:
+		load: Load Order ID or load number, e.g. L-00042.
+		text: The comment, 1 to 5000 characters of plain text.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended comment.
+
+	Returns:
+		{ok, dry_run, replayed, load, comment, preview: {changes, money, notifications}, errors}. Codes:
+		INVALID_COMMENT, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
+	"""
+	return load_activity.add_comment(resolve_load(load), text, dry_run=sbool(dry_run))

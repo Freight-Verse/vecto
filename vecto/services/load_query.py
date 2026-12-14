@@ -276,6 +276,9 @@ def get_load(name: str) -> dict:
 				for r in sorted(doc.status_log, key=lambda r: r.timestamp or 0, reverse=True)[:5]
 			],
 			"allowed_transitions": _allowed(name),
+			"blocked_transitions": load_lifecycle.blocked_transitions(name)
+			if frappe.has_permission("Load Order", "write", name)
+			else [],
 		}
 	)
 	return out
