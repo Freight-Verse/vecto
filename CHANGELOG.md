@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Load Form editing: change details and stops until a load is dispatched; Save shows what changes first, warns if
+  someone else saved meanwhile (your edits are kept), and asks before you leave with unsaved changes.
 - Load Form layout: status in the breadcrumb, Assign Carrier, Change Status and More (Open in Desk, Cancel Load),
   Details and Tender and Dispatch tabs, and a right rail with totals, related records and activity.
 - `vecto.api.load.activity`: a load's status changes, edits and comments, newest first.

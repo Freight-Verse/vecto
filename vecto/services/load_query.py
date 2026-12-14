@@ -12,6 +12,7 @@ from frappe.utils import cint, get_url_to_form, getdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_lifecycle
+from vecto.services.guards import details_editable
 from vecto.services.status import STATUS_CATEGORIES
 from vecto.services.titles import add_titles, ids_matching
 
@@ -231,6 +232,8 @@ def get_load(name: str) -> dict:
 		{
 			"modified": str(doc.modified),
 			"creation": str(doc.creation),
+			# Details and stops can be edited now: before Dispatched (ADR-0009) and with write permission.
+			"editable": details_editable(doc.status) and frappe.has_permission("Load Order", "write", name),
 			"dispatcher": doc.dispatcher,
 			"dispatcher_title": _full_names({doc.dispatcher} - {None}).get(doc.dispatcher),
 			"assigned_driver": doc.assigned_driver,
