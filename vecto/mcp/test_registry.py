@@ -90,6 +90,12 @@ class TestRegistry(FrappeTestCase):
 			],
 		)
 		self.assertNotIn("required", search)
+		update = tools["vecto_load_update"]["input_schema"]
+		self.assertEqual(
+			list(update["properties"]), ["load", "changes", "modified", "dry_run", "idempotency_key"]
+		)
+		self.assertEqual(update["required"], ["load", "changes"])
+		self.assertFalse(tools["vecto_load_update"]["annotations"]["readOnlyHint"])
 		# A list of categories over MCP, or a JSON string over REST GET.
 		category = search["properties"]["status_category"]["anyOf"]
 		self.assertIn("In Transit", category[0]["items"]["enum"])

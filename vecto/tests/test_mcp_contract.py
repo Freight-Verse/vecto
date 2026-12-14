@@ -61,7 +61,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
-		for method in ("search", "get", "allowed_transitions", "transition"):
+		for method in ("search", "get", "allowed_transitions", "transition", "update"):
 			self.assertIn(f"vecto.api.load.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
@@ -136,3 +136,34 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(first["preview"]["changes"][0]["to"], planning)
 		logs = frappe.get_all("Load Status Log", filters={"parent": self.load.name, "status": planning})
 		self.assertEqual(len(logs), 1)
+
+	def test_update_preview_commit_and_replay(self):
+		modified = self.call("vecto.api.load.get", load=self.load.name)["modified"]
+		preview = self.call(
+			"vecto.api.load.update", load=self.load.name, changes={"po_number": "_TMCP-2"}, modified=modified
+		)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "po_number"), "_TMCP-1")
+
+		args = {
+			"load": self.load.name,
+			"changes": {"po_number": "_TMCP-2"},
+			"modified": modified,
+			"dry_run": False,
+			"idempotency_key": "mcp-update",
+		}
+		first = self.call("vecto.api.load.update", **args)
+		again = self.call("vecto.api.load.update", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "po_number"), "_TMCP-2")
+
+		stale = self.call(
+			"vecto.api.load.update",
+			load=self.load.name,
+			changes={"po_number": "_TMCP-3"},
+			modified=modified,
+			dry_run=False,
+			idempotency_key="mcp-update-2",
+		)
+		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
