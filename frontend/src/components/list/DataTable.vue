@@ -10,7 +10,7 @@
 				<tr>
 					<th scope="col" :class="[TH, 'left-0 z-40 w-select cursor-default pl-2.5 pr-0']">
 						<Checkbox
-							aria-label="Select All On This Page"
+							:aria-label="__('Select All On This Page')"
 							:model-value="allSelected"
 							:indeterminate="someSelected && !allSelected"
 							@update:model-value="emit('toggle-all')"
@@ -87,7 +87,11 @@
 											? 'lucide-chevron-right'
 											: 'lucide-chevron-down'
 									"
-									:aria-label="`${collapsed.has(segment.label) ? 'Expand' : 'Collapse'} ${segment.label}`"
+									:aria-label="
+										collapsed.has(segment.label)
+											? __('Expand {0}', [segment.label])
+											: __('Collapse {0}', [segment.label])
+									"
 									:aria-expanded="!collapsed.has(segment.label)"
 									@click="toggleGroup(segment.label)"
 								/>
@@ -129,7 +133,7 @@
 							@click.stop
 						>
 							<Checkbox
-								:aria-label="`Select ${rowLabel(row)}`"
+								:aria-label="__('Select {0}', [rowLabel(row)])"
 								:model-value="selected.has(rowKey(row))"
 								@update:model-value="emit('toggle', row)"
 							/>
@@ -176,6 +180,7 @@
 </template>
 
 <script setup lang="ts" generic="Row">
+import { __ } from "@/translate"
 import { computed, ref, shallowRef } from "vue"
 import { Button, Checkbox, ContextMenu } from "frappe-ui"
 import { copyLink, openInNewTab, wantsNewTab } from "@/links"
@@ -242,10 +247,16 @@ const contextOptions = computed(() => {
 	const href = props.rowHref?.(row)
 	return [
 		...(href
-			? [{ label: "Open in New Tab", icon: "lucide-external-link", onClick: () => openInNewTab(href) }]
+			? [
+					{
+						label: __("Open in New Tab"),
+						icon: "lucide-external-link",
+						onClick: () => openInNewTab(href),
+					},
+				]
 			: []),
 		...(props.rowMenu?.(row) ?? []),
-		...(href ? [{ label: "Copy Link", icon: "lucide-link", onClick: () => copyLink(href) }] : []),
+		...(href ? [{ label: __("Copy Link"), icon: "lucide-link", onClick: () => copyLink(href) }] : []),
 	]
 })
 

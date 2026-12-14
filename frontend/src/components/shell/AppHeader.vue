@@ -3,12 +3,12 @@
 	<header
 		class="flex h-11 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-surface pl-4 pr-3 text-shell text-vecto-ink"
 	>
-		<nav aria-label="Breadcrumb" class="flex min-w-0 flex-1 items-center gap-1.5">
+		<nav :aria-label="__('Breadcrumb')" class="flex min-w-0 flex-1 items-center gap-1.5">
 			<IconButton
 				class="-ml-2"
-				:label="sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'"
+				:label="sidebarCollapsed ? __('Expand Sidebar') : __('Collapse Sidebar')"
 				:locked="sidebarLocked"
-				:locked-tip="`Locked by ${lockedBy} Role Layout`"
+				:locked-tip="__('Locked by {0} Role Layout', [lockedBy])"
 				side="bottom"
 				@click="emit('toggle-sidebar')"
 			>
@@ -35,11 +35,11 @@
 			</template>
 		</nav>
 		<IconButton
-			label="Vecto AI Assistant"
-			tooltip="Vecto AI Assistant (⌘J)"
+			:label="__('Vecto AI Assistant')"
+			:tooltip="__('Vecto AI Assistant (⌘J)')"
 			:pressed="assistantOpen"
 			:locked="assistantLocked"
-			:locked-tip="`Vecto AI Assistant · Kept Open by ${lockedBy} Role`"
+			:locked-tip="__('Vecto AI Assistant · Kept Open by {0} Role', [lockedBy])"
 			aria-keyshortcuts="Meta+J"
 			@click="emit('toggle-assistant')"
 		>

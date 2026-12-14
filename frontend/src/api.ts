@@ -1,3 +1,4 @@
+import { __ } from "@/translate"
 // One door to the server. Reads are GET (Vecto read tools are whitelisted for GET only), writes are POST.
 // Errors come back as ApiError with Vecto's {code, message, hint} shape (docs/MCP_AND_CHAT.md rule 8).
 
@@ -6,7 +7,7 @@ export type VectoError = { code: string; message: string; hint?: string | null }
 export class ApiError extends Error {
 	errors: VectoError[]
 	constructor(errors: VectoError[]) {
-		super(errors[0]?.message || "Request failed")
+		super(errors[0]?.message || __("Request failed"))
 		this.errors = errors
 	}
 }
@@ -58,7 +59,7 @@ export function parseFrappeError(data: Record<string, unknown>, status: number):
 		text = ""
 	}
 	if (!text && typeof data.exception === "string") text = data.exception.split(": ").slice(1).join(": ")
-	if (!text) text = status === 403 ? "You don't have permission to do this." : "Something went wrong."
+	if (!text) text = status === 403 ? __("You don't have permission to do this.") : __("Something went wrong.")
 	text = text.replace(/<[^>]+>/g, "").trim()
 	const coded = text.match(/^([A-Z][A-Z_]+): (.*?)(?: \((.*)\))?$/)
 	if (coded) return [{ code: coded[1], message: coded[2], hint: coded[3] ?? null }]

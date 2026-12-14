@@ -3,8 +3,8 @@
 	<Dropdown :options="sortOptions" align="end">
 		<Button
 			variant="ghost"
-			aria-label="Sort"
-			tooltip="Sort"
+			:aria-label="__('Sort')"
+			:tooltip="__('Sort')"
 			:class="sorts.length ? 'bg-vecto-hover' : ''"
 		>
 			<template #icon><VIcon name="sort" :stroke-width="1.8" /></template>
@@ -13,8 +13,8 @@
 	<Dropdown :options="groupOptions" align="end">
 		<Button
 			variant="ghost"
-			aria-label="Group By"
-			tooltip="Group By"
+			:aria-label="__('Group By')"
+			:tooltip="__('Group By')"
 			:class="groupBy ? 'bg-vecto-hover' : ''"
 		>
 			<template #icon><VIcon name="group" :stroke-width="1.8" /></template>
@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed } from "vue"
 import { Button, Dropdown } from "frappe-ui"
 import VIcon from "@/components/VIcon.vue"
@@ -48,7 +49,7 @@ function mark(field: string) {
 
 const sortOptions = computed(() => [
 	{
-		group: "Sort By · shift-click headers to add",
+		group: __("Sort By · shift-click headers to add"),
 		options: props.sortFields.map((s) => ({
 			label: mark(s.field) ? `${s.label}  ${mark(s.field)}` : s.label,
 			...(mark(s.field) && { icon: "lucide-check" }),
@@ -56,14 +57,14 @@ const sortOptions = computed(() => [
 		})),
 	},
 	...(props.sorts.length
-		? [{ label: "Clear Sort", icon: "lucide-x", onClick: () => emit("clear-sort") }]
+		? [{ label: __("Clear Sort"), icon: "lucide-x", onClick: () => emit("clear-sort") }]
 		: []),
 ])
 
 // The active grouping carries a check; Clear Grouping appears only while one is set (like Clear Sort).
 const groupOptions = computed(() => [
 	{
-		group: "Group By",
+		group: __("Group By"),
 		options: props.groups.map((g) => ({
 			label: g.label,
 			...(props.groupBy === g.key && { icon: "lucide-check" }),
@@ -71,7 +72,7 @@ const groupOptions = computed(() => [
 		})),
 	},
 	...(props.groupBy
-		? [{ label: "Clear Grouping", icon: "lucide-x", onClick: () => emit("group", null) }]
+		? [{ label: __("Clear Grouping"), icon: "lucide-x", onClick: () => emit("group", null) }]
 		: []),
 ])
 </script>

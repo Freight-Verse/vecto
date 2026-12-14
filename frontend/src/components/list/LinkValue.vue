@@ -6,15 +6,16 @@
 		:options="options"
 		:filterable="false"
 		:loading="loading"
-		:placeholder="`Choose ${label}`"
+		:placeholder="__('Choose {0}', [label])"
 		:aria-label="`${label} value`"
-		empty-text="No matches"
+		:empty-text="__('No matches')"
 		@update:model-value="choose"
 		@update:open="(open: boolean) => open && search()"
 	/>
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, ref, watch } from "vue"
 import { Combobox } from "frappe-ui"
 import { get } from "@/api"
@@ -34,7 +35,7 @@ const loading = ref(false)
 const results = ref<{ name: string; title: string }[]>([])
 
 const options = computed(() => {
-	const fixed = (props.extra ?? []).map((x) => ({ label: x, value: x }))
+	const fixed = (props.extra ?? []).map((x) => ({ label: __(x), value: x }))
 	const found = results.value.map((r) => ({ label: r.title, value: r.name }))
 	const current =
 		props.modelValue &&

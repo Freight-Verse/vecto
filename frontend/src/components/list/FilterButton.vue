@@ -7,7 +7,9 @@
 					<template #trigger>
 						<Button
 							variant="ghost"
-							:aria-label="applied.length ? `Filters, ${applied.length} applied` : 'Filters'"
+							:aria-label="
+								applied.length ? __('Filters, {0} applied', [applied.length]) : __('Filters')
+							"
 							aria-haspopup="dialog"
 							:aria-expanded="open"
 							:class="applied.length ? 'bg-vecto-hover' : ''"
@@ -28,16 +30,16 @@
 							</template>
 						</Button>
 					</template>
-					<div role="dialog" aria-label="Filters" class="w-filter-builder text-shell">
+					<div role="dialog" :aria-label="__('Filters')" class="w-filter-builder text-shell">
 						<div class="flex items-center gap-2 border-b border-vecto-line py-2.5 pl-3.5 pr-2.5">
-							<span class="font-semibold">Filters</span>
-							<Badge variant="outline" label="Match All Conditions" />
+							<span class="font-semibold">{{ __("Filters") }}</span>
+							<Badge variant="outline" :label="__('Match All Conditions')" />
 							<span class="flex-1" />
 							<Button
 								variant="ghost"
 								icon="lucide-x"
-								aria-label="Close Filters"
-								tooltip="Close"
+								:aria-label="__('Close Filters')"
+								:tooltip="__('Close')"
 								@click="open = false"
 							/>
 						</div>
@@ -48,34 +50,36 @@
 								class="grid grid-cols-[50px_1.25fr_0.85fr_1.25fr_28px] items-center gap-2"
 							>
 								<span class="text-right text-meta text-vecto-ink-muted">{{
-									i === 0 ? "Where" : "And"
+									i === 0 ? __("Where") : __("And")
 								}}</span>
 								<Select
 									:model-value="c.field"
-									aria-label="Field"
+									:aria-label="__('Field')"
 									:options="fields.map((f) => ({ label: f.label, value: f.key }))"
 									@update:model-value="(v) => setField(i, String(v))"
 								/>
 								<Select
 									:model-value="c.op"
-									aria-label="Operator"
-									:options="fieldOf(c.field).ops"
+									:aria-label="__('Operator')"
+									:options="
+										fieldOf(c.field).ops.map((op) => ({ label: __(op), value: op }))
+									"
 									:disabled="fieldOf(c.field).ops.length < 2"
 									@update:model-value="(v) => (c.op = v as FilterOp)"
 								/>
 								<MultiSelect
 									v-if="fieldOf(c.field).input.kind === 'multi'"
 									:model-value="c.value as string[]"
-									aria-label="Value"
-									placeholder="Choose values"
+									:aria-label="__('Value')"
+									:placeholder="__('Choose values')"
 									:options="optionsOf(c.field)"
 									@update:model-value="(v) => (c.value = v.map(String))"
 								/>
 								<Select
 									v-else-if="fieldOf(c.field).input.kind === 'select'"
 									:model-value="(c.value as string) || null"
-									aria-label="Value"
-									placeholder="Choose a value"
+									:aria-label="__('Value')"
+									:placeholder="__('Choose a value')"
 									:options="optionsOf(c.field)"
 									@update:model-value="(v) => (c.value = String(v ?? ''))"
 								/>
@@ -92,8 +96,8 @@
 								<Button
 									variant="ghost"
 									icon="lucide-x"
-									aria-label="Remove Condition"
-									tooltip="Remove Condition"
+									:aria-label="__('Remove Condition')"
+									:tooltip="__('Remove Condition')"
 									@click="draft.splice(i, 1)"
 								/>
 							</div>
@@ -101,13 +105,13 @@
 								v-if="!draft.length"
 								class="rounded-4 border border-dashed border-vecto-line-strong p-3.5 text-center text-vecto-ink-muted"
 							>
-								No conditions yet. Add one to narrow this view.
+								{{ __("No conditions yet. Add one to narrow this view.") }}
 							</p>
 							<div class="flex justify-end">
 								<Button
 									variant="ghost"
 									icon-left="lucide-plus"
-									label="Add Condition"
+									:label="__('Add Condition')"
 									@click="addCondition"
 								/>
 							</div>
@@ -115,9 +119,9 @@
 						<div
 							class="flex items-center gap-1.5 border-t border-vecto-line bg-vecto-surface px-3.5 py-2.5"
 						>
-							<Button variant="ghost" label="Clear All" @click="draft = []" />
+							<Button variant="ghost" :label="__('Clear All')" @click="draft = []" />
 							<span class="flex-1" />
-							<Button variant="solid" label="Apply Filters" @click="apply" />
+							<Button variant="solid" :label="__('Apply Filters')" @click="apply" />
 						</div>
 					</div>
 				</Popover>
@@ -134,16 +138,16 @@
 				class="grid grid-cols-[112px_52px_1fr] items-center gap-2 border-t border-vecto-line px-3 py-1.5"
 			>
 				<span class="text-vecto-ink-secondary">{{ fieldLabel(c.field) }}</span>
-				<span class="text-meta text-vecto-ink-muted">{{ c.op }}</span>
-				<span><Badge variant="outline" :label="valueLabel(c)" /></span>
+				<span class="text-meta text-vecto-ink-muted">{{ __(c.op) }}</span>
+				<span><Badge variant="outline" :label="shownValue(c)" /></span>
 			</div>
 			<p v-if="!applied.length" class="border-t border-vecto-line px-3 py-2 text-vecto-ink-muted">
-				No filters applied. Every record in this view is shown.
+				{{ __("No filters applied. Every record in this view is shown.") }}
 			</p>
 			<div
 				class="flex items-center gap-1.5 border-t border-vecto-line bg-vecto-surface px-3 py-2 text-meta text-vecto-ink-muted"
 			>
-				<span class="flex-1">Click to edit filters</span>
+				<span class="flex-1">{{ __("Click to edit filters") }}</span>
 				<KeyboardShortcut combo="F" />
 			</div>
 		</div>
@@ -151,6 +155,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, ref, watch } from "vue"
 import { Badge, Button, HoverCard, KeyboardShortcut, MultiSelect, Popover, Select } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
@@ -178,8 +183,10 @@ const draft = ref<Condition[]>([])
 
 const countLabel = computed(() =>
 	props.applied.length
-		? `${props.applied.length} ${props.applied.length === 1 ? "Filter" : "Filters"} Applied`
-		: "No Filters",
+		? props.applied.length === 1
+			? __("1 Filter Applied")
+			: __("{0} Filters Applied", [props.applied.length])
+		: __("No Filters"),
 )
 
 function fieldOf(key: string): FilterField {
@@ -188,9 +195,15 @@ function fieldOf(key: string): FilterField {
 function fieldLabel(key: string) {
 	return fieldOf(key).label
 }
+// Fixed values (Today, Assigned, status categories…) are keys: translated where they're shown.
+function shownValue(c: Condition) {
+	if (Array.isArray(c.value)) return c.value.map((v) => __(v)).join(", ")
+	return c.label && c.label !== c.value ? c.label : __(valueLabel(c))
+}
+
 function optionsOf(key: string) {
 	const input = fieldOf(key).input
-	return input.kind === "link" ? [] : input.options.map((o) => ({ label: o, value: o }))
+	return input.kind === "link" ? [] : input.options.map((o) => ({ label: __(o), value: o }))
 }
 function linkOf(key: string) {
 	const input = fieldOf(key).input

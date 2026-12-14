@@ -1,4 +1,5 @@
 import type { IconName } from "@/icons"
+import { __ } from "@/translate"
 
 // The sidebar, from one list (brief 0010). Order and sections follow the Design canvas; an item is listed only
 // once its screen exists (DECISION_LOG 2026-12-14). Add an entry here when a screen ships.
@@ -15,8 +16,8 @@ export type NavItem = {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-	{ label: "Home", to: "/", icon: "home", exact: true },
-	{ label: "Loads", to: "/loads", icon: "loads", section: "Operations" },
+	{ label: __("Home"), to: "/", icon: "home", exact: true },
+	{ label: __("Loads"), to: "/loads", icon: "loads", section: "Operations" },
 ]
 
 export type NavGroup = { section: Section | null; items: NavItem[] }

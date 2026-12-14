@@ -1,19 +1,21 @@
 <template>
 	<!-- Record Preview (canvas board 03): the clicked load at a glance, beside the list. -->
 	<aside
-		aria-label="Record Preview"
+		:aria-label="__('Record Preview')"
 		class="flex w-96 shrink-0 flex-col border-l border-vecto-line bg-vecto-raised text-shell"
 		:class="overlay ? 'absolute inset-y-0 right-0 z-30 shadow-overlay' : 'relative'"
 		@keydown.esc.stop="emit('close')"
 	>
 		<div class="flex h-10 shrink-0 items-center gap-1 border-b border-vecto-line pl-3.5 pr-2">
-			<span class="flex-1 text-label text-vecto-ink-muted">Record Preview</span>
+			<span class="flex-1 text-label text-vecto-ink-muted">{{ __("Record Preview") }}</span>
 			<!-- Actions as icon buttons with tooltips, so the header stays one quiet row. -->
 			<Button
 				variant="ghost"
 				icon="lucide-arrow-right-left"
-				aria-label="Change Status"
-				:tooltip="summary?.allowed_transitions.length ? 'Change Status' : 'No status change allowed'"
+				:aria-label="__('Change Status')"
+				:tooltip="
+					summary?.allowed_transitions.length ? __('Change Status') : __('No status change allowed')
+				"
 				:disabled="!summary?.allowed_transitions.length"
 				:route="formRoute(true)"
 			/>
@@ -21,15 +23,15 @@
 			<Button
 				variant="ghost"
 				icon="lucide-maximize-2"
-				aria-label="Open Load"
-				tooltip="Open Load (Enter)"
+				:aria-label="__('Open Load')"
+				:tooltip="__('Open Load (Enter)')"
 				:route="formRoute()"
 			/>
 			<Button
 				variant="ghost"
 				icon="lucide-x"
-				aria-label="Close Preview"
-				tooltip="Close (Esc)"
+				:aria-label="__('Close Preview')"
+				:tooltip="__('Close (Esc)')"
 				@click="emit('close')"
 			/>
 		</div>
@@ -74,11 +76,13 @@
 			</dl>
 
 			<div>
-				<div class="mb-1 font-semibold">Activity</div>
+				<div class="mb-1 font-semibold">{{ __("Activity") }}</div>
 				<div v-if="loading" class="space-y-2" aria-busy="true">
 					<div v-for="i in 3" :key="i" class="h-2.5 animate-pulse rounded-1 bg-vecto-line" />
 				</div>
-				<p v-else-if="!activity.length" class="text-vecto-ink-muted">No status changes yet.</p>
+				<p v-else-if="!activity.length" class="text-vecto-ink-muted">
+					{{ __("No status changes yet.") }}
+				</p>
 				<div v-for="a in activity" v-else :key="a.key" class="grid grid-cols-[70px_1fr] gap-2 py-1">
 					<span class="text-label text-vecto-ink-muted">{{ a.time }}</span>
 					<span>{{ a.text }}</span>
@@ -89,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, ref, watch } from "vue"
 import { Button } from "frappe-ui"
 import StatusBadge from "@/components/StatusBadge.vue"
@@ -124,19 +129,24 @@ const fields = computed(() => {
 	const r = props.row
 	const money = (v: number | null) => formatMoney(v, props.currency)
 	return [
-		{ label: "Carrier", value: r.assigned_carrier_title || "Not Covered" },
-		{ label: "Dispatcher", value: r.dispatcher_title || "—" },
-		{ label: "Customer Rate", value: money(r.total_sell) },
-		{ label: "Carrier Cost", value: r.total_buy ? money(r.total_buy) : "—" },
-		{ label: "Margin", value: r.total_buy ? `${money(r.margin)} · ${formatPercent(r.margin_pct)}` : "—" },
-		{ label: "PO Number", value: r.po_number || "—" },
+		{ label: __("Carrier"), value: r.assigned_carrier_title || __("Not Covered") },
+		{ label: __("Dispatcher"), value: r.dispatcher_title || "—" },
+		{ label: __("Customer Rate"), value: money(r.total_sell) },
+		{ label: __("Carrier Cost"), value: r.total_buy ? money(r.total_buy) : "—" },
+		{
+			label: __("Margin"),
+			value: r.total_buy ? `${money(r.margin)} · ${formatPercent(r.margin_pct)}` : "—",
+		},
+		{ label: __("PO Number"), value: r.po_number || "—" },
 	]
 })
 const activity = computed(() =>
 	(summary.value?.recent_status_log ?? []).map((l, i) => ({
 		key: `${l.timestamp}-${i}`,
 		time: timeAgo(l.timestamp),
-		text: `Status set to ${l.status}${l.source ? ` (${l.source})` : ""}`,
+		text: l.source
+			? __("Status set to {0} ({1})", [l.status, __(l.source)])
+			: __("Status set to {0}", [l.status]),
 	})),
 )
 

@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- SPA labels are translatable, and admins can rename any label with a Desk Translation record.
+- Records in lists, notifications and menus open in a new tab with ⌘/Ctrl/middle-click, and right-click has Open in New Tab and Copy Link.
 - Masters on top of ERPNext: Shipper, Carrier (with equipment types), TMS Location, Commodity, TMS Driver,
   TMS Vehicle, TMS Settings.
 - Load Order with stops, rates, fuel surcharge, accessorials, totals and margin; Tender; Trip; Desk dispatch board.

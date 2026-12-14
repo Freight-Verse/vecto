@@ -2,7 +2,7 @@
 	<!-- region: nav. Every size, colour and radius matches canvas boards 01 and 02 (Main.dc.html, `.nav`). -->
 	<aside
 		id="nav"
-		aria-label="Sidebar"
+		:aria-label="__('Sidebar')"
 		:class="[
 			collapsed ? 'w-rail' : 'w-sidebar',
 			overlay ? 'fixed inset-y-0 left-0 z-30 shadow-overlay' : '',
@@ -18,10 +18,10 @@
 			"
 		>
 			<div class="relative min-w-0">
-				<Tooltip text="Switch Workspace" side="right">
+				<Tooltip :text="__('Switch Workspace')" side="right">
 					<button
 						type="button"
-						:aria-label="`Vecto · ${workspace} · Switch Workspace`"
+						:aria-label="__('Vecto · {0} · Switch Workspace', [workspace])"
 						aria-haspopup="menu"
 						:aria-expanded="workspaceOpen"
 						class="flex h-8 items-center gap-1.5 rounded-3 border border-transparent hover:bg-vecto-hover"
@@ -43,8 +43,8 @@
 				<slot name="workspace-menu" />
 			</div>
 			<IconButton
-				:label="`Notifications, ${unread} unread`"
-				:tooltip="`Notifications · ${unread} Unread`"
+				:label="__('Notifications, {0} unread', [unread])"
+				:tooltip="__('Notifications · {0} Unread', [unread])"
 				:side="collapsed ? 'right' : 'bottom'"
 				:pressed="notificationsOpen"
 				aria-haspopup="dialog"
@@ -60,17 +60,17 @@
 			</IconButton>
 		</div>
 
-		<Tooltip text="Search Everything (⌘K)" side="right">
+		<Tooltip :text="__('Search Everything (⌘K)')" side="right">
 			<button
 				type="button"
 				aria-keyshortcuts="Meta+K"
-				:aria-label="collapsed ? 'Search' : undefined"
+				:aria-label="collapsed ? __('Search') : undefined"
 				class="mt-1 flex h-row w-full items-center gap-2.5 whitespace-nowrap rounded-3 border border-vecto-line bg-vecto-raised px-2.25 text-left text-vecto-ink-muted hover:bg-vecto-hover hover:text-vecto-ink max-lg:min-h-10"
 				@click="emit('search')"
 			>
 				<VIcon name="search" :size="15" :stroke-width="2" />
 				<template v-if="!collapsed">
-					<span class="flex-1">Search</span>
+					<span class="flex-1">{{ __("Search") }}</span>
 					<kbd
 						class="rounded-1 border border-b-2 border-vecto-line bg-vecto-surface px-1.25 py-px font-mono text-2xs font-medium text-vecto-ink-muted"
 					>
@@ -80,7 +80,7 @@
 			</button>
 		</Tooltip>
 
-		<nav aria-label="Main" class="-ml-2 mt-2.5 flex min-h-0 flex-col gap-px overflow-y-auto pl-2">
+		<nav :aria-label="__('Main')" class="-ml-2 mt-2.5 flex min-h-0 flex-col gap-px overflow-y-auto pl-2">
 			<template v-for="group in groups" :key="group.section ?? 'top'">
 				<template v-if="group.section">
 					<div v-if="collapsed" class="mx-1.5 my-2 h-px bg-vecto-line" role="separator" />
@@ -88,7 +88,7 @@
 						v-else
 						class="px-2.25 pb-0.75 pt-2.5 text-label font-medium leading-shell text-vecto-ink-muted"
 					>
-						{{ group.section }}
+						{{ __(group.section) }}
 					</div>
 				</template>
 				<Tooltip
@@ -120,7 +120,7 @@
 
 		<div class="flex-grow" />
 		<div class="border-t border-vecto-line pt-1.5">
-			<Tooltip text="Profile and Settings" side="right">
+			<Tooltip :text="__('Profile and Settings')" side="right">
 				<button
 					type="button"
 					aria-haspopup="menu"

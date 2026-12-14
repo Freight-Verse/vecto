@@ -1,4 +1,5 @@
 import { get, post } from "@/api"
+import { __ } from "@/translate"
 
 // Notifications come from Frappe's own Notification Log (brief 0011); Vecto adds no DocType.
 export type NotificationLog = {
@@ -43,12 +44,12 @@ export function timeAgo(creation: string, now: Date = new Date()): string {
 	const when = new Date(creation.replace(" ", "T"))
 	const minutes = Math.floor((now.getTime() - when.getTime()) / 60000)
 	if (Number.isNaN(minutes)) return ""
-	if (minutes < 1) return "Just now"
-	if (minutes < 60) return `${minutes} min ago`
-	if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
+	if (minutes < 1) return __("Just now")
+	if (minutes < 60) return __("{0} min ago", [minutes])
+	if (minutes < 24 * 60) return __("{0} h ago", [Math.floor(minutes / 60)])
 	const days = Math.floor(minutes / (24 * 60))
-	if (days === 1) return "Yesterday"
-	if (days < 7) return `${days} days ago`
+	if (days === 1) return __("Yesterday")
+	if (days < 7) return __("{0} days ago", [days])
 	return creation.slice(0, 10)
 }
 

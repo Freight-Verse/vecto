@@ -3,7 +3,7 @@
 	<div
 		ref="menu"
 		role="menu"
-		aria-label="Profile"
+		:aria-label="__('Profile')"
 		class="fixed bottom-2 z-40 w-60 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 		@keydown="onKey"
@@ -30,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, nextTick, onMounted, ref } from "vue"
 
 export type ProfileAction = "theme" | "reset-layout" | "shortcuts" | "desk" | "logout"
@@ -44,11 +45,11 @@ const emit = defineEmits<{ choose: [action: ProfileAction]; close: [] }>()
 const menu = ref<HTMLElement | null>(null)
 
 const items = computed(() => [
-	{ label: "Theme", hint: props.theme === "dark" ? "Dark" : "Light", action: "theme" as const },
-	{ label: "Reset Layout to Role Default", action: "reset-layout" as const },
-	{ label: "Keyboard Shortcuts", hint: "?", action: "shortcuts" as const },
-	{ label: "Open Desk", action: "desk" as const, href: "/app/vecto" }, // a link: ⌘-click opens a new tab
-	{ label: "Log Out", action: "logout" as const, separator: true },
+	{ label: __("Theme"), hint: props.theme === "dark" ? __("Dark") : __("Light"), action: "theme" as const },
+	{ label: __("Reset Layout to Role Default"), action: "reset-layout" as const },
+	{ label: __("Keyboard Shortcuts"), hint: "?", action: "shortcuts" as const },
+	{ label: __("Open Desk"), action: "desk" as const, href: "/app/vecto" }, // a link: ⌘-click opens a new tab
+	{ label: __("Log Out"), action: "logout" as const, separator: true },
 ])
 
 function buttons(): HTMLElement[] {

@@ -3,6 +3,7 @@ import { dateRange, isComplete, type Condition, type FilterField } from "@/list/
 import { formatDay, formatMoney, formatNumber, formatPercent, formatWeight } from "@/list/format"
 import { timeAgo } from "@/notifications"
 import { STATUS_CATEGORIES, type LoadRow } from "@/types"
+import { __ } from "@/translate"
 
 // The Loads list (brief 0012): columns in the canvas order and widths (board 01). "Customer" is the UI
 // label for the Shipper link (DECISION_LOG 2026-12-14).
@@ -15,7 +16,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 	return [
 		{
 			key: "load_number",
-			label: "Load Number",
+			label: __("Load Number"),
 			width: 112,
 			kind: "id",
 			sortField: "load_number",
@@ -23,18 +24,24 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "status",
-			label: "Status",
+			label: __("Status"),
 			width: 122,
 			kind: "badge",
 			sortField: "status",
 			value: (r) => r.status,
 		},
-		{ key: "customer", label: "Customer", width: 170, kind: "text", value: (r) => r.shipper_title },
-		{ key: "origin", label: "Origin", width: 130, kind: "text", value: (r) => r.origin_title },
-		{ key: "destination", label: "Destination", width: 130, kind: "text", value: (r) => r.destination_title },
+		{ key: "customer", label: __("Customer"), width: 170, kind: "text", value: (r) => r.shipper_title },
+		{ key: "origin", label: __("Origin"), width: 130, kind: "text", value: (r) => r.origin_title },
+		{
+			key: "destination",
+			label: __("Destination"),
+			width: 130,
+			kind: "text",
+			value: (r) => r.destination_title,
+		},
 		{
 			key: "pickup",
-			label: "Pickup Date",
+			label: __("Pickup Date"),
 			width: 138,
 			kind: "text",
 			sortField: "pickup_date",
@@ -42,16 +49,22 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "delivery",
-			label: "Delivery Date",
+			label: __("Delivery Date"),
 			width: 112,
 			kind: "text",
 			sortField: "delivery_date",
 			value: (r) => formatDay(r.delivery_date),
 		},
-		{ key: "carrier", label: "Carrier", width: 170, kind: "text", value: (r) => r.assigned_carrier_title },
+		{
+			key: "carrier",
+			label: __("Carrier"),
+			width: 170,
+			kind: "text",
+			value: (r) => r.assigned_carrier_title,
+		},
 		{
 			key: "equipment",
-			label: "Equipment",
+			label: __("Equipment"),
 			width: 120,
 			kind: "text",
 			sortField: "equipment_type",
@@ -59,7 +72,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "weight",
-			label: "Weight",
+			label: __("Weight"),
 			width: 96,
 			align: "right",
 			kind: "num",
@@ -68,7 +81,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "miles",
-			label: "Miles",
+			label: __("Miles"),
 			width: 70,
 			align: "right",
 			kind: "num",
@@ -77,7 +90,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "rate",
-			label: "Customer Rate",
+			label: __("Customer Rate"),
 			width: 112,
 			align: "right",
 			kind: "money",
@@ -86,7 +99,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "cost",
-			label: "Carrier Cost",
+			label: __("Carrier Cost"),
 			width: 104,
 			align: "right",
 			kind: "money",
@@ -95,7 +108,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "margin",
-			label: "Margin",
+			label: __("Margin"),
 			width: 90,
 			align: "right",
 			kind: "money",
@@ -104,17 +117,23 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "margin_pct",
-			label: "Margin %",
+			label: __("Margin %"),
 			width: 84,
 			align: "right",
 			kind: "percent",
 			sortField: "margin_pct",
 			value: (r) => formatPercent(r.margin_pct),
 		},
-		{ key: "dispatcher", label: "Dispatcher", width: 112, kind: "text", value: (r) => r.dispatcher_title },
+		{
+			key: "dispatcher",
+			label: __("Dispatcher"),
+			width: 112,
+			kind: "text",
+			value: (r) => r.dispatcher_title,
+		},
 		{
 			key: "po",
-			label: "PO Number",
+			label: __("PO Number"),
 			width: 112,
 			kind: "mono",
 			sortField: "po_number",
@@ -122,7 +141,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "updated",
-			label: "Last Update",
+			label: __("Last Update"),
 			width: 104,
 			kind: "muted",
 			sortField: "modified",
@@ -131,7 +150,7 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 		{
 			key: "load_type",
-			label: "Load Type",
+			label: __("Load Type"),
 			width: 90,
 			kind: "text",
 			sortField: "load_type",
@@ -145,19 +164,19 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 export const LOAD_FILTER_FIELDS: FilterField[] = [
 	{
 		key: "status_category",
-		label: "Status Category",
+		label: __("Status Category"),
 		ops: ["Is", "Is Not"],
 		input: { kind: "multi", options: [...STATUS_CATEGORIES] },
 	},
 	{
 		key: "pickup",
-		label: "Pickup Date",
+		label: __("Pickup Date"),
 		ops: ["Is"],
 		input: { kind: "select", options: ["Today", "This Week", "Next Week"] },
 	},
 	{
 		key: "carrier",
-		label: "Carrier",
+		label: __("Carrier"),
 		ops: ["Is"],
 		input: {
 			kind: "link",
@@ -168,19 +187,19 @@ export const LOAD_FILTER_FIELDS: FilterField[] = [
 	},
 	{
 		key: "customer",
-		label: "Customer",
+		label: __("Customer"),
 		ops: ["Is", "Is Not"],
 		input: { kind: "link", doctype: "Shipper", titleField: "shipper_name" },
 	},
 	{
 		key: "equipment",
-		label: "Equipment",
+		label: __("Equipment"),
 		ops: ["Is"],
 		input: { kind: "link", doctype: "Equipment Type", titleField: "equipment_name" },
 	},
 	{
 		key: "load_type",
-		label: "Load Type",
+		label: __("Load Type"),
 		ops: ["Is"],
 		input: { kind: "select", options: ["FTL", "LTL", "Partial"] },
 	},
@@ -208,29 +227,34 @@ export function loadSearchArgs(conditions: Condition[], today: Date = new Date()
 }
 
 export const LOAD_SORTS: { field: string; label: string }[] = [
-	{ field: "pickup_date", label: "Pickup Date" },
-	{ field: "delivery_date", label: "Delivery Date" },
-	{ field: "load_number", label: "Load Number" },
-	{ field: "status", label: "Status" },
-	{ field: "total_sell", label: "Customer Rate" },
-	{ field: "margin", label: "Margin" },
-	{ field: "modified", label: "Last Update" },
+	{ field: "pickup_date", label: __("Pickup Date") },
+	{ field: "delivery_date", label: __("Delivery Date") },
+	{ field: "load_number", label: __("Load Number") },
+	{ field: "status", label: __("Status") },
+	{ field: "total_sell", label: __("Customer Rate") },
+	{ field: "margin", label: __("Margin") },
+	{ field: "modified", label: __("Last Update") },
 ]
 
 export type LoadGroup = { key: string; label: string; field: string; value: (r: LoadRow) => string }
 export const LOAD_GROUPS: LoadGroup[] = [
-	{ key: "status", label: "Status", field: "status", value: (r) => r.status },
-	{ key: "customer", label: "Customer", field: "shipper", value: (r) => r.shipper_title || "No Customer" },
+	{ key: "status", label: __("Status"), field: "status", value: (r) => r.status },
+	{
+		key: "customer",
+		label: __("Customer"),
+		field: "shipper",
+		value: (r) => r.shipper_title || __("No Customer"),
+	},
 	{
 		key: "carrier",
-		label: "Carrier",
+		label: __("Carrier"),
 		field: "assigned_carrier",
-		value: (r) => r.assigned_carrier_title || "No Carrier",
+		value: (r) => r.assigned_carrier_title || __("No Carrier"),
 	},
 	{
 		key: "equipment",
-		label: "Equipment",
+		label: __("Equipment"),
 		field: "equipment_type",
-		value: (r) => r.equipment_type || "No Equipment",
+		value: (r) => r.equipment_type || __("No Equipment"),
 	},
 ]

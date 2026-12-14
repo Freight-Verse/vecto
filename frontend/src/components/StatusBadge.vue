@@ -5,7 +5,7 @@
 		:class="TONES[tone].badge"
 	>
 		<span class="size-1.5 shrink-0 rounded-full" :class="TONES[tone].dot" aria-hidden="true" />
-		{{ status }}
+		{{ __(status) }}
 	</span>
 </template>
 

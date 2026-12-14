@@ -2,26 +2,28 @@
 	<!-- Notifications (canvas board 49): `.pop` 320 px beside the sidebar. Frappe's Notification Log. -->
 	<div
 		role="dialog"
-		aria-label="Notifications"
+		:aria-label="__('Notifications')"
 		class="fixed top-2 z-40 w-80 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 	>
 		<div class="flex items-center justify-between px-2 pb-1.5 pt-1">
-			<span class="font-semibold">Notifications</span>
+			<span class="font-semibold">{{ __("Notifications") }}</span>
 			<button
 				type="button"
 				class="h-5.5 rounded-3 px-1.5 text-xs font-medium hover:bg-vecto-hover disabled:cursor-not-allowed disabled:opacity-50"
 				:disabled="!store.unread"
 				@click="store.markAllRead()"
 			>
-				Mark All Read
+				{{ __("Mark All Read") }}
 			</button>
 		</div>
 		<div v-if="store.loading && !store.items.length" class="space-y-2 px-2 py-2" aria-busy="true">
 			<div v-for="i in 3" :key="i" class="h-2.5 animate-pulse rounded-1 bg-vecto-line" />
 		</div>
-		<p v-else-if="store.failed" class="px-2 py-3 text-vecto-ink-muted">Couldn't load notifications.</p>
-		<EmptyState v-else-if="!store.items.length" title="No Notifications" class="!p-4" />
+		<p v-else-if="store.failed" class="px-2 py-3 text-vecto-ink-muted">
+			{{ __("Couldn't load notifications.") }}
+		</p>
+		<EmptyState v-else-if="!store.items.length" :title="__('No Notifications')" class="!p-4" />
 		<ul v-else class="max-h-96 overflow-y-auto">
 			<li v-for="log in store.items" :key="log.name">
 				<!-- A real link to the record: ⌘/Ctrl/middle-click and right-click open it in a new tab. -->

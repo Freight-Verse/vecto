@@ -4,7 +4,7 @@
 	<div class="flex h-full min-h-0 flex-col">
 		<div
 			role="toolbar"
-			aria-label="View Toolbar"
+			:aria-label="__('View Toolbar')"
 			class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-raised pl-3 pr-2"
 		>
 			<SelectionBar
@@ -21,8 +21,8 @@
 					id="loads-search"
 					v-model="query"
 					type="search"
-					aria-label="Search Loads"
-					placeholder="Search load, PO, customer, city…"
+					:aria-label="__('Search Loads')"
+					:placeholder="__('Search load, PO, customer, city…')"
 					class="w-60"
 					@keydown.enter="reload"
 				>
@@ -37,7 +37,7 @@
 					ref="filterButton"
 					:fields="LOAD_FILTER_FIELDS"
 					:applied="layout.state.value.filters"
-					view-name="All Loads"
+					:view-name="__('All Loads')"
 					@apply="applyFilters"
 				/>
 				<ToolbarMenus
@@ -51,8 +51,8 @@
 				/>
 				<Button
 					variant="ghost"
-					aria-label="Refresh"
-					tooltip="Refresh (R)"
+					:aria-label="__('Refresh')"
+					:tooltip="__('Refresh (R)')"
 					:loading="loading"
 					@click="refresh"
 				>
@@ -69,9 +69,10 @@
 					class="m-6 flex items-center gap-3 rounded-4 border border-vecto-danger-tint bg-vecto-danger-tint px-4 py-3.5 text-vecto-danger-ink"
 				>
 					<span class="flex-1"
-						><b>Couldn't load loads.</b> {{ error.errors[0]?.message }} Your search is kept.</span
+						><b>{{ __("Couldn't load loads.") }}</b> {{ error.errors[0]?.message }} Your search is
+						kept.</span
 					>
-					<Button label="Retry" @click="fetchPage(page)" />
+					<Button :label="__('Retry')" @click="fetchPage(page)" />
 				</div>
 				<template v-else>
 					<DataTable
@@ -99,7 +100,7 @@
 					>
 						<template #settings>
 							<IconButton
-								label="Column Settings"
+								:label="__('Column Settings')"
 								side="left"
 								:pressed="settingsOpen"
 								class="!size-crumb"
@@ -120,8 +121,8 @@
 						<template #row-actions="{ row }">
 							<Dropdown :options="rowActions(row)">
 								<IconButton
-									:label="`Actions for ${row.load_number}`"
-									tooltip="Row Actions"
+									:label="__('Actions for {0}', [row.load_number])"
+									:tooltip="__('Row Actions')"
 									side="left"
 									class="!size-6"
 								>
@@ -132,10 +133,10 @@
 					</DataTable>
 					<EmptyState
 						v-if="!loading && !rows.length"
-						title="No Loads Match"
-						text="Try another search or category."
+						:title="__('No Loads Match')"
+						:text="__('Try another search or category.')"
 					>
-						<Button label="Clear Search and Filters" class="mt-2" @click="clearSearch" />
+						<Button :label="__('Clear Search and Filters')" class="mt-2" @click="clearSearch" />
 					</EmptyState>
 				</template>
 			</div>
@@ -153,7 +154,7 @@
 			:size="PAGE_SIZE"
 			:shown="rows.length"
 			:total="total"
-			noun="Loads"
+			:noun="__('Loads')"
 			:has-more="hasMore"
 			:totals="pageTotals"
 			@page="fetchPage"
@@ -162,6 +163,7 @@
 </template>
 
 <script setup lang="ts">
+import { __ } from "@/translate"
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput } from "frappe-ui"
@@ -383,17 +385,17 @@ function loadHref(row: LoadRow) {
 // Right-click menu: Open in New Tab and Copy Link come from the table; these sit between them.
 function rowMenu(row: LoadRow) {
 	return [
-		{ label: "Open Load", icon: "lucide-maximize-2", onClick: () => openForm(row) },
-		{ label: "Preview", icon: "lucide-panel-right", onClick: () => preview(row) },
+		{ label: __("Open Load"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
 	]
 }
 
 function rowActions(row: LoadRow) {
 	return [
-		{ label: "Preview", icon: "lucide-panel-right", onClick: () => preview(row) },
-		{ label: "Open Load", icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
+		{ label: __("Open Load"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
 		{
-			label: "Open in New Tab",
+			label: __("Open in New Tab"),
 			icon: "lucide-external-link",
 			onClick: () => openInNewTab(loadHref(row)),
 		},

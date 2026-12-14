@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite"
 import vue from "@vitejs/plugin-vue"
 import frappeui from "frappe-ui/vite"
@@ -17,6 +18,7 @@ export default defineConfig({
 	resolve: { alias: { "@": path.resolve(__dirname, "src") } },
 	build: { rollupOptions: { output: { manualChunks: { "frappe-ui": ["frappe-ui"] } } } },
 	optimizeDeps: { include: ["frappe-ui > feather-icons", "tailwind.config.js"] },
+	test: { setupFiles: ["src/test-setup.ts"] },
 })
 
 // `yarn dev` proxies Frappe routes to the bench web server for the site in the Host header.
