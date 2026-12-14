@@ -414,9 +414,10 @@ const dispatchOpen = ref(false)
 const dispatchArgs = computed(() => ({
 	load: props.load.name,
 	modified: props.load.modified,
-	driver: dispatch.driver ?? undefined,
-	vehicle: dispatch.vehicle ?? undefined,
-	trailer_number: dispatch.trailer ?? undefined,
+	// "" clears a field; an unchanged value makes no change on the server.
+	driver: dispatch.driver ?? "",
+	vehicle: dispatch.vehicle ?? "",
+	trailer_number: dispatch.trailer ?? "",
 }))
 
 // --- preview labels and values -------------------------------------------------------------------------------

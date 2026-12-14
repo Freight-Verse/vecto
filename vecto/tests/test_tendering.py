@@ -177,6 +177,28 @@ class TestDispatchAssignment(FrappeTestCase):
 		self.assertEqual(out["trailer_number"], "TR-9")
 		self.assertIn("assigned_driver_phone", out)
 
+	def test_clearing_a_driver_with_empty_string(self):
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		assign_dispatch(self.load.name, driver=self.driver, dry_run=False)
+		cleared = assign_dispatch(self.load.name, driver="", vehicle="", trailer_number="", dry_run=False)
+		self.assertTrue(cleared["ok"], cleared["errors"])
+		self.assertIsNone(frappe.db.get_value("Load Order", self.load.name, "assigned_driver"))
+
+	def test_driver_phone_needs_driver_read_permission(self):
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		frappe.db.set_value("TMS Driver", self.driver, "phone", "+1 555 0100")
+		assign_dispatch(self.load.name, driver=self.driver, dry_run=False)
+		self.assertEqual(load_api.get(self.load.name)["assigned_driver_phone"], "+1 555 0100")
+		real = frappe.has_permission
+
+		def no_driver(doctype, *args, **kwargs):
+			return False if doctype == "TMS Driver" else real(doctype, *args, **kwargs)
+
+		with patch.object(frappe, "has_permission", side_effect=no_driver):
+			self.assertIsNone(load_api.get(self.load.name)["assigned_driver_phone"])
+
 	def test_api_preview(self):
 		result = load_api.assign_dispatch(self.load.name, trailer_number="X")
 		self.assertEqual(result["errors"][0]["code"], "NO_CARRIER")

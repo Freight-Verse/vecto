@@ -418,8 +418,9 @@ def get_load(name: str) -> dict:
 			"assigned_driver_title": row.get("assigned_driver_title"),
 			"assigned_vehicle": doc.assigned_vehicle,
 			"assigned_vehicle_title": row.get("assigned_vehicle_title"),
+			# Contact data from the driver record: only for users who may read that driver.
 			"assigned_driver_phone": frappe.db.get_value("TMS Driver", doc.assigned_driver, "phone")
-			if doc.assigned_driver
+			if doc.assigned_driver and frappe.has_permission("TMS Driver", "read", doc.assigned_driver)
 			else None,
 			"trailer_number": doc.trailer_number,
 			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
