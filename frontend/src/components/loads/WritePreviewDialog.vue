@@ -48,6 +48,8 @@
 							</tbody>
 						</table>
 					</div>
+					<!-- Extra detail from the dry run, e.g. an invoice's lines. -->
+					<slot name="preview" :result="flow.state.preview" />
 					<div class="text-label text-vecto-ink-muted">
 						{{
 							__(
@@ -61,7 +63,7 @@
 
 			<div class="flex items-center gap-2 border-t border-vecto-line bg-vecto-surface px-4 py-2.5">
 				<Button
-					v-if="flow.state.step === 'preview' && hasInputs"
+					v-if="flow.state.step === 'preview' && hasInputs()"
 					variant="ghost"
 					:label="__('Back')"
 					@click="flow.back()"
@@ -114,7 +116,9 @@ const TH =
 const TD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
 
 const slots = useSlots()
-const hasInputs = computed(() => !!slots.default)
+// Slots aren't reactive: check on each use, so a dialog reused for another write (Billing's two sides) sees its
+// current inputs instead of the first ones.
+const hasInputs = () => !!slots.default
 const flow = ref(createWriteFlow(props.method))
 
 // Each time it opens: a fresh flow; without inputs, go straight to the preview.
@@ -123,7 +127,7 @@ watch(
 	(isOpen) => {
 		if (!isOpen) return
 		flow.value = createWriteFlow(props.method)
-		if (!hasInputs.value) flow.value.runPreview(props.args)
+		if (!hasInputs()) flow.value.runPreview(props.args)
 	},
 	{ immediate: true },
 )

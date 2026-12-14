@@ -28,6 +28,16 @@ export function formatMoneyParts(
 	return parts.map((p) => formatMoney(p[key], p.currency || fallback)).join(" · ")
 }
 
+/** Exact money for invoices and balances: the currency's own decimals ($0.49, ¥120), never rounded to whole units. */
+export function formatAmount(value: number | null | undefined, currency: string | null): string {
+	if (value === null || value === undefined) return "—"
+	try {
+		return new Intl.NumberFormat("en-US", { style: "currency", currency: currency || "USD" }).format(value)
+	} catch {
+		return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	}
+}
+
 /** "2026-12-14" → "Mon 14 Dec". Dates are calendar days; no time zone shift. */
 export function formatDay(value: string | null | undefined): string {
 	if (!value) return "—"

@@ -80,6 +80,12 @@ export type LoadSummary = LoadItem & {
 	editable: boolean
 	can_tender: boolean
 	can_dispatch: boolean
+	can_invoice: boolean
+	can_bill_carrier: boolean
+	can_see_invoices: boolean
+	can_submit_invoice: boolean
+	can_submit_bill: boolean
+	invoices: LoadInvoice[]
 	trailer_number: string | null
 	assigned_driver_phone: string | null
 	dispatcher: string | null
@@ -138,3 +144,17 @@ export const STATUS_CATEGORIES = [
 	"Closed",
 	"Cancelled",
 ] as const
+
+// A load's ERPNext invoice (brief 0020): Sales Invoice for the customer, Purchase Invoice for the carrier.
+export type LoadInvoice = {
+	doctype: "Sales Invoice" | "Purchase Invoice"
+	name: string
+	status: string
+	docstatus: 0 | 1 | 2
+	party: string
+	posting_date: string
+	grand_total: number
+	outstanding_amount: number
+	currency: string
+	url: string
+}

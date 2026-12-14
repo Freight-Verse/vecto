@@ -117,7 +117,7 @@ def load_invoices(load_name: str) -> list[dict]:
 
 
 # --- create -------------------------------------------------------------------------------------------------------
-def sales_invoice(load_name: str, *, dry_run: bool = True) -> dict:
+def sales_invoice(load_name: str, *, submit: bool = False, dry_run: bool = True) -> dict:
 	"""Preview or create the customer's draft Sales Invoice; the load moves to Billing.
 
 	Returns {ok, dry_run, replayed, load, invoice, invoice_url, lines, net_total, currency, party_created, preview,
@@ -146,11 +146,16 @@ def sales_invoice(load_name: str, *, dry_run: bool = True) -> dict:
 	if errors:
 		result["errors"] = errors
 		return result
-	return _create(load, "sales", result, dry_run)
+	return _create(load, "sales", result, dry_run, submit=submit)
 
 
 def purchase_invoice(
-	load_name: str, *, bill_no: str | None = None, bill_date: str | None = None, dry_run: bool = True
+	load_name: str,
+	*,
+	bill_no: str | None = None,
+	bill_date: str | None = None,
+	submit: bool = False,
+	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create the carrier's draft Purchase Invoice. No status change.
 
@@ -177,12 +182,16 @@ def purchase_invoice(
 	if errors:
 		result["errors"] = errors
 		return result
-	return _create(load, "purchase", result, dry_run, bill_no=bill_no, bill_date=bill_date)
+	return _create(load, "purchase", result, dry_run, submit=submit, bill_no=bill_no, bill_date=bill_date)
 
 
-def _create(load, side: str, result: dict, dry_run: bool, **extra) -> dict:
+def _create(load, side: str, result: dict, dry_run: bool, *, submit: bool = False, **extra) -> dict:
+	"""Build, check and insert the invoice; with `submit`, submit it too (maintainer, 2026-12-15: finance may submit
+	when saving). Submitting needs ERPNext's own submit permission."""
 	sales = side == "sales"
 	doctype = "Sales Invoice" if sales else "Purchase Invoice"
+	if submit and not frappe.has_permission(doctype, "submit"):
+		raise frappe.PermissionError(_("Not permitted to submit a {0}").format(_(doctype)))
 	lines = invoice_lines(load, side)
 	if not sales and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items"):
 		lines = merge_same_items(lines)
@@ -202,7 +211,12 @@ def _create(load, side: str, result: dict, dry_run: bool, **extra) -> dict:
 				_("The invoice comes to {0} but the load's total is {1}.").format(doc.net_total, expected)
 			)
 		doc.insert()
-		changes = [field_change(doctype, None, "net_total", None, doc.net_total)]
+		if submit:
+			doc.submit()  # posts to the ledger; a dry run rolls it back with everything else
+		changes = [
+			field_change(doctype, None, "net_total", None, doc.net_total),
+			field_change(doctype, None, "docstatus", None, _("Submitted") if submit else _("Draft")),
+		]
 		if created:
 			changes.insert(0, field_change(created[0], None, "created", None, created[1]))
 		if sales:
@@ -224,6 +238,7 @@ def _create(load, side: str, result: dict, dry_run: bool, **extra) -> dict:
 		return result
 	result.update(
 		ok=True,
+		submitted=bool(submit),
 		net_total=doc.net_total,
 		party_created=({"doctype": created[0], "name": created[1]} if created else None),
 		preview=preview(changes=changes),
@@ -456,6 +471,7 @@ def _result(load, dry_run: bool) -> dict:
 		"net_total": None,
 		"currency": load.currency,
 		"party_created": None,
+		"submitted": False,
 		"preview": None,
 		"errors": [],
 	}

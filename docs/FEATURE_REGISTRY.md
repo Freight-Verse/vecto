@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0020a-invoice-service` on 2026-12-15: 247 server tests, 87 frontend tests.
+Verified on branch `feat/0020b-billing-tab` on 2026-12-15: 248 server tests, 91 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -221,4 +221,6 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   on first use, undo Billing on a cancelled customer invoice), `vecto/api/invoice.py`, custom field
   `vecto_load_order`, TMS Settings line Items, the Vecto Finance Role Profile (`install.setup_billing`), demo invoices.
   **Tests:** `test_billing.py`, `test_demo.py`, `test_mcp_contract.py`.
-- **Not yet:** the Load Form's Billing tab (part b), the Billing Queue (board 28), auto-invoice on delivery.
+- **Brief 0020 part b:** Load Form → Billing tab (`frontend/src/components/loads/LoadBillingTab.vue`); tests
+  `billingTab.test.ts`, `writePreviewDialog.test.ts`.
+- **Not yet:** the Billing Queue (board 28), auto-invoice on delivery.

@@ -28,25 +28,29 @@ def for_load(load: str) -> list[dict]:
 
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
-def create_sales(load: str, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
+def create_sales(
+	load: str, submit: bool | str = False, dry_run: bool | str = True, idempotency_key: str | None = None
+) -> dict:
 	"""WRITE: create the customer's draft ERPNext Sales Invoice for a delivered Load Order; the load moves to Billing.
 
 	Lines: linehaul, fuel surcharge and accessorials billed to the customer; the total equals the load's total sell.
-	The invoice stays a draft for finance to review and submit in ERPNext. If the customer has no ERPNext Customer
+	By default the invoice is saved as a draft for finance to review and submit in ERPNext; with submit=true it is
+	submitted at once (needs ERPNext submit permission on Sales Invoice). If the customer has no ERPNext Customer
 	yet, one is created and linked. Call with dry_run=true first and show the preview; then dry_run=false with an
 	idempotency_key. Don't use for a load that isn't delivered or already has a customer invoice.
 
 	Args:
 		load: Load Order ID or load number.
+		submit: Submit the invoice in ERPNext when saving. Defaults to false (draft).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
 		{ok, dry_run, replayed, load, invoice, invoice_url, lines [{item_code, description, qty, rate, amount}],
-		net_total, currency, party_created, preview, errors}. Codes: NOT_BILLABLE, ALREADY_INVOICED, BILLING_SETUP,
+		net_total, currency, party_created, submitted, preview, errors}. Codes: NOT_BILLABLE, ALREADY_INVOICED, BILLING_SETUP,
 		TOTALS_MISMATCH, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return billing.sales_invoice(resolve_load(load), dry_run=sbool(dry_run))
+	return billing.sales_invoice(resolve_load(load), submit=sbool(submit), dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -55,19 +59,21 @@ def create_purchase(
 	load: str,
 	bill_no: str | None = None,
 	bill_date: str | None = None,
+	submit: bool | str = False,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
 	"""WRITE: create the carrier's draft ERPNext Purchase Invoice for a delivered Load Order.
 
-	Lines: linehaul, fuel surcharge and accessorials owed to the carrier; the total equals the load's total buy. Stays
-	a draft. If the carrier has no ERPNext Supplier yet, one is created and linked. Call with dry_run=true first;
+	Lines: linehaul, fuel surcharge and accessorials owed to the carrier; the total equals the load's total buy. A
+	draft unless submit=true. If the carrier has no ERPNext Supplier yet, one is created and linked. Call with dry_run=true first;
 	then dry_run=false with an idempotency_key.
 
 	Args:
 		load: Load Order ID or load number.
 		bill_no: The carrier's own invoice number.
 		bill_date: The carrier's invoice date, ISO 8601 (YYYY-MM-DD).
+		submit: Submit the Purchase Invoice in ERPNext when saving. Defaults to false (draft).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
@@ -76,5 +82,9 @@ def create_purchase(
 		VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return billing.purchase_invoice(
-		resolve_load(load), bill_no=bill_no or None, bill_date=bill_date or None, dry_run=sbool(dry_run)
+		resolve_load(load),
+		bill_no=bill_no or None,
+		bill_date=bill_date or None,
+		submit=sbool(submit),
+		dry_run=sbool(dry_run),
 	)
