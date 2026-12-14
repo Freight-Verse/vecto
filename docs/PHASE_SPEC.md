@@ -1126,7 +1126,6 @@ Still open:
 - Roles Account Manager, Tracking Rep, Vecto Agent are missing (G1, #139).
 - Load Status Transition rows (roles, required fields, conditions) are not built (G3, #6).
 - `Shipper.erpnext_customer` and `Carrier.erpnext_supplier` are optional, so loads can't always be billed (G5, #142).
-- Load Order money has no explicit currency field (G6, #143).
 
 ---
 
