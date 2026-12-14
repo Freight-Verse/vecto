@@ -6,6 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from vecto.api import load as load_api
 from vecto.exceptions import VectoError
 from vecto.services import load_query
 from vecto.services.load_lifecycle import transition
@@ -179,3 +180,46 @@ class TestLoadListQuery(FrappeTestCase):
 				carrier_assigned="0",
 			)
 		self.assertEqual([i["name"] for i in result["items"]], [self.b.name, self.a.name])
+
+
+class TestLoadSummary(FrappeTestCase):
+	"""vecto.api.load.summary (brief 0015): groups and sums over every filtered load, with permissions."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		# Once per class: Frappe rolls test data back per class, so per-test loads would add up.
+		make_load(po_number="_TLS-1", sell_rate=1000, buy_rate=800)
+		make_load(po_number="_TLS-2", sell_rate=500, buy_rate=0)
+		make_load(po_number="_TLS-3", sell_rate=300, buy_rate=200, load_type="LTL")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_groups_and_totals_cover_every_match(self):
+		out = load_api.summary(group_by="load_type", query="_TLS-")
+		by = {g["key"]: g for g in out["groups"]}
+		self.assertEqual(
+			(by["FTL"]["count"], by["FTL"]["total_sell"], by["FTL"]["total_buy"]), (2, 1500, 800)
+		)
+		self.assertEqual(by["LTL"]["margin"], 100)
+		self.assertEqual(out["total"]["count"], 3)
+		self.assertEqual(out["total"]["margin"], 1800 - 1000)
+		self.assertEqual([g["key"] for g in out["groups"]], ["FTL", "LTL"])  # largest sell first
+
+	def test_costed_filter_and_shipper_titles(self):
+		out = load_api.summary(query="_TLS-", costed=True)
+		self.assertEqual(out["total"]["count"], 2)
+		self.assertEqual(out["groups"][0]["title"], "_Test Shipper LC")
+		self.assertAlmostEqual(out["total"]["margin_pct"], round(300 / 1300 * 100, 2))
+		self.assertEqual(load_api.search(query="_TLS-", costed="false")["total"], 1)
+
+	def test_bad_group_and_permission(self):
+		with self.assertRaises(
+			frappe.ValidationError
+		):  # the registry raises INVALID_GROUP_BY as a ValidationError
+			load_api.summary(group_by="po_number")
+		frappe.set_user("Guest")  # no read permission on Load Order at all
+		with self.assertRaises(frappe.PermissionError):
+			load_api.summary(query="_TLS-")

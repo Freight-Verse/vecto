@@ -58,6 +58,7 @@ def search(
 	equipment_type: str | None = None,
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
+	costed: bool | str | None = None,
 	sort: list[dict] | str | None = None,
 	group_by: Literal["status", "shipper", "assigned_carrier", "equipment_type", "load_type"] | None = None,
 	limit: int = 20,
@@ -82,6 +83,7 @@ def search(
 		equipment_type: Equipment Type name, e.g. "Reefer".
 		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
 		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
+		costed: true for loads with a carrier cost (total_buy above 0), false for loads without one.
 		sort: List of {field, dir}; field one of load_number, status, pickup_date, delivery_date,
 			equipment_type, load_type, po_number, weight, miles, total_sell, total_buy, margin, margin_pct,
 			modified; dir asc or desc.
@@ -110,6 +112,7 @@ def search(
 		equipment_type=equipment_type,
 		pickup_from=pickup_from,
 		pickup_to=pickup_to,
+		costed=None if costed in (None, "") else sbool(costed),
 		sort=_list_arg(sort),
 		group_by=group_by,
 		limit=limit,
@@ -127,6 +130,66 @@ def _list_arg(value):
 			return frappe.parse_json(value)
 		return [value]
 	return list(value)
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def summary(
+	group_by: Literal["status", "shipper", "assigned_carrier", "equipment_type", "load_type"] = "shipper",
+	query: str | None = None,
+	status_category: list[StatusCategory] | str | None = None,
+	status_category_not: list[StatusCategory] | str | None = None,
+	shipper: str | None = None,
+	shipper_not: list[str] | str | None = None,
+	carrier: str | None = None,
+	carrier_assigned: bool | str | None = None,
+	load_type: Literal["FTL", "LTL", "Partial"] | None = None,
+	equipment_type: str | None = None,
+	pickup_from: str | None = None,
+	pickup_to: str | None = None,
+	costed: bool | str | None = None,
+) -> dict:
+	"""READ: totals per group over every Load Order matching the filters: count, sell, buy, margin.
+
+	Use for "margin by customer", "how many loads per status" or "revenue by carrier". Filters work as in
+	vecto.api.load.search; totals cover all matches, not one page. For the loads themselves, call search.
+
+	Args:
+		group_by: status, shipper, assigned_carrier, equipment_type or load_type. Defaults to shipper.
+		query: Text matched like search's query.
+		status_category: Fixed lifecycle categories to include.
+		status_category_not: Categories to leave out.
+		shipper: Shipper record ID.
+		shipper_not: Shipper record IDs to leave out.
+		carrier: Assigned Carrier record ID.
+		carrier_assigned: true for loads with a carrier, false for loads without one.
+		load_type: FTL, LTL or Partial.
+		equipment_type: Equipment Type name.
+		pickup_from: Earliest pickup date, ISO 8601 (YYYY-MM-DD).
+		pickup_to: Latest pickup date, ISO 8601 (YYYY-MM-DD).
+		costed: true for loads with a carrier cost only (margin reports), false for loads without one.
+
+	Returns:
+		{groups: [{key, title, count, total_sell, total_buy, margin, margin_pct}], total: {count, total_sell,
+		total_buy, margin, margin_pct}}. Groups are largest total_sell first; key is the group value (an ID for
+		shipper and carrier), title its display name. Money in the site currency. Errors: INVALID_GROUP_BY,
+		UNKNOWN_CATEGORY.
+	"""
+	return load_query.summarize_loads(
+		group_by=group_by,
+		query=query,
+		status_category=_list_arg(status_category),
+		status_category_not=_list_arg(status_category_not),
+		shipper=shipper,
+		shipper_not=_list_arg(shipper_not),
+		carrier=carrier,
+		carrier_assigned=None if carrier_assigned in (None, "") else sbool(carrier_assigned),
+		load_type=load_type,
+		equipment_type=equipment_type,
+		pickup_from=pickup_from,
+		pickup_to=pickup_to,
+		costed=None if costed in (None, "") else sbool(costed),
+	)
 
 
 @frappe.whitelist(methods=["GET"])
