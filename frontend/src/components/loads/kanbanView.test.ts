@@ -79,6 +79,7 @@ describe("KanbanView", () => {
 			global: {
 				stubs: {
 					ChangeStatusDialog: {
+						name: "ChangeStatusDialog",
 						props: ["open", "initialStatus", "load"],
 						template: "<div data-dialog :data-open='open' :data-to='initialStatus' />",
 					},
@@ -121,5 +122,10 @@ describe("KanbanView", () => {
 		const dialog = w.find("[data-dialog]")
 		expect(dialog.attributes("data-open")).toBe("true")
 		expect(dialog.attributes("data-to")).toBe("Quoting")
+
+		// After Confirm, the page hears which load moved, so an open Record Preview can refresh.
+		w.findComponent({ name: "ChangeStatusDialog" }).vm.$emit("done", { to_status: "Quoting" })
+		await flushPromises()
+		expect(w.emitted("moved")?.[0]).toEqual(["L-1", "Quoting"])
 	})
 })

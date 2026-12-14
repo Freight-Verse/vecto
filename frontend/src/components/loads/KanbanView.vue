@@ -138,7 +138,7 @@ const props = defineProps<{
 	currency: string | null
 	activeKey?: string | null
 }>()
-const emit = defineEmits<{ preview: [row: LoadRow] }>()
+const emit = defineEmits<{ preview: [row: LoadRow]; moved: [load: string, toStatus: string] }>()
 
 const PER_COLUMN = 40 // canvas: columns lazy-load beyond 40 cards
 
@@ -284,6 +284,7 @@ function onMoved(result: TransitionResult) {
 	const number = moveLoad.value?.load_number || ""
 	note.value = __("{0} moved to {1}", [number, __(result.to_status)])
 	toast.success(note.value)
+	if (moveLoad.value) emit("moved", moveLoad.value.name, result.to_status) // the page refreshes an open preview
 	load()
 }
 

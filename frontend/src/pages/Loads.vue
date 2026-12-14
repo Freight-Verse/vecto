@@ -74,6 +74,7 @@
 				:currency="currency"
 				:active-key="previewRow?.name ?? null"
 				@preview="preview"
+				@moved="onMoved"
 			/>
 			<ReportView
 				v-else-if="view === 'report'"
@@ -426,6 +427,11 @@ function preview(row: LoadRow) {
 	previewRow.value = row
 	// One side panel at a time: the assistant makes room unless a role keeps it open.
 	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
+}
+
+// A Kanban move changed this load's status: the open preview shows the new status and refetches its summary.
+function onMoved(name: string, toStatus: string) {
+	if (previewRow.value?.name === name) previewRow.value = { ...previewRow.value, status: toStatus }
 }
 
 function openForm(row: LoadRow, changeStatus = false) {

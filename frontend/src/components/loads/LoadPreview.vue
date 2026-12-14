@@ -148,9 +148,10 @@ const activity = computed(() =>
 	})),
 )
 
+// Refetch when another load is shown, or when this one's status changed (e.g. moved on the Kanban).
 watch(
-	() => props.row.name,
-	async (name) => {
+	() => [props.row.name, props.row.status] as const,
+	async ([name]) => {
 		loading.value = true
 		summary.value = null
 		try {
