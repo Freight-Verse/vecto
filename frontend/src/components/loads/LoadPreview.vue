@@ -6,9 +6,24 @@
 		:class="overlay ? 'absolute inset-y-0 right-0 z-30 shadow-overlay' : 'relative'"
 		@keydown.esc.stop="emit('close')"
 	>
-		<div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line pl-3.5 pr-2">
+		<div class="flex h-10 shrink-0 items-center gap-1 border-b border-vecto-line pl-3.5 pr-2">
 			<span class="flex-1 text-label text-vecto-ink-muted">Record Preview</span>
-			<Button variant="ghost" size="sm" label="Open Form View" @click="emit('open-form')" />
+			<!-- Actions as icon buttons with tooltips, so the header stays one quiet row. -->
+			<Button
+				variant="ghost"
+				icon="lucide-arrow-right-left"
+				aria-label="Change Status"
+				:tooltip="summary?.allowed_transitions.length ? 'Change Status' : 'No status change allowed'"
+				:disabled="!summary?.allowed_transitions.length"
+				@click="emit('change-status')"
+			/>
+			<Button
+				variant="ghost"
+				icon="lucide-maximize-2"
+				aria-label="Open Form View"
+				tooltip="Open Form View (Enter)"
+				@click="emit('open-form')"
+			/>
 			<Button
 				variant="ghost"
 				icon="lucide-x"
@@ -56,15 +71,6 @@
 					<dd class="truncate font-medium">{{ f.value }}</dd>
 				</div>
 			</dl>
-
-			<div class="flex flex-wrap gap-1.5">
-				<Button
-					label="Change Status"
-					:disabled="!summary?.allowed_transitions.length"
-					@click="emit('change-status')"
-				/>
-				<Button label="Open in Desk" @click="openDesk" />
-			</div>
 
 			<div>
 				<div class="mb-1 font-semibold">Activity</div>
@@ -141,8 +147,4 @@ watch(
 	},
 	{ immediate: true },
 )
-
-function openDesk() {
-	window.location.href = `/app/load-order/${props.row.name}`
-}
 </script>
