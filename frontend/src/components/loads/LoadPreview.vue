@@ -1,13 +1,17 @@
 <template>
 	<!-- Record Preview (canvas board 03): the clicked load at a glance, beside the list. -->
 	<aside
-		:aria-label="__('Record Preview')"
+		:aria-label="__('Preview of {0}', [row.load_number])"
 		class="flex w-96 shrink-0 flex-col border-l border-vecto-line bg-vecto-raised text-shell"
 		:class="overlay ? 'absolute inset-y-0 right-0 z-30 shadow-overlay' : 'relative'"
 		@keydown.esc.stop="emit('close')"
 	>
 		<div class="flex h-10 shrink-0 items-center gap-1 border-b border-vecto-line pl-3.5 pr-2">
-			<span class="flex-1 text-label text-vecto-ink-muted">{{ __("Record Preview") }}</span>
+			<!-- The load itself is the title: its number and status, not a generic "Record Preview". -->
+			<h2 class="flex min-w-0 flex-1 items-center gap-2">
+				<span class="truncate font-semibold">{{ row.load_number }}</span>
+				<StatusBadge :status="row.status" />
+			</h2>
 			<!-- Actions as icon buttons with tooltips, so the header stays one quiet row. -->
 			<Button
 				variant="ghost"
@@ -36,20 +40,14 @@
 			/>
 		</div>
 		<div class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-3.5">
-			<div>
-				<div class="flex items-center gap-2">
-					<span class="text-base font-semibold">{{ row.load_number }}</span>
-					<StatusBadge :status="row.status" />
-				</div>
-				<div class="mt-0.5 text-vecto-ink-secondary">{{ subtitle }}</div>
-			</div>
+			<div class="text-vecto-ink-secondary">{{ subtitle }}</div>
 
 			<div class="flex flex-col gap-2 rounded-4 border border-vecto-line px-3 py-2.5">
 				<div class="flex gap-2.5">
 					<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-vecto-ink" aria-hidden="true" />
 					<div>
 						<div class="text-label text-vecto-ink-muted">
-							Pickup · {{ formatDay(row.pickup_date) }}
+							{{ __("Pickup · {0}", [formatDay(row.pickup_date)]) }}
 						</div>
 						<div class="font-medium">{{ row.origin_title || "—" }}</div>
 					</div>
@@ -61,7 +59,7 @@
 					/>
 					<div>
 						<div class="text-label text-vecto-ink-muted">
-							Delivery · {{ formatDay(row.delivery_date) }}
+							{{ __("Delivery · {0}", [formatDay(row.delivery_date)]) }}
 						</div>
 						<div class="font-medium">{{ row.destination_title || "—" }}</div>
 					</div>
