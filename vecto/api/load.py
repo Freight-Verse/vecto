@@ -59,6 +59,7 @@ def search(
 	pickup_from: str | None = None,
 	pickup_to: str | None = None,
 	sort: list[dict] | str | None = None,
+	group_by: Literal["status", "shipper", "assigned_carrier", "equipment_type", "load_type"] | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
 ) -> dict:
@@ -84,6 +85,8 @@ def search(
 		sort: List of {field, dir}; field one of load_number, status, pickup_date, delivery_date,
 			equipment_type, load_type, po_number, weight, miles, total_sell, total_buy, margin, margin_pct,
 			modified; dir asc or desc.
+		group_by: Return rows of one group together (status, shipper, assigned_carrier, equipment_type,
+			load_type), before `sort`.
 		limit: Page size, 1 to 50. Defaults to 20.
 		cursor: next_cursor from the previous page.
 
@@ -93,7 +96,7 @@ def search(
 		equipment_type, miles, weight, weight_uom, load_type, dispatcher, dispatcher_title, po_number,
 		total_sell, total_buy, margin, margin_pct, modified, url}], total, next_cursor, has_more}. Weight is in
 		weight_uom; money in the site currency. `total` counts every match. `name` is the record ID (UUID); show
-		people the load number and titles. Errors: UNKNOWN_CATEGORY, INVALID_SORT, INVALID_CURSOR.
+		people the load number and titles. Errors: UNKNOWN_CATEGORY, INVALID_SORT, INVALID_GROUP_BY, INVALID_CURSOR.
 	"""
 	return load_query.search_loads(
 		query=query,
@@ -108,6 +111,7 @@ def search(
 		pickup_from=pickup_from,
 		pickup_to=pickup_to,
 		sort=_list_arg(sort),
+		group_by=group_by,
 		limit=limit,
 		cursor=cursor,
 	)

@@ -1,0 +1,76 @@
+<template>
+	<!-- A record picker for a filter value: Frappe UI Combobox searching the server; IDs in, titles shown. -->
+	<Combobox
+		v-model:query="query"
+		:model-value="modelValue || null"
+		:options="options"
+		:filterable="false"
+		:loading="loading"
+		:placeholder="`Choose ${label}`"
+		:aria-label="`${label} value`"
+		empty-text="No matches"
+		@update:model-value="choose"
+		@update:open="(open: boolean) => open && search()"
+	/>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from "vue"
+import { Combobox } from "frappe-ui"
+import { get } from "@/api"
+
+const props = defineProps<{
+	label: string
+	doctype: string
+	titleField: string
+	extra?: string[] // fixed choices shown before the records, e.g. Assigned / Unassigned
+	modelValue: string
+	title?: string
+}>()
+const emit = defineEmits<{ "update:modelValue": [value: string, title: string] }>()
+
+const query = ref("")
+const loading = ref(false)
+const results = ref<{ name: string; title: string }[]>([])
+
+const options = computed(() => {
+	const fixed = (props.extra ?? []).map((x) => ({ label: x, value: x }))
+	const found = results.value.map((r) => ({ label: r.title, value: r.name }))
+	const current =
+		props.modelValue &&
+		!found.some((o) => o.value === props.modelValue) &&
+		!props.extra?.includes(props.modelValue)
+			? [{ label: props.title || props.modelValue, value: props.modelValue }]
+			: []
+	return [...fixed, ...current, ...found]
+})
+
+let timer: ReturnType<typeof setTimeout> | undefined
+async function search() {
+	loading.value = true
+	try {
+		const rows = await get<Record<string, string>[]>("frappe.client.get_list", {
+			doctype: props.doctype,
+			fields: ["name", props.titleField],
+			filters: query.value ? [[props.titleField, "like", `%${query.value}%`]] : [],
+			order_by: `${props.titleField} asc`,
+			limit_page_length: 20,
+		})
+		results.value = rows.map((r) => ({ name: r.name, title: r[props.titleField] || r.name }))
+	} catch {
+		results.value = []
+	} finally {
+		loading.value = false
+	}
+}
+watch(query, () => {
+	clearTimeout(timer)
+	timer = setTimeout(search, 250)
+})
+
+function choose(value: unknown) {
+	const v = value == null ? "" : String(value)
+	const option = options.value.find((o) => o.value === v)
+	emit("update:modelValue", v, option?.label ?? v)
+}
+</script>

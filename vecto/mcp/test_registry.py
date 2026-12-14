@@ -84,6 +84,7 @@ class TestRegistry(FrappeTestCase):
 				"pickup_from",
 				"pickup_to",
 				"sort",
+				"group_by",
 				"limit",
 				"cursor",
 			],

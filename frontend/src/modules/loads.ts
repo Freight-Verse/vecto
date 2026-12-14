@@ -1,7 +1,8 @@
 import type { Column } from "@/list/columns"
+import { dateRange, isComplete, type Condition, type FilterField } from "@/list/filters"
 import { formatDay, formatMoney, formatNumber, formatPercent, formatWeight } from "@/list/format"
 import { timeAgo } from "@/notifications"
-import type { LoadRow } from "@/types"
+import { STATUS_CATEGORIES, type LoadRow } from "@/types"
 
 // The Loads list (brief 0012): columns in the canvas order and widths (board 01). "Customer" is the UI
 // label for the Shipper link (DECISION_LOG 2026-12-14).
@@ -138,3 +139,98 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 		},
 	]
 }
+
+// --- toolbar: filters, sort, group (brief 0012, canvas boards 05–07) --------------------------------------
+
+export const LOAD_FILTER_FIELDS: FilterField[] = [
+	{
+		key: "status_category",
+		label: "Status Category",
+		ops: ["Is", "Is Not"],
+		input: { kind: "multi", options: [...STATUS_CATEGORIES] },
+	},
+	{
+		key: "pickup",
+		label: "Pickup Date",
+		ops: ["Is"],
+		input: { kind: "select", options: ["Today", "This Week", "Next Week"] },
+	},
+	{
+		key: "carrier",
+		label: "Carrier",
+		ops: ["Is"],
+		input: {
+			kind: "link",
+			doctype: "Carrier",
+			titleField: "carrier_name",
+			extra: ["Assigned", "Unassigned"],
+		},
+	},
+	{
+		key: "customer",
+		label: "Customer",
+		ops: ["Is", "Is Not"],
+		input: { kind: "link", doctype: "Shipper", titleField: "shipper_name" },
+	},
+	{
+		key: "equipment",
+		label: "Equipment",
+		ops: ["Is"],
+		input: { kind: "link", doctype: "Equipment Type", titleField: "equipment_name" },
+	},
+	{
+		key: "load_type",
+		label: "Load Type",
+		ops: ["Is"],
+		input: { kind: "select", options: ["FTL", "LTL", "Partial"] },
+	},
+]
+
+/** Search arguments for `vecto.api.load.search` from the applied conditions; incomplete ones are ignored. */
+export function loadSearchArgs(conditions: Condition[], today: Date = new Date()): Record<string, unknown> {
+	const args: Record<string, unknown> = {}
+	for (const c of conditions.filter(isComplete)) {
+		const value = c.value
+		if (c.field === "status_category") args[c.op === "Is" ? "status_category" : "status_category_not"] = value
+		else if (c.field === "customer") {
+			if (c.op === "Is") args.shipper = value
+			else args.shipper_not = [value]
+		} else if (c.field === "carrier") {
+			if (value === "Assigned" || value === "Unassigned") args.carrier_assigned = value === "Assigned"
+			else args.carrier = value
+		} else if (c.field === "pickup") {
+			const range = dateRange(String(value), today)
+			if (range) Object.assign(args, { pickup_from: range.from, pickup_to: range.to })
+		} else if (c.field === "equipment") args.equipment_type = value
+		else if (c.field === "load_type") args.load_type = value
+	}
+	return args
+}
+
+export const LOAD_SORTS: { field: string; label: string }[] = [
+	{ field: "pickup_date", label: "Pickup Date" },
+	{ field: "delivery_date", label: "Delivery Date" },
+	{ field: "load_number", label: "Load Number" },
+	{ field: "status", label: "Status" },
+	{ field: "total_sell", label: "Customer Rate" },
+	{ field: "margin", label: "Margin" },
+	{ field: "modified", label: "Last Update" },
+]
+
+export type LoadGroup = { key: string; label: string; field: string; value: (r: LoadRow) => string }
+export const LOAD_GROUPS: LoadGroup[] = [
+	{ key: "status", label: "Status", field: "status", value: (r) => r.status },
+	{ key: "customer", label: "Customer", field: "shipper", value: (r) => r.shipper_title || "No Customer" },
+	{
+		key: "carrier",
+		label: "Carrier",
+		field: "assigned_carrier",
+		value: (r) => r.assigned_carrier_title || "No Carrier",
+	},
+	{
+		key: "equipment",
+		label: "Equipment",
+		field: "equipment_type",
+		value: (r) => r.equipment_type || "No Equipment",
+	},
+]
