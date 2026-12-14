@@ -7,22 +7,30 @@
 			aria-label="View Toolbar"
 			class="flex h-10 shrink-0 items-center gap-1.5 border-b border-vecto-line bg-vecto-raised pl-3 pr-2"
 		>
-			<span class="px-1.5 font-semibold">
-				All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
-			</span>
-			<TextInput
-				id="loads-search"
-				v-model="query"
-				type="search"
-				aria-label="Search Loads"
-				placeholder="Search load, PO, customer, city…"
-				class="w-60"
-				@keydown.enter="reload"
-			>
-				<template #prefix>
-					<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
-				</template>
-			</TextInput>
+			<SelectionBar
+				v-if="selected.size"
+				:count="selected.size"
+				@export="exportSelected"
+				@clear="clearSelection"
+			/>
+			<template v-else>
+				<span class="px-1.5 font-semibold">
+					All Loads <span class="text-label font-normal text-vecto-ink-muted">{{ total }}</span>
+				</span>
+				<TextInput
+					id="loads-search"
+					v-model="query"
+					type="search"
+					aria-label="Search Loads"
+					placeholder="Search load, PO, customer, city…"
+					class="w-60"
+					@keydown.enter="reload"
+				>
+					<template #prefix>
+						<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
+					</template>
+				</TextInput>
+			</template>
 			<span class="flex-1" />
 			<div class="flex items-center gap-1.5">
 				<FilterButton
@@ -147,6 +155,7 @@ import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import FilterButton from "@/components/list/FilterButton.vue"
+import SelectionBar from "@/components/list/SelectionBar.vue"
 import ToolbarMenus from "@/components/list/ToolbarMenus.vue"
 import DataTable from "@/components/list/DataTable.vue"
 import PagingFooter from "@/components/list/PagingFooter.vue"
@@ -163,6 +172,7 @@ import {
 	type ColumnState,
 	type Sort,
 } from "@/list/columns"
+import { downloadCsv, toCsv } from "@/list/csv"
 import { formatMoney } from "@/list/format"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
@@ -207,6 +217,7 @@ const hasMore = ref(false)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const selected = ref(new Set<string>())
+const selectedRows = new Map<string, LoadRow>() // rows picked on any page, for Export Selected
 const settingsOpen = ref(false)
 const filterButton = ref<{ toggle: () => void } | null>(null)
 const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.value.groupBy))
@@ -254,7 +265,7 @@ function reload() {
 		query: { ...(query.value && { q: query.value }) },
 	})
 	cursors.value = [null]
-	selected.value = new Set()
+	clearSelection()
 	fetchPage(0)
 }
 
@@ -292,17 +303,38 @@ function resetColumns() {
 
 function toggle(row: LoadRow) {
 	const next = new Set(selected.value)
-	if (next.has(row.name)) next.delete(row.name)
-	else next.add(row.name)
+	if (next.has(row.name)) {
+		next.delete(row.name)
+		selectedRows.delete(row.name)
+	} else {
+		next.add(row.name)
+		selectedRows.set(row.name, row)
+	}
 	selected.value = next
+}
+
+function clearSelection() {
+	selected.value = new Set()
+	selectedRows.clear()
+}
+
+function exportSelected() {
+	const rows = [...selected.value].map((name) => selectedRows.get(name)).filter((r): r is LoadRow => !!r)
+	const stamp = new Date().toISOString().slice(0, 10)
+	downloadCsv(`loads-${stamp}.csv`, toCsv(columns.value, rows))
 }
 
 function toggleAll() {
 	const all = rows.value.every((r) => selected.value.has(r.name))
 	const next = new Set(selected.value)
 	for (const r of rows.value) {
-		if (all) next.delete(r.name)
-		else next.add(r.name)
+		if (all) {
+			next.delete(r.name)
+			selectedRows.delete(r.name)
+		} else {
+			next.add(r.name)
+			selectedRows.set(r.name, r)
+		}
 	}
 	selected.value = next
 }
