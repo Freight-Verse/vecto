@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0010-shell-to-canvas` on 2026-12-14: 133 server tests, 30 frontend tests.
+Verified on branch `feat/0011-workspace-and-notifications` on 2026-12-14: 134 server tests, 37 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -135,7 +135,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-017 SPA shell — Tested
 - **Objective:** Vecto's own app at `/vecto`, framed as on the Design canvas "Vecto UI foundation prototype"
-  (brief 0010): sidebar (216 px, 52 px collapsed; matched to the canvas's rendered styles) with Search ⌘K, navigation in canvas sections showing only
+  (briefs 0010, 0011): workspace menu (company, site, members) and notifications bell and panel (Frappe's
+  Notification Log); sidebar (216 px, 52 px collapsed; matched to the canvas's rendered styles) with Search ⌘K, navigation in canvas sections showing only
   built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
   44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
   (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
@@ -146,7 +147,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   locks, profile menu, panel, Esc order), `vecto/tests/test_spa_page.py`; Frontend CI job. Manual walkthrough in
   headless Chrome at 768, 1280 and 1440 px, light and dark, and with a role lock. Briefs 0008, 0010; ADR-0004.
 - **Limitations:** page bodies (Home, list, load page) predate the canvas boards and get their own briefs; Search
-  goes to the load list until Search Everything (board 48); no notifications or workspace menu yet; chat panel
+  goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
+  notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
 
 ### F-018 Per-role and per-user layouts — Tested

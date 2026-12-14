@@ -1,0 +1,58 @@
+<template>
+	<!-- Notifications (canvas board 49): `.pop` 320 px beside the sidebar. Frappe's Notification Log. -->
+	<div
+		role="dialog"
+		aria-label="Notifications"
+		class="fixed top-2 z-40 w-80 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
+		:style="{ left: `${left}px` }"
+	>
+		<div class="flex items-center justify-between px-2 pb-1.5 pt-1">
+			<span class="font-semibold">Notifications</span>
+			<button
+				type="button"
+				class="h-5.5 rounded-3 px-1.5 text-xs font-medium hover:bg-vecto-hover disabled:cursor-not-allowed disabled:opacity-50"
+				:disabled="!store.unread"
+				@click="store.markAllRead()"
+			>
+				Mark All Read
+			</button>
+		</div>
+		<div v-if="store.loading && !store.items.length" class="space-y-2 px-2 py-2" aria-busy="true">
+			<div v-for="i in 3" :key="i" class="h-2.5 animate-pulse rounded-1 bg-vecto-line" />
+		</div>
+		<p v-else-if="store.failed" class="px-2 py-3 text-vecto-ink-muted">Couldn't load notifications.</p>
+		<EmptyState v-else-if="!store.items.length" title="No Notifications" class="!p-4" />
+		<ul v-else class="max-h-96 overflow-y-auto">
+			<li v-for="log in store.items" :key="log.name">
+				<button
+					type="button"
+					class="flex w-full gap-2 rounded-2 px-2 py-1.75 text-left hover:bg-vecto-hover"
+					@click="emit('open', log)"
+				>
+					<span
+						class="mt-1.5 size-1.5 shrink-0 rounded-full"
+						:class="log.read ? 'bg-vecto-line-strong' : 'bg-vecto-info'"
+						aria-hidden="true"
+					/>
+					<span class="min-w-0 flex-1">
+						<span class="block" :class="log.read ? 'text-vecto-ink-secondary' : ''">
+							{{ plainText(log.subject) }}
+							<span v-if="!log.read" class="sr-only">(unread)</span>
+						</span>
+						<span class="block text-label text-vecto-ink-muted">{{ timeAgo(log.creation) }}</span>
+					</span>
+				</button>
+			</li>
+		</ul>
+	</div>
+</template>
+
+<script setup lang="ts">
+import EmptyState from "@/components/EmptyState.vue"
+import { plainText, timeAgo, type NotificationLog } from "@/notifications"
+import { useNotifications } from "@/stores/notifications"
+
+defineProps<{ left: number }>()
+const emit = defineEmits<{ open: [log: NotificationLog] }>()
+const store = useNotifications()
+</script>

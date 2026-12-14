@@ -14,21 +14,38 @@
 			:theme="theme"
 			:full-name="fullName"
 			:roles="roles"
-			:profile-open="profileOpen"
+			:profile-open="openMenu === 'profile'"
+			:workspace="session.boot?.company || session.boot?.site_name || 'Vecto'"
+			:workspace-open="openMenu === 'workspace'"
+			:notifications-open="openMenu === 'notifications'"
+			:unread="notifications.unread"
 			@search="openSearch"
 			@navigate="closeNavOnNarrow"
-			@toggle-profile="profileOpen = !profileOpen"
-		/>
+			@toggle-profile="toggleMenu('profile')"
+			@toggle-workspace="toggleMenu('workspace')"
+			@toggle-notifications="toggleMenu('notifications')"
+		>
+			<template #workspace-menu>
+				<WorkspaceMenu
+					v-if="openMenu === 'workspace'"
+					:company="session.boot?.company ?? null"
+					:site-name="session.boot?.site_name || ''"
+					:member-count="session.boot?.member_count ?? 0"
+					@close="openMenu = null"
+				/>
+			</template>
+		</AppSidebar>
 		<ProfileMenu
-			v-if="profileOpen"
+			v-if="openMenu === 'profile'"
 			:full-name="fullName"
 			:subtitle="profileRole(roles)"
 			:theme="theme"
-			:left="(collapsed ? RAIL_WIDTH : SIDEBAR_WIDTH) + 6"
+			:left="menuLeft"
 			@choose="onProfile"
-			@close="profileOpen = false"
+			@close="openMenu = null"
 		/>
-		<div v-if="profileOpen" class="fixed inset-0 z-30" aria-hidden="true" @click="profileOpen = false" />
+		<NotificationsPanel v-if="openMenu === 'notifications'" :left="menuLeft" @open="openNotification" />
+		<div v-if="openMenu" class="fixed inset-0 z-30" aria-hidden="true" @click="openMenu = null" />
 
 		<div class="relative flex min-w-0 flex-1 flex-col">
 			<AppHeader
@@ -74,7 +91,11 @@ import AppHeader, { type Crumb } from "@/components/shell/AppHeader.vue"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
 import AssistantPanel from "@/components/shell/AssistantPanel.vue"
 import ProfileMenu, { type ProfileAction } from "@/components/shell/ProfileMenu.vue"
+import NotificationsPanel from "@/components/shell/NotificationsPanel.vue"
 import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
+import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
+import { recordLink, type NotificationLog } from "@/notifications"
+import { useNotifications } from "@/stores/notifications"
 import { navFor, profileRole } from "@/navigation"
 import { shortcutFor } from "@/shortcuts"
 import { useLayout } from "@/stores/layout"
@@ -102,10 +123,13 @@ const narrow = useBelow(NARROW_BELOW)
 const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
 const navOpen = ref(false) // opened on a narrow screen; not saved
 const chatDismissed = ref(false) // closed on a narrow screen while a role lock keeps it open; not saved
-const profileOpen = ref(false)
+// One menu or panel at a time: profile menu, workspace menu or notifications (boards 49–51).
+const openMenu = ref<"profile" | "workspace" | "notifications" | null>(null)
+const notifications = useNotifications()
 const shortcutsOpen = ref(false)
 
 const collapsed = computed(() => navCollapsed(layout.nav.collapsed, narrow.value, navOpen.value))
+const menuLeft = computed(() => (collapsed.value ? RAIL_WIDTH : SIDEBAR_WIDTH) + 6)
 // A role lock governs the saved choice on wide screens; on narrow ones the sidebar and panel can always be
 // opened and closed, so they never cover the content for good.
 const sidebarLocked = computed(() => !narrow.value && layout.locked("nav.collapsed"))
@@ -121,6 +145,23 @@ const crumbs = computed<Crumb[]>(() => {
 	else list.push({ label: item.label })
 	return list
 })
+
+function toggleMenu(menu: "profile" | "workspace" | "notifications") {
+	openMenu.value = openMenu.value === menu ? null : menu
+	if (openMenu.value === "notifications") notifications.load()
+}
+
+async function openNotification(log: NotificationLog) {
+	openMenu.value = null
+	const link = recordLink(log)
+	await notifications.markRead(log).catch(() => {})
+	if (link && "spa" in link) router.push(link.spa)
+	else if (link) window.location.href = link.desk
+}
+
+function refreshUnread() {
+	if (session.boot?.user) notifications.refreshCount(session.boot.user)
+}
 
 function toggleNav() {
 	if (narrow.value) navOpen.value = !navOpen.value
@@ -163,7 +204,7 @@ function dialogOpen() {
 function onKey(event: KeyboardEvent) {
 	if (event.key === "Escape") {
 		// Top overlay first: menus, then dialogs (Frappe UI closes its own), then panels.
-		if (profileOpen.value) profileOpen.value = false
+		if (openMenu.value) openMenu.value = null
 		else if (dialogOpen()) return
 		else if (narrow.value && navOpen.value) navOpen.value = false
 		else if (chatVisible.value && !assistantLocked.value) toggleChat()
@@ -176,6 +217,13 @@ function onKey(event: KeyboardEvent) {
 	else if (action === "assistant") toggleChat()
 	else if (action === "help") shortcutsOpen.value = true
 }
-onMounted(() => window.addEventListener("keydown", onKey))
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
+onMounted(() => {
+	window.addEventListener("keydown", onKey)
+	window.addEventListener("focus", refreshUnread)
+	refreshUnread()
+})
+onBeforeUnmount(() => {
+	window.removeEventListener("keydown", onKey)
+	window.removeEventListener("focus", refreshUnread)
+})
 </script>

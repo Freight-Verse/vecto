@@ -38,4 +38,11 @@ def get_boot() -> dict:
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
 		"currency": frappe.db.get_default("currency"),
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
+		# Workspace menu (brief 0011): one site is one workspace.
+		"company": frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company"),
+		"member_count": frappe.db.count(
+			"User",
+			{"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
+		),
 	}

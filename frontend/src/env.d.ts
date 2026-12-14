@@ -10,6 +10,8 @@ export type Boot = {
 	time_format: string
 	currency: string | null
 	number_format: string
+	company: string | null
+	member_count: number
 }
 
 declare global {
