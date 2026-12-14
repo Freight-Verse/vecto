@@ -1,0 +1,390 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Demo data (brief 0019): load a fictional US brokerage, and clear exactly what was loaded.
+
+Every created record is logged in Vecto Demo Record. Loads, tenders and dispatch go through the app's own services,
+so the demo never shows a state the app itself couldn't reach. Dates are relative to `today`.
+"""
+
+from datetime import date, timedelta
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate
+
+from vecto.services import tendering
+from vecto.services.load_edit import assign_dispatch, create_load, update_load
+from vecto.services.load_lifecycle import move_to_category
+from vecto.services.numbering import new_id
+
+ADMIN_ROLES = ("System Manager", "TMS Admin")
+CURRENCY = "USD"
+
+# Fictional data. Phone numbers are in the reserved 555-0100 to 0199 range; no MC/DOT numbers, so none can match a real carrier.
+CUSTOMERS = [
+	("Northwind Grocers", "Chicago", "IL"),
+	("Lakeshore Paper Co", "Columbus", "OH"),
+	("Redrock Building Supply", "Phoenix", "AZ"),
+	("Bluewater Beverages", "Atlanta", "GA"),
+	("Summit Home Goods", "Denver", "CO"),
+	("Prairie Pet Foods", "Dallas", "TX"),
+]
+FACILITIES = [
+	("Northwind DC Chicago", "Warehouse", "Chicago", "IL", "60608", "America/Chicago"),
+	("Joliet Crossdock", "Terminal", "Joliet", "IL", "60436", "America/Chicago"),
+	("Dallas Distribution Center", "Warehouse", "Dallas", "TX", "75212", "America/Chicago"),
+	("Atlanta Bottling Plant", "Customer", "Atlanta", "GA", "30318", "America/New_York"),
+	("Port Newark Terminal", "Port", "Newark", "NJ", "07114", "America/New_York"),
+	("Columbus Paper Mill", "Customer", "Columbus", "OH", "43207", "America/New_York"),
+	("Denver Retail DC", "Warehouse", "Denver", "CO", "80216", "America/Denver"),
+	("Phoenix Yard", "Terminal", "Phoenix", "AZ", "85043", "America/Phoenix"),
+	("Los Angeles Cold Storage", "Warehouse", "Los Angeles", "CA", "90058", "America/Los_Angeles"),
+	("Ontario Fulfillment", "Warehouse", "Ontario", "CA", "91761", "America/Los_Angeles"),
+]
+EQUIPMENT = ["Dry Van", "Reefer", "Flatbed"]
+COMMODITIES = ["Packaged Foods", "Paper Products", "Building Materials", "Beverages", "Frozen Foods"]
+CARRIERS = [
+	("Heartland Express Lines", "Active", ["Dry Van", "Reefer"]),
+	("Great Plains Trucking", "Active", ["Flatbed", "Dry Van"]),
+	("Coastline Carriers", "Active", ["Reefer", "Dry Van"]),
+	("Mesa Freight", "Inactive", ["Dry Van"]),
+	("Shortcut Logistics", "Do Not Use", ["Dry Van"]),
+]
+DRIVERS = [("Maria Lopez", 0, "Dry Van"), ("James Carter", 1, "Flatbed"), ("Aisha Brown", 2, "Reefer")]
+
+# Where a load ends up, by pickup day relative to today: older loads are further along.
+STAGES = [
+	(-14, "Closed"),
+	(-10, "Billing"),
+	(-6, "Delivered"),
+	(-2, "In Transit"),
+	(0, "Dispatched"),
+	(2, "Covered"),
+	(5, "Tendering"),
+	(8, "Planning"),
+	(12, "Draft"),
+]
+PATH = ["Dispatched", "In Transit", "Delivered", "Billing", "Closed"]
+LOADS = 30
+
+
+class DemoError(frappe.ValidationError):
+	pass
+
+
+def load_demo(*, today: date | str | None = None) -> dict:
+	"""Load the demo set. Refuses with DEMO_EXISTS when one is loaded. Returns {ok, batch, counts, errors}."""
+	frappe.only_for(ADMIN_ROLES)
+	if frappe.db.count("Vecto Demo Record"):
+		return _fail("DEMO_EXISTS", _("Demo data is already loaded. Clear it first."))
+	today = getdate(today) if today else getdate()
+	run = _Run()
+	frappe.db.savepoint("vecto_demo")
+	try:
+		run.masters()
+		run.loads(today)
+	except Exception as e:
+		frappe.db.rollback(save_point="vecto_demo")
+		frappe.clear_last_message()
+		return _fail("DEMO_FAILED", _("Demo data couldn't be loaded; nothing was kept. {0}").format(e))
+	return {"ok": True, "batch": run.batch, "counts": run.counts, "errors": []}
+
+
+def clear_demo() -> dict:
+	"""Delete the logged demo records, newest first. A record that other data still links to is kept and reported.
+	Returns {ok, deleted: {doctype: n}, kept: [{doctype, name, reason}]}."""
+	frappe.only_for(ADMIN_ROLES)
+	deleted, kept = {}, []
+	for row in frappe.get_all(
+		"Vecto Demo Record",
+		fields=["name", "reference_doctype", "reference_name"],
+		order_by="creation desc",
+	):
+		doctype, name = row.reference_doctype, row.reference_name
+		# The log row links to the record (Dynamic Link), so it goes first; a refused delete restores both.
+		frappe.db.savepoint("vecto_demo_clear")
+		frappe.delete_doc("Vecto Demo Record", row.name)
+		if not frappe.db.exists(doctype, name):
+			continue
+		try:
+			frappe.delete_doc(doctype, name)
+		except frappe.LinkExistsError:
+			frappe.db.rollback(save_point="vecto_demo_clear")
+			frappe.clear_last_message()
+			kept.append({"doctype": doctype, "name": name, "reason": "LINKED"})
+			continue
+		deleted[doctype] = deleted.get(doctype, 0) + 1
+	return {"ok": True, "deleted": deleted, "kept": kept}
+
+
+def _fail(code: str, message: str) -> dict:
+	return {
+		"ok": False,
+		"batch": None,
+		"counts": {},
+		"errors": [{"code": code, "message": message, "hint": None}],
+	}
+
+
+class _Run:
+	def __init__(self):
+		self.batch = new_id()
+		self.counts: dict = {}
+		self.customers, self.facilities, self.carriers, self.crews = [], [], [], {}
+		self.equipment, self.commodities = {}, []
+
+	def log(self, doctype: str, name: str) -> str:
+		frappe.get_doc(
+			{
+				"doctype": "Vecto Demo Record",
+				"reference_doctype": doctype,
+				"reference_name": name,
+				"batch": self.batch,
+			}
+		).insert()
+		self.counts[doctype] = self.counts.get(doctype, 0) + 1
+		return name
+
+	def insert(self, values: dict) -> str:
+		doc = frappe.get_doc(values).insert()
+		return self.log(doc.doctype, doc.name)
+
+	def reuse_or_insert(self, doctype: str, name: str, values: dict) -> str:
+		"""Masters named by their title (Equipment Type, Commodity): reuse an existing one, never log it."""
+		return name if frappe.db.exists(doctype, name) else self.insert({"doctype": doctype, **values})
+
+	# --- masters ------------------------------------------------------------------------------------------
+	def masters(self):
+		for name in EQUIPMENT:
+			self.equipment[name] = self.reuse_or_insert(
+				"Equipment Type", name, {"equipment_name": name, "is_active": 1}
+			)
+		self.commodities = [
+			self.reuse_or_insert("Commodity", name, {"commodity_name": name}) for name in COMMODITIES
+		]
+		for i, (name, city, state) in enumerate(CUSTOMERS):
+			self.customers.append(
+				self.insert(
+					{
+						"doctype": "Shipper",
+						"shipper_name": name,
+						"phone": f"+1 312 555 01{i:02d}",
+						"email": f"shipping@{name.lower().replace(' ', '')}.example.com",
+						"billing_city": city,
+						"billing_state": state,
+					}
+				)
+			)
+		for i, (name, kind, city, state, zip_code, zone) in enumerate(FACILITIES):
+			self.facilities.append(
+				self.insert(
+					{
+						"doctype": "TMS Location",
+						"location_name": name,
+						"location_type": kind,
+						"city": city,
+						"state": state,
+						"zip_code": zip_code,
+						"time_zone": zone,
+						"phone": f"+1 312 555 01{10 + i:02d}",
+						"operating_hours": "Mon-Fri 06:00-18:00",
+					}
+				)
+			)
+		for i, (name, status, equipment) in enumerate(CARRIERS):
+			self.carriers.append(
+				self.insert(
+					{
+						"doctype": "Carrier",
+						"carrier_name": name,
+						"status": status,
+						"phone": f"+1 312 555 01{30 + i:02d}",
+						"email": f"dispatch@{name.lower().replace(' ', '')}.example.com",
+						"equipment_types": [{"equipment_type": self.equipment[e]} for e in equipment],
+					}
+				)
+			)
+		for i, (name, carrier_index, kind) in enumerate(DRIVERS):
+			carrier = self.carriers[carrier_index]
+			driver = self.insert(
+				{
+					"doctype": "TMS Driver",
+					"driver_name": name,
+					"status": "Active",
+					"carrier": carrier,
+					"phone": f"+1 312 555 01{40 + i:02d}",
+					"cdl_class": "A",
+				}
+			)
+			vehicle = self.insert(
+				{
+					"doctype": "TMS Vehicle",
+					"plate_number": f"DMO-{4100 + i}",
+					"status": "Active",
+					"carrier": carrier,
+					"vehicle_type": kind,
+				}
+			)
+			self.crews[carrier] = (driver, vehicle)
+
+	# --- loads ----------------------------------------------------------------------------------------------
+	def loads(self, today: date):
+		self.today = today
+		load_types = [
+			t for t in (frappe.get_meta("Load Order").get_field("load_type").options or "").split("\n") if t
+		]
+		active = [
+			c for c, (_n, status, _e) in zip(self.carriers, CARRIERS, strict=True) if status == "Active"
+		]
+		on_trip = []
+		for i in range(LOADS):
+			offset = -14 + i  # one load per day, two weeks back to two weeks ahead
+			stage = next(s for day, s in reversed(STAGES) if offset >= day)
+			stage = "Cancelled" if i in (9, 23) else stage
+			carrier = active[i % len(active)]
+			sell = flt(1200 + (i * 137) % 2400, 0)
+			pickup = today + timedelta(days=offset)
+			name = self.load(i, pickup, sell, load_types)
+			self.advance(name, i, stage, carrier, sell, active)
+			if stage in ("In Transit", "Dispatched"):
+				on_trip.append((name, carrier))
+		self.trips(on_trip, today)
+
+	def load(self, i: int, pickup: date, sell: float, load_types: list) -> str:
+		origin = self.facilities[i % len(self.facilities)]
+		destination = self.facilities[(i * 3 + 4) % len(self.facilities)]
+		if destination == origin:
+			destination = self.facilities[(i + 1) % len(self.facilities)]
+		days = 1 + i % 2
+		created = create_load(
+			{
+				"shipper": self.customers[i % len(self.customers)],
+				"load_type": load_types[0] if i % 5 else (load_types[-1] if load_types else None),
+				"origin": origin,
+				"destination": destination,
+				"pickup_date": str(pickup),
+				"delivery_date": str(pickup + timedelta(days=days)),
+				"commodity": self.commodities[i % len(self.commodities)],
+				"weight": 18000 + (i * 1733) % 24000,
+				"po_number": f"PO-{20400 + i}",
+				"sell_rate": sell,
+				"currency": CURRENCY,
+			},
+			dry_run=False,
+		)
+		_check(created)
+		name = self.log("Load Order", created["load"])
+		doc = frappe.get_doc("Load Order", name)
+		pickup_stop, delivery_stop = sorted(doc.stops, key=lambda s: s.sequence)
+		confirmed, requested = _appointment("Confirmed"), _appointment("Requested")
+		future = pickup > self.today
+		stops = [
+			{
+				"name": pickup_stop.name,
+				"stop_type": pickup_stop.stop_type,
+				"location": pickup_stop.location,
+				"window_start": f"{pickup} 08:00:00",
+				"window_end": f"{pickup} 10:00:00",
+				"contact_name": "Shipping Desk",
+				"appointment_status": requested if future and i % 2 else confirmed,
+			},
+			{
+				"name": delivery_stop.name,
+				"stop_type": delivery_stop.stop_type,
+				"location": delivery_stop.location,
+				"window_start": f"{pickup + timedelta(days=days)} 13:00:00",
+				"window_end": f"{pickup + timedelta(days=days)} 16:00:00",
+				"contact_name": "Receiving",
+				"appointment_status": requested if future else confirmed,
+			},
+		]
+		equipment = EQUIPMENT[i % len(EQUIPMENT)]
+		_check(
+			update_load(name, {"stops": stops, "equipment_type": self.equipment[equipment]}, dry_run=False)
+		)
+		if i % 7 == 3:  # a few accessorials, set the way Desk does before billing
+			doc = frappe.get_doc("Load Order", name)
+			doc.append(
+				"accessorials",
+				{
+					"accessorial": "Detention",
+					"description": "2 hours at receiver",
+					"quantity": 2,
+					"rate": 75,
+					"billable_to": "Customer",
+				},
+			)
+			doc.save()
+		return name
+
+	def advance(self, name: str, i: int, stage: str, carrier: str, sell: float, active: list):
+		if stage == "Draft":
+			return
+		if stage == "Cancelled":
+			_check(move_to_category(name, "Planning"))
+			_check(move_to_category(name, "Cancelled", reason="Customer cancelled the order"))
+			return
+		if stage == "Planning":
+			_check(move_to_category(name, "Planning"))
+			return
+		offer = flt(sell * 0.82, 0)
+		if i % 4 == 1:  # an earlier offer the carrier turned down
+			other = active[(active.index(carrier) + 1) % len(active)]
+			rejected = self.tender(name, other, flt(offer * 0.95, 0))
+			_check(tendering.respond(rejected, "reject", "No truck available", dry_run=False))
+		tender = self.tender(name, carrier, offer)
+		if stage == "Tendering":
+			return
+		_check(tendering.respond(tender, "accept", dry_run=False))
+		if stage == "Covered":
+			return
+		driver, vehicle = self.crews[carrier]
+		_check(
+			assign_dispatch(
+				name, driver=driver, vehicle=vehicle, trailer_number=f"TR-{5200 + i}", dry_run=False
+			)
+		)
+		for category in PATH[: PATH.index(stage) + 1]:
+			_check(move_to_category(name, category))
+
+	def tender(self, load: str, carrier: str, offer: float) -> str:
+		created = tendering.create_tender(load, carrier, offer, expiry_hours=24, dry_run=False)
+		_check(created)
+		return self.log("Tender", created["tender"])
+
+	def trips(self, loads: list, today: date):
+		by_carrier: dict = {}
+		for name, carrier in loads:
+			by_carrier.setdefault(carrier, []).append(name)
+		for carrier, names in list(by_carrier.items())[:2]:
+			driver, vehicle = self.crews[carrier]
+			self.insert(
+				{
+					"doctype": "Trip",
+					"status": "In Progress",
+					"trip_date": str(today),
+					"driver": driver,
+					"vehicle": vehicle,
+					"loads": [{"sequence": n, "load_order": load} for n, load in enumerate(names, start=1)],
+				}
+			)
+
+
+def _appointment(category: str) -> str | None:
+	"""The configured Appointment Status for a category (names are configurable, ADR-0006)."""
+	rows = frappe.get_all(
+		"Appointment Status",
+		filters={"category": category, "is_active": 1},
+		order_by="is_default_for_category desc, sequence asc",
+		pluck="name",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+def _check(result: dict) -> dict:
+	if not result.get("ok"):
+		first = (result.get("errors") or [{}])[0]
+		raise DemoError(f"{first.get('code')}: {first.get('message')}")
+	return result

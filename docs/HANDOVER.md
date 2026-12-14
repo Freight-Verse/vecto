@@ -49,7 +49,10 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
 ## Environment notes
 - Dev site `localhost.v16` (default site via `bench use`). Running `bench start` processes were started with an
   older default; restart them or run `bench --site localhost.v16 serve --port 8010` for a pinned server.
-- The dev site holds fictional demo data (`DEMO-*` PO numbers, `demo.dispatcher@example.com`); keep it.
+- The dev site holds the generated demo set (`bench --site localhost.v16 vecto-demo load|clear`) and the user
+  `demo.dispatcher@example.com`; it runs on America/Chicago and USD.
+- Running the test suite on localhost.v16 resets System Settings' time zone to Asia/Kolkata (ERPNext's test bootstrap
+  runs when a test creates a Customer). Set it back to America/Chicago after a test run before taking screenshots.
 - Test runs on the dev site draw from the document-number sequences, so dev numbers jump (expected).
 - Local MariaDB is 10.6.20; CI uses 11.8.
 - SPA: `cd frontend && yarn install && yarn build` (Node 24 via nvm), then open `/vecto`. After changing
@@ -60,7 +63,7 @@ Build order toward v0.1.0 (DECISION_LOG 2026-12-15; release date set by the main
 1. 0016 New Load (boards 39–40).
 2. 0017 Tender and Dispatch, with tender hardening (#140, #141). Done: #151 (server), part b (tab).
 3. Brief 0018: load currency (#143), facility time zones (#144), roles (#139). Done.
-4. Demo data command for preview users (brief 0019).
+4. Demo data command for preview users (brief 0019, this PR).
 5. Invoices from loads (#37, #38, #142).
 6. Carriers and Customers on the list framework (boards 15, 27, 45–47).
 7. Home (22) and Search Everything ⌘K (48).

@@ -7,7 +7,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Nothing is Released yet (no tag).
 
-Verified on branch `feat/0018c-roles` on 2026-12-15: 231 server tests, 87 frontend tests.
+Verified on branch `feat/0019-demo-data` on 2026-12-15: 237 server tests, 87 frontend tests.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
@@ -30,7 +30,7 @@ Verified on branch `feat/0018c-roles` on 2026-12-15: 231 server tests, 87 fronte
 | F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
 | F-017 | SPA shell at `/vecto` | UI | P0 | Tested | v0.1.0 |
 | F-018 | Per-role and per-user SPA layouts | UI | P1 | Tested | v0.1.0 |
-| F-019 | Setup wizard and demo data | Vecto | P1 | Proposed | — |
+| F-019 | Setup wizard and demo data | Vecto | P1 | Partially Implemented | v0.1.0 |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
 | F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
 | F-022 | Carrier compliance: FMCSA (US) | Carrier | P0 (M1) | Planned | — |
@@ -203,8 +203,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** only the shell regions (nav, chat) are stored; desk users only; one layout per user per
   page; locks only on Role layouts; no admin layout editor beyond the Desk form.
 
-### F-019 Setup wizard and demo data — Proposed
-- Issue #74; outline in `IMPLEMENTATION_PLAN.md` → Later. A fictional demo set exists only on the dev site.
+### F-019 Setup wizard and demo data — Partially Implemented
+- **Demo data (brief 0019):** `vecto/services/demo.py`, Vecto Demo Record, `bench --site <site> vecto-demo load|clear`,
+  TMS Settings → Demo Data. **Tests:** `test_demo.py`.
+- **Not yet:** setup wizard and spreadsheet import (#74); business-type and region variants of the demo.
 
 ### F-020 Business types and feature enablement — Proposed
 - Per-company business types controlling what is shown; hybrid broker + carrier load model. Needs an ADR.
