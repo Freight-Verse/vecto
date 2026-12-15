@@ -28,9 +28,11 @@ a load is made for that customer. "Customer" is the UI word for the Shipper DocT
   - `get_customer(name)`: details, contacts, shipping addresses, links (ERPNext Customer, portal user), credit,
     last-90-days summary (loads, revenue, average margin, on-time delivery when stop actuals exist, else null),
     top lanes, recent loads, activity; `editable`.
-  - `credit(shipper)`: limit, **open loads** (total sell of the customer's loads not yet invoiced and not
-    cancelled), **unpaid invoices** (outstanding of submitted ERPNext Sales Invoices for the linked Customer, in
-    the load currency), used, available, percent, status (`good` < 90%, `near` 90–100%, `over` > 100%; no limit →
+  - `credit(shipper)`: limit, **open loads** (total sell of the customer's loads that have no *submitted* Sales
+    Invoice yet and aren't cancelled, unless the cancellation is billable; a load with only a draft invoice still
+    counts here), **unpaid invoices** (outstanding of submitted ERPNext Sales Invoices for the linked Customer, in
+    the load currency), used, available, percent. Each load counts exactly once: as open until its invoice is
+    submitted, then through the invoice's outstanding amount; status (`good` < 90%, `near` 90–100%, `over` > 100%; no limit →
     `none`). Thresholds live in TMS Settings (`credit_warning_percent`, default 90), not in code.
   - `create_customer(values, dry_run)` and `update_customer(name, changes, modified, dry_run)`: details, billing
     address, payment terms, credit limit, contacts and shipping addresses (full list, like stops), with
@@ -78,7 +80,9 @@ a load is made for that customer. "Customer" is the UI word for the Shipper DocT
 
 ## Acceptance criteria
 - [ ] The Customers list shows the board 45 columns from real data, with filters, sort, saved views and the preview.
-- [ ] A customer's credit used = open loads not yet invoiced + unpaid submitted invoices, in the right currency.
+- [ ] A customer's credit used = open loads without a submitted invoice + unpaid submitted invoices, in the right
+      currency; creating a draft invoice doesn't change it, submitting moves the amount from open loads to unpaid
+      invoices, and a payment lowers it.
 - [ ] At 90% the customer, the New Load dialog and the Load Form warn; nothing is blocked.
 - [ ] An account manager creates and edits a customer, contacts and addresses in the app with a preview; credit
       limit and payment terms are refused for non-finance users.
@@ -87,7 +91,8 @@ a load is made for that customer. "Customer" is the UI word for the Shipper DocT
 
 ## Tests to write
 - `vecto/tests/test_customer.py`: search columns and permissions, credit maths (open loads, unpaid invoices, no
-  limit, thresholds from settings), create and update with dry run, contacts and addresses list replace, stale
+  limit, thresholds from settings; draft invoice → unchanged, submit → moved, payment → lower, billable
+  cancellation counted), create and update with dry run, contacts and addresses list replace, stale
   `modified`, finance-only fields, tool contract.
 - Frontend: list columns and credit badge, form tabs and tab URLs, credit banner, editing contacts.
 
