@@ -145,8 +145,13 @@
 							:style="cellStyle(col)"
 							:title="col.title?.(row) ?? String(col.value(row) ?? '')"
 						>
+							<ToneBadge
+								v-if="col.kind === 'badge' && col.tone && col.value(row)"
+								:label="String(col.value(row))"
+								:tone="col.tone(row)"
+							/>
 							<StatusBadge
-								v-if="col.kind === 'badge' && col.value(row)"
+								v-else-if="col.kind === 'badge' && col.value(row)"
 								:status="String(col.value(row))"
 							/>
 							<!-- The record number is a real link, so the browser's own link menu and ⌘-click work on it. -->
@@ -185,6 +190,7 @@ import { computed, ref, shallowRef } from "vue"
 import { Button, Checkbox, ContextMenu } from "frappe-ui"
 import { copyLink, openInNewTab, wantsNewTab } from "@/links"
 import StatusBadge from "@/components/StatusBadge.vue"
+import ToneBadge from "@/components/ToneBadge.vue"
 import {
 	ariaSort,
 	ROW_HEIGHT,

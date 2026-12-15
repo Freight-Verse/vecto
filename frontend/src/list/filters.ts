@@ -7,6 +7,7 @@ export type FilterInput =
 	| { kind: "multi"; options: string[] } // several fixed values (status categories)
 	| { kind: "select"; options: string[] } // one fixed value
 	| { kind: "link"; doctype: string; titleField: string; extra?: string[] } // one record, searched on the server
+	| { kind: "text" } // free text, matched exactly (a city)
 
 export type FilterField = { key: string; label: string; ops: FilterOp[]; input: FilterInput }
 

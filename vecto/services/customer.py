@@ -23,6 +23,7 @@ MAX_LIMIT = 50
 RECENT_DAYS = 90
 SORTABLE = {
 	"shipper_name",
+	"credit_status",
 	"customer_code",
 	"billing_city",
 	"payment_terms",

@@ -24,14 +24,17 @@ CURRENCY = "USD"
 DEMO_COMPANY = "Vecto Demo Freight LLC"
 
 # Fictional data. Phone numbers are in the reserved 555-0100 to 0199 range; no MC/DOT numbers, so none can match a real carrier.
+# Name, city, state, code, credit limit (0 = none), payment terms: limits chosen so the Customers list shows every
+# credit status (brief 0021).
 CUSTOMERS = [
-	("Northwind Grocers", "Chicago", "IL"),
-	("Lakeshore Paper Co", "Columbus", "OH"),
-	("Redrock Building Supply", "Phoenix", "AZ"),
-	("Bluewater Beverages", "Atlanta", "GA"),
-	("Summit Home Goods", "Denver", "CO"),
-	("Prairie Pet Foods", "Dallas", "TX"),
+	("Northwind Grocers", "Chicago", "IL", "NWG", 25000, "Net 30"),
+	("Lakeshore Paper Co", "Columbus", "OH", "LKP", 9500, "Net 45"),
+	("Redrock Building Supply", "Phoenix", "AZ", "RBS", 9000, "Net 30"),
+	("Bluewater Beverages", "Atlanta", "GA", "BLU", 30000, "Net 30"),
+	("Summit Home Goods", "Denver", "CO", "SHG", 13000, "Net 45"),
+	("Prairie Pet Foods", "Dallas", "TX", "PPF", 0, "Due on Receipt"),
 ]
+PAYMENT_TERMS = {"Net 30": 30, "Net 45": 45, "Due on Receipt": 0}
 FACILITIES = [
 	("Northwind DC Chicago", "Warehouse", "Chicago", "IL", "60608", "America/Chicago"),
 	("Joliet Crossdock", "Terminal", "Joliet", "IL", "60436", "America/Chicago"),
@@ -184,6 +187,30 @@ class _Run:
 		return name if frappe.db.exists(doctype, name) else self.insert({"doctype": doctype, **values})
 
 	# --- masters ------------------------------------------------------------------------------------------
+	def payment_terms(self) -> set:
+		"""ERPNext Payment Terms Templates for the demo customers, when the user may create them (finance setup)."""
+		made = set()
+		for name, days in PAYMENT_TERMS.items():
+			if not frappe.db.exists("Payment Terms Template", name):
+				if not (
+					frappe.has_permission("Payment Term", "create")
+					and frappe.has_permission("Payment Terms Template", "create")
+				):
+					continue
+				due = {"due_date_based_on": "Day(s) after invoice date", "credit_days": days}
+				self.reuse_or_insert(
+					"Payment Term", name, {"payment_term_name": name, "invoice_portion": 100, **due}
+				)
+				self.insert(
+					{
+						"doctype": "Payment Terms Template",
+						"template_name": name,
+						"terms": [{"payment_term": name, "invoice_portion": 100, **due}],
+					}
+				)
+			made.add(name)
+		return made
+
 	def company(self):
 		"""The demo company in USD, when the user may create it; TMS Settings uses it when it names none. Invoices
 		are made only when the company bills in USD and the user may create them."""
@@ -224,16 +251,20 @@ class _Run:
 		self.commodities = [
 			self.reuse_or_insert("Commodity", name, {"commodity_name": name}) for name in COMMODITIES
 		]
-		for i, (name, city, state) in enumerate(CUSTOMERS):
+		terms = self.payment_terms()
+		for i, (name, city, state, code, limit, term) in enumerate(CUSTOMERS):
 			self.customers.append(
 				self.insert(
 					{
 						"doctype": "Shipper",
 						"shipper_name": name,
+						"customer_code": code,
 						"phone": f"+1 312 555 01{i:02d}",
 						"email": f"shipping@{name.lower().replace(' ', '')}.example.com",
 						"billing_city": city,
 						"billing_state": state,
+						"credit_limit": limit,
+						"payment_terms": term if term in terms else None,
 					}
 				)
 			)

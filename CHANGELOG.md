@@ -8,6 +8,10 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Customers list (`/vecto/customers`, under Operations): name, code, credit badge (Good, Near Limit, Over Limit, No
+  Limit), billing city, payment terms, open loads, credit used and limit, 90-day revenue and last pickup; filters,
+  sort, group by credit or terms, column settings, a preview with a credit meter, New Load for the customer and
+  View Loads, and New Customer (`N`). Demo customers get codes, credit limits and payment terms.
 - Customer tools: search customers with credit, open loads and 90-day revenue; one customer with contacts, addresses,
   last 90 days, top lanes and recent loads; credit used against the limit (open loads plus unpaid invoices, warn
   only, warning threshold in TMS Settings). Loads and the New Load preview carry the customer's credit status.

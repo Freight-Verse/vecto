@@ -67,6 +67,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Create and edit (`vecto/services/customer_edit.py`, `vecto.api.customer.create|update`): preview, full-list
   contacts and addresses, stale-form check, credit limit and payment terms for finance only. **Tests:**
   `test_customer_edit.py`, `test_mcp_contract.py` (replay).
+- **Customers list (brief 0021 part b):** `frontend/src/pages/Customers.vue`, `src/modules/customers.ts` (columns
+  `vecto.customer.list.*`), `components/customers/{CustomerPreview,NewCustomerDialog}.vue`, `ToneBadge.vue`; tests
+  `modules/customers.test.ts`, `customerPreview.test.ts`. Not yet: saved views (Near Credit Limit), the form (part c).
 
 ### F-003 Load Order — Tested
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,

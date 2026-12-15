@@ -9,12 +9,12 @@ const items: NavItem[] = [
 ]
 
 describe("navGroups", () => {
-	it("lists only built screens today: Home, then Loads under Operations", () => {
+	it("lists only built screens today: Home, then Loads and Customers under Operations", () => {
 		expect(navGroups(["Dispatcher"]).map((g) => [g.section, g.items.map((i) => i.label)])).toEqual([
 			[null, ["Home"]],
-			["Operations", ["Loads"]],
+			["Operations", ["Loads", "Customers"]],
 		])
-		expect(NAV_ITEMS.map((i) => i.to)).toEqual(["/", "/loads"])
+		expect(NAV_ITEMS.map((i) => i.to)).toEqual(["/", "/loads", "/customers"])
 	})
 
 	it("keeps canvas section order and drops sections a role can't see", () => {

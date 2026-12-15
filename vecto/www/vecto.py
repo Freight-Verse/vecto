@@ -9,6 +9,7 @@ import frappe
 import frappe.translate
 
 import vecto
+from vecto.services import customer
 
 no_cache = 1
 
@@ -41,6 +42,9 @@ def get_boot() -> dict:
 		# New Load labels its weight in this unit (brief 0016).
 		"default_weight_uom": frappe.db.get_single_value("TMS Settings", "default_weight_uom"),
 		"can_create_load": bool(frappe.has_permission("Load Order", "create")),
+		# Customers (brief 0021): who may add customers, and who may set their credit limit and payment terms.
+		"can_create_customer": bool(frappe.has_permission("Shipper", "create")),
+		"can_edit_credit": customer.can_edit_credit(),
 		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
 		"load_types": _options("Load Order", "load_type"),
 		"stop_types": _options("Load Stop Detail", "stop_type"),

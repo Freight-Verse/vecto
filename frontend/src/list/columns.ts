@@ -1,4 +1,5 @@
 import { __ } from "@/translate"
+import type { Tone } from "@/list/tones"
 // List framework (brief 0012): column definitions and the per-user column state. Pure logic, no Vue.
 
 export type ColumnKind = "id" | "badge" | "text" | "money" | "num" | "mono" | "muted" | "percent"
@@ -12,6 +13,7 @@ export type Column<Row> = {
 	sortField?: string // server sort field; absent: not sortable
 	value: (row: Row) => string | number | null | undefined
 	title?: (row: Row) => string // tooltip text when different from the cell
+	tone?: (row: Row) => Tone // a "badge" column with its own tone (credit); without it, a Load Status badge
 }
 
 export type Density = "compact" | "standard" | "comfortable"

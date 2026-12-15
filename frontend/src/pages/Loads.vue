@@ -520,12 +520,23 @@ watch(
 	},
 )
 
-// Home links here with ?category=X: show that status category (a one-off filter, not saved).
+// Home links here with ?category=X and Customers with ?customer=ID&customer_title=Name: show those loads (a
+// one-off filter, not saved).
 function categoryFromRoute(): Condition[] | null {
 	const category = String(route.query.category || "")
-	return (STATUS_CATEGORIES as readonly string[]).includes(category)
-		? [{ field: "status_category", op: "Is", value: [category] }]
-		: null
+	if ((STATUS_CATEGORIES as readonly string[]).includes(category))
+		return [{ field: "status_category", op: "Is", value: [category] }]
+	const customer = String(route.query.customer || "")
+	if (customer)
+		return [
+			{
+				field: "customer",
+				op: "Is",
+				value: customer,
+				label: String(route.query.customer_title || customer),
+			},
+		]
+	return null
 }
 
 // R refreshes and F opens the filters (canvas board 05), unless the user is typing.

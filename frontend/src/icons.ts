@@ -5,6 +5,7 @@ export const ICONS = {
 	exceptions: "M12 4l9 16H3zM12 10v4M12 17h.01",
 	shipments: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8",
 	loads: "M3 7h11v10H3zM14 10h4l3 3v4h-7",
+	customers: "M4 21V9l8-5 8 5v12M9 21v-6h6v6",
 	dispatch: "M4 4h6v16H4zM14 4h6v10h-6z",
 	carriers: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6",
 	search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5",

@@ -159,3 +159,30 @@ export type LoadInvoice = {
 	url: string | null // null for a summary (no invoice access)
 	summary_only?: boolean
 }
+
+// `vecto.api.customer.search` rows (brief 0021). Money is in `currency`, the customer's billing currency.
+export type CreditStatus = "good" | "near" | "over" | "none"
+export type CustomerRow = {
+	name: string
+	shipper_name: string
+	customer_code: string | null
+	billing_city: string | null
+	billing_state: string | null
+	payment_terms: string | null
+	erpnext_customer: string | null
+	currency: string | null
+	credit_limit: number | null
+	credit_used: number
+	credit_percent: number | null
+	credit_status: CreditStatus
+	open_loads: number
+	revenue_90d: number
+	last_pickup: string | null
+	url: string
+}
+export type CustomerSearchResult = {
+	items: CustomerRow[]
+	total: number
+	next_cursor: string | null
+	has_more: boolean
+}

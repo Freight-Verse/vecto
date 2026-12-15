@@ -63,7 +63,7 @@ describe("AppSidebar", () => {
 			props: { ...sidebarProps, collapsed: false, roles: ["Dispatcher"] },
 			global: { ...global, plugins: [router] },
 		})
-		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads"])
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads", "Customers"])
 		expect(w.text()).toContain("Operations")
 		expect(w.find('[aria-current="page"]').text()).toBe("Loads")
 		expect(w.text()).toContain("Demo Dispatcher")
@@ -77,7 +77,7 @@ describe("AppSidebar", () => {
 			props: { ...sidebarProps, collapsed: true, roles: [] },
 			global: { ...global, plugins: [router] },
 		})
-		expect(w.findAll("nav a").map((a) => a.attributes("aria-label"))).toEqual(["Home", "Loads"])
+		expect(w.findAll("nav a").map((a) => a.attributes("aria-label"))).toEqual(["Home", "Loads", "Customers"])
 		expect(w.findAll("nav a").every((a) => a.text() === "")).toBe(true)
 		expect(w.find('nav [role="separator"]').exists()).toBe(true)
 		expect(w.text()).not.toContain("Operations")

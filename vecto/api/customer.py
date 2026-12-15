@@ -40,7 +40,7 @@ def search(
 			limit), none (no credit limit).
 		payment_terms: Payment Terms Template name, e.g. "Net 30".
 		billing_city: Billing city, exact match.
-		sort: List of {field, dir}; field one of shipper_name, customer_code, billing_city, payment_terms,
+		sort: List of {field, dir}; field one of shipper_name, credit_status, customer_code, billing_city, payment_terms,
 			open_loads, credit_used, credit_limit, credit_percent, revenue_90d, last_pickup; dir asc or desc.
 			Defaults to name, A to Z.
 		limit: Page size, 1 to 50. Defaults to 20.
