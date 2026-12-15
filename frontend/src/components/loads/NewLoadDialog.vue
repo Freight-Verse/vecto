@@ -215,11 +215,12 @@ watch(
 // Credit of the chosen customer; a customer the user can't read simply shows no warning.
 const credit = ref<CustomerCredit | null>(null)
 const creditWarning = computed(() => creditWarningText(credit.value))
+// Fetched on every opening too: the same customer may be over its limit after the last load.
 watch(
-	() => values.shipper,
-	async (shipper) => {
+	() => [open.value, values.shipper] as const,
+	async ([isOpen, shipper]) => {
 		credit.value = null
-		if (!shipper || !open.value) return
+		if (!shipper || !isOpen) return
 		try {
 			const result = await get<CustomerCredit>("vecto.api.customer.credit", { customer_id: shipper })
 			if (values.shipper === shipper) credit.value = result
@@ -227,6 +228,7 @@ watch(
 			/* the warning is a convenience */
 		}
 	},
+	{ immediate: true },
 )
 
 function invalid(key: string) {

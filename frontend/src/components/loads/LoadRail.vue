@@ -35,7 +35,7 @@
 					v-if="row.href"
 					:href="row.href"
 					class="truncate text-vecto-signal-text hover:underline"
-					@click="row.onClick && ($event.preventDefault(), row.onClick())"
+					@click="row.onClick && !wantsNewTab($event) && ($event.preventDefault(), row.onClick())"
 				>
 					{{ row.value }}
 				</a>
@@ -83,6 +83,7 @@
 import { computed, ref } from "vue"
 import { TextInput } from "frappe-ui"
 import { useRouter } from "vue-router"
+import { wantsNewTab } from "@/links"
 import { ApiError, post } from "@/api"
 import { __ } from "@/translate"
 import { formatMoney, formatPercent, formatShortTime } from "@/list/format"
@@ -132,7 +133,7 @@ const related = computed(() => {
 	const l = props.load
 	const trip = l.trips[0]
 	return [
-		// The Customer Form in Vecto (brief 0021); a real link, so its menu can open a new tab.
+		// The Customer Form in Vecto (brief 0021); a real link: ⌘/Ctrl-click and its menu open a new tab.
 		{
 			label: __("Customer"),
 			value: l.shipper_title || "—",

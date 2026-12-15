@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-14 · `develop` at `4ace0eb` · CI green.
+**Updated:** 2026-12-16 · `develop` at `90e7cc8` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
@@ -34,6 +34,9 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
+- Brief 0021 Customers, stacked PRs to merge in order: #168 (service and credit) → #169 (create and edit) →
+  #170 (Customers list) → #171 (Customer Form, credit warnings on loads). CI runs on each once its base is
+  `develop`. Next: brief 0022 Carriers; ADR-0010 implementation briefs (the maintainer writes them).
 - Load module to the Design canvas (boards 01–14): list (0012), Load Form (0013), Report and Kanban (0015) are
   merged; the Calendar, the last view, is `feat/0015-3-calendar` (#138). ADR-0009 made Load Order
   non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.

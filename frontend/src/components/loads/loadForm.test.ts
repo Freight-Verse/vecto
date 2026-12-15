@@ -194,6 +194,18 @@ describe("LoadRail", () => {
 		await w.find('a[href="#tenders"]').trigger("click")
 		expect(w.emitted("open-tenders")).toHaveLength(1)
 	})
+
+	it("links Customer to the Customer Form, leaving modified clicks to the browser", async () => {
+		const w = mount(LoadRail, { props: { load: LOAD, activity: [] } })
+		const link = w.find('a[href="/vecto/customers/s-1"]')
+		expect(link.text()).toBe("Acme Retail")
+		const plain = new MouseEvent("click", { bubbles: true, cancelable: true })
+		link.element.dispatchEvent(plain)
+		expect(plain.defaultPrevented).toBe(true) // the SPA navigates
+		const newTab = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })
+		link.element.dispatchEvent(newTab)
+		expect(newTab.defaultPrevented).toBe(false) // ⌘-click opens a new tab
+	})
 })
 
 describe("loadEdit", () => {
