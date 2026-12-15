@@ -48,7 +48,7 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 | Billing | TMS Finance | |
 | Workspace (ADR-0010 first draft, mockups P01–P23) | **Vecto Space** (UI: Spaces) | ADR-0010. Not the site/company "Workspace" menu (brief 0011) and not Frappe Desk Workspace. |
 | Page builder / Studio | **Composer** (UI only) | The editor; no DocType unless persistence needs one. |
-| Workspace page | Vecto Space Page (proposed) | Child rows or linked records: decided in the configuration-records brief (Q36). |
+| Workspace page | part of the Space JSON | Standard Spaces: JSON in the app repo, synced on migrate; Custom Spaces: versioned JSON in the database (ADR-0010 §11). |
 | Configuration version | Vecto Config Version (proposed) | Immutable published versions, drafts, rollback (ADR-0010 §4). |
 | Extension | Vecto Extension (proposed) | State of an app's Vecto UI bundle: compatible, deprecated API, not compatible, enabled. |
 | Custom list | Vecto Custom List (proposed) | Saved query, filters, columns and sort, usable as a block. |
@@ -62,7 +62,7 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 - **ERPNext is the ledger:** reuse Customer, Supplier, Address, Contact, Item, UOM, Currency, Sales/Purchase Invoice, Payment Entry, Company, Cost Center. Don't duplicate them.
 - **Human in the loop:** writes coming from chat/MCP default to `dry_run=True` and accept an `idempotency_key` (ADR-0003, #8). Errors are structured as `{code, message, hint}` (e.g. `TRANSITION_NOT_ALLOWED`, `CARRIER_NOT_COMPLIANT`).
 - **Everything is an event:** status changes, tender responses and check calls are immutable rows; status fields are projections of them.
-- **Configurable vocabulary (ADR-0006):** anything a user might rename (statuses, modes, equipment types, stop types, reasons, document types) is a DocType, and code never compares its names. Defaults are inserted by `install.py`, and by a patch for existing sites. Insert only if missing; never overwrite user edits; **never ship them as fixtures**. Fixtures are for config only (roles, print formats). Workspaces are module JSON in `vecto/<module>/workspace/`, synced on migrate.
+- **Configurable vocabulary (ADR-0006):** anything a user might rename (statuses, modes, equipment types, stop types, reasons, document types) is a DocType, and code never compares its names. Defaults are inserted by `install.py`, and by a patch for existing sites. Insert only if missing; never overwrite user edits; **never ship them as fixtures**. Fixtures are for config only (roles, print formats). Workspaces are module JSON in `vecto/<module>/workspace/`, synced on migrate. Standard **Spaces** (ADR-0010) follow the same pattern: JSON in the app repository, synced on migrate; Custom Spaces live in the database.
 - **Money:** `Currency` fields plus an explicit currency; use `flt(x, precision)` for totals in Python.
 - **Time & UOM:** datetimes are stored in system time as Frappe does; stops carry the location's time zone; weight/dimensions are always stored as value + UOM.
 - **Secrets:** Password fields on TMS Settings or `site_config`; never in code or fixtures.

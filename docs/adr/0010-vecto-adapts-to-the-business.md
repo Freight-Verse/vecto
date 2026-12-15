@@ -1,6 +1,6 @@
 # ADR-0010: Vecto is a composable, AI-native logistics platform: one registry, Spaces built from it, and Composer
-Status: **Accepted** (2026-12-15) · Amended 2026-12-15 after Anupam's consolidated architecture review on #167
-(Q17–Q34) · Decider: Anupam
+Status: **Accepted** (2026-12-15) · Amended 2026-12-15 after Anupam's architecture reviews on #167 (Q17–Q36,
+import of missing extensions, Personal and Shared Spaces, storage) · Decider: Anupam
 
 > **Vecto adapts to your business; you don't adapt to Vecto.**
 
@@ -21,7 +21,7 @@ Status: **Accepted** (2026-12-15) · Amended 2026-12-15 after Anupam's consolida
 | UI term | Meaning | Persistent record |
 |---|---|---|
 | **Space** | A composed working area: its navigation and pages. The default **Vecto** Space is one; customers make more. | Vecto Space |
-| **Page** | A 12-column grid of blocks inside a Space. | Vecto Space Page (child or linked record, decided at implementation) |
+| **Page** | A 12-column grid of blocks inside a Space. | part of the Space's JSON definition (§11) |
 | **Block** | One placed instance of a registered component on a page, with its own UUID. | inside the page composition |
 | **Component** | A registered, versioned building block (list, record details, widget, chart, action). | app manifests (not a DocType) |
 | **Part** | A stable piece of a record screen (tab, section, rail card), changed by record layouts. | record layout configuration |
@@ -74,16 +74,23 @@ records, which keep their Desk meaning.
 - **Shared configuration** (Spaces, pages, record layouts, custom lists, AI Suggested Action definitions) goes
   draft → preview → validation → publish. Published versions are **immutable**; rollback restores an earlier version as
   a new draft.
-- **Personal preferences** (column widths, a user's own filters) auto-save, with reset and a lightweight undo
-  history; they don't go through publish (Q21).
+- **Personal and Shared Spaces have the same editing experience:** autosaved drafts, preview, undo, validation and
+  publish. They differ only in **scope and permissions** (a Personal Space is visible to its owner; a Shared Space to
+  the roles or company it's published for), not in lifecycle.
+- **Personal preferences** inside any Space (column widths, a user's own filters, a collapsed panel) are lighter: they
+  auto-save, with reset and a lightweight undo history (Q21).
+- **Manual editing never depends on AI.** Saving, preview, validation and publishing work fully in Composer without AI
+  access; the AI agent uses the same actions (§10).
 - **AI-proposed configuration changes** are reviewable drafts with accept and reject and rollback (Q29).
 - **Portability (Q33):** versioned JSON packages for Spaces, pages, layouts and component configurations, with IDs,
   schema versions and extension dependencies, never business data or secrets. Import validates compatibility, shows
   diffs, offers keep existing, replace, or import as new, and always imports as a draft.
-- **Missing extensions (policy):** configuration that references a component whose app is missing, disabled or
-  incompatible is **preserved, not dropped**. Its blocks render as "Needs an update" or "Component unavailable",
-  validation flags them, and **publishing anything that contains them is blocked** until the extension is installed
-  or updated, or someone removes or replaces those blocks explicitly. Import keeps such blocks and reports them.
+- **Missing extensions (policy, confirmed):** configuration that references a component whose app is missing,
+  disabled or incompatible is **preserved, never dropped or silently hidden**. Its blocks render as placeholders
+  ("Needs an update" or "Component unavailable"), validation flags them, and **publishing anything that contains them
+  is blocked** until it is resolved. **On import**, Vecto shows a warning listing the missing extensions, keeps their
+  blocks as placeholders and offers explicit choices per extension or block: **Install** (or update) the extension,
+  **Replace** the block with another component, or **Remove** it.
 
 ### 5. Composer, inside Vecto (Q20, Q26, Q34)
 - Built into the SPA under **Customize**, with the same design system. Customer admins never need Desk; Desk stays
@@ -112,8 +119,11 @@ records, which keep their Desk meaning.
 - **Vecto Admin** and **Vecto Customizer** capabilities are separate from business data access. Customise, publish
   and restore are scoped to authorised configurations. Regular users manage their personal preferences.
 - The AI agent inherits the user's capabilities and never gets extra privilege.
-- The detailed backend permission design is a separate follow-up, and its enforcement is required before production.
-  Layouts and Spaces never change who can read or write data.
+- **Permissions (Q35, decided at design level):** Composer customisation permissions are separate from Frappe business
+  data permissions. Layout and Space changes never grant data access. The backend enforces the actual user's
+  permissions on every request, including requests made by the AI agent on a user's behalf. The detailed
+  implementation (capability records, checks per action) is part of the implementation briefs and must be enforced
+  before production.
 
 ### 9. Extensions and the SDK (Q28)
 - An app declares its Vecto UI bundle in `hooks.py` (`vecto_ui_extensions`) with a compatible **Vecto UI SDK/API**
@@ -131,6 +141,20 @@ records, which keep their Desk meaning.
 - The agent exposes discoverable, authorised actions with validation, preview, confirmation, progress, results and
   undo or rollback. Target: 95–100% coverage of supported routine customisation tasks, measured by automated task
   evaluations. This is a target, not a claim of current capability.
+
+### 11. Storage: Standard and Custom, like Frappe's Standard and Custom DocTypes (Q36, decided at design level)
+- **Standard Spaces** (the default Vecto Space and any Space an app ships) are JSON in the app repository,
+  version-controlled in Git and synced into the database during `bench migrate`. They are read-only on a site.
+- **Custom Spaces** are created in Composer and stored as versioned JSON in the database.
+- **Customisations of a Standard Space** are stored as separate overrides that reference it, so the original
+  definition is preserved across app updates. When an update changes something an override touches, validation flags
+  the conflict for review instead of overwriting either side.
+- Both kinds share the rendering engine, the configuration schema and the component registry.
+- **Developer Mode** can export a Custom Space as a Standard JSON package for Git and for deployment across
+  environments.
+- Versions: **immutable published versions** with an **active-version pointer**; **idempotent imports** (importing the
+  same package twice changes nothing); JSON-based diff and rollback.
+- **Binary assets** (images, icons, files) are stored separately and referenced from the JSON, never embedded.
 
 ## Definition of done (cross-cutting, every phase)
 - **Documentation in the same PR:** ADRs, diagrams, developer and customer guides, versioned SDK/API contracts,
@@ -177,6 +201,5 @@ records, which keep their Desk meaning.
 7. AI customisation (side-by-side chat and preview, Pin to Space, task evaluations).
 
 ## Open
-- The detailed backend permission design for customisation capabilities and component data access (separate
-  follow-up; enforcement required before production).
-- Whether a Space's pages are child rows or linked records, and the exact storage of versions (implementation).
+- None at the design level. Q35 (permissions) and Q36 (storage) are decided above; their detailed implementation
+  belongs to the briefs.

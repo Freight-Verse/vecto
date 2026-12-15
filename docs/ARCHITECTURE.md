@@ -149,10 +149,17 @@ flowchart LR
 
 - **Catalogue:** server-readable manifests from every app; the source for discovery and validation.
 - **Configuration:** Spaces (an inheriting child stores only overrides), record layouts, custom lists and AI
-  definitions; draft, preview, publish, immutable versions, rollback, JSON packages.
+  definitions; draft, preview, publish, immutable versions with an active-version pointer, rollback, JSON packages.
+  Personal and Shared Spaces share this lifecycle and differ only in scope and permissions.
+- **Storage (like Standard and Custom DocTypes):** Standard Spaces are JSON in the app repository, synced on
+  `bench migrate` and read-only on a site; Custom Spaces are versioned JSON in the database; customisations of a
+  Standard Space are separate overrides, reviewed when an update conflicts; Developer Mode exports a Custom Space as
+  Standard JSON; binary assets are stored separately by reference.
 - **Resolver:** one deterministic merge of the layers with locks; personal preferences are the User layer.
 - **Renderer:** each block renders in an error boundary; missing extensions show "Needs an update" and block
   publishing until resolved.
-- **Data and permissions:** customisation never changes who can read or write data; the server checks every read and
-  write (AGENTS §4).
+- **Data and permissions:** Composer permissions are separate from business data permissions; customisation never
+  changes who can read or write data; the server checks every read and write for the actual user, AI-agent requests
+  included (AGENTS §4).
+- **Without AI:** every customisation works manually in Composer; the agent uses the same actions.
 

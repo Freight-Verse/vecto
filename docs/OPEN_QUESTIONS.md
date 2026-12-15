@@ -17,12 +17,8 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 | Q9 | Telemetry: exact schema, consent mechanism, destination, retention and aggregation thresholds | Default-off opt-in and permitted aggregate metric categories agreed; design pending | — |
 
 ## ADR-0010 customisation
-Q17–Q34 were decided in the architecture review on #167 and are recorded in ADR-0010 (amended) and DECISION_LOG.
-
-| # | Question | Context | Blocks |
-|---|---|---|---|
-| Q35 | Backend permission design for customisation capabilities (Vecto Admin, Vecto Customizer) and component data access; enforcement required before production | ADR-0010 §8, review on #167 | production release of Spaces and Composer |
-| Q36 | Storage details: a Space's pages as child rows or linked records; how versions are stored (one record per version or diffs) | ADR-0010 "Open" | configuration records brief |
+Q17–Q36 are decided (reviews on #167) and recorded in ADR-0010 and DECISION_LOG. Their detailed implementation
+belongs to the briefs.
 
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |
