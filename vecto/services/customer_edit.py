@@ -10,11 +10,11 @@ registry runs commits once per idempotency key (ADR-0003); this module previews 
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, get_datetime, get_url_to_form
+from frappe.utils import cstr, flt, get_datetime, get_url_to_form
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.customer import can_edit_credit
-from vecto.services.load_edit import _check_value, _error, _norm
+from vecto.services.load_edit import _check_value, _error
 from vecto.services.preview import field_change, preview
 
 DETAIL_FIELDS = (
@@ -104,7 +104,7 @@ def _check(doc, changes: dict, modified: str | None, creating: bool = False) -> 
 	]
 	finance = can_edit_credit()
 	for field in FINANCE_FIELDS:
-		if field in changes and not finance and _norm(changes[field]) != _norm(doc.get(field)):
+		if field in changes and not finance and not _same(doc.meta, field, doc.get(field), changes[field]):
 			errors.append(
 				_error(
 					"NOT_PERMITTED_FIELD",
@@ -141,13 +141,15 @@ def _check_rows(doc, table: str, child: str, rows) -> list[dict]:
 		return [_error("INVALID_ROWS", _("{0} must be a list.").format(table), field=table)]
 	existing = {row.name: row for row in doc.get(table)}
 	meta = frappe.get_meta(child)
-	errors = []
+	errors, defaults = [], 0
 	for i, row in enumerate(rows, start=1):
 		path = f"{table}.{i}"
 		if row.get("name") and row["name"] not in existing:
 			errors.append(_error("ROW_NOT_FOUND", _("Row {0} isn't on this customer.").format(i), field=path))
 			continue
 		stored = existing.get(row.get("name")) or {}
+		# A kept row keeps its stored default flag unless the request sends one.
+		defaults += 1 if (row["is_default"] if "is_default" in row else stored.get("is_default")) else 0
 		for field in TABLES[table][1]:
 			df = meta.get_field(field)
 			# A kept row may send only what changed; the stored value counts for the rest.
@@ -155,7 +157,7 @@ def _check_rows(doc, table: str, child: str, rows) -> list[dict]:
 				errors.append(
 					_error("REQUIRED", _("Row {0}: {1} is required.").format(i, _(df.label)), field=path)
 				)
-	if table == "shipping_addresses" and sum(1 for row in rows if row.get("is_default")) > 1:
+	if table == "shipping_addresses" and defaults > 1:
 		errors.append(
 			_error("DEFAULT_ADDRESS", _("Only one shipping address can be the default."), field=table)
 		)
@@ -166,7 +168,7 @@ def _apply(doc, changes: dict) -> list[dict]:
 	"""Set the changes on `doc` and return what differs, as preview changes."""
 	diff = []
 	for field in DETAIL_FIELDS:
-		if field in changes and _norm(doc.get(field)) != _norm(changes[field]):
+		if field in changes and not _same(doc.meta, field, doc.get(field), changes[field]):
 			diff.append(field_change("Shipper", doc.name, field, doc.get(field), changes[field]))
 			doc.set(field, changes[field])
 	for table, (child, fields) in TABLES.items():
@@ -185,7 +187,7 @@ def _apply_rows(doc, table: str, child: str, fields: tuple, rows: list[dict]) ->
 			row = frappe.new_doc(child, parent_doc=doc, parentfield=table)
 			diff.append(field_change(child, None, "added", None, _row_label(table, row_values)))
 		for field in fields:
-			if field in row_values and _norm(row.get(field)) != _norm(row_values[field]):
+			if field in row_values and not _same(row.meta, field, row.get(field), row_values[field]):
 				if not row.is_new():
 					diff.append(field_change(child, row.name, field, row.get(field), row_values[field]))
 				row.set(field, row_values[field])
@@ -196,6 +198,20 @@ def _apply_rows(doc, table: str, child: str, fields: tuple, rows: list[dict]) ->
 			diff.append(field_change(child, name, "removed", _row_label(table, row), None))
 	doc.set(table, kept)
 	return diff
+
+
+NUMERIC = ("Currency", "Float", "Int", "Check", "Percent")
+
+
+def _same(meta, field: str, old, new) -> bool:
+	"""Numbers compare by value (an unset limit is 0); text compares as text, so 001 and 1 differ."""
+	df = meta.get_field(field)
+	if df and df.fieldtype in NUMERIC:
+		try:
+			return flt(old) == flt(new)
+		except TypeError, ValueError:
+			return False
+	return cstr(old) == cstr(new)
 
 
 def _row_label(table: str, row) -> str | None:

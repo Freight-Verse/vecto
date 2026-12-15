@@ -130,6 +130,32 @@ class TestCustomerEdit(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			customer_edit.create_customer({"shipper_name": "_Test Customer ED9"})
 
+	def test_review_cases_unset_limit_kept_default_and_text_codes(self):
+		doc = self.make(customer_code="001")
+		frappe.set_user(user_with("Account Manager"))
+		# get_customer returns null for no limit; sending it back with an edit is no change to finance fields.
+		same = customer_edit.update_customer(doc.name, {"credit_limit": None, "billing_city": "Plano"})
+		self.assertTrue(same["ok"], same["errors"])
+		frappe.set_user("Administrator")
+		code = customer_edit.update_customer(doc.name, {"customer_code": "1"})
+		self.assertEqual(code["preview"]["changes"][0]["to"], "1")
+		kept = doc.shipping_addresses[0].name  # already the default
+		two = customer_edit.update_customer(
+			doc.name,
+			{"shipping_addresses": [{"name": kept}, {"address_line_1": "2 Dock Rd", "is_default": 1}]},
+		)
+		self.assertEqual(codes(two), ["DEFAULT_ADDRESS"])
+		moved = customer_edit.update_customer(
+			doc.name,
+			{
+				"shipping_addresses": [
+					{"name": kept, "is_default": 0},
+					{"address_line_1": "2 Dock Rd", "is_default": 1},
+				]
+			},
+		)
+		self.assertTrue(moved["ok"], moved["errors"])
+
 	def test_tools_parse_json_and_default_to_dry_run(self):
 		doc = self.make()
 		result = customer_api.update(doc.name, '{"billing_city": "Reno"}')
