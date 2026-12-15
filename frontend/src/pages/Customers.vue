@@ -291,6 +291,9 @@ async function fetchPage(target: number) {
 			limit: PAGE_SIZE,
 		})
 		rows.value = result.items
+		// The open preview shows the refetched figures (credit changes when a load is created).
+		const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
+		if (fresh) previewRow.value = fresh
 		total.value = result.total
 		hasMore.value = result.has_more
 		page.value = target

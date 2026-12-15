@@ -55,7 +55,8 @@ def search(
 	"""
 	return customer.search_customers(
 		query=query,
-		credit_status=_list_arg(credit_status),
+		# An explicit empty list ("[]") means no status is allowed; leaving it out means any status.
+		credit_status=[] if credit_status in ([], "[]") else _list_arg(credit_status),
 		payment_terms=payment_terms,
 		billing_city=billing_city,
 		sort=_list_arg(sort),

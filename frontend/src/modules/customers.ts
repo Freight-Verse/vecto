@@ -117,7 +117,12 @@ export const CUSTOMER_FILTER_FIELDS: FilterField[] = [
 		key: "credit_status",
 		label: __("Credit Status"),
 		ops: ["Is", "Is Not"],
-		input: { kind: "multi", options: CREDIT_KEYS.map((k) => CREDIT[k].label) },
+		// Saved layouts keep the keys; labels are only shown, so a language change keeps the filter.
+		input: {
+			kind: "multi",
+			options: [...CREDIT_KEYS],
+			labels: Object.fromEntries(CREDIT_KEYS.map((k) => [k, CREDIT[k].label])),
+		},
 	},
 	{
 		key: "payment_terms",
@@ -131,10 +136,10 @@ export const CUSTOMER_FILTER_FIELDS: FilterField[] = [
 /** Search arguments for `vecto.api.customer.search`; incomplete conditions are ignored. */
 export function customerSearchArgs(conditions: Condition[]): Record<string, unknown> {
 	const args: Record<string, unknown> = {}
-	const byLabel = (label: string) => CREDIT_KEYS.find((k) => CREDIT[k].label === label)
 	for (const c of conditions.filter(isComplete)) {
 		if (c.field === "credit_status") {
-			const picked = (c.value as string[]).map(byLabel).filter((k): k is CreditStatus => !!k)
+			const picked = (c.value as string[]).filter((k): k is CreditStatus => k in CREDIT)
+			// Is Not every status leaves none: [] asks the server for no customers, not all of them.
 			args.credit_status = c.op === "Is" ? picked : CREDIT_KEYS.filter((k) => !picked.includes(k))
 		} else if (c.field === "payment_terms") args.payment_terms = c.value
 		else if (c.field === "billing_city") args.billing_city = c.value

@@ -212,14 +212,18 @@ function fieldLabel(key: string) {
 	return fieldOf(key).label
 }
 // Fixed values (Today, Assigned, status categories…) are keys: translated where they're shown.
+function labelOf(key: string, value: string) {
+	const input = fieldOf(key).input
+	return (input.kind === "multi" && input.labels?.[value]) || __(value)
+}
 function shownValue(c: Condition) {
-	if (Array.isArray(c.value)) return c.value.map((v) => __(v)).join(", ")
+	if (Array.isArray(c.value)) return c.value.map((v) => labelOf(c.field, v)).join(", ")
 	return c.label && c.label !== c.value ? c.label : __(valueLabel(c))
 }
 
 function optionsOf(key: string) {
 	const input = fieldOf(key).input
-	return "options" in input ? input.options.map((o) => ({ label: __(o), value: o })) : []
+	return "options" in input ? input.options.map((o) => ({ label: labelOf(key, o), value: o })) : []
 }
 function linkOf(key: string) {
 	const input = fieldOf(key).input

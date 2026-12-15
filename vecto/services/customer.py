@@ -96,7 +96,7 @@ def search_customers(
 	)
 	stats = _stats(rows)
 	items = [_list_item(row, stats[row.name]) for row in rows]
-	if credit_status:
+	if credit_status is not None:  # [] is a filter too: no status allowed, no customer
 		items = [i for i in items if i["credit_status"] in credit_status]
 	for part in reversed(sort):
 		field, reverse = part["field"], part.get("dir", "asc") == "desc"

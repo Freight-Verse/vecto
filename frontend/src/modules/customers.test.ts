@@ -50,13 +50,16 @@ describe("customer columns", () => {
 })
 
 describe("customerSearchArgs", () => {
-	it("maps credit labels to statuses, and Is Not to the other statuses", () => {
-		expect(
-			customerSearchArgs([{ field: "credit_status", op: "Is", value: ["Near Limit", "Over Limit"] }]),
-		).toEqual({ credit_status: ["near", "over"] })
-		expect(customerSearchArgs([{ field: "credit_status", op: "Is Not", value: ["Good"] }])).toEqual({
+	it("passes credit keys, and Is Not as the other statuses (none left: an empty list)", () => {
+		expect(customerSearchArgs([{ field: "credit_status", op: "Is", value: ["near", "over"] }])).toEqual({
+			credit_status: ["near", "over"],
+		})
+		expect(customerSearchArgs([{ field: "credit_status", op: "Is Not", value: ["good"] }])).toEqual({
 			credit_status: ["near", "over", "none"],
 		})
+		expect(
+			customerSearchArgs([{ field: "credit_status", op: "Is Not", value: ["good", "near", "over", "none"] }]),
+		).toEqual({ credit_status: [] })
 	})
 
 	it("passes payment terms and city, and ignores incomplete conditions", () => {
@@ -69,8 +72,12 @@ describe("customerSearchArgs", () => {
 		).toEqual({ payment_terms: "Net 30", billing_city: "Dallas" })
 	})
 
-	it("offers every credit label as a filter value", () => {
+	it("saves credit keys and shows their labels, so a language change keeps the filter", () => {
 		const credit = CUSTOMER_FILTER_FIELDS.find((f) => f.key === "credit_status")
-		expect(credit?.input).toEqual({ kind: "multi", options: Object.values(CREDIT).map((c) => c.label) })
+		expect(credit?.input).toEqual({
+			kind: "multi",
+			options: ["good", "near", "over", "none"],
+			labels: Object.fromEntries(Object.entries(CREDIT).map(([k, v]) => [k, v.label])),
+		})
 	})
 })
