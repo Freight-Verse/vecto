@@ -46,6 +46,13 @@ Issues and task briefs on `main` use the names on the left. **Code on `develop` 
 | `vecto/services/` | `vecto/services/` | **Adopted.** `vecto/utils/` is legacy; move its contents into services. |
 | Vecto Admin | TMS Admin | Roles: see the Roles table. |
 | Billing | TMS Finance | |
+| Workspace (ADR-0010 first draft, mockups P01–P23) | **Vecto Space** (UI: Spaces) | ADR-0010. Not the site/company "Workspace" menu (brief 0011) and not Frappe Desk Workspace. |
+| Page builder / Studio | **Composer** (UI only) | The editor; no DocType unless persistence needs one. |
+| Workspace page | Vecto Space Page (proposed) | Child rows or linked records: decided in the configuration-records brief (Q36). |
+| Configuration version | Vecto Config Version (proposed) | Immutable published versions, drafts, rollback (ADR-0010 §4). |
+| Extension | Vecto Extension (proposed) | State of an app's Vecto UI bundle: compatible, deprecated API, not compatible, enabled. |
+| Custom list | Vecto Custom List (proposed) | Saved query, filters, columns and sort, usable as a block. |
+| Vecto Customizer | Vecto Customizer (role, planned) | Customisation capability; separate from business data access (ADR-0010 §8). |
 
 ---
 
