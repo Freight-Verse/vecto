@@ -33,6 +33,16 @@ class TestCustomer(FrappeTestCase):
 		frappe.set_user("Administrator")
 
 	def shipper(self, name, limit=0):
+		"""A customer billed in USD, whatever the site currency (CI sites default to INR)."""
+		erp = frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": name,
+				"customer_group": billing._leaf("Customer Group", "Selling Settings", "customer_group"),
+				"territory": billing._leaf("Territory", "Selling Settings", "territory"),
+				"default_currency": "USD",
+			}
+		).insert()
 		return (
 			frappe.get_doc(
 				{
@@ -41,6 +51,7 @@ class TestCustomer(FrappeTestCase):
 					"customer_code": name[-6:],
 					"billing_city": "Dallas",
 					"credit_limit": limit,
+					"erpnext_customer": erp.name,
 				}
 			)
 			.insert()
