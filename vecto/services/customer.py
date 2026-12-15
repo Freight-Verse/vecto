@@ -246,16 +246,15 @@ def _currencies(rows: list) -> dict:
 	return {r.name: billing.get(r.erpnext_customer) or site for r in rows}
 
 
-def _counted_statuses() -> list[str]:
-	"""Statuses whose loads can still be invoiced: every category but Closed and Cancelled, plus billable
-	cancellations (the same rule billing uses)."""
-	statuses = frappe.get_all("Load Status", fields=["name"], pluck="name")
+def _counted_statuses(*, closed: bool = False) -> list[str]:
+	"""Statuses whose loads count: every category but Cancelled, plus billable cancellations (the same rule
+	billing uses). Closed loads are done and invoiced, so they count for history (`closed=True`), not credit."""
 	counted = []
-	for name in statuses:
+	for name in frappe.get_all("Load Status", pluck="name"):
 		status = get_status(name)
 		if status.category == "Cancelled" and not status.billable_cancellation:
 			continue
-		if status.category == "Closed":
+		if status.category == "Closed" and not closed:
 			continue
 		counted.append(name)
 	return counted or [""]
@@ -305,8 +304,8 @@ def _readable_figures(shippers: list[str]) -> dict:
 	"""Open load count, revenue per currency (last 90 days) and last pickup, from loads the user may read."""
 	if not shippers:
 		return {}
-	counted = _counted_statuses()
-	since = add_days(nowdate(), -RECENT_DAYS)
+	counted, history = _counted_statuses(), _counted_statuses(closed=True)
+	since, today = add_days(nowdate(), -RECENT_DAYS), nowdate()
 	rows = frappe.get_list(
 		"Load Order",
 		filters={"shipper": ["in", shippers]},
@@ -327,12 +326,13 @@ def _readable_figures(shippers: list[str]) -> dict:
 		)
 		if row.status in counted and row.name not in invoiced:
 			figures["open_loads"] += 1
-		if row.status in counted or row.name in invoiced:
-			if row.pickup_date and cstr(row.pickup_date) >= since:
+		# History: picked up by today; future pickups only count towards credit.
+		if row.status in history and row.pickup_date and cstr(row.pickup_date) <= today:
+			if cstr(row.pickup_date) >= since:
 				figures["revenue"][row.currency] = figures["revenue"].get(row.currency, 0) + flt(
 					row.total_sell
 				)
-			if row.pickup_date and cstr(row.pickup_date) > cstr(figures["last_pickup"] or ""):
+			if cstr(row.pickup_date) > cstr(figures["last_pickup"] or ""):
 				figures["last_pickup"] = row.pickup_date
 	return out
 
@@ -360,12 +360,14 @@ def _list_item(row, stats: dict) -> dict:
 
 
 def _recent_loads(shipper: str) -> list:
-	"""The customer's loads of the last 90 days that the user may read, with their delivery stops' times."""
-	since = add_days(nowdate(), -RECENT_DAYS)
-	counted = set(_counted_statuses())
+	"""The customer's loads picked up in the last 90 days (up to today) that the user may read, Closed included."""
+	counted = set(_counted_statuses(closed=True))
 	rows = frappe.get_list(
 		"Load Order",
-		filters={"shipper": shipper, "pickup_date": [">=", since]},
+		filters={
+			"shipper": shipper,
+			"pickup_date": ["between", [add_days(nowdate(), -RECENT_DAYS), nowdate()]],
+		},
 		fields=["name", "status", "origin", "destination", "total_sell", "margin", "currency"],
 		limit_page_length=0,
 	)

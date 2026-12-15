@@ -132,6 +132,18 @@ class TestCustomer(FrappeTestCase):
 		with self.assertRaises(Exception):
 			customer.search_customers(sort=[{"field": "credit_limit; drop", "dir": "asc"}])
 
+	def test_history_counts_closed_loads_up_to_today(self):
+		shipper = self.shipper("_Test Customer HS1")
+		today = frappe.utils.nowdate()
+		self.load(shipper, 500, "Closed", pickup_date=today)
+		self.load(shipper, 300, pickup_date=frappe.utils.add_days(today, 30))
+		got = customer.get_customer(shipper)
+		self.assertEqual((got["last_90_days"]["loads"], got["last_90_days"]["revenue"]), (1, 500))
+		self.assertEqual((got["revenue_90d"], str(got["last_pickup"])), (500, today))
+		self.assertEqual(
+			(got["credit"]["used"], got["open_loads"]), (300, 1)
+		)  # the future load is still open
+
 	def test_get_customer_and_permissions(self):
 		shipper = self.shipper("_Test Customer GT1", limit=5000)
 		load = self.load(shipper, 1200, pickup_date=frappe.utils.nowdate())
