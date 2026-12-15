@@ -18,7 +18,7 @@ Status: Proposed (v0.1, 2026-10-26). Changes go through ADRs in `docs/adr/`.
 ```
             ┌───────────── Users ─────────────┐   ┌──── External agents ────┐
             │ Vue SPA (/vecto)   Frappe Desk   │   │ Claude / Cursor / n8n   │
-            │  ├ Workspace views               │   │ ChatGPT / custom        │
+            │  ├ Spaces (ADR-0010)             │   │ ChatGPT / custom        │
             │  └ Chat prompt ──► Vecto Agent   │   └───────────┬─────────────┘
             └──────┬───────────────────┬───────┘               │ Frappe MCP /api/v2/mcp → call_method
                    │ REST              │ in-process tool calls  │
@@ -120,3 +120,46 @@ All outbound calls: timeout, retry with backoff, idempotency, request log, per-t
 - Background jobs for anything > 2 s; realtime updates to the SPA via `frappe.publish_realtime`.
 - Observability: Vecto Tool Call + Integration Request logs; error log alerts.
 - Performance budget: list views < 300 ms server time for 10k loads; chat first token < 2 s.
+
+## 9. Composable UI (ADR-0010)
+The SPA is built from registered components. The default Vecto Space, customer Spaces and external apps use the same
+contracts; nothing needs Desk.
+
+```mermaid
+flowchart LR
+  subgraph Apps["Installed apps"]
+    VM["vecto manifest"]
+    XM["extension manifests\n(vecto_ui_extensions, SDK range)"]
+  end
+  VM --> CAT["Component catalogue\n(IDs, versions, schemas, slots,\ncontexts, data, refresh, chat)"]
+  XM --> CAT
+  subgraph Config["Configuration (versioned)"]
+    SP["Vecto Space\n(navigation, pages, blocks)"]
+    RL["Record layouts (parts)"]
+    CL["Custom lists, AI actions"]
+  end
+  RES["Resolver\nSystem → App → Company → Role → User\n(overrides, locks, role precedence)"]
+  Config --> RES
+  CAT --> RES
+  RES --> RENDER["SPA renderer\n(route resolver, blocks, context,\ndata layer, realtime)"]
+  COMPOSER["Composer\n(draft → preview → publish)"] --> Config
+  AGENT["AI agent\n(same actions, drafts, confirm)"] --> Config
+  RENDER --> USER["People and portals"]
+```
+
+- **Catalogue:** server-readable manifests from every app; the source for discovery and validation.
+- **Configuration:** Spaces (an inheriting child stores only overrides), record layouts, custom lists and AI
+  definitions; draft, preview, publish, immutable versions with an active-version pointer, rollback, JSON packages.
+  Personal and Shared Spaces share this lifecycle and differ only in scope and permissions.
+- **Storage (like Standard and Custom DocTypes):** Standard Spaces are JSON in the app repository, synced on
+  `bench migrate` and read-only on a site; Custom Spaces are versioned JSON in the database; customisations of a
+  Standard Space are separate overrides, reviewed when an update conflicts; Developer Mode exports a Custom Space as
+  Standard JSON; binary assets are stored separately by reference.
+- **Resolver:** one deterministic merge of the layers with locks; personal preferences are the User layer.
+- **Renderer:** each block renders in an error boundary; missing extensions show "Needs an update" and block
+  publishing until resolved.
+- **Data and permissions:** Composer permissions are separate from business data permissions; customisation never
+  changes who can read or write data; the server checks every read and write for the actual user, AI-agent requests
+  included (AGENTS §4).
+- **Without AI:** every customisation works manually in Composer; the agent uses the same actions.
+

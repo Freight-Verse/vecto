@@ -16,6 +16,20 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 | Q8 | Knowledge base: contributor ownership and initial topic order; separate repository agreed, work on hold. | Separate repository initialized; see PRODUCT_STRATEGY | — |
 | Q9 | Telemetry: exact schema, consent mechanism, destination, retention and aggregation thresholds | Default-off opt-in and permitted aggregate metric categories agreed; design pending | — |
 
+## ADR-0010 customisation
+Q17–Q36 are decided (reviews on #167) and recorded in ADR-0010 and DECISION_LOG. Their detailed implementation
+belongs to the briefs.
+
+Q37–Q41 came out of the canvas mockups (boards 13 and 36). Each line gives a proposal, not a decision.
+
+| # | Question | Context | Blocks |
+|---|---|---|---|
+| Q41 | Phone layouts only for portal Spaces: a fixed product rule tied to the Space kind, or a setting? Proposal: a fixed rule for now (the 2026-12-13 decision); revisit only if a non-portal role needs a phone. | ADR-0010 §5; canvas board 13 | responsive layouts brief |
+| Q40 | After a Developer Mode export the source site holds the Custom Space and the new Standard one. Which one stays active, and is the Custom copy archived? Proposal: on `bench migrate` the Standard copy becomes active and the Custom copy is archived, keeping its versions. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+| Q39 | Role-visibility rules can name roles the target site doesn't have. Leave them out of the package, or map them on import? Proposal: keep them in the package; import lists unknown roles and asks for a mapping before it applies. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+| Q38 | Export moves a Space from the Company layer to the App layer. Do Role and User overrides on the source site still apply? Proposal: yes; block IDs are kept, so the overrides keep matching and now sit on top of the App layer. | ADR-0010 layers; canvas board 36 | Developer Mode export brief |
+| Q37 | Who may export, and what? Proposal: only System Manager on a site with `developer_mode` on; Shared Spaces only, never Personal Spaces; configuration only, no data or secrets. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |
 |---|---|---|---|
