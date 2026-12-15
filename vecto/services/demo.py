@@ -188,7 +188,9 @@ class _Run:
 
 	# --- masters ------------------------------------------------------------------------------------------
 	def payment_terms(self) -> set:
-		"""ERPNext Payment Terms Templates for the demo customers, when the user may create them (finance setup)."""
+		"""ERPNext Payment Terms Templates for the demo customers, when the user may create them. They are shared
+		finance configuration, like the demo company, so they are not logged: clearing the demo keeps them, and a
+		customer that real data still uses doesn't hold them back."""
 		made = set()
 		for name, days in PAYMENT_TERMS.items():
 			if not frappe.db.exists("Payment Terms Template", name):
@@ -198,16 +200,17 @@ class _Run:
 				):
 					continue
 				due = {"due_date_based_on": "Day(s) after invoice date", "credit_days": days}
-				self.reuse_or_insert(
-					"Payment Term", name, {"payment_term_name": name, "invoice_portion": 100, **due}
-				)
-				self.insert(
+				if not frappe.db.exists("Payment Term", name):
+					frappe.get_doc(
+						{"doctype": "Payment Term", "payment_term_name": name, "invoice_portion": 100, **due}
+					).insert()
+				frappe.get_doc(
 					{
 						"doctype": "Payment Terms Template",
 						"template_name": name,
 						"terms": [{"payment_term": name, "invoice_portion": 100, **due}],
 					}
-				)
+				).insert()
 			made.add(name)
 		return made
 
