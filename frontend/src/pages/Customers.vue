@@ -102,13 +102,15 @@
 						:loading="loading && !rows.length"
 						:group-of="group?.value"
 						:active-key="previewRow?.name ?? null"
+						:row-href="customerHref"
+						:row-menu="rowMenu"
 						@sort="onSort"
 						@resize="
 							(key: string, w: number) =>
 								updateColumns(resizeColumn(layout.state.value.columns, key, w))
 						"
 						@open="preview"
-						@open-form="preview"
+						@open-form="openForm"
 						@toggle="toggle"
 						@toggle-all="toggleAll"
 					>
@@ -177,6 +179,7 @@
 				:can-create-load="!!session.boot?.can_create_load"
 				@new-load="openNewLoad"
 				@view-loads="viewLoads"
+				@open="openForm"
 				@close="previewRow = null"
 			/>
 		</div>
@@ -379,9 +382,24 @@ function preview(row: CustomerRow) {
 	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
 }
 
+// Double-click, Enter or the name opens the Customer Form; the name is a real link for new tabs.
+function openForm(row: CustomerRow) {
+	router.push({ name: "customer", params: { customerId: row.name } })
+}
+function customerHref(row: CustomerRow) {
+	return router.resolve({ name: "customer", params: { customerId: row.name } }).href
+}
+function rowMenu(row: CustomerRow) {
+	return [
+		{ label: __("Open Customer"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
+		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
+	]
+}
+
 function rowActions(row: CustomerRow) {
 	return [
 		{ label: __("Preview"), icon: "lucide-panel-right", onClick: () => preview(row) },
+		{ label: __("Open Customer"), icon: "lucide-maximize-2", onClick: () => openForm(row) },
 		{ label: __("View Loads"), icon: "lucide-truck", onClick: () => viewLoads(row) },
 	]
 }

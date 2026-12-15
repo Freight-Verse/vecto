@@ -170,3 +170,12 @@ export const CUSTOMER_GROUPS: CustomerGroup[] = [
 		value: (r) => r.payment_terms || __("No Payment Terms"),
 	},
 ]
+
+/** The credit warning for a customer near or over its limit (board 46), or "" when there is nothing to warn about.
+ * Warn only: Vecto never blocks a load on credit (brief 0021). */
+export function creditWarningText(credit: { status: CreditStatus; percent: number | null } | null): string {
+	if (!credit || (credit.status !== "near" && credit.status !== "over")) return ""
+	return __("Open loads and unpaid invoices are at {0}% of the credit limit.", [
+		Math.round(credit.percent ?? 0),
+	])
+}

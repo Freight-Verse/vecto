@@ -85,6 +85,7 @@ export type LoadSummary = LoadItem & {
 	can_open_invoices: boolean
 	can_submit_invoice: boolean
 	can_submit_bill: boolean
+	customer_credit: CustomerCredit | null // the customer's credit, to warn near or over the limit (brief 0021)
 	invoices: LoadInvoice[]
 	trailer_number: string | null
 	assigned_driver_phone: string | null
@@ -185,4 +186,62 @@ export type CustomerSearchResult = {
 	total: number
 	next_cursor: string | null
 	has_more: boolean
+}
+
+// `vecto.api.customer.credit` (brief 0021): warn only.
+export type CustomerCredit = {
+	currency: string | null
+	limit: number | null
+	open_loads: number
+	unpaid_invoices: number
+	used: number
+	available: number | null
+	percent: number | null
+	status: CreditStatus
+	warning_percent: number
+	open_load_count: number
+	other_currency_loads: number
+	other_currency_invoices: number
+}
+export type CustomerContact = {
+	name?: string
+	contact_name: string | null
+	phone: string | null
+	email: string | null
+	role: string | null
+}
+export type CustomerAddress = {
+	name?: string
+	label: string | null
+	address_line_1: string | null
+	city: string | null
+	state: string | null
+	zip: string | null
+	is_default: 0 | 1
+}
+// `vecto.api.customer.get`.
+export type CustomerDetail = CustomerRow & {
+	phone: string | null
+	email: string | null
+	billing_address_line_1: string | null
+	billing_zip: string | null
+	erpnext_customer_title: string | null
+	portal_user: string | null
+	portal_user_title: string | null
+	contacts: CustomerContact[]
+	shipping_addresses: CustomerAddress[]
+	credit: CustomerCredit
+	last_90_days: {
+		loads: number
+		revenue: number
+		currency: string | null
+		average_margin_pct: number | null
+		on_time_pct: number | null
+	}
+	top_lanes: { origin_title: string | null; destination_title: string | null; loads: number }[]
+	recent_loads: LoadRow[]
+	activity: ActivityEvent[]
+	modified: string
+	editable: boolean
+	can_edit_credit: boolean
 }

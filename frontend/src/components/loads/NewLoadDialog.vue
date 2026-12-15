@@ -26,6 +26,14 @@
 			</div>
 
 			<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3.5">
+				<!-- The chosen customer's credit (brief 0021): warn only, the load can still be created. -->
+				<div
+					v-if="creditWarning"
+					role="status"
+					class="rounded-3 bg-vecto-warning-tint px-2.5 py-2 text-vecto-warning-ink"
+				>
+					{{ creditWarning }}
+				</div>
 				<div
 					v-if="errorList.length"
 					role="alert"
@@ -111,7 +119,9 @@
 import { computed, reactive, ref, watch } from "vue"
 import { Button, DatePicker, Dialog, TabButtons, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
-import { ApiError, post } from "@/api"
+import { ApiError, get, post } from "@/api"
+import { creditWarningText } from "@/modules/customers"
+import type { CustomerCredit } from "@/types"
 import { uomSymbol } from "@/list/format"
 import { errorsByField, type FieldError } from "@/loadEdit"
 import { useSession } from "@/stores/session"
@@ -200,6 +210,23 @@ watch(
 		errors.value = []
 	},
 	{ immediate: true },
+)
+
+// Credit of the chosen customer; a customer the user can't read simply shows no warning.
+const credit = ref<CustomerCredit | null>(null)
+const creditWarning = computed(() => creditWarningText(credit.value))
+watch(
+	() => values.shipper,
+	async (shipper) => {
+		credit.value = null
+		if (!shipper || !open.value) return
+		try {
+			const result = await get<CustomerCredit>("vecto.api.customer.credit", { customer_id: shipper })
+			if (values.shipper === shipper) credit.value = result
+		} catch {
+			/* the warning is a convenience */
+		}
+	},
 )
 
 function invalid(key: string) {

@@ -15,6 +15,13 @@
 			</h2>
 			<Button
 				variant="ghost"
+				icon="lucide-maximize-2"
+				:aria-label="__('Open Customer')"
+				:tooltip="__('Open Customer (Enter)')"
+				@click="emit('open', row)"
+			/>
+			<Button
+				variant="ghost"
 				icon="lucide-x"
 				:aria-label="__('Close Preview')"
 				:tooltip="__('Close (Esc)')"
@@ -72,7 +79,12 @@ import { CREDIT } from "@/modules/customers"
 import type { CustomerRow } from "@/types"
 
 const props = defineProps<{ row: CustomerRow; overlay: boolean; canCreateLoad: boolean }>()
-const emit = defineEmits<{ close: []; "new-load": [row: CustomerRow]; "view-loads": [row: CustomerRow] }>()
+const emit = defineEmits<{
+	close: []
+	open: [row: CustomerRow]
+	"new-load": [row: CustomerRow]
+	"view-loads": [row: CustomerRow]
+}>()
 
 const credit = computed(() => CREDIT[props.row.credit_status] ?? CREDIT.none)
 const subtitle = computed(() =>

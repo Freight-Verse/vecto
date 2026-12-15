@@ -97,13 +97,25 @@ export type UpdateResult = {
 	ok: boolean
 	dry_run: boolean
 	replayed: boolean
-	load: string
+	load?: string
+	customer?: string
 	modified: string
 	preview: { changes: PreviewChange[] } | null
 }
 export type FieldError = VectoError & { field?: string | null }
 
 export function createLoadSave(load: string, send: typeof post = post) {
+	return createRecordSave("vecto.api.load.update", { load }, "LOAD_CHANGED", send)
+}
+
+/** Save with a preview for any record tool that takes `changes`, `modified`, `dry_run` and an idempotency key
+ * (vecto.api.load.update, vecto.api.customer.update). `conflictCode` is the tool's stale-form error. */
+export function createRecordSave(
+	method: string,
+	target: Record<string, string>,
+	conflictCode: string,
+	send: typeof post = post,
+) {
 	const state = reactive({
 		step: "idle" as "idle" | "preview" | "done",
 		busy: false,
@@ -111,14 +123,14 @@ export function createLoadSave(load: string, send: typeof post = post) {
 		preview: null as UpdateResult | null,
 		result: null as UpdateResult | null,
 		errors: [] as FieldError[], // field errors and anything else the server refused
-		conflict: false, // LOAD_CHANGED: someone saved after this form was loaded
+		conflict: false, // the stale-form code: someone saved after this form was loaded
 		key: "",
 	})
 
 	function fail(e: unknown) {
 		const errors =
 			e instanceof ApiError ? (e.errors as FieldError[]) : [{ code: "ERROR", message: String(e) }]
-		state.conflict = errors.some((x) => x.code === "LOAD_CHANGED")
+		state.conflict = errors.some((x) => x.code === conflictCode)
 		state.errors = state.conflict ? [] : errors
 		state.step = "idle"
 	}
@@ -129,8 +141,8 @@ export function createLoadSave(load: string, send: typeof post = post) {
 		state.errors = []
 		state.conflict = false
 		try {
-			state.preview = await send<UpdateResult>("vecto.api.load.update", {
-				load,
+			state.preview = await send<UpdateResult>(method, {
+				...target,
 				changes,
 				modified,
 				dry_run: true,
@@ -149,8 +161,8 @@ export function createLoadSave(load: string, send: typeof post = post) {
 		if (state.busy || !state.key) return
 		state.busy = true
 		try {
-			state.result = await send<UpdateResult>("vecto.api.load.update", {
-				load,
+			state.result = await send<UpdateResult>(method, {
+				...target,
 				changes: state.changes,
 				modified,
 				dry_run: false,
