@@ -17,6 +17,7 @@
   "linehaul_item",
   "fsc_item",
   "accessorial_item",
+  "credit_warning_percent",
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
@@ -108,6 +109,14 @@
    "label": "Accessorial Item",
    "options": "Item",
    "description": "Invoice line item for this charge (brief 0020). Install creates a service Item; point it at your own if you prefer."
+  },
+  {
+   "fieldname": "credit_warning_percent",
+   "fieldtype": "Percent",
+   "label": "Credit Warning At (%)",
+   "default": "90",
+   "non_negative": 1,
+   "description": "Customers are shown as Near Limit when open loads and unpaid invoices reach this share of their credit limit; over 100% is Over Limit. Warn only."
   },
   {
    "fieldname": "automation_section",
@@ -215,7 +224,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-14 23:08:11.116107",
+ "modified": "2026-12-16 10:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

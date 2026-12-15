@@ -120,6 +120,7 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 		"load_number": None,
 		"url": None,
 		"preview": None,
+		"customer_credit": None,
 		"errors": [],
 	}
 	errors = [
@@ -135,7 +136,7 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 			try:
 				if float(values[field]) < 0:
 					raise ValueError
-			except (TypeError, ValueError):
+			except TypeError, ValueError:
 				errors.append(
 					_error(
 						"INVALID_NUMBER",
@@ -165,6 +166,9 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 			if values.get(field) is not None
 		]
 	)
+	from vecto.services.customer import credit_status  # customer reads loads, which import this module
+
+	result["customer_credit"] = credit_status(values.get("shipper"))  # warn only (brief 0021)
 	if dry_run:
 		result["ok"] = True
 		return result

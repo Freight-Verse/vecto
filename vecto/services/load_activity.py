@@ -35,7 +35,22 @@ def load_activity(load_name: str, limit: int = 20) -> list[dict]:
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(load_name))
 
 	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
-	events = _status_events(load_name, limit) + _change_events(load_name, limit) + _comments(load_name, limit)
+	return _with_names(
+		_status_events(load_name, limit)
+		+ _change_events("Load Order", load_name, limit)
+		+ _comments("Load Order", load_name, limit),
+		limit,
+	)
+
+
+def record_activity(doctype: str, name: str, limit: int = 20) -> list[dict]:
+	"""Edits and comments of any record, newest first, in the same shape as `load_activity` (kind "change" or
+	"comment"). The caller checks read permission on the record."""
+	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
+	return _with_names(_change_events(doctype, name, limit) + _comments(doctype, name, limit), limit)
+
+
+def _with_names(events: list[dict], limit: int) -> list[dict]:
 	events.sort(key=lambda e: cstr(e["at"]), reverse=True)
 	events = events[:limit]
 	names = dict(
@@ -73,15 +88,15 @@ def _status_events(load_name: str, limit: int) -> list[dict]:
 	]
 
 
-def _change_events(load_name: str, limit: int) -> list[dict]:
+def _change_events(doctype: str, docname: str, limit: int) -> list[dict]:
 	versions = frappe.get_all(
 		"Version",
-		filters={"ref_doctype": "Load Order", "docname": load_name},
+		filters={"ref_doctype": doctype, "docname": docname},
 		fields=["owner", "creation", "data"],
 		order_by="creation desc",
 		limit=limit * 2,  # some versions only touch skipped fields
 	)
-	meta, stop_meta = frappe.get_meta("Load Order"), frappe.get_meta("Load Stop Detail")
+	meta = frappe.get_meta(doctype)
 	events = []
 	for version in versions:
 		data = json.loads(version.data or "{}")
@@ -93,7 +108,8 @@ def _change_events(load_name: str, limit: int) -> list[dict]:
 		for table, idx, _name, fields in data.get("row_changed") or []:
 			if table in SKIP_TABLES:
 				continue
-			changes += [_change(stop_meta, f, old, new, row=cint(idx) + 1) for f, old, new in fields]
+			row_meta = frappe.get_meta(meta.get_field(table).options) if meta.get_field(table) else None
+			changes += [_change(row_meta, f, old, new, row=cint(idx) + 1) for f, old, new in fields]
 		for key, label in (("added", "Added"), ("removed", "Removed")):
 			for table, _row in data.get(key) or []:
 				if table not in SKIP_TABLES:
@@ -104,14 +120,14 @@ def _change_events(load_name: str, limit: int) -> list[dict]:
 
 
 def _change(meta, field: str, old, new, row: int | None = None) -> dict:
-	df = meta.get_field(field)
+	df = meta.get_field(field) if meta else None
 	return {"field": field, "label": _(df.label) if df else field, "from": old, "to": new, "row": row}
 
 
-def _comments(load_name: str, limit: int) -> list[dict]:
+def _comments(doctype: str, docname: str, limit: int) -> list[dict]:
 	rows = frappe.get_all(
 		"Comment",
-		filters={"reference_doctype": "Load Order", "reference_name": load_name, "comment_type": "Comment"},
+		filters={"reference_doctype": doctype, "reference_name": docname, "comment_type": "Comment"},
 		fields=["creation", "owner", "content"],
 		order_by="creation desc",
 		limit=limit,

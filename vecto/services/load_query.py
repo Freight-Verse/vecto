@@ -473,6 +473,8 @@ def get_load(name: str) -> dict:
 			"can_invoice": _can_bill(doc, "Sales Invoice"),
 			"can_bill_carrier": _can_bill(doc, "Purchase Invoice"),
 			"invoices": billing.load_invoices(doc.name),
+			# The customer's credit (brief 0021): warn only, nothing is blocked.
+			"customer_credit": _customer_credit(doc.shipper),
 			"can_submit_invoice": bool(frappe.has_permission("Sales Invoice", "submit")),
 			"can_submit_bill": bool(frappe.has_permission("Purchase Invoice", "submit")),
 			# Everyone who reads the load sees its invoices; without invoice access, as a summary.
@@ -535,6 +537,12 @@ def get_load(name: str) -> dict:
 		}
 	)
 	return out
+
+
+def _customer_credit(shipper: str | None) -> dict | None:
+	from vecto.services.customer import credit_status  # customer reads loads through this module
+
+	return credit_status(shipper)
 
 
 def _places(locations: set) -> dict:
