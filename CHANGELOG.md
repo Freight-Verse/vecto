@@ -11,6 +11,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 - Customer tools: search customers with credit, open loads and 90-day revenue; one customer with contacts, addresses,
   last 90 days, top lanes and recent loads; credit used against the limit (open loads plus unpaid invoices, warn
   only, warning threshold in TMS Settings). Loads and the New Load preview carry the customer's credit status.
+- Customer create and edit tools with a preview: details, contacts and shipping addresses; only finance changes the
+  credit limit and payment terms.
 - Load Form tabs have their own URL: `/vecto/loads/<load>/tender` and `/vecto/loads/<load>/billing`.
 - Load Form → Billing tab: the load's customer invoice and carrier bill with status and totals, and Create (carrier
   invoice number and date for the bill) with a preview of the lines; save as a draft or submit at once.

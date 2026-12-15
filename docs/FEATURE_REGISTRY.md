@@ -64,6 +64,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   credit = open loads without a submitted invoice + unpaid submitted invoices, in the customer's currency; warn
   only), `vecto/api/customer.py` (`search`, `get`, `credit`), TMS Settings `credit_warning_percent`; loads carry
   `customer_credit` (`load.get`, New Load preview). **Tests:** `test_customer.py`, `test_mcp_contract.py`.
+  Create and edit (`vecto/services/customer_edit.py`, `vecto.api.customer.create|update`): preview, full-list
+  contacts and addresses, stale-form check, credit limit and payment terms for finance only. **Tests:**
+  `test_customer_edit.py`, `test_mcp_contract.py` (replay).
 
 ### F-003 Load Order — Tested
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,

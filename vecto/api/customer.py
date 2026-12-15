@@ -9,10 +9,11 @@
 from typing import Literal
 
 import frappe
+from frappe.utils import sbool
 
 from vecto.api.load import _list_arg
 from vecto.mcp.registry import vecto_tool
-from vecto.services import customer
+from vecto.services import customer, customer_edit
 
 CreditStatus = Literal["good", "near", "over", "none"]
 
@@ -104,3 +105,68 @@ def credit(customer_id: str) -> dict:
 		status: good, near, over, or none when there is no limit (limit, available and percent are then null).
 	"""
 	return customer.credit(customer_id)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def create(
+	values: dict | str,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: create a customer (Shipper) with its details, contacts and shipping addresses.
+
+	Call with dry_run=true first and show the preview; then dry_run=false with an idempotency_key. Only
+	finance (TMS Finance, TMS Admin) may set credit_limit and payment_terms.
+
+	Args:
+		values: {shipper_name (required), customer_code, phone (with country code, e.g. +1-214-555-0100),
+			email, billing_address_line_1, billing_city, billing_state, billing_zip, erpnext_customer (Customer
+			name), portal_user (User email), credit_limit, payment_terms (Payment Terms Template), contacts
+			[{contact_name, phone, email, role}], shipping_addresses [{label, address_line_1, city, state, zip,
+			is_default}]}.
+		dry_run: Preview only; nothing is created. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended customer.
+
+	Returns:
+		{ok, dry_run, replayed, customer, modified, url, preview: {changes}, errors: [{code, message, hint,
+		field}]}. Codes: REQUIRED, LINK_NOT_FOUND, INVALID_NUMBER, NOT_PERMITTED_FIELD, FIELD_NOT_EDITABLE,
+		INVALID_ROWS, DEFAULT_ADDRESS, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED,
+		IDEMPOTENCY_KEY_INVALID.
+	"""
+	if isinstance(values, str):
+		values = frappe.parse_json(values)
+	return customer_edit.create_customer(values, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def update(
+	customer_id: str,
+	changes: dict | str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: edit a customer's details, contacts and shipping addresses.
+
+	Call with dry_run=true first and show the field-by-field preview; after the user confirms, call again with
+	dry_run=false and an idempotency_key. Only finance may change credit_limit and payment_terms.
+
+	Args:
+		customer_id: Shipper record ID.
+		changes: Any of the fields vecto.api.customer.create takes. `contacts` and `shipping_addresses` are the
+			full new lists: rows with `name` (from vecto.api.customer.get) are kept and updated, rows without one
+			are added, rows left out are removed. At most one address has is_default.
+		modified: The `modified` value from vecto.api.customer.get. If the customer changed since, nothing is
+			written and CUSTOMER_CHANGED is returned. Leave out to skip the check.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended change.
+
+	Returns:
+		{ok, dry_run, replayed, customer, modified, url, preview: {changes: [{doctype, name, field, from, to}]},
+		errors}. Codes: as vecto.api.customer.create, plus CUSTOMER_CHANGED, ROW_NOT_FOUND, NO_CHANGE.
+	"""
+	if isinstance(changes, str):
+		changes = frappe.parse_json(changes)
+	return customer_edit.update_customer(customer_id, changes, modified=modified, dry_run=sbool(dry_run))
