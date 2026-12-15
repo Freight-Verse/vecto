@@ -100,8 +100,9 @@ records, which keep their Desk meaning.
   record layouts; custom lists; preview; publish, versions, compare, restore, export and import.
 - **Preview As Role** simulates **layout and navigation visibility only**; data stays under the current user's
   permissions. Composer labels this limitation explicitly; there is no impersonation (Q26).
-- **Responsive layouts (Q34):** sensible default reflow, breakpoint overrides, desktop, tablet and mobile previews,
-  and pre-publish validation.
+- **Responsive layouts (Q34):** sensible default reflow, breakpoint overrides, desktop, laptop and tablet previews,
+  and pre-publish validation. A phone preview and phone layouts only for portal Spaces (carrier portal, driver view),
+  keeping the 2026-12-13 decision that the app works down to tablet.
 
 ### 6. Context and refresh (Q31, Q32)
 - A typed **context provider** supports Load, Customer, Carrier, Trip and external DocTypes. Manifests may declare
