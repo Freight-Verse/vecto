@@ -1,19 +1,20 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-16 · `develop` at `1ad8468` · CI green.
+**Updated:** 2026-12-17 · `develop` at `f8e11b7` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
-   Customers and Carriers are merged; Home (0025) is in review. Left: Search Everything ⌘K (board 48), which needs a brief.
+   Customers, Carriers and Home are merged. Left: Search Everything ⌘K (brief 0026, board 48).
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #188 | Home, and Vecto opens after login (0025) |
 | #185 | A list hides its own preview when another block shows the selected record |
 | #184 | Context between blocks, Load Summary and the shared data layer (0024) |
 | #181 | Carrier Managers tender loads and override compliance reviews |
@@ -63,7 +64,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
 
 ## Recommended next steps
 Toward v0.1.0 (release date set by the maintainer, around 28–29 December):
-1. Brief for Search Everything ⌘K (board 48), then build it.
+1. Build Search Everything ⌘K (brief 0026).
 2. Release notes: carriers created before brief 0022 stay in Review until their compliance is entered.
 3. Next for ADR-0010: realtime and polling refresh.
 

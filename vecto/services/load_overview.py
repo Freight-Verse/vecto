@@ -16,6 +16,7 @@ from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_d
 from vecto.exceptions import VectoError
 from vecto.services import carrier as carrier_service
 from vecto.services.load_query import stop_start
+from vecto.services.settings import int_setting
 from vecto.services.status import STATUS_CATEGORIES
 from vecto.services.tendering import OPEN as OPEN_TENDERS
 from vecto.services.tendering import TENDERABLE_FROM
@@ -24,7 +25,6 @@ from vecto.services.titles import add_titles
 MAX_LIMIT = 50
 MOVING = ("Covered", "Dispatched", "In Transit")  # a carrier is committed to the load
 SEVERITIES = ("danger", "warning")  # most urgent first
-DEFAULTS = {"attention_pickup_hours": 24, "attention_uninvoiced_days": 3}
 
 
 def overview() -> dict:
@@ -160,15 +160,9 @@ def _stops_on(day, categories: dict) -> dict:
 
 
 # --- rules ----------------------------------------------------------------------------------------------------
-def _setting(field: str) -> int:
-	# 0 is a valid setting, and get_single_value returns 0 for an unset Int too: look at what is stored.
-	value = frappe.db.get_singles_dict("TMS Settings").get(field)
-	return DEFAULTS[field] if value in (None, "") else cint(value)
-
-
 def _pickup_items(loads: list, now: datetime) -> list[dict]:
 	"""NO_CARRIER and NOT_DISPATCHED: at most one per load, so their number is the loads at risk."""
-	soon = now + timedelta(hours=_setting("attention_pickup_hours"))
+	soon = now + timedelta(hours=int_setting("attention_pickup_hours", 24))
 	items = []
 	for row in loads:
 		if not row.pickup_at:
@@ -250,7 +244,7 @@ def _uninvoiced_items(categories: dict, now: datetime) -> list[dict]:
 	"""NOT_INVOICED: for users who can create the invoice."""
 	if not frappe.has_permission("Sales Invoice", "create"):
 		return []
-	last = add_days(getdate(now), -_setting("attention_uninvoiced_days"))
+	last = add_days(getdate(now), -int_setting("attention_uninvoiced_days", 3))
 	loads = _loads_in(("Delivered",), categories, delivery_date=["<=", last])
 	if not loads:
 		return []

@@ -51,6 +51,15 @@ class TestCarrierCompliance(FrappeTestCase):
 		make_compliant(bare)
 		self.assertEqual(carrier.compliance(bare)["state"], "compliant")
 
+	def test_a_warning_window_that_was_never_saved_is_30_days(self):
+		"""A site that migrated to the field has no stored value, which Frappe reads as 0."""
+		name = self.make("_Test Carrier CC0b")
+		frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": "insurance_warning_days"})
+		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 30))
+		self.assertEqual(carrier.compliance(name)["state"], "expiring")
+		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 31))
+		self.assertEqual(carrier.compliance(name)["state"], "compliant")
+
 	def test_insurance_and_documents_expiring_expired_and_the_warning_days(self):
 		name = self.make("_Test Carrier CC1")
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 20))
