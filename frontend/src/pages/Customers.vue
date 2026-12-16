@@ -267,6 +267,8 @@ const {
 	exportSelected,
 	preview,
 } = useRecordList<CustomerRow>({
+	doctype: "Shipper",
+	title: (r) => r.shipper_name,
 	page: CUSTOMER_LIST_PAGE,
 	method: "vecto.api.customer.search",
 	columns: allColumns,

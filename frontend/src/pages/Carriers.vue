@@ -258,6 +258,8 @@ const {
 	exportSelected,
 	preview,
 } = useRecordList<CarrierRow>({
+	doctype: "Carrier",
+	title: (r) => r.carrier_name,
 	page: CARRIER_LIST_PAGE,
 	method: "vecto.api.carrier.search",
 	columns: allColumns,

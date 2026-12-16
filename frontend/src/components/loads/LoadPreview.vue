@@ -40,38 +40,7 @@
 			/>
 		</div>
 		<div class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-3.5">
-			<div class="text-vecto-ink-secondary">{{ subtitle }}</div>
-
-			<div class="flex flex-col gap-2 rounded-4 border border-vecto-line px-3 py-2.5">
-				<div class="flex gap-2.5">
-					<span class="mt-1.5 size-1.5 shrink-0 rounded-full bg-vecto-ink" aria-hidden="true" />
-					<div>
-						<div class="text-label text-vecto-ink-muted">
-							{{ __("Pickup · {0}", [formatDay(row.pickup_date)]) }}
-						</div>
-						<div class="font-medium">{{ row.origin_title || "—" }}</div>
-					</div>
-				</div>
-				<div class="flex gap-2.5">
-					<span
-						class="mt-1.5 size-1.5 shrink-0 rounded-full bg-vecto-ink-muted"
-						aria-hidden="true"
-					/>
-					<div>
-						<div class="text-label text-vecto-ink-muted">
-							{{ __("Delivery · {0}", [formatDay(row.delivery_date)]) }}
-						</div>
-						<div class="font-medium">{{ row.destination_title || "—" }}</div>
-					</div>
-				</div>
-			</div>
-
-			<dl class="grid grid-cols-2 gap-x-3 gap-y-2.5">
-				<div v-for="f in fields" :key="f.label" class="min-w-0">
-					<dt class="text-label text-vecto-ink-muted">{{ f.label }}</dt>
-					<dd class="truncate font-medium">{{ f.value }}</dd>
-				</div>
-			</dl>
+			<LoadGlance :load="row" :currency="currency" />
 
 			<div>
 				<div class="mb-1 font-semibold">{{ __("Activity") }}</div>
@@ -95,8 +64,8 @@ import { __ } from "@/translate"
 import { computed, ref, watch } from "vue"
 import { Button } from "frappe-ui"
 import StatusBadge from "@/components/StatusBadge.vue"
+import LoadGlance from "@/components/loads/LoadGlance.vue"
 import { get } from "@/api"
-import { formatDay, formatMoney, formatPercent, formatWeight } from "@/list/format"
 import { timeAgo } from "@/notifications"
 import type { LoadRow, LoadSummary } from "@/types"
 
@@ -114,30 +83,6 @@ function formRoute(changeStatus = false) {
 const summary = ref<LoadSummary | null>(null)
 const loading = ref(false)
 
-const subtitle = computed(() =>
-	[
-		props.row.shipper_title,
-		props.row.equipment_type,
-		props.row.weight ? formatWeight(props.row.weight, props.row.weight_uom) : null,
-	]
-		.filter(Boolean)
-		.join(" · "),
-)
-const fields = computed(() => {
-	const r = props.row
-	const money = (v: number | null) => formatMoney(v, r.currency || props.currency)
-	return [
-		{ label: __("Carrier"), value: r.assigned_carrier_title || __("Not Covered") },
-		{ label: __("Dispatcher"), value: r.dispatcher_title || "—" },
-		{ label: __("Customer Rate"), value: money(r.total_sell) },
-		{ label: __("Carrier Cost"), value: r.total_buy ? money(r.total_buy) : "—" },
-		{
-			label: __("Margin"),
-			value: r.total_buy ? `${money(r.margin)} · ${formatPercent(r.margin_pct)}` : "—",
-		},
-		{ label: __("PO Number"), value: r.po_number || "—" },
-	]
-})
 const activity = computed(() =>
 	(summary.value?.recent_status_log ?? []).map((l, i) => ({
 		key: `${l.timestamp}-${i}`,

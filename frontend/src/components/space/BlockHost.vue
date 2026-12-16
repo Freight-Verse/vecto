@@ -18,14 +18,16 @@
 			<span class="font-mono text-label text-vecto-ink-muted">{{ block.component }}</span>
 			<Button v-if="placeholder.retry" :label="__('Retry')" class="mt-1" @click="retry" />
 		</div>
-		<component :is="view" v-else :key="attempt" v-bind="block.config" />
+		<component :is="view" v-else :key="attempt" v-bind="{ ...block.config, ...context }" />
 	</section>
 </template>
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onErrorCaptured, ref, shallowRef, watch } from "vue"
 import { Button } from "frappe-ui"
+import { useBlockContext } from "@/registry/context"
 import { CORE_COMPONENTS } from "@/registry/core"
+import { provideDenied } from "@/registry/data"
 import { __ } from "@/translate"
 import type { BlockState, SpaceBlock } from "@/types"
 
@@ -33,6 +35,18 @@ const props = defineProps<{ block: SpaceBlock }>()
 
 const failed = ref<string | null>(null)
 const attempt = ref(0)
+
+// The record the block is bound to. Another record is a fresh start: an error or "No Access" was about the last one.
+const context = useBlockContext(() => props.block)
+const denied = ref(false)
+provideDenied(() => (denied.value = true))
+watch(
+	() => context.value?.record?.name,
+	() => {
+		denied.value = false
+		failed.value = null
+	},
+)
 
 // The component, loaded when shown; a failed import lands in onErrorCaptured like a render error.
 const view = shallowRef<ReturnType<typeof defineAsyncComponent> | null>(null)
@@ -76,6 +90,22 @@ const placeholder = computed<Placeholder | null>(() => {
 			state: "unavailable",
 			title: __("Component unavailable"),
 			text: __("It comes from {0}, which isn't installed or can't be shown here yet.", [b.app]),
+		}
+	if (b.state === "needs_context")
+		return {
+			state: "needs_context",
+			title: __("Needs a connection"),
+			text: b.message || __("This block isn't connected to a record."),
+		}
+	if (denied.value)
+		return {
+			state: "no_access",
+			title: __("No Access"),
+			text: context.value?.record
+				? __("You don't have access to this record. Ask an administrator if you need it.")
+				: __("You don't have access to {0}. Ask an administrator if you need it.", [
+						b.title || b.component,
+					]),
 		}
 	if (failed.value)
 		return {

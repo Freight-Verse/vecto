@@ -70,7 +70,26 @@
           "h": {"type": "integer", "minimum": 1}
          }
         },
-        "config": {"type": "object"}
+        "config": {"type": "object"},
+        "bindings": {
+         "type": "object",
+         "description": "Where the block's context comes from (ADR-0010 §6).",
+         "additionalProperties": false,
+         "properties": {
+          "record": {
+           "type": "object",
+           "description": "from block: another block's selected record (instance). from route: the record in the URL. from record: a fixed one (doctype, name).",
+           "required": ["from"],
+           "additionalProperties": false,
+           "properties": {
+            "from": {"type": "string", "enum": ["block", "route", "record"]},
+            "instance": {"type": "string"},
+            "doctype": {"type": "string"},
+            "name": {"type": "string"}
+           }
+          }
+         }
+        }
        }
       }
      }

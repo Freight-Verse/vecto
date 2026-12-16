@@ -35,6 +35,8 @@ import { Button } from "frappe-ui"
 import BlockHost from "@/components/space/BlockHost.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import NotFound from "@/pages/NotFound.vue"
+import { providePageContext } from "@/registry/context"
+import { provideDataLayer } from "@/registry/data"
 import { useSpace } from "@/stores/space"
 import { __ } from "@/translate"
 
@@ -52,5 +54,13 @@ const page = computed(() =>
 // Rows first, then columns, so the reading order follows the layout.
 const blocks = computed(() =>
 	[...(page.value?.blocks ?? [])].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x),
+)
+
+// Blocks share the page's context and data (brief 0024); another page starts with neither.
+providePageContext(() => blocks.value)
+const data = provideDataLayer()
+watch(
+	() => `${spaceId.value}/${page.value?.id}`,
+	() => data.clear(),
 )
 </script>

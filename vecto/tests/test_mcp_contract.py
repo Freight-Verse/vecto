@@ -91,6 +91,16 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("search", "get", "credit", "create", "update"):
 			self.assertIn(f"vecto.api.customer.{method}", found)
 
+	def test_ui_tools_return_contexts_and_bindings(self):
+		found = {c["id"]: c for c in self.call("vecto.api.ui.registry")}
+		self.assertEqual(
+			found["vecto.load.summary"]["contexts"], [{"doctype": "Load Order", "required": True}]
+		)
+		self.assertEqual(found["vecto.load.list"]["gives"], ["Load Order"])
+		for page in self.call("vecto.api.ui.space")["pages"]:
+			for block in page["blocks"]:
+				self.assertEqual((block["bindings"], block["takes"], block["message"]), ({}, [], None))
+
 	def test_read_call_is_audited_despite_rollback(self):
 		result = self.call("vecto.api.load.search", query="_TMCP-1")
 		self.assertEqual([i["name"] for i in result["items"]], [self.load.name])

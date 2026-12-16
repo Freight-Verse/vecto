@@ -14,13 +14,13 @@ export class ApiError extends Error {
 
 type Args = Record<string, unknown>
 
-export function get<T>(method: string, args: Args = {}): Promise<T> {
+export function get<T>(method: string, args: Args = {}, signal?: AbortSignal): Promise<T> {
 	const query = new URLSearchParams()
 	for (const [key, value] of Object.entries(args)) {
 		if (value === undefined || value === null || value === "") continue
 		query.set(key, typeof value === "string" ? value : JSON.stringify(value))
 	}
-	return send<T>(`/api/method/${method}?${query}`, { method: "GET" })
+	return send<T>(`/api/method/${method}?${query}`, { method: "GET", ...(signal && { signal }) })
 }
 
 export function post<T>(method: string, args: Args = {}): Promise<T> {

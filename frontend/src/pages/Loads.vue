@@ -233,6 +233,7 @@ import {
 } from "@/list/columns"
 import { downloadCsv, toCsv } from "@/list/csv"
 import { openInNewTab } from "@/links"
+import { usePublishRecord } from "@/registry/context"
 import { formatMoney } from "@/list/format"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
@@ -441,6 +442,15 @@ function toggleAll() {
 const shellLayout = useLayout()
 const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
 const previewRow = ref<LoadRow | null>(null)
+// The previewed load is this block's selected record, for blocks bound to it (brief 0024).
+usePublishRecord(
+	() =>
+		previewRow.value && {
+			doctype: "Load Order",
+			name: previewRow.value.name,
+			title: previewRow.value.load_number,
+		},
+)
 
 function preview(row: LoadRow) {
 	previewRow.value = row

@@ -1,20 +1,23 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-16 · `develop` at `90e7cc8` · CI green.
+**Updated:** 2026-12-16 · `develop` at `f905bb0` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
-1. Build the load module in order: 0014 data → 0012 list → 0013 form → 0015 views. Later briefs from the
-   canvas: Home (22), New Load (39–40), Search Everything (48), Saved Views.
-2. v0.1.0 (2027-01-01) is the foundation only (Q7 decided): finish the load screens; then the next briefs
-   (tender fixes, transition rows, skeleton cleanup).
+1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
+   Customers and Carriers are merged. Left: Home (board 22) and Search Everything ⌘K (board 48); both need briefs.
+2. Composable UI (ADR-0010): the registry (0023) is merged; context and the data layer (0024) are in review.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #181 | Carrier Managers tender loads and override compliance reviews |
+| #180 | Carriers: list, form, manual compliance, tender override (0022) |
+| #177 | UI component registry, manifests and the default Vecto Space (0023) |
+| #168–#171 | Customers: service and credit, create and edit, list, form (0021) |
 | #127–#128 | Load list table, Column Settings, toolbar with filters, sort, group by and refresh (0012 parts 2, 3) |
 | #124–#126 | Briefs 0012–0015; load data (0014); load search for the canvas list (0012 part 1) |
 | #123 | Sidebar workspace menu and notifications bell (0011) |
@@ -34,12 +37,8 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Brief 0021 Customers, stacked PRs to merge in order: #168 (service and credit) → #169 (create and edit) →
-  #170 (Customers list) → #171 (Customer Form, credit warnings on loads). CI runs on each once its base is
-  `develop`. Next: brief 0022 Carriers; ADR-0010 implementation briefs (the maintainer writes them).
-- Load module to the Design canvas (boards 01–14): list (0012), Load Form (0013), Report and Kanban (0015) are
-  merged; the Calendar, the last view, is `feat/0015-3-calendar` (#138). ADR-0009 made Load Order
-  non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
+- Brief 0024 (#182): context between blocks, Load Summary and the shared data layer, `feat/0024-ui-context`.
+- ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending
 - Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
@@ -62,12 +61,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-Build order toward v0.1.0 (DECISION_LOG 2026-12-15; release date set by the maintainer, around 28–29 December):
-1. 0016 New Load (boards 39–40).
-2. 0017 Tender and Dispatch, with tender hardening (#140, #141). Done: #151 (server), part b (tab).
-3. Brief 0018: load currency (#143), facility time zones (#144), roles (#139). Done.
-4. Demo data command for preview users (brief 0019). Done.
-5. Invoices from loads (#37, #38, #142): brief 0020. Done.
-6. Customers (brief 0021: list, form, credit; boards 45–47), then Carriers (brief 0022, manual compliance fields; boards 15, 27).
-7. Home (22) and Search Everything ⌘K (48).
+Toward v0.1.0 (release date set by the maintainer, around 28–29 December):
+1. Briefs for Home (board 22) and Search Everything ⌘K (board 48), then build them.
+2. Release notes: carriers created before brief 0022 stay in Review until their compliance is entered.
+3. Next for ADR-0010: realtime and polling refresh (after 0024).
+
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

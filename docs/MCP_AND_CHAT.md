@@ -92,8 +92,8 @@ Maintained here as tools land.
 | `vecto.api.carrier.compliance` | `vecto_carrier_compliance` | R | Whether a carrier can be tendered and why not: state and reason codes, insurance (amount, expiry, days left), documents per Carrier Document Type (required, expiry). Entered by hand until FMCSA | `carrier.compliance` |
 | `vecto.api.carrier.create` | `vecto_carrier_create` | W | Create a carrier with details, equipment, compliance and documents; status and compliance only for Carrier Manager or TMS Admin; `dry_run` defaults to true, commit needs `idempotency_key` | `carrier.create_carrier` |
 | `vecto.api.carrier.update` | `vecto_carrier_update` | W | Edit a carrier; equipment and documents as full lists; `modified` refuses a stale edit with `CARRIER_CHANGED`; compliance fields for carrier managers; `dry_run` defaults to true | `carrier.update_carrier` |
-| `vecto.api.ui.registry` | `vecto_ui_registry` | R | UI components registered by every installed app's manifest that the user can use: id, version, title, kind, contexts, refresh, chat, app (ADR-0010) | `ui_registry.components` |
-| `vecto.api.ui.space` | `vecto_ui_space` | R | A Space as the user sees it: navigation filtered by role and capability, pages with blocks and each block's state (ok, no_access, needs_update, unavailable) | `ui_spaces.space_for_user` |
+| `vecto.api.ui.registry` | `vecto_ui_registry` | R | UI components registered by every installed app's manifest that the user can use: id, version, title, kind, contexts (record types it takes), gives (types it publishes), refresh, chat, app (ADR-0010) | `ui_registry.components` |
+| `vecto.api.ui.space` | `vecto_ui_space` | R | A Space as the user sees it: navigation filtered by role and capability, pages with blocks, their bindings and each block's state (ok, no_access, needs_update, unavailable, needs_context with a message) | `ui_spaces.space_for_user` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 

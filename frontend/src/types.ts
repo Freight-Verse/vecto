@@ -247,14 +247,20 @@ export type CustomerDetail = CustomerRow & {
 }
 
 // `vecto.api.ui.space` (ADR-0010, brief 0023): a Space as the current user sees it.
-export type BlockState = "ok" | "no_access" | "needs_update" | "unavailable"
+export type BlockState = "ok" | "no_access" | "needs_update" | "unavailable" | "needs_context"
+// Where a block's record comes from (ADR-0010 §6, brief 0024).
+export type BlockBinding =
+	{ from: "block"; instance: string } | { from: "route" } | { from: "record"; doctype: string; name: string }
 export type SpaceBlock = {
 	instance: string
 	component: string
 	version: string
 	layout: { x: number; y: number; w: number; h?: number }
 	config: Record<string, unknown>
+	bindings: { record?: BlockBinding }
+	takes: string[] // record types it accepts
 	state: BlockState
+	message: string | null // why, for needs_context
 	title: string | null
 	app: string
 	component_version: string | null

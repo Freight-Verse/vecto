@@ -6,6 +6,7 @@ import type { Component } from "vue"
 export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.home": () => import("@/pages/Home.vue"),
 	"vecto.load.list": () => import("@/pages/Loads.vue"),
+	"vecto.load.summary": () => import("@/components/loads/LoadSummary.vue"),
 	"vecto.customer.list": () => import("@/pages/Customers.vue"),
 	"vecto.carrier.list": () => import("@/pages/Carriers.vue"),
 }
