@@ -22,7 +22,20 @@
      "description": {"type": "string"},
      "kind": {"type": "string", "enum": ["page", "list", "record", "widget", "action"]},
      "props": {"type": "object", "description": "JSON Schema of the block configuration, with defaults."},
-     "contexts": {"type": "array", "items": {"type": "string"}, "description": "Record types it accepts as context, e.g. Load Order."},
+     "contexts": {
+      "type": "array",
+      "description": "Record types it takes as context; a block binds one record of any of them. Required when any entry says so.",
+      "items": {
+       "type": "object",
+       "required": ["doctype"],
+       "additionalProperties": false,
+       "properties": {
+        "doctype": {"type": "string", "description": "e.g. Load Order"},
+        "required": {"type": "boolean", "description": "The component can't work without a bound record."}
+       }
+      }
+     },
+     "gives": {"type": "array", "items": {"type": "string"}, "description": "Record types it publishes as its selected record, for other blocks to bind to, e.g. Load Order."},
      "refresh": {"type": "string", "enum": ["realtime", "poll", "none"]},
      "chat": {"type": "boolean", "description": "Can render inside Vecto AI chat."},
      "capabilities": {

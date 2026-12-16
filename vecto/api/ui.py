@@ -19,8 +19,10 @@ def registry() -> list[dict]:
 	checks every data request.
 
 	Returns:
-		[{id, version, title, description, kind (page, list, record, widget, action), contexts, refresh (realtime,
-		poll, none), chat, app}], sorted by id. IDs are stable dotted names like vecto.load.list.
+		[{id, version, title, description, kind (page, list, record, widget, action), contexts: [{doctype,
+		required}], gives: [doctype], refresh (realtime, poll, none), chat, app}], sorted by id. IDs are stable dotted
+		names like vecto.load.list. `contexts` are the record types it takes; `gives` the types it publishes as its
+		selected record. A block can bind to another block on its page that gives a type it takes.
 	"""
 	return [
 		{
@@ -29,7 +31,11 @@ def registry() -> list[dict]:
 			"title": c["title"],
 			"description": c.get("description"),
 			"kind": c["kind"],
-			"contexts": c.get("contexts") or [],
+			"contexts": [
+				{"doctype": x["doctype"], "required": bool(x.get("required"))}
+				for x in c.get("contexts") or []
+			],
+			"gives": c.get("gives") or [],
 			"refresh": c.get("refresh", "none"),
 			"chat": bool(c.get("chat")),
 			"app": c["app"],
@@ -52,9 +58,11 @@ def space(space: str = "vecto") -> dict:
 
 	Returns:
 		{id, title, icon, is_standard, modified, navigation: [{section, items: [{id, label, icon, page}]}], pages:
-		[{id, slug, title, legacy_path, blocks: [{instance, component, version, layout: {x, y, w, h}, config, state,
-		title, app, component_version}]}]}. Block state: ok, no_access (the user lacks what the component needs),
-		needs_update (registered at a version outside the block's range) or unavailable (not registered: its app is
-		missing). Errors: SPACE_NOT_FOUND.
+		[{id, slug, title, legacy_path, blocks: [{instance, component, version, layout: {x, y, w, h}, config, bindings,
+		takes: [doctype], state, message, title, app, component_version}]}]}. Block state: ok, no_access (the user
+		lacks what the component needs), needs_update (registered at a version outside the block's range), unavailable
+		(not registered: its app is missing) or needs_context (its required record isn't connected; `message` says
+		why). bindings.record says where the block's record comes from: {from: block, instance}, {from: route} or
+		{from: record, doctype, name}. Errors: SPACE_NOT_FOUND.
 	"""
 	return ui_spaces.space_for_user(space)

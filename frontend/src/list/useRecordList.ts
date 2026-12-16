@@ -13,12 +13,15 @@ import {
 import { downloadCsv, toCsv } from "@/list/csv"
 import type { Condition, FilterField } from "@/list/filters"
 import { usePageLayout } from "@/list/pageLayout"
+import { usePublishRecord } from "@/registry/context"
 import { useLayout } from "@/stores/layout"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
 // One record list (Customers, Carriers; brief 0021, 0022): search, filters, sort, group, paging, selection, the
 // Record Preview and keyboard, on the list framework. A page passes its module definition and keeps its own markup.
 export type RecordListConfig<Row extends { name: string }> = {
+	doctype: string // the record type its previewed row gives other blocks
+	title: (r: Row) => string | null
 	page: string // layout page key, e.g. "carrier-list"
 	method: string // the search tool
 	columns: Column<Row>[]
@@ -62,6 +65,10 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const settingsOpen = ref(false)
 	const filterButton = ref<{ toggle: () => void } | null>(null)
 	const previewRow = ref(null) as Ref<Row | null>
+	usePublishRecord(() => {
+		const row = previewRow.value
+		return row && { doctype: config.doctype, name: row.name, title: config.title(row) }
+	})
 	const group = computed(() => config.groups.find((g) => g.key === layout.state.value.groupBy))
 	const columns = computed(() => layoutColumns(config.columns, layout.state.value.columns))
 	const filtered = computed(() => !!query.value || layout.state.value.filters.length > 0)

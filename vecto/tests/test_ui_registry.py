@@ -47,6 +47,28 @@ class TestManifests(FrappeTestCase):
 		self.assertTrue(ui_registry.validate_manifest(manifest(colour="red"), "acme", "m.json"))
 		self.assertTrue(ui_registry.validate_manifest(manifest(app="other"), "acme", "m.json"))
 
+	def test_components_say_what_they_take_and_give(self):
+		takes = [{"doctype": "Load Order", "required": True}]
+		self.assertEqual(ui_registry.validate_manifest(manifest(contexts=takes), "acme", "m.json"), [])
+		self.assertEqual(ui_registry.validate_manifest(manifest(gives=["Load Order"]), "acme", "m.json"), [])
+		for bad in (
+			{"contexts": ["Load Order"]},
+			{"contexts": [{"required": True}]},
+			{"gives": "Load Order"},
+		):
+			self.assertTrue(ui_registry.validate_manifest(manifest(**bad), "acme", "m.json"), bad)
+
+		found = {c["id"]: c for c in ui_api.registry()}
+		self.assertEqual(found["vecto.load.summary"]["contexts"], takes)
+		self.assertEqual(found["vecto.load.summary"]["gives"], [])
+		gives = {
+			"vecto.load.list": "Load Order",
+			"vecto.customer.list": "Shipper",
+			"vecto.carrier.list": "Carrier",
+		}
+		for component, doctype in gives.items():
+			self.assertEqual((found[component]["gives"], found[component]["contexts"]), ([doctype], []))
+
 	def test_duplicate_ids_are_refused(self):
 		# IDs carry their app's name, so a duplicate comes from one app registering an ID twice (two manifests).
 		with (
@@ -119,6 +141,7 @@ class TestSpaces(FrappeTestCase):
 		space["navigation"][1]["items"] = [
 			i for i in space["navigation"][1]["items"] if i["page"] != "customers"
 		]
+		ui_registry.components()  # cached: the patched reader returns only the Space
 		with patch.object(ui_spaces.registry, "read_json", return_value=space):
 			ui_spaces.sync_standard_spaces()
 		items = [i["page"] for g in ui_api.space()["navigation"] for i in g["items"]]
@@ -162,3 +185,135 @@ class TestSpaces(FrappeTestCase):
 		frappe.set_user(user_with("Desk User"))
 		self.assertEqual(ui_api.registry(), [])
 		json.dumps(ui_api.space())  # plain data only
+
+
+LIST, SUMMARY = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+
+
+def two_block_space(binding: dict | None, source="vecto.load.list") -> dict:
+	"""The documented example (docs/ui/REGISTRY.md): a list and a Load Summary bound to it."""
+	summary = {
+		"instance": SUMMARY,
+		"component": "vecto.load.summary",
+		"version": "^1.0",
+		"layout": {"x": 8, "y": 0, "w": 4},
+	}
+	if binding:
+		summary["bindings"] = {"record": binding}
+	return {
+		"id": "two-blocks",
+		"title": "Two Blocks",
+		"sdk": "^1.0",
+		"navigation": [{"items": [{"id": "dispatch", "label": "Dispatch", "page": "dispatch"}]}],
+		"pages": [
+			{
+				"id": "dispatch",
+				"slug": "dispatch",
+				"title": "Dispatch",
+				"blocks": [
+					{
+						"instance": LIST,
+						"component": source,
+						"version": "^1.0",
+						"layout": {"x": 0, "y": 0, "w": 8},
+					},
+					summary,
+				],
+			}
+		],
+	}
+
+
+class TestBindings(FrappeTestCase):
+	BROKEN = (
+		(None, "vecto.load.list", "isn't connected to one"),
+		({"from": "block", "instance": "gone"}, "vecto.load.list", "isn't another block on this page"),
+		({"from": "block", "instance": SUMMARY}, "vecto.load.list", "isn't another block on this page"),
+		({"from": "block", "instance": LIST}, "vecto.carrier.list", "which Carriers doesn't give"),
+		({"from": "record", "doctype": "Shipper", "name": "x"}, "vecto.load.list", "not a Customer"),
+		({"from": "record"}, "vecto.load.list", "without a doctype and name"),
+	)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		ui_registry.clear_cache()
+
+	def serve(self, space: dict) -> dict:
+		"""The summary block as served. The Space is saved valid, then its definition replaced: a saved binding only
+		breaks later, when an app changes what its components take or give."""
+		frappe.db.delete("Vecto Space", {"space_id": space["id"]})
+		valid = two_block_space({"from": "block", "instance": LIST})
+		doc = frappe.get_doc(
+			{
+				"doctype": "Vecto Space",
+				"space_id": space["id"],
+				"title": space["title"],
+				"definition": json.dumps(valid),
+			}
+		).insert()
+		doc.db_set("definition", json.dumps(space))
+		page = ui_api.space(space["id"])["pages"][0]
+		self.assertEqual([b["instance"] for b in page["blocks"]], [LIST, SUMMARY])  # never dropped
+		self.assertEqual(page["blocks"][0]["state"], "ok")
+		return page["blocks"][1]
+
+	def test_valid_bindings(self):
+		bindings = (
+			{"from": "block", "instance": LIST},
+			{"from": "record", "doctype": "Load Order", "name": "L-00001"},
+		)
+		for binding in bindings:
+			space = two_block_space(binding)
+			self.assertEqual(ui_spaces.validate_space(space, "x"), [])
+			block = self.serve(space)
+			self.assertEqual((block["state"], block["message"]), ("ok", None))
+			self.assertEqual(block["bindings"], {"record": binding})
+			self.assertEqual(block["takes"], ["Load Order"])
+
+	def test_broken_bindings_fail_validation_and_are_served_in_place(self):
+		for binding, source, expected in self.BROKEN:
+			space = two_block_space(binding, source)
+			problems = ui_spaces.validate_space(space, "x")
+			self.assertEqual(len(problems), 1, problems)
+			self.assertIn(expected, problems[0])
+			self.assertIn(SUMMARY, problems[0])
+			block = self.serve(space)
+			self.assertEqual(block["state"], "needs_context")
+			self.assertIn(expected, block["message"])
+
+	def test_sync_and_save_refuse_a_broken_binding(self):
+		space = two_block_space({"from": "block", "instance": "gone"})
+		ui_registry.components()
+		with patch.object(ui_spaces.registry, "read_json", return_value=space):
+			with self.assertRaises(RegistryError) as e:
+				ui_spaces.sync_standard_spaces()
+		self.assertEqual(e.exception.code, "INVALID_SPACE")
+		doc = frappe.get_doc(
+			{
+				"doctype": "Vecto Space",
+				"space_id": space["id"],
+				"title": space["title"],
+				"definition": json.dumps(space),
+			}
+		)
+		self.assertRaises(frappe.ValidationError, doc.insert)
+
+	def test_a_route_binding_is_valid_but_has_no_record_yet(self):
+		space = two_block_space({"from": "route"})
+		self.assertEqual(ui_spaces.validate_space(space, "x"), [])
+		self.assertEqual(self.serve(space)["state"], "needs_context")
+
+	def test_a_component_that_takes_nothing_cant_be_bound(self):
+		space = two_block_space({"from": "block", "instance": LIST})
+		space["pages"][0]["blocks"][1]["component"] = "vecto.home"
+		self.assertIn("doesn't take a record", ui_spaces.validate_space(space, "x")[0])
+
+	def test_components_that_arent_registered_are_left_to_their_own_state(self):
+		space = two_block_space({"from": "block", "instance": LIST}, "acme.lane.list")
+		self.assertEqual(ui_spaces.validate_space(space, "x"), [])
+
+	def test_missing_access_wins_over_a_broken_binding(self):
+		self.serve(two_block_space(None))
+		frappe.set_user(user_with("Desk User"))
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(ui_api.space("two-blocks")["pages"][0]["blocks"][1]["state"], "no_access")

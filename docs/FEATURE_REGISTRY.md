@@ -247,8 +247,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `src/registry/core.ts`, `stores/space.ts`, `components/space/BlockHost.vue`, `pages/SpacePage.vue`, sidebar from
   the Space. **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`, `space.test.ts`, `navigation.test.ts`,
   `shell.test.ts`. Guide: `docs/ui/REGISTRY.md`.
-- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, context
-  provider and data layer, record layouts, AI customisation.
+- **Brief 0024:** blocks bound to each other: `gives`, `contexts` and `bindings` in the contracts,
+  `ui_spaces.binding_problem` (sync, save and serving; state `needs_context`), component `vecto.load.summary`
+  (`components/loads/LoadSummary.vue`, sharing `LoadGlance.vue` with the Record Preview); SPA `src/registry/context.ts`
+  and `src/registry/data.ts` (`useBlockData`). **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`,
+  `registry/context.test.ts`, `registry/data.test.ts`, `components/space/bindings.test.ts`.
+- **Limitations:** a route binding has no record yet (no Space page carries one in its URL); existing lists and the
+  Record Preview keep their own fetching; data is re-read on demand only.
+- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, realtime and
+  polling refresh, record layouts, AI customisation.
 
 ### F-022 Carriers and compliance (brief 0022) — Partially Implemented
 - **Server:** Carrier compliance fields, **Carrier Document Type** master (defaults in `install.py`), **Carrier
