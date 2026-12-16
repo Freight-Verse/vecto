@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { flushPromises, mount } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
-import { defineComponent, h } from "vue"
+import { h } from "vue"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h: hh } = await import("vue")
@@ -20,18 +20,12 @@ vi.mock("frappe-ui", async () => {
 let explode = true
 vi.mock("@/registry/core", () => ({
 	CORE_COMPONENTS: {
-		"vecto.ok": async () =>
-			defineComponent({
-				props: { greeting: String },
-				render: (p: { greeting?: string }) => h("p", `works ${p.greeting ?? ""}`),
-			}),
-		"vecto.boom": async () =>
-			defineComponent({
-				render: () => {
-					if (explode) throw new Error("kaboom")
-					return h("p", "recovered")
-				},
-			}),
+		// Plain render functions (functional components) stand in for registered components.
+		"vecto.ok": async () => (props: { greeting?: string }) => h("p", `works ${props.greeting ?? ""}`),
+		"vecto.boom": async () => () => {
+			if (explode) throw new Error("kaboom")
+			return h("p", "recovered")
+		},
 	},
 }))
 vi.mock("@/api", async (orig) => ({ ...(await orig<typeof import("@/api")>()), get: vi.fn() }))
