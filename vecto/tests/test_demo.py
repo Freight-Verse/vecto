@@ -100,6 +100,7 @@ class TestDemoData(FrappeTestCase):
 		self.assertEqual(frappe.db.count("Vecto Demo Record"), len(linked))  # kept records stay logged
 
 	def test_refused_before_the_setup_wizard(self):
+		frappe.db.delete("Warehouse Type", {"name": "Transit"})  # rolled back in tearDown
 		with patch.object(demo.frappe, "is_setup_complete", return_value=False):
 			result = demo.load_demo(today=TODAY)
 		self.assertEqual(result["errors"][0]["code"], "SETUP_INCOMPLETE")
