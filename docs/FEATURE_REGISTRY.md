@@ -60,8 +60,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Code:** `vecto/vecto/doctype/{shipper,tms_location,commodity,tms_driver,tms_vehicle}/`,
   `vecto/vecto_carrier/doctype/carrier/`.
   **Tests:** creation only (`test_phase1.py`); duplicate names (`test_numbering.py`).
-- **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be
-  billed; no compliance data yet. **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).
+- **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, and are
+  created with the first invoice (brief 0020). **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).
 - **Customers (brief 0021 part a):** `vecto/services/customer.py` (search with board 45's columns, one customer,
   credit = open loads without a submitted invoice + unpaid submitted invoices, in the customer's currency; warn
   only), `vecto/api/customer.py` (`search`, `get`, `credit`), TMS Settings `credit_warning_percent`; loads carry

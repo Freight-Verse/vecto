@@ -47,42 +47,47 @@ audit trail, and always with a preview before anything is written.
 
 ## What works today
 
-Vecto is in **early development** (milestone M0 / Phase 2). It is not production-ready yet.
+Vecto is in **early development**: no release yet, and not ready for production freight. The first one, v0.1.0 Public
+Preview, is being prepared ([draft release notes](docs/releases/v0.1.0.md)).
 
-**Built on `develop`:**
-- **Masters:** Shipper (linked to ERPNext Customer), Carrier (linked to Supplier) with equipment types,
-  TMS Location, Commodity, TMS Driver, TMS Vehicle, TMS Settings.
-- **Load Order:** multi-stop loads, commodities, sell/buy rates, fuel surcharge, accessorials,
-  automatic totals and margin, status history.
-- **Configurable statuses:** Load Status is a master you edit; colours drive the board.
-- **Tendering:** offer a load to a carrier, accept or reject, automatic expiry of pending tenders.
-- **Trips:** driver and vehicle trips with a trip sheet and total miles.
-- **Dispatch board:** a Kanban view of loads by status in Desk (`/app/dispatch`).
-- **Roles:** TMS Admin, Dispatcher, Carrier Manager, TMS Finance, plus portal roles for shippers and carriers.
+**Built on `develop`, in the Vecto app at `/vecto`:**
+- **Home:** loads per stage, today's stops, and the loads and carriers that need attention.
+- **Loads:** list, report, Kanban and calendar views; a form with stops, rates, margin and activity; status changes with
+  a preview.
+- **Tender and dispatch:** carrier options with margin and compliance, tenders with accept, reject and expiry, then
+  driver, vehicle and trailer.
+- **Customers:** contacts, addresses, credit used against the limit, and recent loads.
+- **Carriers:** equipment, documents, and compliance entered by hand; a carrier in Review needs an override reason.
+- **Invoices:** ERPNext Sales and Purchase Invoices created from a load.
+- **Search Everything (⌘K):** any load, customer or carrier, plus common actions.
+- **AI clients:** 33 tools over Frappe's MCP server, with previews before writes and an audit log.
+- **Your setup:** load statuses, equipment types and other vocabulary are data you edit; layouts are saved per role and
+  user.
+
+Also in Desk: every record, TMS Settings, trips with trip sheets, and a read-only dispatch board.
+
+**Not built yet:** the in-app AI assistant, FMCSA checks, quotes and rate cards, tracking, load documents, and the customer
+and carrier portals. Every feature's status is in [`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md).
 
 <p align="center">
-  <img alt="Dispatch board: loads in Kanban columns by status, each card showing shipper, lane and carrier" src=".github/assets/screenshot-dispatch-board.png" width="100%">
-  <br><sub>Dispatch board in Desk. Columns are your Load Statuses.</sub>
+  <img alt="Search Everything open over the Loads list, showing loads and a customer that match the word northwind" src=".github/assets/screenshot-search.png" width="100%">
+  <br><sub>Search Everything over the Loads list.</sub>
 </p>
 
 <details>
 <summary><b>More screenshots</b></summary>
 <br>
 
-**Load Orders**: filter by status, shipper, load type, dispatcher or carrier.
+**Home**: loads per stage, what needs attention, and today's stops.
 
-<img alt="Load Order list with shipper, status, pickup date, origin and destination columns" src=".github/assets/screenshot-load-order-list.png" width="100%">
+<img alt="Home with load counts per status category, one load that needs attention and today's pickups and deliveries" src=".github/assets/screenshot-home.png" width="100%">
 
-**Load Order form**: status, shipper, dates, freight and lane, then stops, carrier, rates and margin below.
+**Dispatch board in Desk**: columns are your Load Statuses.
 
-<img alt="Load Order form showing status, shipper, load type, dates, commodity and lane" src=".github/assets/screenshot-load-order-form.png" width="100%">
+<img alt="Dispatch board: loads in Kanban columns by status, each card showing shipper, lane and carrier" src=".github/assets/screenshot-dispatch-board.png" width="100%">
 
-<sub>Screenshots use made-up demo data on Desk. The Vecto SPA at `/vecto` comes with M0.</sub>
+<sub>Screenshots use made-up demo data.</sub>
 </details>
-
-**In progress (M0):** status categories and the lifecycle service, CI, the `@vecto_tool` registry and
-first MCP methods, dry-run/idempotency for writes, and the Vue SPA at `/vecto`. Progress is tracked in the
-[M0 milestone](../../milestone/1) and in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## Install
 
@@ -97,8 +102,8 @@ bench --site your-site.localhost install-app erpnext vecto
 bench --site your-site.localhost migrate
 ```
 
-Open `http://your-site.localhost:8000/app/vecto` and sign in. The Vecto workspace links to the masters
-and TMS Settings; Load Orders are at `/app/load-order` and the dispatch board at `/app/dispatch`.
+Open `http://your-site.localhost:8000/vecto` and sign in. To try it with data, load a fictional US brokerage with
+30 loads: `bench --site your-site.localhost vecto-demo load` (`clear` removes it again).
 
 > A one-command Docker setup is planned ([#69](../../issues/69)).
 
@@ -145,8 +150,8 @@ Read more in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the decisions in
 
 | Milestone | What you get |
 |---|---|
-| **M0 Foundation** *(now)* | App skeleton, load data model, configurable lifecycle, CI, tool registry, MCP methods, SPA shell |
-| **M1 MVP broker flow** | Quote → load → tender → dispatch → track → POD → invoice, by form, chat and MCP; FMCSA carrier compliance (US) |
+| **M0 Foundation** *(done)* | App skeleton, load data model, configurable lifecycle, CI, tool registry, MCP methods, SPA shell |
+| **M1 MVP broker flow** *(now)* | Quote → load → tender → dispatch → track → POD → invoice, by form, chat and MCP; FMCSA carrier compliance (US) |
 | **M2 Scale & automation** | Customer and carrier portals, EDI (X12/EDIFACT), load boards, ELD/GPS tracking, freight bill audit, analytics |
 | **M3 Advanced** | Specialist background agents, LTL and intermodal, claims, large migration imports |
 
@@ -173,7 +178,7 @@ bench --site your-site.localhost migrate             # what CI runs on a fresh s
 ```
 
 CI tracks the latest Frappe and ERPNext `version-16` branches, so upstream breakage shows up early.
-Every PR runs **Lint**, **Server tests** and **Attribution**; all three must pass.
+Every PR runs **Lint**, **Server tests**, **Frontend** and **Attribution**; all four must pass.
 
 **The SPA** (`frontend/`, Vue 3 + Frappe UI) is served at `/vecto`. Needs Node 24:
 
