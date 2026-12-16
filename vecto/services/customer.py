@@ -16,6 +16,7 @@ from frappe.utils import add_days, cint, cstr, flt, get_url_to_form, nowdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_activity, load_query
+from vecto.services.sorting import sort_key
 from vecto.services.status import get_status
 from vecto.services.titles import add_titles
 
@@ -101,7 +102,7 @@ def search_customers(
 	for part in reversed(sort):
 		field, reverse = part["field"], part.get("dir", "asc") == "desc"
 		# Empty values last whichever way the column is sorted.
-		items.sort(key=lambda i: _sort_key(i.get(field)), reverse=reverse)
+		items.sort(key=lambda i: sort_key(i.get(field)), reverse=reverse)
 		items.sort(key=lambda i: i.get(field) in (None, ""))
 	page = items[offset : offset + limit]
 	has_more = len(items) > offset + limit
@@ -418,11 +419,3 @@ def _top_lanes(loads: list, top: int = 3) -> list[dict]:
 			)
 			lane["loads"] += 1
 	return sorted(lanes.values(), key=lambda lane: -lane["loads"])[:top]
-
-
-def _sort_key(value):
-	if value is None or value == "":
-		return (2, 0, "")
-	if isinstance(value, int | float):
-		return (0, value, "")
-	return (1, 0, cstr(value).lower())

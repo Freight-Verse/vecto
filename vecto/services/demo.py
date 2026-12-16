@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate
+from frappe.utils import flt, getdate, nowdate
 
 from vecto.services import billing, tendering
 from vecto.services.load_edit import assign_dispatch, create_load, update_load
@@ -56,6 +56,11 @@ CARRIERS = [
 	("Mesa Freight", "Inactive", ["Dry Van"]),
 	("Shortcut Logistics", "Do Not Use", ["Dry Van"]),
 ]
+# Compliance per carrier (brief 0022), so every state shows: days until the cargo insurance expires (None: the carrier
+# has no compliance entered). Heartland and Great Plains are compliant, Coastline's cargo insurance is expiring,
+# Mesa is Inactive (review) and Shortcut is Do Not Use (blocked).
+CARRIER_CARGO_DAYS = [300, 240, 20, 180, None]
+CARRIER_HOMES = [("Omaha", "NE"), ("Wichita", "KS"), ("Savannah", "GA"), ("Tucson", "AZ"), ("Reno", "NV")]
 DRIVERS = [("Maria Lopez", 0, "Dry Van"), ("James Carter", 1, "Flatbed"), ("Aisha Brown", 2, "Reefer")]
 
 # Where a load ends up, by pickup day relative to today: older loads are further along.
@@ -295,11 +300,17 @@ class _Run:
 						"carrier_name": name,
 						"status": status,
 						"phone": f"+1 312 555 01{30 + i:02d}",
+						"city": CARRIER_HOMES[i][0],
+						"state": CARRIER_HOMES[i][1],
+						"contact_name": f"{name.split()[0]} Dispatch",
 						"email": f"dispatch@{name.lower().replace(' ', '')}.example.com",
-						"equipment_types": [{"equipment_type": self.equipment[e]} for e in equipment],
+						"equipment_types": [
+							{"equipment_type": self.equipment[e], "units": 4 + 3 * i} for e in equipment
+						],
 					}
 				)
 			)
+			self.compliance(self.carriers[-1], name, CARRIER_CARGO_DAYS[i])
 		for i, (name, carrier_index, kind) in enumerate(DRIVERS):
 			carrier = self.carriers[carrier_index]
 			driver = self.insert(
@@ -322,6 +333,48 @@ class _Run:
 				}
 			)
 			self.crews[carrier] = (driver, vehicle)
+
+	def compliance(self, carrier: str, title: str, cargo_days: int | None):
+		"""Manual compliance and documents on file. The files are short text placeholders attached to the carrier, so
+		they go when the carrier is cleared."""
+		if cargo_days is None:
+			return
+		today = getdate(nowdate())
+		doc = frappe.get_doc("Carrier", carrier)
+		doc.update(
+			{
+				"authority_status": "Active",
+				"safety_rating": "Satisfactory",
+				"auto_liability_amount": 1000000,
+				"auto_liability_expiry": today + timedelta(days=cargo_days + 120),
+				"cargo_insurance_amount": 100000,
+				"cargo_insurance_expiry": today + timedelta(days=cargo_days),
+			}
+		)
+		for t in frappe.get_all(
+			"Carrier Document Type", filters={"is_active": 1}, fields=["name", "is_required", "has_expiry"]
+		):
+			if not (t.is_required or t.has_expiry):
+				continue
+			file = frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_name": f"{title} {t.name}.txt",
+					"content": f"Demo placeholder: {t.name} for {title}. Fictional data.".encode(),
+					"is_private": 1,
+					"attached_to_doctype": "Carrier",
+					"attached_to_name": carrier,
+				}
+			).insert()
+			doc.append(
+				"documents",
+				{
+					"document_type": t.name,
+					"file": file.file_url,
+					"expiry_date": today + timedelta(days=cargo_days) if t.has_expiry else None,
+				},
+			)
+		doc.save()
 
 	# --- loads ----------------------------------------------------------------------------------------------
 	def loads(self, today: date):

@@ -7,6 +7,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.home": () => import("@/pages/Home.vue"),
 	"vecto.load.list": () => import("@/pages/Loads.vue"),
 	"vecto.customer.list": () => import("@/pages/Customers.vue"),
+	"vecto.carrier.list": () => import("@/pages/Carriers.vue"),
 }
 
 export function hasComponent(id: string): boolean {

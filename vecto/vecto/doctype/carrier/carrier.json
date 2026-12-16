@@ -12,6 +12,17 @@
   "column_break_1",
   "mc_number",
   "dot_number",
+  "compliance_section",
+  "authority_status",
+  "safety_rating",
+  "column_break_c1",
+  "auto_liability_amount",
+  "auto_liability_expiry",
+  "column_break_c2",
+  "cargo_insurance_amount",
+  "cargo_insurance_expiry",
+  "documents_section",
+  "documents",
   "contact_section",
   "contact_name",
   "phone",
@@ -66,6 +77,68 @@
    "fieldtype": "Data",
    "label": "DOT #",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "compliance_section",
+   "fieldtype": "Section Break",
+   "label": "Compliance",
+   "description": "Entered by hand until the FMCSA check exists (ADR-0005, brief 0022)."
+  },
+  {
+   "fieldname": "authority_status",
+   "fieldtype": "Select",
+   "label": "Authority Status",
+   "options": "Not Checked\nActive\nInactive\nRevoked",
+   "default": "Not Checked",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "safety_rating",
+   "fieldtype": "Select",
+   "label": "Safety Rating",
+   "options": "Not Rated\nSatisfactory\nConditional\nUnsatisfactory",
+   "default": "Not Rated"
+  },
+  {
+   "fieldname": "column_break_c1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "auto_liability_amount",
+   "fieldtype": "Currency",
+   "label": "Auto Liability Amount",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "auto_liability_expiry",
+   "fieldtype": "Date",
+   "label": "Auto Liability Expiry"
+  },
+  {
+   "fieldname": "column_break_c2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cargo_insurance_amount",
+   "fieldtype": "Currency",
+   "label": "Cargo Insurance Amount",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "cargo_insurance_expiry",
+   "fieldtype": "Date",
+   "label": "Cargo Insurance Expiry"
+  },
+  {
+   "fieldname": "documents_section",
+   "fieldtype": "Section Break",
+   "label": "Documents"
+  },
+  {
+   "fieldname": "documents",
+   "fieldtype": "Table",
+   "label": "Documents",
+   "options": "Carrier Document Detail"
   },
   {
    "fieldname": "contact_section",
@@ -260,7 +333,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-14 19:26:53.074713",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

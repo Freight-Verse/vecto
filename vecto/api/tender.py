@@ -25,7 +25,8 @@ def carrier_options(load: str) -> list[dict]:
 		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
-		[{carrier, carrier_title, status, compliance (Active, Review, Blocked), blocked_reason, has_equipment,
+		[{carrier, carrier_title, status, compliance (compliant, expiring, review, blocked), compliance_reasons
+		(messages), blocked_reason, has_equipment,
 		lane_loads, last_offer, margin, margin_pct}]. last_offer is the carrier's latest offer on this lane; margin is
 		what the load would make at that offer (full carrier cost), in the load's currency.
 	"""
@@ -39,6 +40,7 @@ def create(
 	carrier: str,
 	offered_rate: float | str | None = None,
 	expiry_hours: float | str = 2,
+	override_reason: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -51,18 +53,22 @@ def create(
 		carrier: Carrier record ID (from carrier_options).
 		offered_rate: The linehaul offered to the carrier, in the load's currency.
 		expiry_hours: Hours until the offer expires. Defaults to 2.
+		override_reason: Why a carrier whose compliance needs review is tendered anyway. Only a Carrier Manager or
+			TMS Admin may give one; show the reasons from COMPLIANCE_REVIEW to the user first.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
 		{ok, dry_run, replayed, load, tender, tender_number, preview, errors}. Codes: CARRIER_NOT_FOUND,
-		CARRIER_BLOCKED, TENDER_NOT_ALLOWED, TENDER_EXISTS, INVALID_NUMBER, IDEMPOTENCY_KEY_REQUIRED.
+		CARRIER_BLOCKED, COMPLIANCE_REVIEW (carries `reasons`), OVERRIDE_NOT_PERMITTED, TENDER_NOT_ALLOWED,
+		TENDER_EXISTS, INVALID_NUMBER, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return tendering.create_tender(
 		resolve_load(load),
 		carrier,
 		None if offered_rate in (None, "") else float(offered_rate),
 		float(expiry_hours or 2),
+		override_reason=override_reason,
 		dry_run=sbool(dry_run),
 	)
 

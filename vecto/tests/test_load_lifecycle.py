@@ -113,6 +113,9 @@ class TestLoadLifecycle(FrappeTestCase):
 		self.carrier = ensure(
 			"Carrier", "_Test Carrier LC", {"carrier_name": "_Test Carrier LC", "status": "Active"}
 		)
+		from vecto.tests.test_tendering import make_compliant  # test_tendering imports this module
+
+		make_compliant(self.carrier.name)  # tendering needs a compliant carrier (brief 0022)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

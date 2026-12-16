@@ -1,5 +1,5 @@
 <template>
-	<!-- A table of child rows (contacts, shipping addresses) edited in place: add, change, remove. Rows go to the server
+	<!-- A table of child rows (contacts, addresses, equipment, documents) edited in place: add, change, remove. Rows go to the server
 	     as the full list (brief 0021); the server keeps rows by `name`. -->
 	<section
 		:data-part="part"
@@ -31,17 +31,75 @@
 							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
 							@update:model-value="(v) => emit('check', i, c.key, !!v)"
 						/>
+						<LinkValue
+							v-else-if="c.kind === 'link' && c.link"
+							:label="c.label"
+							:doctype="c.link.doctype"
+							:title-field="c.link.titleField"
+							:filters="c.link.filters"
+							:model-value="String(row[c.key] ?? '')"
+							:class="
+								rowErrors[i + 1] && c.required && !row[c.key]
+									? 'rounded-3 ring-1 ring-vecto-danger'
+									: ''
+							"
+							@update:model-value="(v: string) => (row[c.key] = v || null)"
+						/>
+						<DatePicker
+							v-else-if="c.kind === 'date'"
+							:model-value="String(row[c.key] ?? '')"
+							:placeholder="__('Choose a date')"
+							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
+							@update:model-value="(v: string) => (row[c.key] = v || null)"
+						/>
+						<div
+							v-else-if="c.kind === 'file' && c.upload"
+							class="flex min-w-0 items-center gap-2"
+						>
+							<a
+								v-if="row[c.key]"
+								:href="String(row[c.key])"
+								target="_blank"
+								rel="noopener"
+								class="min-w-0 truncate text-vecto-ink hover:underline"
+								>{{ fileName(row[c.key]) }}</a
+							>
+							<FileUploader
+								:doctype="c.upload.doctype"
+								:docname="c.upload.docname"
+								:private="true"
+								@success="(file: UploadedFile) => (row[c.key] = file.file_url)"
+							>
+								<template #default="{ openFileSelector, uploading, progress }">
+									<Button
+										:label="
+											uploading
+												? __('Uploading {0}%', [progress])
+												: row[c.key]
+													? __('Replace')
+													: __('Upload')
+										"
+										:loading="uploading"
+										:aria-label="__('{0}, row {1}', [c.label, i + 1])"
+										@click="openFileSelector"
+									/>
+								</template>
+							</FileUploader>
+						</div>
 						<TextInput
 							v-else
 							:model-value="(row[c.key] as string) ?? ''"
-							:type="c.type ?? 'text'"
+							:type="c.kind === 'number' ? 'number' : (c.type ?? 'text')"
 							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
 							:class="
 								rowErrors[i + 1] && c.required && !row[c.key]
 									? 'rounded-3 ring-1 ring-vecto-danger'
 									: ''
 							"
-							@update:model-value="(v: string) => (row[c.key] = v)"
+							@update:model-value="
+								(v: string) =>
+									(row[c.key] = c.kind === 'number' ? (v === '' ? null : Number(v)) : v)
+							"
 						/>
 					</td>
 					<td :class="TD" class="text-center">
@@ -64,8 +122,19 @@
 				<tr v-for="(row, i) in saved" :key="i">
 					<td v-for="c in columns" :key="c.key" :class="TD">
 						<ToneBadge v-if="c.kind === 'check' && row[c.key]" :label="c.label" tone="success" />
+						<a
+							v-else-if="c.kind === 'file' && row[c.key]"
+							:href="String(row[c.key])"
+							target="_blank"
+							rel="noopener"
+							class="hover:underline"
+							>{{ fileName(row[c.key]) }}</a
+						>
+						<span v-else-if="c.kind === 'date' && row[c.key]">{{
+							formatDay(String(row[c.key]))
+						}}</span>
 						<span v-else-if="c.kind !== 'check'" :class="c.strong ? 'font-medium' : ''">
-							{{ row[c.key] || "—" }}
+							{{ row[c.key] ?? "—" }}
 						</span>
 					</td>
 				</tr>
@@ -78,7 +147,9 @@
 </template>
 
 <script setup lang="ts">
-import { Button, Checkbox, TextInput } from "frappe-ui"
+import { Button, Checkbox, DatePicker, FileUploader, TextInput } from "frappe-ui"
+import LinkValue from "@/components/list/LinkValue.vue"
+import { formatDay } from "@/list/format"
 import ToneBadge from "@/components/ToneBadge.vue"
 import { __ } from "@/translate"
 
@@ -86,7 +157,9 @@ export type RowColumn = {
 	key: string
 	label: string
 	width: string
-	kind?: "text" | "check"
+	kind?: "text" | "check" | "link" | "number" | "date" | "file"
+	link?: { doctype: string; titleField: string; filters?: Record<string, unknown> }
+	upload?: { doctype: string; docname: string } // where an uploaded file is attached
 	type?: "text" | "tel" | "email"
 	required?: boolean
 	strong?: boolean
@@ -103,6 +176,8 @@ defineProps<{
 	rowErrors: Record<number, string>
 	error?: string
 }>()
+type UploadedFile = { file_url: string }
+const fileName = (url: unknown) => decodeURIComponent(String(url).split("/").pop() || "")
 const emit = defineEmits<{
 	add: []
 	remove: [index: number]

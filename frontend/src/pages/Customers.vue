@@ -199,8 +199,8 @@
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
-import { useRoute, useRouter } from "vue-router"
+import { computed, ref } from "vue"
+import { useRouter } from "vue-router"
 import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
 import DataTable from "@/components/list/DataTable.vue"
@@ -214,19 +214,9 @@ import NewLoadDialog from "@/components/loads/NewLoadDialog.vue"
 import EmptyState from "@/components/EmptyState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
-import { ApiError, get } from "@/api"
-import {
-	defaultState,
-	layoutColumns,
-	nextSort,
-	normalizeState,
-	resizeColumn,
-	type ColumnState,
-	type Sort,
-} from "@/list/columns"
-import { downloadCsv, toCsv } from "@/list/csv"
+import { resizeColumn } from "@/list/columns"
 import type { Condition } from "@/list/filters"
-import { usePageLayout } from "@/list/pageLayout"
+import { useRecordList } from "@/list/useRecordList"
 import {
 	CUSTOMER_FILTER_FIELDS,
 	CUSTOMER_GROUPS,
@@ -237,150 +227,57 @@ import {
 	customerColumns,
 	customerSearchArgs,
 } from "@/modules/customers"
-import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
-import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
-import type { CustomerRow, CustomerSearchResult } from "@/types"
+import type { CustomerRow } from "@/types"
 
-const PAGE_SIZE = 30
-
-const route = useRoute()
 const router = useRouter()
 const session = useSession()
 const allColumns = customerColumns()
-const baseColumns = defaultState(allColumns, CUSTOMER_PINNED, CUSTOMER_HIDDEN)
+const canCreate = computed(() => !!session.boot?.can_create_customer)
+const newOpen = ref(false)
 
-type ListLayout = { columns: ColumnState; sort: Sort[]; filters: Condition[]; groupBy: string | null }
-const layout = usePageLayout<ListLayout>(CUSTOMER_LIST_PAGE, (saved) => ({
-	columns: normalizeState(saved?.columns, baseColumns),
-	sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
-	filters: Array.isArray(saved?.filters)
-		? saved.filters.filter((c) => CUSTOMER_FILTER_FIELDS.some((f) => f.key === c?.field))
-		: [],
-	groupBy: CUSTOMER_GROUPS.some((g) => g.key === saved?.groupBy) ? (saved?.groupBy as string) : null,
-}))
-
-const query = ref(String(route.query.q || ""))
-const rows = ref<CustomerRow[]>([])
-const total = ref(0)
-const page = ref(0)
-const cursors = ref<(string | null)[]>([null])
-const hasMore = ref(false)
-const loading = ref(false)
-const error = ref<ApiError | null>(null)
-const selected = ref(new Set<string>())
-const selectedRows = new Map<string, CustomerRow>()
-const settingsOpen = ref(false)
-const filterButton = ref<{ toggle: () => void } | null>(null)
-const group = computed(() => CUSTOMER_GROUPS.find((g) => g.key === layout.state.value.groupBy))
-const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
-const filtered = computed(() => !!query.value || layout.state.value.filters.length > 0)
-
-async function fetchPage(target: number) {
-	if (target < 0 || target >= cursors.value.length) return
-	loading.value = true
-	error.value = null
-	// Group By keeps a group's rows together: its field sorts first.
-	const sort = [
-		...(group.value ? [{ field: group.value.field, dir: "asc" }] : []),
-		...layout.state.value.sort.filter((s) => s.field !== group.value?.field),
-	]
-	try {
-		const result = await get<CustomerSearchResult>("vecto.api.customer.search", {
-			query: query.value,
-			...customerSearchArgs(layout.state.value.filters),
-			sort: sort.length ? sort : undefined,
-			cursor: cursors.value[target],
-			limit: PAGE_SIZE,
-		})
-		rows.value = result.items
-		// The open preview shows the refetched figures (credit changes when a load is created).
-		const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
-		if (fresh) previewRow.value = fresh
-		total.value = result.total
-		hasMore.value = result.has_more
-		page.value = target
-		cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
-	} catch (e) {
-		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
-	} finally {
-		loading.value = false
-	}
-}
-
-function reload() {
-	router.replace({ query: query.value ? { q: query.value } : {} })
-	cursors.value = [null]
-	clearSelection()
-	previewRow.value = null
-	fetchPage(0)
-}
-
-function clearSearch() {
-	query.value = ""
-	setLayout({ filters: [] })
-}
-
-function setLayout(patch: Partial<ListLayout>) {
-	if (Object.keys(patch).some((k) => layout.locked(k))) return
-	layout.state.value = { ...layout.state.value, ...patch }
-	reload()
-}
-
-function onSort(field: string, add: boolean) {
-	setLayout({ sort: nextSort(layout.state.value.sort, field, add) })
-}
-
-function updateColumns(next: ColumnState) {
-	if (layout.locked("columns")) return
-	layout.state.value = { ...layout.state.value, columns: next }
-}
-
-function toggle(row: CustomerRow) {
-	const next = new Set(selected.value)
-	if (next.has(row.name)) {
-		next.delete(row.name)
-		selectedRows.delete(row.name)
-	} else {
-		next.add(row.name)
-		selectedRows.set(row.name, row)
-	}
-	selected.value = next
-}
-
-function toggleAll() {
-	const all = rows.value.every((r) => selected.value.has(r.name))
-	const next = new Set(selected.value)
-	for (const r of rows.value) {
-		if (all) {
-			next.delete(r.name)
-			selectedRows.delete(r.name)
-		} else {
-			next.add(r.name)
-			selectedRows.set(r.name, r)
-		}
-	}
-	selected.value = next
-}
-
-function clearSelection() {
-	selected.value = new Set()
-	selectedRows.clear()
-}
-
-function exportSelected() {
-	const picked = [...selected.value].map((n) => selectedRows.get(n)).filter((r): r is CustomerRow => !!r)
-	downloadCsv(`customers-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(columns.value, picked))
-}
-
-// Click opens the Record Preview; one side panel at a time, as on Loads.
-const shellLayout = useLayout()
-const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
-const previewRow = ref<CustomerRow | null>(null)
-function preview(row: CustomerRow) {
-	previewRow.value = row
-	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
-}
+const {
+	pageSize: PAGE_SIZE,
+	baseColumns,
+	layout,
+	query,
+	rows,
+	total,
+	page,
+	hasMore,
+	loading,
+	error,
+	selected,
+	settingsOpen,
+	filterButton,
+	previewRow,
+	group,
+	columns,
+	filtered,
+	overlayPanels,
+	fetchPage,
+	reload,
+	setLayout,
+	clearSearch,
+	onSort,
+	updateColumns,
+	toggle,
+	toggleAll,
+	clearSelection,
+	exportSelected,
+	preview,
+} = useRecordList<CustomerRow>({
+	page: CUSTOMER_LIST_PAGE,
+	method: "vecto.api.customer.search",
+	columns: allColumns,
+	pinned: CUSTOMER_PINNED,
+	hidden: CUSTOMER_HIDDEN,
+	filterFields: CUSTOMER_FILTER_FIELDS,
+	groups: CUSTOMER_GROUPS,
+	searchArgs: customerSearchArgs,
+	csvName: "customers",
+	onNew: () => canCreate.value && (newOpen.value = true),
+})
 
 // Double-click, Enter or the name opens the Customer Form; the name is a real link for new tabs.
 function openForm(row: CustomerRow) {
@@ -409,8 +306,6 @@ function viewLoads(row: CustomerRow) {
 	router.push({ name: "loads", query: { customer: row.name, customer_title: row.shipper_name } })
 }
 
-const canCreate = computed(() => !!session.boot?.can_create_customer)
-const newOpen = ref(false)
 function onCreated(created: { customer: string; shipper_name: string }) {
 	toast.success(__("{0} created", [created.shipper_name]))
 	query.value = created.shipper_name
@@ -429,28 +324,4 @@ function onLoadCreated(created: { load: string; load_number: string }, openForm:
 	else toast.success(__("{0} created as Draft", [created.load_number]))
 	fetchPage(page.value)
 }
-
-// R refreshes, F opens the filters and N adds a customer, unless the user is typing.
-function onKey(event: KeyboardEvent) {
-	const el = event.target as HTMLElement | null
-	if (
-		event.metaKey ||
-		event.ctrlKey ||
-		event.altKey ||
-		(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
-	)
-		return
-	if (event.key === "Escape" && previewRow.value) {
-		if (!document.querySelector('[role="menu"], [role="dialog"]')) previewRow.value = null
-	} else if (event.key === "r" || event.key === "R") fetchPage(page.value)
-	else if ((event.key === "n" || event.key === "N") && canCreate.value) newOpen.value = true
-	else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
-}
-
-onMounted(async () => {
-	window.addEventListener("keydown", onKey)
-	await layout.load()
-	fetchPage(0)
-})
-onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
 </script>

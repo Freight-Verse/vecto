@@ -10,7 +10,12 @@
    "kind": "page",
    "refresh": "none",
    "chat": false,
-   "capabilities": [{"doctype": "Load Order", "ptype": "read"}]
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
   },
   {
    "id": "vecto.load.list",
@@ -18,10 +23,17 @@
    "title": "Loads",
    "description": "The Loads list with Report, Kanban and Calendar views, filters, preview and New Load.",
    "kind": "page",
-   "contexts": ["Load Order"],
+   "contexts": [
+    "Load Order"
+   ],
    "refresh": "none",
    "chat": false,
-   "capabilities": [{"doctype": "Load Order", "ptype": "read"}]
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
   },
   {
    "id": "vecto.customer.list",
@@ -29,10 +41,35 @@
    "title": "Customers",
    "description": "Customers with credit, open loads and revenue; preview, New Customer and the Customer Form.",
    "kind": "page",
-   "contexts": ["Shipper"],
+   "contexts": [
+    "Shipper"
+   ],
    "refresh": "none",
    "chat": false,
-   "capabilities": [{"doctype": "Shipper", "ptype": "read"}]
+   "capabilities": [
+    {
+     "doctype": "Shipper",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.carrier.list",
+   "version": "1.0.0",
+   "title": "Carriers",
+   "description": "Carriers with compliance, insurance expiry, equipment and recent loads; preview, New Carrier and the Carrier Form.",
+   "kind": "page",
+   "contexts": [
+    "Carrier"
+   ],
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Carrier",
+     "ptype": "read"
+    }
+   ]
   }
  ]
 }
