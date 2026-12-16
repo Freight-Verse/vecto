@@ -40,6 +40,9 @@ vi.mock("@/registry/core", async () => {
 	return {
 		CORE_COMPONENTS: {
 			"vecto.load.list": async () => List,
+			"vecto.boom": async () => () => {
+				throw new Error("kaboom")
+			},
 			"vecto.load.summary": () => import("@/components/loads/LoadSummary.vue"),
 		},
 	}
@@ -142,6 +145,20 @@ describe("blocks bound to each other", () => {
 		const denied = await open(block("list", "vecto.load.list"), summary("s1", { state: "no_access" }))
 		await denied.pick("L-1")
 		expect(denied.w.find("aside").exists()).toBe(true)
+	})
+
+	it("shows the list's own preview while the block that follows it can't show the load", async () => {
+		const { w, pick } = await open(block("list", "vecto.load.list"), summary("s1"))
+		await pick("SECRET") // refused while running: the block's state from the server is still ok
+		expect(w.find("aside").exists()).toBe(true)
+		await pick("L-1")
+		expect(w.find("aside").exists()).toBe(false)
+		// A component that crashes, and one with no frontend here.
+		for (const component of ["vecto.boom", "acme.lane.insights"]) {
+			const page = await open(block("list", "vecto.load.list"), summary("s1", { component }))
+			await page.pick("L-1")
+			expect(page.w.find("aside").exists()).toBe(true)
+		}
 	})
 
 	it("reads the load again when the list re-reads it", async () => {

@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onErrorCaptured, ref, shallowRef, watch } from "vue"
 import { Button } from "frappe-ui"
-import { useBlockContext } from "@/registry/context"
+import { useBlockContext, useReportBroken } from "@/registry/context"
 import { CORE_COMPONENTS } from "@/registry/core"
 import { provideDenied } from "@/registry/data"
 import { __ } from "@/translate"
@@ -117,6 +117,8 @@ const placeholder = computed<Placeholder | null>(() => {
 		}
 	return null
 })
+
+useReportBroken(props.block.instance, () => !!placeholder.value)
 
 onErrorCaptured((error) => {
 	failed.value = error instanceof Error ? error.message : String(error)
