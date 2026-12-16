@@ -81,18 +81,25 @@
 			</div>
 		</div>
 		<ShortcutsDialog v-model="shortcutsOpen" />
+		<SearchPalette
+			v-model:open="searchOpen"
+			@assistant="chatVisible || toggleChat()"
+			@theme="theme = toggleTheme()"
+			@shortcuts="shortcutsOpen = true"
+		/>
 	</div>
 </template>
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import AppHeader, { type Crumb } from "@/components/shell/AppHeader.vue"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
 import AssistantPanel from "@/components/shell/AssistantPanel.vue"
 import ProfileMenu, { type ProfileAction } from "@/components/shell/ProfileMenu.vue"
 import NotificationsPanel from "@/components/shell/NotificationsPanel.vue"
+import SearchPalette from "@/components/shell/SearchPalette.vue"
 import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
 import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
 import { recordLink, type NotificationLog } from "@/notifications"
@@ -130,6 +137,7 @@ const chatDismissed = ref(false) // closed on a narrow screen while a role lock 
 const openMenu = ref<"profile" | "workspace" | "notifications" | null>(null)
 const notifications = useNotifications()
 const shortcutsOpen = ref(false)
+const searchOpen = ref(false)
 
 const collapsed = computed(() => navCollapsed(layout.nav.collapsed, narrow.value, navOpen.value))
 const menuLeft = computed(() => (collapsed.value ? RAIL_WIDTH : SIDEBAR_WIDTH) + 6)
@@ -184,12 +192,16 @@ function toggleChat() {
 	}
 }
 
-async function openSearch() {
+function openSearch() {
 	closeNavOnNarrow()
-	// Search Everything (canvas board 48) has its own brief; until then Search goes to the load list.
-	if (route.name !== "loads") await router.push({ name: "loads" })
-	await nextTick()
-	document.getElementById("loads-search")?.focus()
+	openMenu.value = null
+	searchOpen.value = true
+}
+
+// ⌘K closes the palette it opened. It never opens over a dialog: an unsaved form there would be lost.
+function searchKey() {
+	if (searchOpen.value) searchOpen.value = false
+	else if (openMenu.value || !dialogOpen()) openSearch()
 }
 
 function onProfile(action: ProfileAction) {
@@ -215,9 +227,11 @@ function onKey(event: KeyboardEvent) {
 	const action = shortcutFor(event)
 	if (!action) return
 	event.preventDefault()
-	if (action === "search") openSearch()
-	else if (action === "assistant") toggleChat()
-	else if (action === "help") shortcutsOpen.value = true
+	if (action === "search") searchKey()
+	else if (action === "assistant") {
+		searchOpen.value = false
+		toggleChat()
+	} else if (action === "help") shortcutsOpen.value = true
 }
 onMounted(() => {
 	window.addEventListener("keydown", onKey)

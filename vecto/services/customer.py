@@ -18,7 +18,7 @@ from vecto.exceptions import VectoError
 from vecto.services import load_activity, load_query
 from vecto.services.sorting import sort_key
 from vecto.services.status import get_status
-from vecto.services.titles import add_titles
+from vecto.services.titles import add_titles, like_text
 
 MAX_LIMIT = 50
 RECENT_DAYS = 90
@@ -37,6 +37,17 @@ SORTABLE = {
 }
 CREDIT_STATUSES = ("good", "near", "over", "none")
 DEFAULT_SORT = [{"field": "shipper_name", "dir": "asc"}]
+
+
+def text_filters(query: str) -> list:
+	"""What a customer is found by, as `or_filters`; shared by the list and Search Everything."""
+	like = f"%{like_text(query)}%"
+	return [["shipper_name", "like", like], ["customer_code", "like", like]]
+
+
+def open_load_counts(shippers: list[str]) -> dict:
+	"""{customer: open loads the user may read}, as the customer list counts them."""
+	return {name: figures["open_loads"] for name, figures in _readable_figures(shippers).items()}
 
 
 def search_customers(
@@ -76,9 +87,7 @@ def search_customers(
 		filters["payment_terms"] = payment_terms
 	if billing_city:
 		filters["billing_city"] = billing_city
-	or_filters = (
-		[["shipper_name", "like", f"%{query}%"], ["customer_code", "like", f"%{query}%"]] if query else None
-	)
+	or_filters = text_filters(query) if query else None
 	rows = frappe.get_list(
 		"Shipper",
 		filters=filters,

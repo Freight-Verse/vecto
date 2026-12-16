@@ -22,7 +22,7 @@ from vecto.services import load_activity, record_edit
 from vecto.services.record_edit import RecordSpec, Table
 from vecto.services.settings import int_setting
 from vecto.services.sorting import sort_key
-from vecto.services.titles import add_titles
+from vecto.services.titles import add_titles, like_text
 
 MAX_LIMIT = 50
 RECENT_DAYS = 90
@@ -180,6 +180,12 @@ def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
 
 
 # --- search and one carrier ----------------------------------------------------------------------------------
+def text_filters(query: str) -> list:
+	"""What a carrier is found by, as `or_filters`; shared by the list and Search Everything."""
+	like = f"%{like_text(query)}%"
+	return [["carrier_name", "like", like], ["mc_number", "like", like], ["dot_number", "like", like]]
+
+
 def search_carriers(
 	*,
 	query: str | None = None,
@@ -216,15 +222,7 @@ def search_carriers(
 	filters = {}
 	if home_base:
 		filters["city"] = home_base
-	or_filters = (
-		[
-			["carrier_name", "like", f"%{query}%"],
-			["mc_number", "like", f"%{query}%"],
-			["dot_number", "like", f"%{query}%"],
-		]
-		if query
-		else None
-	)
+	or_filters = text_filters(query) if query else None
 	rows = frappe.get_list(
 		"Carrier",
 		filters=filters,

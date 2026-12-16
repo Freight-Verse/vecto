@@ -27,8 +27,13 @@ export function usePageLayout<T extends object>(
 	/** Show `patch` now without saving it as the user's layout (e.g. ?category= from Home). */
 	function applyOnce(patch: Partial<T>) {
 		const current = state.value as Record<string, unknown>
-		for (const [key, value] of Object.entries(patch))
-			once.set(key, { saved: JSON.parse(JSON.stringify(current[key] ?? null)), shown: JSON.stringify(value) })
+		for (const [key, value] of Object.entries(patch)) {
+			const now = JSON.stringify(current[key] ?? null)
+			const entry = once.get(key)
+			// Still showing an earlier one-off value: what it hides is the user's, not that value.
+			const saved = entry?.shown === now ? entry.saved : JSON.parse(now)
+			once.set(key, { saved, shown: JSON.stringify(value) })
+		}
 		state.value = { ...state.value, ...patch }
 	}
 

@@ -41,7 +41,13 @@ def add_titles(rows: list, links: dict = LOAD_LINKS) -> list:
 	return rows
 
 
+def like_text(text: str) -> str:
+	"""`text` for a LIKE filter, with its own wildcards literal. Add `%` where anything may follow or precede."""
+	return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def ids_matching(doctype: str, title_field: str, text: str, limit: int = 200) -> list[str]:
 	"""IDs whose display name contains `text` (LIKE wildcards in `text` are literal)."""
-	like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-	return frappe.get_all(doctype, filters={title_field: ["like", like]}, pluck="name", limit=limit)
+	return frappe.get_all(
+		doctype, filters={title_field: ["like", f"%{like_text(text)}%"]}, pluck="name", limit=limit
+	)

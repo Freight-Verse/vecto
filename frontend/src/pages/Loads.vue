@@ -201,7 +201,7 @@
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
@@ -235,6 +235,7 @@ import { downloadCsv, toCsv } from "@/list/csv"
 import { openInNewTab } from "@/links"
 import { usePublishRecord } from "@/registry/context"
 import { formatMoney } from "@/list/format"
+import { useListRoute } from "@/list/listRoute"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
 import {
@@ -324,8 +325,10 @@ const pageTotals = computed(() => {
 	)}`
 })
 
+let latest = 0 // an older answer arriving later never replaces a newer one
 async function fetchPage(target: number) {
 	if (target < 0 || target >= cursors.value.length) return
+	const mine = ++latest
 	loading.value = true
 	error.value = null
 	try {
@@ -337,23 +340,29 @@ async function fetchPage(target: number) {
 			cursor: cursors.value[target],
 			limit: PAGE_SIZE,
 		})
+		if (mine !== latest) return
 		rows.value = result.items
 		total.value = result.total
 		hasMore.value = result.has_more
 		page.value = target
 		cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
 	} catch (e) {
+		if (mine !== latest) return
 		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	} finally {
-		loading.value = false
+		if (mine === latest) loading.value = false
 	}
 }
 
 function reload() {
-	appliedQuery.value = query.value
 	router.replace({
 		query: { ...(query.value && { q: query.value }), ...(view.value !== "list" && { view: view.value }) },
 	})
+	start()
+}
+
+function start() {
+	appliedQuery.value = query.value
 	cursors.value = [null]
 	clearSelection()
 	previewRow.value = null
@@ -521,15 +530,26 @@ function rowActions(row: LoadRow) {
 	]
 }
 
-watch(
-	() => route.query.q,
-	(q) => {
-		if (String(q || "") !== query.value) {
-			query.value = String(q || "")
+// Every match for a text (See All in Search Everything), as a list: the saved filters and view are set aside for
+// this visit.
+function showAll(text: string) {
+	query.value = text
+	layout.applyOnce({ filters: [], view: "list" })
+	start()
+}
+
+const { asked } = useListRoute({
+	search(text, all) {
+		if (!layout.ready.value)
+			query.value = appliedQuery.value = text // the first load reads the link
+		else if (all) showAll(text)
+		else if (text !== query.value) {
+			query.value = text
 			reload()
 		}
 	},
-)
+	create: () => canCreate.value && (newLoadOpen.value = true),
+})
 
 // Home links here with ?category=X and Customers with ?customer=ID&customer_title=Name: show those loads (a
 // one-off filter, not saved).
@@ -582,6 +602,7 @@ function onKey(event: KeyboardEvent) {
 onMounted(async () => {
 	window.addEventListener("keydown", onKey)
 	await layout.load()
+	if (asked().all) return showAll(asked().query)
 	const fromRoute = categoryFromRoute()
 	// A link's filter applies to this visit only; the user's saved filters stay as they were.
 	if (fromRoute) layout.applyOnce({ filters: fromRoute })

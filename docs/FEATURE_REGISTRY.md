@@ -210,8 +210,12 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Landing (brief 0025): Vecto is on Frappe's apps screen for System Users who can read loads, customers or carriers
   (`services/access.py`); a fresh install makes it the Default App, so login opens `/vecto`. People without access are
   sent on to Desk or their account page. **Tests:** `test_spa_page.py`, `test_install.py`.
-- **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); Search
-  goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
+- Search Everything (brief 0026, board 48): `components/shell/SearchPalette.vue` (the only file that imports Frappe UI's
+  experimental command palette), `search.ts`, and `services/global_search.py` through `vecto.api.search.everything`. It
+  shares each list's text filters, so See All shows the same records. `list/listRoute.ts` lets a link search an open
+  list, show every match (`?q=…&all=1`, saved filters set aside) or open its New dialog (`?new=1`). **Tests:**
+  `test_global_search.py`, `test_mcp_contract.py`, `search.test.ts`, `searchPalette.test.ts`, `listRoute.test.ts`.
+- **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
 
