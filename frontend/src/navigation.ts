@@ -1,42 +1,69 @@
-import type { IconName } from "@/icons"
+import { ICONS, type IconName } from "@/icons"
+import type { Space } from "@/types"
 import { __ } from "@/translate"
 
-// The sidebar, from one list (brief 0010). Order and sections follow the Design canvas; an item is listed only
-// once its screen exists (DECISION_LOG 2026-12-14). Add an entry here when a screen ships.
-export const SECTIONS = ["Operations", "Sales", "Finance", "Admin"] as const
-export type Section = (typeof SECTIONS)[number]
-
+// The sidebar comes from the Space (ADR-0010, brief 0023): its navigation, already filtered by the server for the
+// user's roles and the pages they can use. A page keeps its older URL (/loads) when it has one; otherwise it lives at
+// /s/<space>/p/<page>.
 export type NavItem = {
+	id: string
 	label: string
 	to: string
+	paths: string[] // every URL of the page, for the active item and the breadcrumb
 	icon: IconName
-	section?: Section // none: the top group (Home, Intake, Vecto AI)
-	roles?: string[] // none: every desk user
+	section?: string // none: the top group (Home)
 	exact?: boolean
 }
 
-export const NAV_ITEMS: NavItem[] = [
-	{ label: __("Home"), to: "/", icon: "home", exact: true },
-	{ label: __("Loads"), to: "/loads", icon: "loads", section: "Operations" },
-	{ label: __("Customers"), to: "/customers", icon: "customers", section: "Operations" },
-]
+const FALLBACK_ICON: IconName = "loads"
 
-export type NavGroup = { section: Section | null; items: NavItem[] }
-
-/** The groups a user sees: top group first, then sections in canvas order; empty sections are dropped. */
-export function navGroups(roles: string[], items: NavItem[] = NAV_ITEMS): NavGroup[] {
-	const allowed = items.filter((item) => !item.roles || item.roles.some((role) => roles.includes(role)))
-	const groups: NavGroup[] = [{ section: null, items: allowed.filter((item) => !item.section) }]
-	for (const section of SECTIONS)
-		groups.push({ section, items: allowed.filter((i) => i.section === section) })
-	return groups.filter((group) => group.items.length)
+/** Sidebar items from a Space, in its order. */
+export function navItems(space: Space | null): NavItem[] {
+	if (!space) return []
+	const pages = new Map(space.pages.map((p) => [p.id, p]))
+	return space.navigation.flatMap((group) =>
+		group.items.flatMap((item) => {
+			const page = pages.get(item.page)
+			if (!page) return []
+			const spacePath = `/s/${space.id}/p/${page.slug}`
+			const to = page.legacy_path || spacePath
+			return [
+				{
+					id: item.id,
+					label: __(item.label),
+					to,
+					paths: page.legacy_path ? [page.legacy_path, spacePath] : [spacePath],
+					icon: item.icon && item.icon in ICONS ? (item.icon as IconName) : FALLBACK_ICON,
+					section: group.section || undefined,
+					exact: to === "/",
+				},
+			]
+		}),
+	)
 }
 
-/** The section and item a route path belongs to, for the breadcrumb. */
-export function navFor(path: string, items: NavItem[] = NAV_ITEMS): NavItem | undefined {
+export type NavGroup = { section: string | null; items: NavItem[] }
+
+/** Items grouped by section, in the Space's order; the top group (no section) first. */
+export function navGroups(items: NavItem[]): NavGroup[] {
+	const groups: NavGroup[] = []
+	for (const item of items) {
+		const section = item.section ?? null
+		let group = groups.find((g) => g.section === section)
+		if (!group) groups.push((group = { section, items: [] }))
+		group.items.push(item)
+	}
+	return groups.sort((a, b) => Number(a.section !== null) - Number(b.section !== null))
+}
+
+/** The item a route path belongs to, for the active item and the breadcrumb; nested record paths included. */
+export function navFor(path: string, items: NavItem[]): NavItem | undefined {
+	const matches = (p: string, exact?: boolean) =>
+		exact || p === "/" ? path === p : path === p || path.startsWith(`${p}/`)
 	return [...items]
-		.sort((a, b) => b.to.length - a.to.length)
-		.find((item) => (item.exact ? path === item.to : path === item.to || path.startsWith(`${item.to}/`)))
+		.flatMap((item) => item.paths.map((p) => ({ item, p })))
+		.sort((a, b) => b.p.length - a.p.length)
+		.find(({ item, p }) => matches(p, item.exact))?.item
 }
 
 // The first of these the user has is shown under their name.

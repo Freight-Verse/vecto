@@ -1,0 +1,14 @@
+import type { Component } from "vue"
+
+// Vecto's own components (ADR-0010, brief 0023): the frontend half of vecto/ui/manifests/vecto.json. Each ID maps
+// to its Vue component, loaded when a block shows it. Other apps' components arrive with extension loading (phase 6);
+// until then their blocks show "Component unavailable".
+export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
+	"vecto.home": () => import("@/pages/Home.vue"),
+	"vecto.load.list": () => import("@/pages/Loads.vue"),
+	"vecto.customer.list": () => import("@/pages/Customers.vue"),
+}
+
+export function hasComponent(id: string): boolean {
+	return id in CORE_COMPONENTS
+}

@@ -1,0 +1,49 @@
+{
+ "name": "Vecto Space",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "title_field": "title",
+ "search_fields": "space_id,app",
+ "description": "A Space of the Vecto app (ADR-0010): its navigation and pages of blocks. Standard Spaces come from an app's JSON, are synced on migrate and are read-only here.",
+ "field_order": [
+  "space_id",
+  "title",
+  "icon",
+  "column_break_1",
+  "is_standard",
+  "app",
+  "definition_section",
+  "definition",
+  "definition_hash"
+ ],
+ "fields": [
+  {"fieldname": "space_id", "fieldtype": "Data", "label": "Space ID", "reqd": 1, "unique": 1, "in_list_view": 1, "description": "Stable ID used in URLs: /vecto/s/<space>/p/<page>."},
+  {"fieldname": "title", "fieldtype": "Data", "label": "Title", "reqd": 1, "in_list_view": 1},
+  {"fieldname": "icon", "fieldtype": "Data", "label": "Icon"},
+  {"fieldname": "column_break_1", "fieldtype": "Column Break"},
+  {"fieldname": "is_standard", "fieldtype": "Check", "label": "Is Standard", "default": "0", "read_only": 1, "in_list_view": 1, "description": "Shipped by an app and synced on migrate; read-only on a site."},
+  {"fieldname": "app", "fieldtype": "Data", "label": "App", "read_only": 1},
+  {"fieldname": "definition_section", "fieldtype": "Section Break", "label": "Definition"},
+  {"fieldname": "definition", "fieldtype": "JSON", "label": "Definition", "reqd": 1, "description": "Navigation and pages, following vecto/ui/schema/space.schema.json."},
+  {"fieldname": "definition_hash", "fieldtype": "Data", "label": "Definition Hash", "read_only": 1, "hidden": 1}
+ ],
+ "permissions": [
+  {"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "TMS Admin", "read": 1, "write": 1, "create": 1, "delete": 1, "report": 1},
+  {"role": "Desk User", "read": 1}
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}

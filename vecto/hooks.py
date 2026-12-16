@@ -54,6 +54,11 @@ fixtures = [
 # The SPA (brief 0008): every /vecto/* path renders vecto/www/vecto.html.
 website_route_rules = [{"from_route": "/vecto/<path:app_path>", "to_route": "vecto"}]
 
+# Composable UI (ADR-0010, brief 0023): manifests of the components this app registers, and its standard Spaces.
+# Paths are relative to the app's package. Other apps declare the same hooks to add components and Spaces.
+vecto_ui_manifests = ["ui/manifests/vecto.json"]
+vecto_ui_spaces = ["ui/spaces/vecto.json"]
+
 # Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
 permission_query_conditions = {
 	"Vecto Tool Call": "vecto.agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",

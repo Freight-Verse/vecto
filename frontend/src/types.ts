@@ -245,3 +245,34 @@ export type CustomerDetail = CustomerRow & {
 	editable: boolean
 	can_edit_credit: boolean
 }
+
+// `vecto.api.ui.space` (ADR-0010, brief 0023): a Space as the current user sees it.
+export type BlockState = "ok" | "no_access" | "needs_update" | "unavailable"
+export type SpaceBlock = {
+	instance: string
+	component: string
+	version: string
+	layout: { x: number; y: number; w: number; h?: number }
+	config: Record<string, unknown>
+	state: BlockState
+	title: string | null
+	app: string
+	component_version: string | null
+}
+export type SpacePage = {
+	id: string
+	slug: string
+	title: string
+	legacy_path?: string
+	blocks: SpaceBlock[]
+}
+export type SpaceNavItem = { id: string; label: string; icon?: string; page: string; roles?: string[] }
+export type Space = {
+	id: string
+	title: string
+	icon?: string
+	is_standard: boolean
+	modified: string
+	navigation: { section: string | null; items: SpaceNavItem[] }[]
+	pages: SpacePage[]
+}

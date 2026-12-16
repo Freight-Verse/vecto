@@ -160,7 +160,8 @@ import { useRoute } from "vue-router"
 import { Tooltip } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
-import { initials, navFor, navGroups, profileRole, type NavItem } from "@/navigation"
+import { initials, navFor, navGroups, navItems, profileRole, type NavItem } from "@/navigation"
+import { useSpace } from "@/stores/space"
 import lockupLight from "../../../../docs/brand/vecto/vecto-lockup-light.svg"
 import lockupDark from "../../../../docs/brand/vecto/vecto-lockup-dark.svg"
 import markLight from "../../../../docs/brand/vecto/vecto-mark-light.svg"
@@ -187,12 +188,14 @@ const emit = defineEmits<{
 }>()
 
 const route = useRoute()
-const groups = computed(() => navGroups(props.roles))
+const space = useSpace()
+const items = computed(() => navItems(space.space))
+const groups = computed(() => navGroups(items.value))
 const role = computed(() => profileRole(props.roles))
 const lockup = computed(() => (props.theme === "dark" ? lockupDark : lockupLight))
 const mark = computed(() => (props.theme === "dark" ? markDark : markLight))
 
 function isActive(item: NavItem) {
-	return navFor(route.path)?.to === item.to
+	return navFor(route.path, items.value)?.id === item.id
 }
 </script>

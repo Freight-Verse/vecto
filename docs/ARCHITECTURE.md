@@ -163,3 +163,11 @@ flowchart LR
   included (AGENTS §4).
 - **Without AI:** every customisation works manually in Composer; the agent uses the same actions.
 
+**Built so far (brief 0023):** the manifest and Space contracts (`vecto/ui/schema/*.schema.json`), the registry
+(`services/ui_registry.py`, hook `vecto_ui_manifests`), the standard Vecto Space (`vecto/ui/spaces/vecto.json`, hook
+`vecto_ui_spaces`, synced into **Vecto Space** on migrate by `services/ui_spaces.py`), the read tools
+`vecto.api.ui.registry` and `vecto.api.ui.space`, and in the SPA one `BlockHost` per block (error boundary,
+No Access, Needs an update, Component unavailable) on `SpacePage` (`/s/<space>/p/<page>` and older URLs). The sidebar
+comes from the Space. Not yet: Composer, Custom Spaces, versions, the resolver and layers, extension bundles, the
+context provider and data layer. Developer guide: [`docs/ui/REGISTRY.md`](ui/REGISTRY.md).
+

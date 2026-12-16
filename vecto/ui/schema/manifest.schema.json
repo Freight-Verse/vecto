@@ -1,0 +1,45 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "vecto.ui.manifest/1",
+ "title": "Vecto UI manifest",
+ "description": "Components an app registers with Vecto (ADR-0010 §1). One file per app, listed in the app's hooks.py as vecto_ui_manifests.",
+ "type": "object",
+ "required": ["app", "sdk", "components"],
+ "additionalProperties": false,
+ "properties": {
+  "app": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The Frappe app name; every component ID starts with it."},
+  "sdk": {"type": "string", "pattern": "^(\\^|~|>=)?\\d+\\.\\d+(\\.\\d+)?$", "description": "The Vecto UI SDK version range the app is built for, e.g. ^1.0."},
+  "components": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": ["id", "version", "title", "kind"],
+    "additionalProperties": false,
+    "properties": {
+     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$", "description": "Stable dotted ID: <app>.<domain>.<name>. Never renamed."},
+     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Semver of the component, separate from its ID."},
+     "title": {"type": "string"},
+     "description": {"type": "string"},
+     "kind": {"type": "string", "enum": ["page", "list", "record", "widget", "action"]},
+     "props": {"type": "object", "description": "JSON Schema of the block configuration, with defaults."},
+     "contexts": {"type": "array", "items": {"type": "string"}, "description": "Record types it accepts as context, e.g. Load Order."},
+     "refresh": {"type": "string", "enum": ["realtime", "poll", "none"]},
+     "chat": {"type": "boolean", "description": "Can render inside Vecto AI chat."},
+     "capabilities": {
+      "type": "array",
+      "description": "Hints only: the block is hidden or shows No Access without them. The server still checks every request.",
+      "items": {
+       "type": "object",
+       "required": ["doctype"],
+       "additionalProperties": false,
+       "properties": {
+        "doctype": {"type": "string"},
+        "ptype": {"type": "string", "enum": ["read", "write", "create"]}
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
