@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-16 · `develop` at `f905bb0` · CI green.
+**Updated:** 2026-12-16 · `develop` at `691cab0` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
@@ -9,11 +9,12 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
    Customers and Carriers are merged. Left: Home (board 22) and Search Everything ⌘K (board 48); both need briefs.
-2. Composable UI (ADR-0010): the registry (0023) is merged; context and the data layer (0024) are in review.
+2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #184 | Context between blocks, Load Summary and the shared data layer (0024) |
 | #181 | Carrier Managers tender loads and override compliance reviews |
 | #180 | Carriers: list, form, manual compliance, tender override (0022) |
 | #177 | UI component registry, manifests and the default Vecto Space (0023) |
@@ -37,7 +38,6 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Brief 0024 (#182): context between blocks, Load Summary and the shared data layer, `feat/0024-ui-context`.
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending
@@ -64,6 +64,6 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8–Q11, Q14–Q16. See [`OPE
 Toward v0.1.0 (release date set by the maintainer, around 28–29 December):
 1. Briefs for Home (board 22) and Search Everything ⌘K (board 48), then build them.
 2. Release notes: carriers created before brief 0022 stay in Review until their compliance is entered.
-3. Next for ADR-0010: realtime and polling refresh (after 0024).
+3. Next for ADR-0010: realtime and polling refresh.
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

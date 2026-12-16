@@ -173,7 +173,7 @@
 				</template>
 			</div>
 			<CustomerPreview
-				v-if="previewRow"
+				v-if="previewRow && !followed"
 				:row="previewRow"
 				:overlay="overlayPanels"
 				:can-create-load="!!session.boot?.can_create_load"
@@ -251,6 +251,7 @@ const {
 	settingsOpen,
 	filterButton,
 	previewRow,
+	followed,
 	group,
 	columns,
 	filtered,

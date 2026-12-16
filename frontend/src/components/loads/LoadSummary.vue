@@ -42,7 +42,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, watch } from "vue"
 import { Button } from "frappe-ui"
 import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
@@ -63,6 +63,12 @@ const {
 	loading,
 	refresh,
 } = useBlockData<LoadSummary>("vecto.api.load.get", () => (props.record ? { load: props.record.name } : null))
+
+// The source re-read the same load (a refresh, a Kanban move): read it again here too.
+watch(
+	() => props.record,
+	(now, before) => now && now.name === before?.name && refresh(),
+)
 
 const hint = computed(() =>
 	props.contextSource

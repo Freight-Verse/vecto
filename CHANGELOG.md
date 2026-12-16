@@ -14,7 +14,7 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 ### Added
 - Blocks on a Space page can work together (ADR-0010): a block binds to the record selected in another block or to a
   fixed record, and a new Load Summary component shows the load picked in a Loads list. For app developers: components
-  declare `gives` and `contexts` (now objects with `doctype` and `required`), and read through a shared data layer.
+  declare `gives` and `contexts` (now objects with `doctype` and `required`), and read through a shared data layer. A list whose selection another block shows doesn't open its own Record Preview.
 - Carrier Managers can tender loads (Load Order read and write, Tender create), and so override a carrier's
   compliance review with a reason.
 - Carriers (`/vecto/carriers`, under Operations, added through the Vecto Space): list with compliance badges

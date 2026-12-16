@@ -41,6 +41,13 @@ describe("page context", () => {
 		expect(context.resolve(list)).toBeNull()
 	})
 
+	it("knows when another block that works follows a block", () => {
+		expect(context.followed("list")).toBe(true)
+		expect(context.followed("bound")).toBe(false)
+		const denied = { ...bound, state: "no_access" as const }
+		expect(createPageContext(() => [list, denied]).followed("list")).toBe(false)
+	})
+
 	it("resolves a fixed record; a route has none yet", () => {
 		const fixed = block("f", { from: "record", doctype: "Load Order", name: "L-9" })
 		expect(context.resolve(fixed)).toEqual({ doctype: "Load Order", name: "L-9", title: null })

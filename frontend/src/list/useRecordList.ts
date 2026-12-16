@@ -65,7 +65,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const settingsOpen = ref(false)
 	const filterButton = ref<{ toggle: () => void } | null>(null)
 	const previewRow = ref(null) as Ref<Row | null>
-	usePublishRecord(() => {
+	const { followed } = usePublishRecord(() => {
 		const row = previewRow.value
 		return row && { doctype: config.doctype, name: row.name, title: config.title(row) }
 	})
@@ -177,6 +177,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
 	function preview(row: Row) {
 		previewRow.value = row
+		if (followed.value) return // another block shows it; no side panel opens here
 		if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
 	}
 
@@ -219,6 +220,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		settingsOpen,
 		filterButton,
 		previewRow,
+		followed,
 		group,
 		columns,
 		filtered,

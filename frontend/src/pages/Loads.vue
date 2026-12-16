@@ -177,7 +177,7 @@
 				</template>
 			</div>
 			<LoadPreview
-				v-if="previewRow"
+				v-if="previewRow && !followed"
 				:row="previewRow"
 				:currency="currency"
 				:overlay="overlayPanels"
@@ -443,7 +443,7 @@ const shellLayout = useLayout()
 const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
 const previewRow = ref<LoadRow | null>(null)
 // The previewed load is this block's selected record, for blocks bound to it (brief 0024).
-usePublishRecord(
+const { followed } = usePublishRecord(
 	() =>
 		previewRow.value && {
 			doctype: "Load Order",
@@ -454,6 +454,7 @@ usePublishRecord(
 
 function preview(row: LoadRow) {
 	previewRow.value = row
+	if (followed.value) return // another block shows it; no side panel opens here
 	// One side panel at a time: the assistant makes room unless a role keeps it open.
 	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
 }
