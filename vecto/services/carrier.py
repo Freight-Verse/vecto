@@ -20,6 +20,7 @@ from frappe.utils import add_days, cint, cstr, date_diff, get_url_to_form, getda
 from vecto.exceptions import VectoError
 from vecto.services import load_activity, record_edit
 from vecto.services.record_edit import RecordSpec, Table
+from vecto.services.settings import int_setting
 from vecto.services.sorting import sort_key
 from vecto.services.titles import add_titles
 
@@ -89,8 +90,7 @@ def compliance_map(carriers: list[str]) -> dict:
 		order_by="document_type_name asc",
 	)
 	today = getdate(nowdate())
-	setting = frappe.db.get_single_value("TMS Settings", "insurance_warning_days")
-	warn = 30 if setting is None else cint(setting)  # 0 is a valid setting: no warning window
+	warn = int_setting("insurance_warning_days", 30)  # 0 is a valid setting: no warning window
 	return {r.name: _compliance(r, docs.get(r.name, []), types, today, warn) for r in rows}
 
 

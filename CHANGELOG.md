@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Fixed
+- Carriers show as Expiring on sites where Insurance Warning (Days) was never saved: it now means 30 days, not 0. A saved 0 still
+  turns the warning off.
 - Loads opened from a link (Home's category counts, a customer's View Loads) no longer save that filter as the
   user's own; their saved filters come back on the next visit.
 
