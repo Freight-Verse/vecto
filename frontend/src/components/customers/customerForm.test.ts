@@ -33,7 +33,7 @@ vi.mock("frappe-ui", async () => {
 })
 
 import CustomerCreditTab from "./CustomerCreditTab.vue"
-import EditableRows from "./EditableRows.vue"
+import EditableRows from "@/components/form/EditableRows.vue"
 import type { CustomerCredit } from "@/types"
 
 const credit: CustomerCredit = {

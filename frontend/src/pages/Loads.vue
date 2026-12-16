@@ -526,6 +526,17 @@ function categoryFromRoute(): Condition[] | null {
 	const category = String(route.query.category || "")
 	if ((STATUS_CATEGORIES as readonly string[]).includes(category))
 		return [{ field: "status_category", op: "Is", value: [category] }]
+	// A carrier's View Loads: the same, by assigned carrier (brief 0022).
+	const carrier = String(route.query.carrier || "")
+	if (carrier)
+		return [
+			{
+				field: "carrier",
+				op: "Is",
+				value: carrier,
+				label: String(route.query.carrier_title || carrier),
+			},
+		]
 	const customer = String(route.query.customer || "")
 	if (customer)
 		return [

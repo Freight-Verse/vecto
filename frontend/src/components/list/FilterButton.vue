@@ -214,7 +214,7 @@ function fieldLabel(key: string) {
 // Fixed values (Today, Assigned, status categories…) are keys: translated where they're shown.
 function labelOf(key: string, value: string) {
 	const input = fieldOf(key).input
-	return (input.kind === "multi" && input.labels?.[value]) || __(value)
+	return ((input.kind === "multi" || input.kind === "select") && input.labels?.[value]) || __(value)
 }
 function shownValue(c: Condition) {
 	if (Array.isArray(c.value)) return c.value.map((v) => labelOf(c.field, v)).join(", ")

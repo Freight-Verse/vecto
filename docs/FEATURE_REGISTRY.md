@@ -33,7 +33,7 @@ Verified on branch `feat/0020b-billing-tab` on 2026-12-15: 248 server tests, 91 
 | F-019 | Setup wizard and demo data | Vecto | P1 | Partially Implemented | v0.1.0 |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
 | F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
-| F-022 | Carrier compliance: FMCSA (US) | Carrier | P0 (M1) | Planned | — |
+| F-022 | Carriers and compliance: by hand now, FMCSA (US) later | Carrier | P0 (M1) | Partially Implemented | v0.1.0 |
 | F-023 | Rating and quotes | Rating | P0 (M1) | Planned | — |
 | F-024 | Dispatch: assign carrier/driver/equipment, rate confirmation | Vecto | P0 (M1) | Planned | — |
 | F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
@@ -249,3 +249,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `shell.test.ts`. Guide: `docs/ui/REGISTRY.md`.
 - **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, context
   provider and data layer, record layouts, AI customisation.
+
+### F-022 Carriers and compliance (brief 0022) — Partially Implemented
+- **Server:** Carrier compliance fields, **Carrier Document Type** master (defaults in `install.py`), **Carrier
+  Document Detail**, equipment units and notes, Tender `compliance_override_reason`, TMS Settings
+  `insurance_warning_days`; `vecto/services/carrier.py` (compliance, search, get, create, update on the shared
+  `record_edit.py`, which customers now use too); tendering uses compliance and the override; tools
+  `vecto.api.carrier.*`. **Tests:** `test_carrier.py`, `test_tendering.py`, `test_mcp_contract.py`.
+- **UI:** Carriers registered in `vecto/ui/manifests/vecto.json` and the Vecto Space; `pages/Carriers.vue`,
+  `pages/CarrierPage.vue`, `components/carriers/*`, shared `list/useRecordList.ts`, `useRecordForm.ts`,
+  `recordDraft.ts`, `components/form/*`; override in `LoadTenderTab.vue`. **Tests:** `modules/carriers.test.ts`,
+  `carrierForm.test.ts`.
+- **Not yet:** FMCSA checks, check history and fraud signals; claims; scorecards; expiry reminders.

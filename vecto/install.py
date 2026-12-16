@@ -62,6 +62,7 @@ def after_install():
 	create_tms_roles()
 	create_default_load_statuses()
 	create_default_equipment_types()
+	create_default_carrier_document_types()
 	create_default_appointment_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
@@ -76,6 +77,7 @@ def after_migrate():
 	create_tms_roles()
 	create_default_load_statuses()
 	create_default_equipment_types()
+	create_default_carrier_document_types()
 	create_default_appointment_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
@@ -212,6 +214,25 @@ def create_default_equipment_types():
 		return
 	for name in DEFAULT_EQUIPMENT_TYPES:
 		frappe.get_doc({"doctype": "Equipment Type", "equipment_name": name, "is_active": 1}).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+# Carrier documents (brief 0022): defaults only; users add, rename or change what's required (ADR-0006).
+DEFAULT_CARRIER_DOCUMENT_TYPES = [
+	{"document_type_name": "W-9", "is_required": 1, "has_expiry": 0},
+	{"document_type_name": "Carrier Agreement", "is_required": 1, "has_expiry": 0},
+	{"document_type_name": "Certificate of Insurance", "is_required": 0, "has_expiry": 1},
+	{"document_type_name": "Operating Authority Letter", "is_required": 0, "has_expiry": 0},
+]
+
+
+def create_default_carrier_document_types():
+	"""Insert the default carrier document types once; a site that has any keeps its own list."""
+	if not frappe.db.exists("DocType", "Carrier Document Type") or frappe.db.count("Carrier Document Type"):
+		return
+	for row in DEFAULT_CARRIER_DOCUMENT_TYPES:
+		frappe.get_doc({"doctype": "Carrier Document Type", **row, "is_active": 1}).insert(
 			ignore_permissions=True  # install/migrate hook, runs as Administrator
 		)
 

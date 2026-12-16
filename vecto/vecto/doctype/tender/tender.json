@@ -19,7 +19,8 @@
   "response_datetime",
   "responded_by",
   "notes_section",
-  "notes"
+  "notes",
+  "compliance_override_reason"
  ],
  "fields": [
   {
@@ -116,6 +117,13 @@
    "fieldname": "notes",
    "fieldtype": "Text",
    "label": "Notes"
+  },
+  {
+   "fieldname": "compliance_override_reason",
+   "fieldtype": "Small Text",
+   "label": "Compliance Override Reason",
+   "read_only": 1,
+   "description": "Why the carrier was tendered while its compliance needed review (brief 0022)."
   }
  ],
  "permissions": [
@@ -202,7 +210,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-14 19:26:53.074713",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

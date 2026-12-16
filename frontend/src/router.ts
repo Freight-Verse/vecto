@@ -10,10 +10,18 @@ export default createRouter({
 		{ path: "/", name: "home", component: SpacePage, props: { legacyPath: "/" } },
 		{ path: "/loads", name: "loads", component: SpacePage, props: { legacyPath: "/loads" } },
 		{ path: "/customers", name: "customers", component: SpacePage, props: { legacyPath: "/customers" } },
+		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{
 			path: "/s/:spaceId/p/:pageSlug",
 			name: "space-page",
 			component: SpacePage,
+			props: true,
+		},
+		// The Carrier Form; `tab` opens a tab directly: /carriers/<id>/documents (brief 0022).
+		{
+			path: "/carriers/:carrierId/:tab?",
+			name: "carrier",
+			component: () => import("@/pages/CarrierPage.vue"),
 			props: true,
 		},
 		// The Customer Form; `tab` opens a tab directly: /customers/<id>/credit (brief 0021).

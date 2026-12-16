@@ -1,0 +1,231 @@
+import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue"
+import { useRoute, useRouter } from "vue-router"
+import { ApiError, get } from "@/api"
+import {
+	defaultState,
+	layoutColumns,
+	nextSort,
+	normalizeState,
+	type Column,
+	type ColumnState,
+	type Sort,
+} from "@/list/columns"
+import { downloadCsv, toCsv } from "@/list/csv"
+import type { Condition, FilterField } from "@/list/filters"
+import { usePageLayout } from "@/list/pageLayout"
+import { useLayout } from "@/stores/layout"
+import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
+
+// One record list (Customers, Carriers; brief 0021, 0022): search, filters, sort, group, paging, selection, the
+// Record Preview and keyboard, on the list framework. A page passes its module definition and keeps its own markup.
+export type RecordListConfig<Row extends { name: string }> = {
+	page: string // layout page key, e.g. "carrier-list"
+	method: string // the search tool
+	columns: Column<Row>[]
+	pinned: string[]
+	hidden: string[]
+	filterFields: FilterField[]
+	groups: { key: string; label: string; field: string; value: (r: Row) => string }[]
+	searchArgs: (conditions: Condition[]) => Record<string, unknown>
+	csvName: string // e.g. "carriers"
+	pageSize?: number
+	onNew?: () => void // N opens it, when set
+}
+
+type ListLayout = { columns: ColumnState; sort: Sort[]; filters: Condition[]; groupBy: string | null }
+type SearchResult<Row> = { items: Row[]; total: number; next_cursor: string | null; has_more: boolean }
+
+export function useRecordList<Row extends { name: string }>(config: RecordListConfig<Row>) {
+	const pageSize = config.pageSize ?? 30
+	const route = useRoute()
+	const router = useRouter()
+	const baseColumns = defaultState(config.columns, config.pinned, config.hidden)
+	const layout = usePageLayout<ListLayout>(config.page, (saved) => ({
+		columns: normalizeState(saved?.columns, baseColumns),
+		sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
+		filters: Array.isArray(saved?.filters)
+			? saved.filters.filter((c) => config.filterFields.some((f) => f.key === c?.field))
+			: [],
+		groupBy: config.groups.some((g) => g.key === saved?.groupBy) ? (saved?.groupBy as string) : null,
+	}))
+
+	const query = ref(String(route.query.q || ""))
+	const rows = ref([]) as Ref<Row[]>
+	const total = ref(0)
+	const page = ref(0)
+	const cursors = ref<(string | null)[]>([null])
+	const hasMore = ref(false)
+	const loading = ref(false)
+	const error = ref<ApiError | null>(null)
+	const selected = ref(new Set<string>())
+	const selectedRows = new Map<string, Row>()
+	const settingsOpen = ref(false)
+	const filterButton = ref<{ toggle: () => void } | null>(null)
+	const previewRow = ref(null) as Ref<Row | null>
+	const group = computed(() => config.groups.find((g) => g.key === layout.state.value.groupBy))
+	const columns = computed(() => layoutColumns(config.columns, layout.state.value.columns))
+	const filtered = computed(() => !!query.value || layout.state.value.filters.length > 0)
+
+	async function fetchPage(target: number) {
+		if (target < 0 || target >= cursors.value.length) return
+		loading.value = true
+		error.value = null
+		// Group By keeps a group's rows together: its field sorts first.
+		const sort = [
+			...(group.value ? [{ field: group.value.field, dir: "asc" }] : []),
+			...layout.state.value.sort.filter((s) => s.field !== group.value?.field),
+		]
+		try {
+			const result = await get<SearchResult<Row>>(config.method, {
+				query: query.value,
+				...config.searchArgs(layout.state.value.filters),
+				sort: sort.length ? sort : undefined,
+				cursor: cursors.value[target],
+				limit: pageSize,
+			})
+			rows.value = result.items
+			// The open preview shows the refetched row.
+			const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
+			if (fresh) previewRow.value = fresh
+			total.value = result.total
+			hasMore.value = result.has_more
+			page.value = target
+			cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
+		} catch (e) {
+			error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+		} finally {
+			loading.value = false
+		}
+	}
+
+	function reload() {
+		router.replace({ query: query.value ? { q: query.value } : {} })
+		cursors.value = [null]
+		clearSelection()
+		previewRow.value = null
+		fetchPage(0)
+	}
+
+	function setLayout(patch: Partial<ListLayout>) {
+		if (Object.keys(patch).some((k) => layout.locked(k))) return
+		layout.state.value = { ...layout.state.value, ...patch }
+		reload()
+	}
+
+	function clearSearch() {
+		query.value = ""
+		setLayout({ filters: [] })
+	}
+
+	const onSort = (field: string, add: boolean) =>
+		setLayout({ sort: nextSort(layout.state.value.sort, field, add) })
+
+	function updateColumns(next: ColumnState) {
+		if (layout.locked("columns")) return
+		layout.state.value = { ...layout.state.value, columns: next }
+	}
+
+	function toggle(row: Row) {
+		const next = new Set(selected.value)
+		if (next.has(row.name)) {
+			next.delete(row.name)
+			selectedRows.delete(row.name)
+		} else {
+			next.add(row.name)
+			selectedRows.set(row.name, row)
+		}
+		selected.value = next
+	}
+
+	function toggleAll() {
+		const all = rows.value.every((r) => selected.value.has(r.name))
+		const next = new Set(selected.value)
+		for (const r of rows.value) {
+			if (all) {
+				next.delete(r.name)
+				selectedRows.delete(r.name)
+			} else {
+				next.add(r.name)
+				selectedRows.set(r.name, r)
+			}
+		}
+		selected.value = next
+	}
+
+	function clearSelection() {
+		selected.value = new Set()
+		selectedRows.clear()
+	}
+
+	function exportSelected() {
+		const picked = [...selected.value].map((n) => selectedRows.get(n)).filter((r): r is Row => !!r)
+		downloadCsv(
+			`${config.csvName}-${new Date().toISOString().slice(0, 10)}.csv`,
+			toCsv(columns.value, picked),
+		)
+	}
+
+	// Click opens the Record Preview; one side panel at a time, as on Loads.
+	const shellLayout = useLayout()
+	const overlayPanels = useBelow(OVERLAY_PANELS_BELOW)
+	function preview(row: Row) {
+		previewRow.value = row
+		if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
+	}
+
+	// R refreshes, F opens the filters and N adds a record, unless the user is typing.
+	function onKey(event: KeyboardEvent) {
+		const el = event.target as HTMLElement | null
+		if (
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			(el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
+		)
+			return
+		if (event.key === "Escape" && previewRow.value) {
+			if (!document.querySelector('[role="menu"], [role="dialog"]')) previewRow.value = null
+		} else if (event.key === "r" || event.key === "R") fetchPage(page.value)
+		else if ((event.key === "n" || event.key === "N") && config.onNew) config.onNew()
+		else if (event.key === "f" || event.key === "F") filterButton.value?.toggle()
+	}
+
+	onMounted(async () => {
+		window.addEventListener("keydown", onKey)
+		await layout.load()
+		fetchPage(0)
+	})
+	onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
+
+	return {
+		pageSize,
+		baseColumns,
+		layout,
+		query,
+		rows,
+		total,
+		page,
+		hasMore,
+		loading,
+		error,
+		selected,
+		settingsOpen,
+		filterButton,
+		previewRow,
+		group,
+		columns,
+		filtered,
+		overlayPanels,
+		fetchPage,
+		reload,
+		setLayout,
+		clearSearch,
+		onSort,
+		updateColumns,
+		toggle,
+		toggleAll,
+		clearSelection,
+		exportSelected,
+		preview,
+	}
+}

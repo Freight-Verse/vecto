@@ -276,3 +276,77 @@ export type Space = {
 	navigation: { section: string | null; items: SpaceNavItem[] }[]
 	pages: SpacePage[]
 }
+
+// `vecto.api.carrier.*` (brief 0022): manual compliance until the FMCSA check.
+export type ComplianceState = "compliant" | "expiring" | "review" | "blocked"
+export type CarrierRow = {
+	name: string
+	carrier_name: string
+	status: string
+	mc_number: string | null
+	dot_number: string | null
+	compliance: ComplianceState
+	compliance_reasons: string[]
+	insurance_expiry: string | null
+	equipment: string[]
+	home_base: string | null
+	city: string | null
+	state: string | null
+	top_lane: string | null
+	loads_90d: number
+	on_time_pct: number | null
+	contact_name: string | null
+	phone: string | null
+	url: string
+}
+export type CarrierCompliance = {
+	state: ComplianceState
+	reasons: { code: string; message: string; field: string | null }[]
+	insurance: Record<
+		"auto" | "cargo",
+		{ amount: number | null; expiry: string | null; days_left: number | null; state: string }
+	>
+	documents: {
+		type: string
+		required: boolean
+		has_expiry: boolean
+		on_file: boolean
+		expiry: string | null
+		state: string
+	}[]
+}
+export type CarrierDetail = CarrierRow & {
+	email: string | null
+	address_line_1: string | null
+	address_line_2: string | null
+	zip_code: string | null
+	notes: string | null
+	authority_status: string
+	safety_rating: string
+	auto_liability_amount: number | null
+	auto_liability_expiry: string | null
+	cargo_insurance_amount: number | null
+	cargo_insurance_expiry: string | null
+	compliance_detail: CarrierCompliance
+	equipment_types: { name: string; equipment_type: string; units: number | null; notes: string | null }[]
+	documents: {
+		name: string
+		document_type: string
+		file: string | null
+		expiry_date: string | null
+		notes: string | null
+	}[]
+	erpnext_supplier: string | null
+	portal_user: string | null
+	summary: {
+		loads_90d: number
+		on_time_pct: number | null
+		top_lane: string | null
+		top_lanes: { lane: string; loads: number }[]
+	}
+	recent_loads: LoadRow[]
+	activity: ActivityEvent[]
+	modified: string
+	editable: boolean
+	can_edit_compliance: boolean
+}

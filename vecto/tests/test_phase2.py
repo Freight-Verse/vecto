@@ -34,6 +34,9 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 			"_Test Carrier P2",
 			{"carrier_name": "_Test Carrier P2", "status": "Active"},
 		)
+		from vecto.tests.test_tendering import make_compliant
+
+		make_compliant(self.carrier.name)  # tendering needs a compliant carrier (brief 0022)
 
 	def _ensure(self, doctype, title, values):
 		return ensure(doctype, title, values)

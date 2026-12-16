@@ -1,0 +1,49 @@
+{
+ "name": "Carrier Document Detail",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "document_type",
+  "file",
+  "expiry_date",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Link",
+   "label": "Document Type",
+   "options": "Carrier Document Type",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "file",
+   "fieldtype": "Attach",
+   "label": "File",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "expiry_date",
+   "fieldtype": "Date",
+   "label": "Expiry Date",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Data",
+   "label": "Notes"
+  }
+ ],
+ "permissions": [],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "issingle": 0,
+ "creation": "2026-12-16 18:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "modified": "2026-12-16 18:00:00.000000"
+}

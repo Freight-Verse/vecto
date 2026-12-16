@@ -12,6 +12,13 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   user's own; their saved filters come back on the next visit.
 
 ### Added
+- Carriers (`/vecto/carriers`, under Operations, added through the Vecto Space): list with compliance badges
+  (Compliant, Expiring, Review, Blocked), insurance expiry, equipment, home base, top lane and loads; preview with the
+  reasons; New Carrier; and the Carrier Form with Compliance, Details, Equipment (units), Loads and Documents (upload,
+  expiry). Compliance is entered by hand until the FMCSA check: authority, safety rating, auto liability and cargo
+  insurance, and documents; required documents are set per Carrier Document Type. Tendering to a carrier in Review
+  shows the reasons and needs an override reason from a Carrier Manager or TMS Admin, stored on the tender and shown in
+  the load's activity. Demo carriers cover every compliance state.
 - Composable UI foundation (ADR-0010): apps register UI components in a validated manifest; the sidebar and pages
   come from the standard Vecto Space (JSON in the app, synced on migrate); every block renders in its own error
   boundary with No Access, Needs an update and Component unavailable states; pages also open at

@@ -18,6 +18,7 @@
   "fsc_item",
   "accessorial_item",
   "credit_warning_percent",
+  "insurance_warning_days",
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
@@ -117,6 +118,14 @@
    "default": "90",
    "non_negative": 1,
    "description": "Customers are shown as Near Limit when open loads and unpaid invoices reach this share of their credit limit; over 100% is Over Limit. Warn only."
+  },
+  {
+   "fieldname": "insurance_warning_days",
+   "fieldtype": "Int",
+   "label": "Insurance Warning (Days)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "A carrier's insurance or document expiring within this many days shows as Expiring."
   },
   {
    "fieldname": "automation_section",
@@ -224,7 +233,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-16 10:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

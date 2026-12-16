@@ -12,13 +12,12 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 
+from vecto.services import carrier as carrier_service
 from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
 from vecto.services.status import category_of, error
 
-# Carrier status stands in for compliance until FMCSA checks exist (#54).
-COMPLIANCE = {"Active": "Active", "Inactive": "Review", "Do Not Use": "Blocked"}
 TENDERABLE_FROM = ("Draft", "Planning", "Tendering")
 OPEN = ("Pending",)
 MAX_OPTIONS = 50
@@ -91,9 +90,10 @@ def carrier_options(load_name: str) -> list[dict]:
 		):
 			last_offer.setdefault(t.carrier, flt(t.offered_rate))
 
+	states = carrier_service.compliance_map(ids)  # carriers read through get_list above
 	out = []
 	for c in carriers:
-		compliance = COMPLIANCE.get(c.status, "Review")
+		state = states[c.name]
 		offer = last_offer.get(c.name)
 		margin = margin_at(load, offer)[1:] if offer else (None, None)
 		out.append(
@@ -101,9 +101,11 @@ def carrier_options(load_name: str) -> list[dict]:
 				"carrier": c.name,
 				"carrier_title": c.carrier_name,
 				"status": c.status,
-				"compliance": compliance,
+				# compliant, expiring, review (tender needs an override) or blocked (brief 0022)
+				"compliance": state["state"],
+				"compliance_reasons": [r["message"] for r in state["reasons"]],
 				"blocked_reason": _("This carrier is marked Do Not Use.")
-				if compliance == "Blocked"
+				if state["state"] == "blocked"
 				else None,
 				"has_equipment": c.name in equipped,
 				"lane_loads": lane_loads.get(c.name, 0),
@@ -114,7 +116,8 @@ def carrier_options(load_name: str) -> list[dict]:
 		)
 	out.sort(
 		key=lambda o: (
-			o["compliance"] == "Blocked",
+			carrier_service.STATES.index(o["compliance"]) >= carrier_service.STATES.index("review"),
+			o["compliance"] == "blocked",
 			not o["has_equipment"],
 			-o["lane_loads"],
 			o["carrier_title"],
@@ -128,9 +131,16 @@ def _result(**extra) -> dict:
 
 
 def create_tender(
-	load_name: str, carrier: str, offered_rate=None, expiry_hours: float = 2, *, dry_run: bool = True
+	load_name: str,
+	carrier: str,
+	offered_rate=None,
+	expiry_hours: float = 2,
+	*,
+	override_reason: str | None = None,
+	dry_run: bool = True,
 ) -> dict:
-	"""Offer the load to a carrier; the load moves to the Tendering category if it isn't there yet."""
+	"""Offer the load to a carrier; the load moves to the Tendering category if it isn't there yet. A carrier whose
+	compliance needs review needs `override_reason` from Carrier Manager or TMS Admin (brief 0022)."""
 	if not frappe.has_permission("Tender", "create"):
 		# Editing a load doesn't include tendering it (Account Manager, brief 0018).
 		raise frappe.PermissionError(_("Not permitted to tender loads"))
@@ -141,7 +151,10 @@ def create_tender(
 		result["errors"] = [error("CARRIER_NOT_FOUND", _("Carrier {0} not found").format(carrier))]
 		return result
 	carrier_doc = frappe.get_cached_doc("Carrier", carrier)
-	if COMPLIANCE.get(carrier_doc.status) == "Blocked":
+	# The tender is checked on the carrier's compliance, whoever reads it: it decides what the load is offered to.
+	state = carrier_service.compliance_map([carrier])[carrier]
+	override_reason = (override_reason or "").strip() or None
+	if state["state"] == "blocked":
 		result["errors"] = [
 			error(
 				"CARRIER_BLOCKED",
@@ -168,6 +181,26 @@ def create_tender(
 		]
 	elif offered_rate is not None and flt(offered_rate) < 0:
 		result["errors"] = [error("INVALID_NUMBER", _("The offer can't be negative."))]
+	elif state["state"] == "review" and not override_reason:
+		result["errors"] = [
+			{
+				**error(
+					"COMPLIANCE_REVIEW",
+					_("{0} needs a compliance review: {1}").format(
+						carrier_doc.carrier_name, " ".join(r["message"] for r in state["reasons"])
+					),
+					_("A Carrier Manager or TMS Admin can tender anyway with an override reason."),
+				),
+				"reasons": state["reasons"],
+			}
+		]
+	elif state["state"] == "review" and not carrier_service.can_edit_compliance():
+		result["errors"] = [
+			error(
+				"OVERRIDE_NOT_PERMITTED",
+				_("Only a Carrier Manager or TMS Admin can tender a carrier that needs a compliance review."),
+			)
+		]
 	if result["errors"]:
 		return result
 
@@ -179,6 +212,8 @@ def create_tender(
 			return result
 
 	changes = [field_change("Tender", None, "carrier", None, carrier_doc.carrier_name)]
+	if state["state"] == "review":
+		changes.append(field_change("Tender", None, "compliance_override_reason", None, override_reason))
 	if offered_rate:
 		_total_buy, margin, _pct = margin_at(load, offered_rate)
 		changes.append(field_change("Tender", None, "offered_rate", None, flt(offered_rate)))
@@ -198,8 +233,17 @@ def create_tender(
 			"offered_rate": offered_rate,
 			"status": "Pending",
 			"expiry_datetime": add_to_date(now_datetime(), hours=flt(expiry_hours) or 2),
+			"compliance_override_reason": override_reason if state["state"] == "review" else None,
 		}
 	).insert()
+	if state["state"] == "review":
+		# The override shows in the load's activity (brief 0022).
+		frappe.get_doc("Load Order", load.name).add_comment(
+			"Comment",
+			_("Tendered {0} despite a compliance review ({1}). Reason: {2}").format(
+				carrier_doc.carrier_name, ", ".join(r["code"] for r in state["reasons"]), override_reason
+			),
+		)
 	if category != "Tendering":
 		moved = move_to_category(load.name, "Tendering", source="User")
 		if not moved["ok"]:

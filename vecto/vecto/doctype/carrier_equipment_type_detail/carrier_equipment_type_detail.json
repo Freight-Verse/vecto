@@ -3,7 +3,9 @@
  "istable": 1,
  "editable_grid": 1,
  "field_order": [
-  "equipment_type"
+  "equipment_type",
+  "units",
+  "notes"
  ],
  "fields": [
   {
@@ -13,6 +15,19 @@
    "label": "Equipment Type",
    "options": "Equipment Type",
    "reqd": 1
+  },
+  {
+   "fieldname": "units",
+   "fieldtype": "Int",
+   "label": "Units",
+   "non_negative": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Data",
+   "label": "Notes",
+   "in_list_view": 1
   }
  ],
  "permissions": [],
@@ -20,7 +35,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-09-15 12:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

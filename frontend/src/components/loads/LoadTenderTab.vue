@@ -1,7 +1,7 @@
 <template>
 	<!-- Tender and Dispatch (canvas board 23, brief 0017): carrier options, tenders with their answers, and dispatch.
 	     Every change goes through a Vecto tool with a preview; what is allowed comes from the server (can_tender,
-	     can_dispatch). Compliance is the carrier's status until FMCSA checks exist (#54). -->
+	     can_dispatch). Compliance is entered by hand on the carrier until the FMCSA check (brief 0022). -->
 	<div class="grid grid-cols-4 gap-2.5">
 		<div
 			v-for="stat in stats"
@@ -21,11 +21,7 @@
 		<div class="flex items-center justify-between px-3.5 py-2.5">
 			<h2 id="carrier-options" class="font-semibold">{{ __("Carrier Options") }}</h2>
 			<span class="text-label text-vecto-ink-muted">
-				{{
-					__(
-						"Blocked carriers can't be tendered. Compliance is the carrier's status until FMCSA checks are added.",
-					)
-				}}
+				{{ __("Carriers in Review need an override reason; blocked carriers can't be tendered.") }}
 			</span>
 		</div>
 		<table class="w-full table-fixed border-separate border-spacing-0">
@@ -38,23 +34,22 @@
 			</thead>
 			<tbody>
 				<tr v-for="o in options" :key="o.carrier">
-					<td :class="TD" class="font-medium">{{ o.carrier_title }}</td>
+					<td :class="TD" class="font-medium">
+						<RouterLink
+							:to="{ name: 'carrier', params: { carrierId: o.carrier } }"
+							class="hover:underline"
+							>{{ o.carrier_title }}</RouterLink
+						>
+					</td>
 					<td :class="TD" class="tabular-nums">{{ o.last_offer ? money(o.last_offer) : "—" }}</td>
 					<td :class="TD" class="tabular-nums">
 						{{ o.margin != null ? `${money(o.margin)} · ${formatPercent(o.margin_pct)}` : "—" }}
 					</td>
-					<td :class="TD">
-						<span
-							class="inline-flex h-5 items-center gap-1.25 rounded-2 px-1.75 text-meta font-medium"
-							:class="COMPLIANCE[o.compliance].badge"
-						>
-							<span
-								class="size-1.5 rounded-full"
-								:class="COMPLIANCE[o.compliance].dot"
-								aria-hidden="true"
-							/>
-							{{ __(o.compliance) }}
-						</span>
+					<td :class="TD" :title="o.compliance_reasons.join(' ')">
+						<ToneBadge
+							:label="COMPLIANCE[o.compliance].label"
+							:tone="COMPLIANCE[o.compliance].tone"
+						/>
 					</td>
 					<td :class="TD" class="text-vecto-ink-secondary">
 						{{
@@ -67,8 +62,8 @@
 					</td>
 					<td :class="TD" class="text-right">
 						<Button
-							:label="o.compliance === 'Blocked' ? __('Blocked') : __('Tender')"
-							:disabled="o.compliance === 'Blocked'"
+							:label="o.compliance === 'blocked' ? __('Blocked') : __('Tender')"
+							:disabled="o.compliance === 'blocked'"
 							:tooltip="o.blocked_reason || undefined"
 							@click="startTender(o)"
 						/>
@@ -76,7 +71,7 @@
 				</tr>
 				<tr v-if="optionsLoaded && !options.length">
 					<td :class="TD" colspan="6" class="text-vecto-ink-muted">
-						{{ __("No carriers yet. Add carriers in Desk.") }}
+						{{ __("No carriers yet. Add them under Carriers.") }}
 					</td>
 				</tr>
 			</tbody>
@@ -198,15 +193,46 @@
 	<WritePreviewDialog
 		v-model:open="tenderOpen"
 		method="vecto.api.tender.create"
-		:args="{ load: load.name, carrier: picked?.carrier, offered_rate: offer, expiry_hours: expiry }"
+		:args="{
+			load: load.name,
+			carrier: picked?.carrier,
+			offered_rate: offer,
+			expiry_hours: expiry,
+			...(needsOverride && { override_reason: overrideReason.trim() }),
+		}"
 		:title="__('Tender {0} to {1}', [load.load_number, picked?.carrier_title || ''])"
 		:subtitle="__('The carrier gets the offer; record their answer from the Tenders table.')"
 		:confirm-label="__('Confirm Tender')"
-		:disabled="!offer || offer <= 0"
+		:disabled="!offer || offer <= 0 || (needsOverride && (!canOverride || !overrideReason.trim()))"
 		:label="label"
 		:show="show"
 		@done="done(__('Tendered {0} to {1}', [load.load_number, picked?.carrier_title || '']))"
 	>
+		<!-- A carrier whose compliance needs review (brief 0022): warn with the reasons; a Carrier Manager or TMS Admin
+		     may tender anyway with a reason, which is stored on the tender and shown in the load's activity. -->
+		<div
+			v-if="needsOverride"
+			role="alert"
+			class="flex flex-col gap-1.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+		>
+			<div class="font-semibold">
+				{{ __("{0} needs a compliance review", [picked?.carrier_title || ""]) }}
+			</div>
+			<ul class="list-disc pl-4">
+				<li v-for="(why, i) in picked?.compliance_reasons ?? []" :key="i">{{ why }}</li>
+			</ul>
+			<span v-if="!canOverride">
+				{{ __("Only a Carrier Manager or TMS Admin can tender this carrier.") }}
+			</span>
+		</div>
+		<label v-if="needsOverride && canOverride" class="flex flex-col gap-0.75">
+			<span class="text-meta text-vecto-ink-muted">{{ __("Override Reason") }} *</span>
+			<Textarea
+				v-model="overrideReason"
+				:rows="2"
+				:placeholder="__('Why tender this carrier anyway?')"
+			/>
+		</label>
 		<div class="grid grid-cols-2 gap-3">
 			<label class="flex flex-col gap-0.75">
 				<span class="text-meta text-vecto-ink-muted"
@@ -269,16 +295,21 @@ import { computed, reactive, ref, watch } from "vue"
 import { Button, Dropdown, Textarea, TextInput, toast } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { RouterLink } from "vue-router"
+import ToneBadge from "@/components/ToneBadge.vue"
 import { get } from "@/api"
+import { COMPLIANCE } from "@/modules/carriers"
+import { useSession } from "@/stores/session"
 import { formatDay, formatMoney, formatPercent, formatStamp } from "@/list/format"
 import { __ } from "@/translate"
-import type { LoadSummary, LoadTender } from "@/types"
+import type { ComplianceState, LoadSummary, LoadTender } from "@/types"
 
 export type CarrierOption = {
 	carrier: string
 	carrier_title: string
 	status: string
-	compliance: "Active" | "Review" | "Blocked"
+	compliance: ComplianceState
+	compliance_reasons: string[]
 	blocked_reason: string | null
 	has_equipment: boolean
 	lane_loads: number
@@ -312,11 +343,6 @@ const TENDER_COLUMNS = [
 	{ label: __("Expires"), width: "w-[19%]" },
 	{ label: __("Actions"), width: "w-[8%]", hidden: true },
 ]
-const COMPLIANCE: Record<CarrierOption["compliance"], { badge: string; dot: string }> = {
-	Active: { badge: "bg-vecto-success-tint text-vecto-success-ink", dot: "bg-vecto-success" },
-	Review: { badge: "bg-vecto-warning-tint text-vecto-warning-ink", dot: "bg-vecto-warning" },
-	Blocked: { badge: "bg-vecto-danger-tint text-vecto-danger-ink", dot: "bg-vecto-danger" },
-}
 
 const money = (v: number | null | undefined) => formatMoney(v ?? 0, props.load.currency)
 const stats = computed(() => [
@@ -343,8 +369,16 @@ const tenderOpen = ref(false)
 const picked = ref<CarrierOption | null>(null)
 const offer = ref<number | null>(null)
 const expiry = ref(2)
+// Overriding a compliance review is for carrier managers (brief 0022); the server checks again.
+const session = useSession()
+const canOverride = computed(() =>
+	["Carrier Manager", "TMS Admin", "System Manager"].some((r) => (session.boot?.roles ?? []).includes(r)),
+)
+const overrideReason = ref("")
+const needsOverride = computed(() => picked.value?.compliance === "review")
 function startTender(o: CarrierOption) {
 	picked.value = o
+	overrideReason.value = ""
 	offer.value = o.last_offer
 	expiry.value = 2
 	tenderOpen.value = true
@@ -435,6 +469,7 @@ const LABELS: Record<string, string> = {
 	assigned_driver: __("Assigned Driver"),
 	assigned_vehicle: __("Assigned Vehicle"),
 	trailer_number: __("Trailer Number"),
+	compliance_override_reason: __("Compliance Override Reason"),
 }
 const MONEY = new Set(["offered_rate", "margin_at_offer", "total_buy", "margin"])
 function label(field: string) {
