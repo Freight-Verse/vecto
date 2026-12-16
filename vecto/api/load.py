@@ -284,7 +284,7 @@ def get(load: str) -> dict:
 		{name, load_number, status, status_category, shipper (+_title), origin (+_title), destination
 		(+_title), pickup_date, delivery_date, assigned_carrier (+_title), equipment_type, miles, weight,
 		weight_uom, url, modified, creation, editable (details and stops can change now), can_tender, can_dispatch,
-		trailer_number, assigned_driver_phone, can_invoice, can_bill_carrier, can_open_invoices, invoices [{doctype, name,
+		trailer_number, assigned_driver_phone, customer_credit (as vecto.api.customer.credit, or null), can_invoice, can_bill_carrier, can_open_invoices, invoices [{doctype, name,
 		status, docstatus, party, posting_date, grand_total, outstanding_amount, currency, url, summary_only}]
 		(party and url are null with summary_only, for users without invoice access), dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
@@ -485,7 +485,9 @@ def create(
 		idempotency_key: Required when dry_run is false. A unique string per intended load.
 
 	Returns:
-		{ok, dry_run, replayed, load, load_number, url, preview: {changes}, errors: [{code, message, hint, field}]}.
+		{ok, dry_run, replayed, load, load_number, url, preview: {changes}, customer_credit (as
+		vecto.api.customer.credit, or null; warn the user when status is near or over), errors: [{code, message, hint,
+		field}]}.
 		Codes: REQUIRED, LINK_NOT_FOUND, INVALID_CURRENCY, INVALID_OPTION, INVALID_NUMBER, DELIVERY_BEFORE_PICKUP, FIELD_NOT_EDITABLE,
 		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""

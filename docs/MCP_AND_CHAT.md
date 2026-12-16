@@ -82,6 +82,9 @@ Maintained here as tools land.
 | `vecto.api.invoice.for_load` | `vecto_invoice_for_load` | R | A load's ERPNext Sales Invoices (customer) and Purchase Invoices (carrier) the user may read: status, totals, outstanding, url | `billing.load_invoices` |
 | `vecto.api.invoice.create_sales` | `vecto_invoice_create_sales` | W | Draft (or, with `submit`, submitted) ERPNext Sales Invoice from a delivered load (lines = total sell); creates and links the ERPNext Customer on first use; the load moves to Billing | `billing.sales_invoice` |
 | `vecto.api.invoice.create_purchase` | `vecto_invoice_create_purchase` | W | Draft (or submitted) ERPNext Purchase Invoice from a delivered load (lines = total buy), with the carrier's bill number and date; creates and links the Supplier on first use | `billing.purchase_invoice` |
+| `vecto.api.customer.search` | `vecto_customer_search` | R | Find customers (Shipper) by name or code, credit status (good, near, over, none), payment terms, billing city; sort by any list column; credit used, limit and %, open loads, 90-day revenue, last pickup; limit ≤ 50, cursor | `customer.search_customers` |
+| `vecto.api.customer.get` | `vecto_customer_get` | R | One customer: details, contacts, shipping addresses, ERPNext Customer and portal user, credit, last 90 days (loads, revenue, average margin, on-time once deliveries record actual times), top lanes, recent loads, activity, `modified`, `editable`, `can_edit_credit` | `customer.get_customer` |
+| `vecto.api.customer.credit` | `vecto_customer_credit` | R | Credit used against the limit: open loads (no submitted Sales Invoice; billable cancellations count) + unpaid submitted invoices, each load once, in the customer's currency (other currencies counted, not added); status good, near (TMS Settings warning %), over, none. Warn only | `customer.credit` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 
