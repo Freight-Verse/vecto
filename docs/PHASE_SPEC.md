@@ -288,7 +288,8 @@ def get_load_status(load):
 ### Git
 - Commit message format: `feat(module): description` / `fix(module): description` / `docs(module):` / `chore:` / `test(module):`.
 - **No attribution trailers of any kind** (see Claude's Role & Authorship). CI will fail on them (#3).
-- PRs link the issue and the task brief, and aim for < 400 changed lines excluding generated DocType JSON.
+- PRs link the issue and the task brief: one PR per brief or brief part, soft cap about 1,500 changed lines excluding
+  tests, docs and generated DocType JSON, never stacked (AGENTS.md §5).
 - **Commit after every feature.** Schema JSON and controller logic are **separate** commits.
 - Never commit compiled `__pycache__` or `.pyc` files (already in `.gitignore`).
 - Commit doctype JSON from the app tree after migrate / Desk save; use `export-fixtures` only for hooked fixtures.

@@ -72,7 +72,10 @@ frontend/               # Vue 3 SPA (workspace + chat), served at /vecto
 - Tests: `bench --site test_site run-tests --app vecto --module <module>` for services;
   MCP tool contract test for every new or changed tool.
 - Updated docs when behaviour, tools, or the data model change (`docs/MCP_AND_CHAT.md` tool catalog).
-- Small scope: aim for < 400 changed lines excluding generated DocType JSON. Split otherwise.
+- Scope: one PR per brief, or per brief part when a part is large. Soft cap about 1,500 changed lines, excluding
+  tests, docs and generated DocType JSON; above that, split by layer (service and tools, then UI).
+- No stacked PRs: every PR starts from `develop`, and the next one starts after the previous one is merged
+  (squash merges make stacked branches conflict).
 
 ## 6. Private material
 - `private/` (and `docs/private/`, `*.private.md`) holds internal notes from a separate private

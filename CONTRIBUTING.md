@@ -204,7 +204,8 @@ Open the PR with the [template](.github/pull_request_template.md) and fill in ev
 A PR is ready for review when:
 
 - [ ] It targets `develop` and links the issue (`Closes #N`) and the task brief, if any.
-- [ ] It does one thing. Aim for **< 400 changed lines** excluding generated DocType JSON; split larger work.
+- [ ] It does one thing: one brief, or one brief part. Soft cap **about 1,500 changed lines** excluding tests, docs and
+  generated DocType JSON; above that, split by layer (service and tools, then UI). Start from `develop`; don't stack PRs.
 - [ ] Business logic is only in `vecto/services/`; permissions are enforced there.
 - [ ] Tests are added or updated, and the test summary is in the description.
 - [ ] Docs are updated where behaviour, tools or the data model changed. New or changed tools get a row in
