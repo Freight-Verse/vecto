@@ -13,6 +13,7 @@ export type Boot = {
 	can_create_load: boolean
 	can_create_customer: boolean
 	can_edit_credit: boolean
+	default_space: string
 	load_types: string[]
 	stop_types: string[]
 	number_format: string

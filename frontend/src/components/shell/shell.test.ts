@@ -11,6 +11,50 @@ import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
 import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
+import { useSpace } from "@/stores/space"
+import type { Space } from "@/types"
+
+// The standard Vecto Space as the server sends it (vecto/ui/spaces/vecto.json): the sidebar comes from here.
+const page = (id: string, legacy: string, component: string) => ({
+	id,
+	slug: id,
+	title: id,
+	legacy_path: legacy,
+	blocks: [
+		{
+			instance: id,
+			component,
+			version: "^1.0",
+			layout: { x: 0, y: 0, w: 12 },
+			config: {},
+			state: "ok" as const,
+			title: null,
+			app: "vecto",
+			component_version: "1.0.0",
+		},
+	],
+})
+const SPACE: Space = {
+	id: "vecto",
+	title: "Vecto",
+	is_standard: true,
+	modified: "",
+	navigation: [
+		{ section: null, items: [{ id: "n.home", label: "Home", icon: "home", page: "home" }] },
+		{
+			section: "Operations",
+			items: [
+				{ id: "n.loads", label: "Loads", icon: "loads", page: "loads" },
+				{ id: "n.customers", label: "Customers", icon: "customers", page: "customers" },
+			],
+		},
+	],
+	pages: [
+		page("home", "/", "vecto.home"),
+		page("loads", "/loads", "vecto.load.list"),
+		page("customers", "/customers", "vecto.customer.list"),
+	],
+}
 
 // Frappe UI's source doesn't load under Vitest (extensionless ESM imports), and its Tooltip and Dialog need a
 // provider and portals. These stand-ins keep what the user sees: the tooltip text, the button.
@@ -38,6 +82,8 @@ function makeRouter(path = "/") {
 			{ path: "/", component: page },
 			{ path: "/loads", name: "loads", component: page },
 			{ path: "/loads/:loadRef", name: "load", component: page },
+			{ path: "/customers", name: "customers", component: page },
+			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 		],
 	})
 	router.push(path)
@@ -56,6 +102,22 @@ const sidebarProps = {
 }
 
 describe("AppSidebar", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		useSpace().space = SPACE
+	})
+
+	it("is empty until the Space loads, so nothing is hard-coded", async () => {
+		useSpace().space = null
+		const router = makeRouter("/")
+		await router.isReady()
+		const w = mount(AppSidebar, {
+			props: { ...sidebarProps, collapsed: false, roles: [] },
+			global: { ...global, plugins: [router] },
+		})
+		expect(w.findAll("nav a")).toHaveLength(0)
+	})
+
 	it("shows the built screens in canvas sections, with the profile", async () => {
 		const router = makeRouter("/loads/L-00042")
 		await router.isReady()

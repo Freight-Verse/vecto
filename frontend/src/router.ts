@@ -1,11 +1,21 @@
 import { createRouter, createWebHistory } from "vue-router"
 
+const SpacePage = () => import("@/pages/SpacePage.vue")
+
 export default createRouter({
 	history: createWebHistory("/vecto"),
 	routes: [
-		{ path: "/", name: "home", component: () => import("@/pages/Home.vue") },
-		{ path: "/loads", name: "loads", component: () => import("@/pages/Loads.vue") },
-		{ path: "/customers", name: "customers", component: () => import("@/pages/Customers.vue") },
+		// Pages come from the Space (ADR-0010, brief 0023). These older URLs keep working: each shows the Space page
+		// whose legacy_path matches; which component it holds is configuration, not code.
+		{ path: "/", name: "home", component: SpacePage, props: { legacyPath: "/" } },
+		{ path: "/loads", name: "loads", component: SpacePage, props: { legacyPath: "/loads" } },
+		{ path: "/customers", name: "customers", component: SpacePage, props: { legacyPath: "/customers" } },
+		{
+			path: "/s/:spaceId/p/:pageSlug",
+			name: "space-page",
+			component: SpacePage,
+			props: true,
+		},
 		// The Customer Form; `tab` opens a tab directly: /customers/<id>/credit (brief 0021).
 		{
 			path: "/customers/:customerId/:tab?",

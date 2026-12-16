@@ -1,34 +1,63 @@
 import { describe, expect, it } from "vitest"
-import { NAV_ITEMS, initials, navFor, navGroups, profileRole, type NavItem } from "./navigation"
+import { initials, navFor, navGroups, navItems, profileRole } from "./navigation"
+import type { Space } from "./types"
 
-const items: NavItem[] = [
-	{ label: "Home", to: "/", icon: "home", exact: true },
-	{ label: "Loads", to: "/loads", icon: "loads", section: "Operations" },
-	{ label: "Billing Queue", to: "/billing", icon: "loads", section: "Finance", roles: ["TMS Finance"] },
-	{ label: "Carriers", to: "/carriers", icon: "carriers", section: "Operations" },
-]
+const block = (component: string) => ({
+	instance: component,
+	component,
+	version: "^1.0",
+	layout: { x: 0, y: 0, w: 12 },
+	config: {},
+	state: "ok" as const,
+	title: null,
+	app: "vecto",
+	component_version: "1.0.0",
+})
+const SPACE: Space = {
+	id: "vecto",
+	title: "Vecto",
+	is_standard: true,
+	modified: "",
+	navigation: [
+		{ section: "Operations", items: [{ id: "n.loads", label: "Loads", icon: "loads", page: "loads" }] },
+		{ section: null, items: [{ id: "n.home", label: "Home", icon: "home", page: "home" }] },
+		{
+			section: "Operations",
+			items: [{ id: "n.lanes", label: "Lane Insights", icon: "no-such-icon", page: "lanes" }],
+		},
+	],
+	pages: [
+		{ id: "home", slug: "home", title: "Home", legacy_path: "/", blocks: [block("vecto.home")] },
+		{ id: "loads", slug: "loads", title: "Loads", legacy_path: "/loads", blocks: [block("vecto.load.list")] },
+		{ id: "lanes", slug: "lane-insights", title: "Lane Insights", blocks: [block("acme.lane.insights")] },
+	],
+}
 
-describe("navGroups", () => {
-	it("lists only built screens today: Home, then Loads and Customers under Operations", () => {
-		expect(navGroups(["Dispatcher"]).map((g) => [g.section, g.items.map((i) => i.label)])).toEqual([
-			[null, ["Home"]],
-			["Operations", ["Loads", "Customers"]],
+describe("navItems and navGroups", () => {
+	it("build the sidebar from the Space: its order, top group first, a page's older URL kept", () => {
+		const items = navItems(SPACE)
+		expect(items.map((i) => [i.label, i.to])).toEqual([
+			["Loads", "/loads"],
+			["Home", "/"],
+			["Lane Insights", "/s/vecto/p/lane-insights"],
 		])
-		expect(NAV_ITEMS.map((i) => i.to)).toEqual(["/", "/loads", "/customers"])
-	})
-
-	it("keeps canvas section order and drops sections a role can't see", () => {
-		expect(navGroups(["Dispatcher"], items).map((g) => g.section)).toEqual([null, "Operations"])
-		expect(navGroups(["TMS Finance"], items).map((g) => g.section)).toEqual([null, "Operations", "Finance"])
-		expect(navGroups(["Dispatcher"], items)[1].items.map((i) => i.label)).toEqual(["Loads", "Carriers"])
+		expect(navGroups(items).map((g) => [g.section, g.items.map((i) => i.label)])).toEqual([
+			[null, ["Home"]],
+			["Operations", ["Loads", "Lane Insights"]],
+		])
+		expect(items[2].icon).toBe("loads") // an unknown icon name falls back
+		expect(navItems(null)).toEqual([])
 	})
 })
 
 describe("navFor", () => {
-	it("finds the item for a route, nested routes included", () => {
+	const items = navItems(SPACE)
+	it("finds the item for a route by any of its URLs, nested routes included", () => {
 		expect(navFor("/", items)?.label).toBe("Home")
 		expect(navFor("/loads", items)?.label).toBe("Loads")
+		expect(navFor("/s/vecto/p/loads", items)?.label).toBe("Loads")
 		expect(navFor("/loads/L-00042", items)?.label).toBe("Loads")
+		expect(navFor("/s/vecto/p/lane-insights", items)?.label).toBe("Lane Insights")
 		expect(navFor("/loadsx", items)).toBeUndefined()
 		expect(navFor("/nowhere", items)).toBeUndefined()
 	})

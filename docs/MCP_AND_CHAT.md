@@ -87,6 +87,8 @@ Maintained here as tools land.
 | `vecto.api.customer.credit` | `vecto_customer_credit` | R | Credit used against the limit: open loads (no submitted Sales Invoice; billable cancellations count) + unpaid submitted invoices, each load once, in the customer's currency (other currencies counted, not added); status good, near (TMS Settings warning %), over, none. Warn only | `customer.credit` |
 | `vecto.api.customer.create` | `vecto_customer_create` | W | Create a customer with details, contacts and shipping addresses; credit limit and payment terms only for finance (`NOT_PERMITTED_FIELD`); field and row errors; `dry_run` defaults to true, commit needs `idempotency_key` | `customer_edit.create_customer` |
 | `vecto.api.customer.update` | `vecto_customer_update` | W | Edit a customer: details, and contacts and shipping addresses as full lists (kept by `name`, added, removed; one default address); field-by-field preview; `modified` from `get` refuses a stale edit with `CUSTOMER_CHANGED`; finance-only credit fields; `dry_run` defaults to true, commit needs `idempotency_key` | `customer_edit.update_customer` |
+| `vecto.api.ui.registry` | `vecto_ui_registry` | R | UI components registered by every installed app's manifest that the user can use: id, version, title, kind, contexts, refresh, chat, app (ADR-0010) | `ui_registry.components` |
+| `vecto.api.ui.space` | `vecto_ui_space` | R | A Space as the user sees it: navigation filtered by role and capability, pages with blocks and each block's state (ok, no_access, needs_update, unavailable) | `ui_spaces.space_for_user` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 

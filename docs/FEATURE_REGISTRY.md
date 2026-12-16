@@ -39,6 +39,7 @@ Verified on branch `feat/0020b-billing-tab` on 2026-12-15: 248 server tests, 91 
 | F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
 | F-026 | Load documents (BOL, POD) | Vecto | P0 (M1) | Planned | — |
 | F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Partially Implemented | v0.1.0 |
+| F-028 | Composable UI: component registry, Spaces, Composer (ADR-0010) | UI | P0 | Partially Implemented | v0.1.0 |
 
 M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
 `FEATURE_MAP.md` until it is planned.
@@ -238,3 +239,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Brief 0020 part b:** Load Form → Billing tab (`frontend/src/components/loads/LoadBillingTab.vue`); tests
   `billingTab.test.ts`, `writePreviewDialog.test.ts`.
 - **Not yet:** the Billing Queue (board 28), auto-invoice on delivery.
+
+### F-028 Composable UI (ADR-0010) — Partially Implemented
+- **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,
+  hook `vecto_ui_manifests`), standard Vecto Space (`vecto/ui/spaces/vecto.json`, hook `vecto_ui_spaces`, **Vecto
+  Space** DocType synced on migrate by `services/ui_spaces.py`), tools `vecto.api.ui.registry|space`; SPA
+  `src/registry/core.ts`, `stores/space.ts`, `components/space/BlockHost.vue`, `pages/SpacePage.vue`, sidebar from
+  the Space. **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`, `space.test.ts`, `navigation.test.ts`,
+  `shell.test.ts`. Guide: `docs/ui/REGISTRY.md`.
+- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, context
+  provider and data layer, record layouts, AI customisation.

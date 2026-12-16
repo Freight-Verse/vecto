@@ -97,7 +97,8 @@ import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
 import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
 import { recordLink, type NotificationLog } from "@/notifications"
 import { useNotifications } from "@/stores/notifications"
-import { navFor, profileRole } from "@/navigation"
+import { navFor, navItems, profileRole } from "@/navigation"
+import { useSpace } from "@/stores/space"
 import { shortcutFor } from "@/shortcuts"
 import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
@@ -113,6 +114,7 @@ import {
 
 const layout = useLayout()
 const session = useSession()
+const space = useSpace()
 const route = useRoute()
 const router = useRouter()
 
@@ -138,7 +140,7 @@ const assistantLocked = computed(() => !narrow.value && layout.locked("chat.open
 const chatVisible = computed(() => layout.chat.open && !(narrow.value && chatDismissed.value))
 
 const crumbs = computed<Crumb[]>(() => {
-	const item = navFor(route.path)
+	const item = navFor(route.path, navItems(space.space))
 	if (!item) return [{ label: __(String(route.meta.title || "Vecto")) }]
 	const list: Crumb[] = item.section ? [{ label: __(item.section) }] : []
 	const ref_ = route.params.loadRef

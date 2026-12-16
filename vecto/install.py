@@ -66,6 +66,7 @@ def after_install():
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
+	sync_ui()
 	frappe.db.commit()
 
 
@@ -79,6 +80,17 @@ def after_migrate():
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
+	sync_ui()
+
+
+def sync_ui():
+	"""ADR-0010: re-read the component manifests (validating them) and sync the standard Spaces."""
+	from vecto.services import ui_registry, ui_spaces
+
+	ui_registry.clear_cache()
+	ui_registry.components()  # fails migrate on an invalid manifest, as an invalid DocType would
+	for line in ui_spaces.sync_standard_spaces():
+		print(line)
 
 
 # --- billing (brief 0020) ---------------------------------------------------------------------------------

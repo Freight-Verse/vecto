@@ -45,6 +45,8 @@ def get_boot() -> dict:
 		# Customers (brief 0021): who may add customers, and who may set their credit limit and payment terms.
 		"can_create_customer": bool(frappe.has_permission("Shipper", "create")),
 		"can_edit_credit": customer.can_edit_credit(),
+		# ADR-0010: the Space the sidebar and pages come from (one standard Space today).
+		"default_space": "vecto",
 		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
 		"load_types": _options("Load Order", "load_type"),
 		"stop_types": _options("Load Stop Detail", "stop_type"),

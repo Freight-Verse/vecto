@@ -8,6 +8,10 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Composable UI foundation (ADR-0010): apps register UI components in a validated manifest; the sidebar and pages
+  come from the standard Vecto Space (JSON in the app, synced on migrate); every block renders in its own error
+  boundary with No Access, Needs an update and Component unavailable states; pages also open at
+  `/vecto/s/<space>/p/<page>`. Developer guide in `docs/ui/REGISTRY.md`.
 - Customer Form (`/vecto/customers/<customer>`, tabs in the URL: Details, Contacts, Shipping Addresses, Credit and
   Terms, Loads) with the Last 90 Days, Top Lanes and Activity rail; edit details, contacts and addresses with a
   preview and Save (finance edits credit limit and payment terms). A credit banner at the warning percent, and the

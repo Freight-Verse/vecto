@@ -1,0 +1,45 @@
+{
+ "id": "vecto",
+ "title": "Vecto",
+ "icon": "home",
+ "sdk": "^1.0",
+ "navigation": [
+  {"items": [{"id": "vecto.nav.home", "label": "Home", "icon": "home", "page": "home"}]},
+  {
+   "section": "Operations",
+   "items": [
+    {"id": "vecto.nav.loads", "label": "Loads", "icon": "loads", "page": "loads"},
+    {"id": "vecto.nav.customers", "label": "Customers", "icon": "customers", "page": "customers"}
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "id": "home",
+   "slug": "home",
+   "title": "Home",
+   "legacy_path": "/",
+   "blocks": [
+    {"instance": "d1c9b7b1-7ba0-4803-9f3b-75081016df99", "component": "vecto.home", "version": "^1.0", "layout": {"x": 0, "y": 0, "w": 12}}
+   ]
+  },
+  {
+   "id": "loads",
+   "slug": "loads",
+   "title": "Loads",
+   "legacy_path": "/loads",
+   "blocks": [
+    {"instance": "6c8377f5-e978-41aa-aada-fac261ae025e", "component": "vecto.load.list", "version": "^1.0", "layout": {"x": 0, "y": 0, "w": 12}}
+   ]
+  },
+  {
+   "id": "customers",
+   "slug": "customers",
+   "title": "Customers",
+   "legacy_path": "/customers",
+   "blocks": [
+    {"instance": "9dbe1d5c-5c67-4c3f-8c2d-2eee5f7ff424", "component": "vecto.customer.list", "version": "^1.0", "layout": {"x": 0, "y": 0, "w": 12}}
+   ]
+  }
+ ]
+}
