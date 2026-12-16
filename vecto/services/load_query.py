@@ -28,7 +28,7 @@ from vecto.services.load_edit import DISPATCH_LOCKED_FROM
 from vecto.services.status import STATUS_CATEGORIES, category_of, get_status
 from vecto.services.tendering import TENDERABLE_FROM
 from vecto.services.time_zones import abbreviation, iso, location_zones, to_local
-from vecto.services.titles import add_titles, ids_matching
+from vecto.services.titles import add_titles, ids_matching, like_text
 
 MAX_LIMIT = 50
 SEARCH_FIELDS = [
@@ -120,7 +120,7 @@ def _filters(
 		filters.append(["pickup_date", "<=", getdate(pickup_to)])
 	if costed is not None:
 		filters.append(["total_buy", ">" if costed else "<=", 0])
-	return filters, (_text_filters(query) if query else [])
+	return filters, (text_filters(query) if query else [])
 
 
 def search_loads(
@@ -367,8 +367,9 @@ def _statuses_in(categories: str | list[str]) -> list[str]:
 	return frappe.get_all("Load Status", filters={"category": ["in", wanted]}, pluck="name") or [""]
 
 
-def _text_filters(query: str) -> list:
-	like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+def text_filters(query: str) -> list:
+	"""What a load is found by, as `or_filters`; shared by the list and Search Everything."""
+	like = f"%{like_text(query)}%"
 	or_filters = [["load_number", "like", like], ["po_number", "like", like], ["name", "=", query]]
 	shippers = ids_matching("Shipper", "shipper_name", query)
 	locations = ids_matching("TMS Location", "location_name", query)

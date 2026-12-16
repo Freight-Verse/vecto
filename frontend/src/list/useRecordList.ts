@@ -12,6 +12,7 @@ import {
 } from "@/list/columns"
 import { downloadCsv, toCsv } from "@/list/csv"
 import type { Condition, FilterField } from "@/list/filters"
+import { useListRoute } from "@/list/listRoute"
 import { usePageLayout } from "@/list/pageLayout"
 import { usePublishRecord } from "@/registry/context"
 import { useLayout } from "@/stores/layout"
@@ -73,8 +74,10 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const columns = computed(() => layoutColumns(config.columns, layout.state.value.columns))
 	const filtered = computed(() => !!query.value || layout.state.value.filters.length > 0)
 
+	let latest = 0 // an older answer arriving later never replaces a newer one
 	async function fetchPage(target: number) {
 		if (target < 0 || target >= cursors.value.length) return
+		const mine = ++latest
 		loading.value = true
 		error.value = null
 		// Group By keeps a group's rows together: its field sorts first.
@@ -90,6 +93,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 				cursor: cursors.value[target],
 				limit: pageSize,
 			})
+			if (mine !== latest) return
 			rows.value = result.items
 			// The open preview shows the refetched row.
 			const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
@@ -99,19 +103,44 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			page.value = target
 			cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
 		} catch (e) {
+			if (mine !== latest) return
 			error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 		} finally {
-			loading.value = false
+			if (mine === latest) loading.value = false
 		}
 	}
 
 	function reload() {
 		router.replace({ query: query.value ? { q: query.value } : {} })
+		start()
+	}
+
+	function start() {
 		cursors.value = [null]
 		clearSelection()
 		previewRow.value = null
 		fetchPage(0)
 	}
+
+	/** Every match for a text (See All in Search Everything): the saved filters are set aside for this visit. */
+	function showAll(text: string) {
+		query.value = text
+		layout.applyOnce({ filters: [] })
+		start()
+	}
+
+	const { asked } = useListRoute({
+		search(text, all) {
+			if (!layout.ready.value)
+				query.value = text // the first load reads the link
+			else if (all) showAll(text)
+			else if (text !== query.value) {
+				query.value = text
+				reload()
+			}
+		},
+		create: () => config.onNew?.(),
+	})
 
 	function setLayout(patch: Partial<ListLayout>) {
 		if (Object.keys(patch).some((k) => layout.locked(k))) return
@@ -201,7 +230,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	onMounted(async () => {
 		window.addEventListener("keydown", onKey)
 		await layout.load()
-		fetchPage(0)
+		if (asked().all) showAll(asked().query)
+		else fetchPage(0)
 	})
 	onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
 

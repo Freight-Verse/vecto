@@ -97,3 +97,21 @@ body {
 	outline: 2px solid var(--v-signal);
 	outline-offset: 2px;
 }
+
+/* Search Everything (canvas board 48): Frappe UI's palette takes no size, so its dialog is sized here. 560 px wide,
+   90 px from the top, 44 px input. */
+.dialog-content:has(> .vecto-search) {
+	max-width: 560px;
+	margin-top: 0;
+	background: var(--v-raised); /* in dark, the hover colour of the active row is the overlay colour */
+	box-shadow: var(--v-shadow-overlay);
+}
+.dialog-scroll-container > div:has(> .dialog-content > .vecto-search) {
+	padding-top: 90px;
+}
+.vecto-search [data-slot="command-palette-input"] {
+	height: 44px;
+	gap: 10px;
+	padding-inline: 16px;
+	border-color: var(--v-line);
+}

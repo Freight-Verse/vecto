@@ -14,12 +14,17 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   `vecto.agent` to `vecto.vecto_agent`. Existing dev sites: run migrate, then delete the unused Agent row in Module Def.
 
 ### Fixed
+- `%` and `_` typed in the customer and carrier lists' search are plain text, as in the load list.
 - Carriers show as Expiring on sites where Insurance Warning (Days) was never saved: it now means 30 days, not 0. A saved 0 still
   turns the warning off.
 - Loads opened from a link (Home's category counts, a customer's View Loads) no longer save that filter as the
   user's own; their saved filters come back on the next visit.
 
 ### Added
+- Search Everything (⌘K / Ctrl+K, or Search in the sidebar): find a load by number, PO, customer, location or carrier, a
+  carrier by name, MC or USDOT, or a customer by name or code, from any screen, and open it with Enter. It also opens
+  pages, starts New Load, New Customer and New Carrier, and See All opens the list with every match. New tool
+  `vecto.api.search.everything`.
 - Home (`/vecto`): loads per status category, each opening the filtered list; Needs Attention, the loads and carriers with
   a problem (no carrier close to pickup, covered but not dispatched, a carrier that needs a compliance review, delivered
   but not invoiced) with a button to where it is fixed; and today's pickups, deliveries and loads at risk. The hours and

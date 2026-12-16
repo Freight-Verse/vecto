@@ -92,6 +92,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.customer"))
 		for method in ("search", "get", "credit", "create", "update"):
 			self.assertIn(f"vecto.api.customer.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.search"))
+		self.assertIn("vecto.api.search.everything", found)
 
 	def test_home_tools_return_the_documented_shape(self):
 		overview = self.call("vecto.api.load.overview")
@@ -100,6 +102,13 @@ class TestVectoToolsOverMcp(McpTestCase):
 		attention = self.call("vecto.api.load.attention", limit=5)
 		self.assertEqual(set(attention), {"items", "total"})
 		self.assertLessEqual(len(attention["items"]), 5)
+
+	def test_search_everything_returns_the_documented_shape(self):
+		result = self.call("vecto.api.search.everything", query="_TMCP-1", limit=3)
+		self.assertEqual(result["query"], "_TMCP-1")
+		loads = next(g for g in result["groups"] if g["type"] == "load")
+		self.assertEqual((loads["total"], loads["items"][0]["id"]), (1, self.load.name))
+		self.assertEqual(set(loads["items"][0]), {"id", "title", "subtitle", "note", "tone"})
 
 	def test_ui_tools_return_contexts_and_bindings(self):
 		found = {c["id"]: c for c in self.call("vecto.api.ui.registry")}
