@@ -117,6 +117,7 @@ describe("SpacePage", () => {
 					blocks: [
 						block("vecto.ok", { instance: "b2", layout: { x: 6, y: 0, w: 6 } }),
 						block("vecto.ok", { instance: "b1", layout: { x: 0, y: 0, w: 6 } }),
+						block("vecto.ok", { instance: "b3", layout: { x: 6, y: 1, w: 6, h: 2 } }),
 					],
 				},
 			],
@@ -127,17 +128,41 @@ describe("SpacePage", () => {
 		})
 		await flushPromises()
 		const blocks = legacy.findAll("[data-component]")
-		expect(blocks.map((b) => b.attributes("data-part"))).toEqual(["block.b1", "block.b2"])
+		expect(blocks.map((b) => b.attributes("data-part"))).toEqual(["block.b1", "block.b2", "block.b3"])
+		expect(blocks[2].attributes("style")).toContain("grid-row: 2 / span 2") // its own row, not beside b2
 		expect(blocks[1].attributes("style")).toContain("grid-column: 7 / span 6")
+		expect(blocks[1].attributes("style")).toContain("grid-row: 1 / span 1")
 		const bySlug = mount(SpacePage, {
 			props: { spaceId: "vecto", pageSlug: "loads" },
 			global: { stubs: { NotFound: true } },
 		})
-		expect(bySlug.findAll("[data-component]")).toHaveLength(2)
+		expect(bySlug.findAll("[data-component]")).toHaveLength(3)
 		const missing = mount(SpacePage, {
 			props: { legacyPath: "/gone" },
 			global: { stubs: { NotFound: true } },
 		})
 		expect(missing.find("not-found-stub").exists()).toBe(true)
+	})
+})
+
+describe("useSpace", () => {
+	beforeEach(() => setActivePinia(createPinia()))
+
+	it("keeps the latest Space asked for, even when an older answer arrives later", async () => {
+		const { get } = await import("@/api")
+		const answers: Record<string, (v: unknown) => void> = {}
+		vi.mocked(get).mockImplementation(
+			(_m, args) =>
+				new Promise((resolve) => (answers[String((args as { space: string }).space)] = resolve)) as never,
+		)
+		const store = useSpace()
+		const first = store.load("vecto")
+		const second = store.load("night-shift") // navigated on before the first answered
+		answers["night-shift"]({ id: "night-shift", pages: [] })
+		await second
+		answers.vecto({ id: "vecto", pages: [] })
+		await first
+		expect(store.space?.id).toBe("night-shift")
+		expect(store.loading).toBe(false)
 	})
 })

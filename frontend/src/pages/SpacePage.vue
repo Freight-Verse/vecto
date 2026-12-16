@@ -20,7 +20,10 @@
 			v-for="block in blocks"
 			:key="block.instance"
 			:block="block"
-			:style="{ gridColumn: `${block.layout.x + 1} / span ${block.layout.w}` }"
+			:style="{
+				gridColumn: `${block.layout.x + 1} / span ${block.layout.w}`,
+				gridRow: `${block.layout.y + 1} / span ${block.layout.h ?? 1}`,
+			}"
 			class="h-full"
 		/>
 	</div>
