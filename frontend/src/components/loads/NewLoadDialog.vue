@@ -52,6 +52,11 @@
 							:title-field="f.link.titleField"
 							:filters="f.link.filters"
 							:model-value="String(values[f.key] ?? '')"
+							:title="
+								f.key === 'shipper' && values.shipper === shipper?.name
+									? shipper?.title
+									: undefined
+							"
 							:class="invalid(f.key)"
 							@update:model-value="(v) => (values[f.key] = v || null)"
 						/>
@@ -114,6 +119,8 @@ import { asOptions, loadTypes } from "@/vocabulary"
 import { __ } from "@/translate"
 
 const open = defineModel<boolean>("open", { default: false })
+// Opened from a customer (brief 0021): the dialog starts with that customer chosen.
+const props = defineProps<{ shipper?: { name: string; title: string } | null }>()
 const emit = defineEmits<{ created: [load: { load: string; load_number: string }, openForm: boolean] }>()
 
 const session = useSession()
@@ -189,6 +196,7 @@ watch(
 		pending = null
 		// Load Type starts on the first configured option, as the canvas shows one chosen.
 		for (const f of FIELDS) values[f.key] = f.key === "load_type" ? (loadTypes()[0] ?? null) : null
+		if (props.shipper) values.shipper = props.shipper.name
 		errors.value = []
 	},
 	{ immediate: true },

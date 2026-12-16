@@ -83,6 +83,13 @@
 									:options="optionsOf(c.field)"
 									@update:model-value="(v) => (c.value = String(v ?? ''))"
 								/>
+								<TextInput
+									v-else-if="fieldOf(c.field).input.kind === 'text'"
+									:model-value="c.value as string"
+									:aria-label="__('Value')"
+									:placeholder="__('Type a value')"
+									@update:model-value="(v: string) => (c.value = v.trim())"
+								/>
 								<LinkValue
 									v-else
 									:label="fieldOf(c.field).label"
@@ -157,7 +164,16 @@
 <script setup lang="ts">
 import { __ } from "@/translate"
 import { computed, ref, watch } from "vue"
-import { Badge, Button, HoverCard, KeyboardShortcut, MultiSelect, Popover, Select } from "frappe-ui"
+import {
+	Badge,
+	Button,
+	HoverCard,
+	KeyboardShortcut,
+	MultiSelect,
+	Popover,
+	Select,
+	TextInput,
+} from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import VIcon from "@/components/VIcon.vue"
 import {
@@ -196,14 +212,18 @@ function fieldLabel(key: string) {
 	return fieldOf(key).label
 }
 // Fixed values (Today, Assigned, status categories…) are keys: translated where they're shown.
+function labelOf(key: string, value: string) {
+	const input = fieldOf(key).input
+	return (input.kind === "multi" && input.labels?.[value]) || __(value)
+}
 function shownValue(c: Condition) {
-	if (Array.isArray(c.value)) return c.value.map((v) => __(v)).join(", ")
+	if (Array.isArray(c.value)) return c.value.map((v) => labelOf(c.field, v)).join(", ")
 	return c.label && c.label !== c.value ? c.label : __(valueLabel(c))
 }
 
 function optionsOf(key: string) {
 	const input = fieldOf(key).input
-	return input.kind === "link" ? [] : input.options.map((o) => ({ label: __(o), value: o }))
+	return "options" in input ? input.options.map((o) => ({ label: labelOf(key, o), value: o })) : []
 }
 function linkOf(key: string) {
 	const input = fieldOf(key).input

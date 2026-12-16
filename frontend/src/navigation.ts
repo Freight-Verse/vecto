@@ -18,6 +18,7 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
 	{ label: __("Home"), to: "/", icon: "home", exact: true },
 	{ label: __("Loads"), to: "/loads", icon: "loads", section: "Operations" },
+	{ label: __("Customers"), to: "/customers", icon: "customers", section: "Operations" },
 ]
 
 export type NavGroup = { section: Section | null; items: NavItem[] }

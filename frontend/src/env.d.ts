@@ -11,6 +11,8 @@ export type Boot = {
 	currency: string | null
 	default_weight_uom: string | null
 	can_create_load: boolean
+	can_create_customer: boolean
+	can_edit_credit: boolean
 	load_types: string[]
 	stop_types: string[]
 	number_format: string

@@ -133,6 +133,11 @@ class TestCustomer(FrappeTestCase):
 			("near", 1, 950, "USD"),
 		)
 		self.assertEqual(str(first["last_pickup"]), frappe.utils.nowdate())
+		by_status = customer.search_customers(
+			query="_Test Customer SR", sort=[{"field": "credit_status", "dir": "desc"}]
+		)
+		self.assertEqual([i["credit_status"] for i in by_status["items"]], ["near", "good"])
+		self.assertEqual(customer.search_customers(query="_Test Customer SR", credit_status=[])["total"], 0)
 		only = customer.search_customers(query="_Test Customer SR", credit_status=["near"])
 		self.assertEqual(([i["name"] for i in only["items"]], only["total"]), ([near], 1))
 		page = customer.search_customers(query="_Test Customer SR", limit=1)
@@ -195,3 +200,5 @@ class TestCustomer(FrappeTestCase):
 			query="_Test Customer TL1", credit_status="good", sort='[{"field": "shipper_name"}]'
 		)
 		self.assertEqual([i["name"] for i in found["items"]], [shipper])
+		self.assertEqual(customer_api.search(query="_Test Customer TL1", credit_status="[]")["total"], 0)
+		self.assertEqual(customer_api.search(query="_Test Customer TL1")["total"], 1)
