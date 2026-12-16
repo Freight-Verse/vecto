@@ -69,7 +69,11 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `test_customer_edit.py`, `test_mcp_contract.py` (replay).
 - **Customers list (brief 0021 part b):** `frontend/src/pages/Customers.vue`, `src/modules/customers.ts` (columns
   `vecto.customer.list.*`), `components/customers/{CustomerPreview,NewCustomerDialog}.vue`, `ToneBadge.vue`; tests
-  `modules/customers.test.ts`, `customerPreview.test.ts`. Not yet: saved views (Near Credit Limit), the form (part c).
+  `modules/customers.test.ts`, `customerPreview.test.ts`. Not yet: saved views (Near Credit Limit).
+- **Customer Form (brief 0021 part c):** `frontend/src/pages/CustomerPage.vue`, `src/customerEdit.ts`,
+  `components/customers/{CustomerDetailsTab,EditableRows,CustomerCreditTab,CustomerRail}.vue`, shared
+  `components/form/SavePreviewDialog.vue` and `loadEdit.createRecordSave`; credit warnings in `NewLoadDialog.vue` and
+  `LoadPage.vue`. Tests `customerEdit.test.ts`, `customerForm.test.ts`. Not yet: comments on customers.
 
 ### F-003 Load Order — Tested
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,

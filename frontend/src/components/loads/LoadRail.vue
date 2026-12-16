@@ -35,7 +35,7 @@
 					v-if="row.href"
 					:href="row.href"
 					class="truncate text-vecto-signal-text hover:underline"
-					@click="row.onClick && ($event.preventDefault(), row.onClick())"
+					@click="row.onClick && !wantsNewTab($event) && ($event.preventDefault(), row.onClick())"
 				>
 					{{ row.value }}
 				</a>
@@ -82,6 +82,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { TextInput } from "frappe-ui"
+import { useRouter } from "vue-router"
+import { wantsNewTab } from "@/links"
 import { ApiError, post } from "@/api"
 import { __ } from "@/translate"
 import { formatMoney, formatPercent, formatShortTime } from "@/list/format"
@@ -126,11 +128,18 @@ const totals = computed(() => {
 	]
 })
 
+const router = useRouter()
 const related = computed(() => {
 	const l = props.load
 	const trip = l.trips[0]
 	return [
-		{ label: __("Customer"), value: l.shipper_title || "—", href: `/app/shipper/${l.shipper}` },
+		// The Customer Form in Vecto (brief 0021); a real link: ⌘/Ctrl-click and its menu open a new tab.
+		{
+			label: __("Customer"),
+			value: l.shipper_title || "—",
+			href: l.shipper ? `/vecto/customers/${l.shipper}` : undefined,
+			onClick: () => router?.push({ name: "customer", params: { customerId: l.shipper } }),
+		},
 		{
 			label: __("Tenders"),
 			value: l.tenders.length ? String(l.tenders.length) : __("None"),

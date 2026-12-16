@@ -55,7 +55,9 @@ const post = vi.fn()
 vi.mock("@/api", async (orig) => ({
 	...(await orig<typeof import("@/api")>()),
 	post: (...a: unknown[]) => post(...a),
+	get: (...a: unknown[]) => get(...a),
 }))
+const get = vi.fn()
 
 import NewLoadDialog from "./NewLoadDialog.vue"
 import { ApiError } from "@/api"
@@ -66,6 +68,20 @@ describe("NewLoadDialog", () => {
 		window.vecto_boot = { load_types: ["FTL", "LTL", "Partial"], stop_types: ["Pickup", "Delivery"] } as never
 		setActivePinia(createPinia())
 		post.mockReset()
+		get.mockReset()
+	})
+
+	it("warns about the chosen customer's credit, fetched again on every opening", async () => {
+		get.mockResolvedValue({ status: "near", percent: 93 })
+		const w = mount(NewLoadDialog, { props: { open: true, shipper: { name: "s-1", title: "Acme" } } })
+		await flushPromises()
+		expect(w.find('[role="status"]').text()).toContain("93% of the credit limit")
+		get.mockResolvedValue({ status: "over", percent: 104 })
+		await w.setProps({ open: false })
+		await w.setProps({ open: true })
+		await flushPromises()
+		expect(get).toHaveBeenCalledTimes(2)
+		expect(w.find('[role="status"]').text()).toContain("104%")
 	})
 
 	it("shows the server's field errors with a summary and creates nothing", async () => {

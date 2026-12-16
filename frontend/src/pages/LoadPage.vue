@@ -84,7 +84,19 @@
 						</span>
 						<Button :label="__('Load Latest')" @click="loadLatest" />
 					</div>
-					<TabPanel value="details" class="flex flex-col gap-3">
+					<!-- The customer's credit (brief 0021): warn only. -->
+					<div
+						v-if="creditWarning"
+						role="status"
+						class="flex items-center gap-2.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+					>
+						<span class="flex-1">{{ creditWarning }}</span>
+						<Button
+							:label="__('Review Credit')"
+							:route="{ name: 'customer', params: { customerId: load.shipper, tab: 'credit' } }"
+						/>
+					</div>
+					<TabPanel value="details" class="flex flex-col gap-3 [&[hidden]]:hidden">
 						<LoadDetails
 							v-model:draft="draft"
 							v-model:titles="titles"
@@ -93,10 +105,10 @@
 							:other-errors="otherErrors"
 						/>
 					</TabPanel>
-					<TabPanel value="tender" class="flex flex-col gap-3">
+					<TabPanel value="tender" class="flex flex-col gap-3 [&[hidden]]:hidden">
 						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
 					</TabPanel>
-					<TabPanel value="billing" class="flex flex-col gap-3">
+					<TabPanel value="billing" class="flex flex-col gap-3 [&[hidden]]:hidden">
 						<LoadBillingTab :load="load" @changed="fetchLoad(true)" />
 					</TabPanel>
 				</div>
@@ -111,60 +123,14 @@
 			</div>
 		</Tabs>
 
-		<!-- Save preview (ADR-0003): what changes, then Confirm commits once with the preview's key. -->
-		<Dialog
-			:model-value="save.state.step === 'preview'"
+		<SavePreviewDialog
+			:open="save.state.step === 'preview'"
 			:title="__('Save {0}', [load?.load_number || ''])"
-			size="2xl"
-			@update:model-value="(open: boolean) => !open && save.reset()"
-		>
-			<template #default>
-				<div class="flex flex-col gap-3 text-shell">
-					<div class="flex items-center gap-1.5 text-meta font-medium text-vecto-ink-secondary">
-						<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
-						{{ __("Preview · nothing has changed yet") }}
-					</div>
-					<div class="overflow-clip rounded-4 border border-vecto-line">
-						<table class="w-full table-fixed border-separate border-spacing-0">
-							<thead>
-								<tr>
-									<th scope="col" :class="[DIFF_TH, 'w-[30%]']">{{ __("Field") }}</th>
-									<th scope="col" :class="[DIFF_TH, 'w-[35%]']">{{ __("Now") }}</th>
-									<th scope="col" :class="[DIFF_TH, 'w-[35%]']">{{ __("After Save") }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr v-for="(row, i) in diffRows" :key="i">
-									<td :class="DIFF_TD" class="text-vecto-ink-secondary">{{ row.label }}</td>
-									<td :class="DIFF_TD" class="text-vecto-ink-muted line-through">
-										{{ row.from }}
-									</td>
-									<td :class="DIFF_TD" class="font-medium">{{ row.to }}</td>
-								</tr>
-							</tbody>
-						</table>
-					</div>
-					<p class="text-label text-vecto-ink-muted">
-						{{
-							__(
-								"Confirm sends the same request again with one key, so a double click saves only once.",
-							)
-						}}
-					</p>
-				</div>
-			</template>
-			<template #actions>
-				<div class="flex justify-end gap-2">
-					<Button variant="ghost" :label="__('Back')" @click="save.reset()" />
-					<Button
-						variant="solid"
-						:label="__('Confirm Save')"
-						:loading="save.state.busy"
-						@click="confirmSave"
-					/>
-				</div>
-			</template>
-		</Dialog>
+			:rows="diffRows"
+			:busy="save.state.busy"
+			@back="save.reset()"
+			@confirm="confirmSave"
+		/>
 
 		<ChangeStatusDialog
 			v-if="load"
@@ -185,7 +151,8 @@ import {
 	useRouter,
 	type RouteLocationNormalized,
 } from "vue-router"
-import { Button, Dialog, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
+import { Button, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
+import SavePreviewDialog from "@/components/form/SavePreviewDialog.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
 import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
@@ -204,6 +171,7 @@ import {
 	type Titles,
 } from "@/loadEdit"
 import { formatWindow } from "@/list/format"
+import { creditWarningText } from "@/modules/customers"
 import { __ } from "@/translate"
 import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
@@ -273,6 +241,10 @@ async function fetchLoad(keepEdits = false) {
 }
 
 // Cancel Load is a status change to a Cancelled-category status (ADR-0009), offered when one is allowed.
+const creditWarning = computed(() => {
+	const text = creditWarningText(load.value?.customer_credit ?? null)
+	return text ? `${load.value?.shipper_title}: ${text}` : ""
+})
 const cancelTo = computed(() => load.value?.allowed_transitions.find((t) => t.category === "Cancelled"))
 const moreActions = computed(() => [
 	{ label: __("Open in Desk"), icon: "lucide-external-link", onClick: openDesk },
@@ -384,9 +356,6 @@ const LABELS: Record<string, string> = {
 	appointment_status: __("Appointment"),
 	instructions: __("Instructions"),
 }
-const DIFF_TH =
-	"h-row border-b border-vecto-line bg-vecto-surface px-2.5 py-0 text-left text-meta font-medium text-vecto-ink-muted"
-const DIFF_TD = "h-row truncate border-b border-vecto-line px-2.5 py-0 [tr:last-child>&]:border-b-0"
 
 const diffRows = computed(() => {
 	const l = load.value

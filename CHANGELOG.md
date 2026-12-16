@@ -8,6 +8,10 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Added
+- Customer Form (`/vecto/customers/<customer>`, tabs in the URL: Details, Contacts, Shipping Addresses, Credit and
+  Terms, Loads) with the Last 90 Days, Top Lanes and Activity rail; edit details, contacts and addresses with a
+  preview and Save (finance edits credit limit and payment terms). A credit banner at the warning percent, and the
+  same warning on New Load and the Load Form; nothing is blocked. The Load Form's Customer link opens the form.
 - Customers list (`/vecto/customers`, under Operations): name, code, credit badge (Good, Near Limit, Over Limit, No
   Limit), billing city, payment terms, open loads, credit used and limit, 90-day revenue and last pickup; filters,
   sort, group by credit or terms, column settings, a preview with a credit meter, New Load for the customer and
