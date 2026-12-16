@@ -1,19 +1,20 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-17 · `develop` at `c7c6246` · CI green.
+**Updated:** 2026-12-17 · `develop` at `364ebf6` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
 
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
-   Customers, Carriers and Home are merged. Search Everything ⌘K (brief 0026), the last screen, is in review.
+   Customers, Carriers, Home and Search Everything are merged. All planned screens are built; the release is next.
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #193 | Search Everything ⌘K (0026) |
 | #192 | Carrier DocTypes moved to the Vecto Carrier module |
 | #191 | Module rules; Agent module renamed Vecto Agent |
 | #190 | Carriers show as Expiring by default; brief 0026 |
@@ -46,8 +47,7 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending
-- Briefs: transition rows (F-006); tender fixes (G2); skeleton cleanup (roles, G1).
-- Currency display (G6); Desk sidebar (Q11).
+- Brief: transition rows (F-006). Desk sidebar (Q11).
 - M1 epics after M0 (IMPLEMENTATION_PLAN → M1).
 
 ## Blockers and unresolved decisions
@@ -67,8 +67,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
 
 ## Recommended next steps
 Toward v0.1.0 (release date set by the maintainer, around 28–29 December):
-1. Review and merge Search Everything ⌘K (brief 0026).
-2. Release notes: carriers created before brief 0022 stay in Review until their compliance is entered.
+1. Review the draft release notes ([`releases/v0.1.0.md`](releases/v0.1.0.md)).
+2. Install the release candidate on a new bench with asset building on: CI installs with `--skip-assets`, so it doesn't
+   cover that step.
 3. Next for ADR-0010: realtime and polling refresh.
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

@@ -25,12 +25,12 @@ Frappe Framework and ERPNext **v16** (minimum Frappe 16.54), Python 3.14, MariaD
 CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on `develop` and `main`).
 
 ## Where we are
-- **Stage:** milestone **M0 Foundation** complete (backend, SPA shell, per-user layouts). No release yet;
+- **Stage:** milestone **M0 Foundation** complete and the v0.1.0 screens built. No release yet;
   target **v0.1.0 Public Preview on 2027-01-01** ([`RELEASES.md`](RELEASES.md)).
-- **Built:** masters, Load Order, configurable statuses with the lifecycle service, tendering, trips, a Desk
-  dispatch board, the tool registry with audit, four load tools, the write-tool framework, guards on every
-  path, UUID IDs with configurable document numbers, the SPA at `/vecto` (Home, load list, load page) with
-  per-role/per-user layouts. Detail and evidence: [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md).
+- **Built:** the SPA at `/vecto` (Home, Loads with list, report, Kanban and calendar, Customers, Carriers, Search
+  Everything), tendering and dispatch, carrier compliance entered by hand, ERPNext invoices from loads, demo data, and 33
+  audited tools for AI clients, on configurable statuses with the lifecycle service and guards on every path. Pages come
+  from a Space (ADR-0010). Detail and evidence: [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md).
 - **Nobody runs Vecto in production yet**, so schema changes currently need no data patches (decided
   2026-12-12; revisit at the first public release).
 
@@ -46,11 +46,11 @@ CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on
 Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [`PHASE_SPEC.md`](PHASE_SPEC.md).
 
 ## Current priorities
-1. UI design in the Design canvas "Vecto UI foundation prototype" (source of truth for mockup UI), then briefs
-   from its boards; Vecto AI decisions are recorded (DECISION_LOG 2026-12-13).
-2. Remaining M0 gaps: Load Status transition rows, tender fixes, missing roles ([`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md)).
-3. M1 broker flow: chat, carriers and FMCSA compliance, rating, tendering, dispatch, tracking, documents,
-   billing ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).
+1. Release v0.1.0 ([draft notes](releases/v0.1.0.md), [`RELEASES.md`](RELEASES.md)).
+2. Then the rest of the M1 broker flow: transition rules (#6), the in-app assistant (#10), FMCSA compliance (#54), rating,
+   tracking and documents ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).
+
+Screens follow the Design canvas "Vecto UI foundation prototype", the source of truth for mockup UI.
 
 ## Constraints that bite
 - Frappe/ERPNext **v16 only**. Never `naming_series` (series row lock deadlocks, ADR-0008).

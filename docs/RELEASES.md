@@ -21,7 +21,7 @@ change that existing sites need ships with a patch (AGENTS.md §4).
 1. `develop` is green and `CHANGELOG.md` → *Unreleased* is complete and accurate.
 2. The maintainer opens a PR `develop` → `main` and merges it.
 3. Tag `vX.Y.Z` on `main`; move the changelog section under the version with the date.
-4. GitHub release notes: highlights, **Breaking** changes with migration steps, upgrade command
+4. GitHub release notes, drafted in [`releases/`](releases/): highlights, **Breaking** changes with migration steps, upgrade command
    (`bench update` / `bench --site <site> migrate`), known limitations.
 5. Update [`HANDOVER.md`](HANDOVER.md) and statuses in [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md) (Tested → Released).
 
