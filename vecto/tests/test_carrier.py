@@ -59,6 +59,11 @@ class TestCarrierCompliance(FrappeTestCase):
 		self.assertEqual(state["insurance"]["cargo"]["days_left"], 20)
 		frappe.db.set_single_value("TMS Settings", "insurance_warning_days", 10)
 		self.assertEqual(carrier.compliance(name)["state"], "compliant")
+		frappe.db.set_single_value(
+			"TMS Settings", "insurance_warning_days", 0
+		)  # no window, not the default 30
+		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 1))
+		self.assertEqual(carrier.compliance(name)["state"], "compliant")
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), -1))
 		self.assertEqual(codes(carrier.compliance(name)), ["INSURANCE_EXPIRED"])
 
@@ -183,6 +188,16 @@ class TestCarrierSearchAndEdit(FrappeTestCase):
 			same = carrier.update_carrier(name, {"authority_status": "Not Checked", "city": "Austin"})
 		self.assertEqual([e["code"] for e in result["errors"]], ["NOT_PERMITTED_FIELD"])
 		self.assertTrue(same["ok"], same["errors"])  # sending the stored value back is fine
+
+	def test_a_carrier_manager_without_load_access_gets_the_carrier_screens(self):
+		name = frappe.get_doc({"doctype": "Carrier", "carrier_name": "_Test Carrier CM"}).insert().name
+		frappe.set_user(user_with("Carrier Manager"))
+		self.assertFalse(frappe.has_permission("Load Order", "read"))
+		found = carrier.search_carriers(query="_Test Carrier CM")
+		self.assertEqual((found["total"], found["items"][0]["loads_90d"]), (1, 0))
+		got = carrier.get_carrier(name)
+		self.assertEqual((got["recent_loads"], got["summary"]["top_lanes"]), ([], []))
+		self.assertTrue(got["editable"] and got["can_edit_compliance"])
 
 	def test_tools(self):
 		name = frappe.get_doc({"doctype": "Carrier", "carrier_name": "_Test Carrier TL"}).insert().name

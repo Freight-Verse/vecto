@@ -89,7 +89,8 @@ def compliance_map(carriers: list[str]) -> dict:
 		order_by="document_type_name asc",
 	)
 	today = getdate(nowdate())
-	warn = cint(frappe.db.get_single_value("TMS Settings", "insurance_warning_days") or 30)
+	setting = frappe.db.get_single_value("TMS Settings", "insurance_warning_days")
+	warn = 30 if setting is None else cint(setting)  # 0 is a valid setting: no warning window
 	return {r.name: _compliance(r, docs.get(r.name, []), types, today, warn) for r in rows}
 
 
@@ -339,8 +340,10 @@ def _equipment(carriers: list[str]) -> dict:
 def _figures(carriers: list[str]) -> dict:
 	"""Per carrier, from loads the user may read picked up in the last 90 days (up to today): loads, on-time % (null
 	until deliveries record actual times), top lane."""
-	if not carriers:
-		return {}
+	empty = {c: {"loads_90d": 0, "on_time_pct": None, "top_lane": None, "top_lanes": []} for c in carriers}
+	# A role that keeps carriers but doesn't read loads (Carrier Manager) still gets the carrier screens.
+	if not carriers or not frappe.has_permission("Load Order", "read"):
+		return empty
 	loads = add_titles(
 		frappe.get_list(
 			"Load Order",
@@ -418,6 +421,8 @@ def _insurance_matches(expiry, wanted: str) -> bool:
 def _recent_loads(carrier: str) -> list[dict]:
 	from vecto.services import load_query  # load_query → tendering → carrier: import when used
 
+	if not frappe.has_permission("Load Order", "read"):
+		return []  # a carrier manager without load access sees the carrier, not its loads
 	return load_query.search_loads(carrier=carrier, sort=[{"field": "pickup_date", "dir": "desc"}], limit=10)[
 		"items"
 	]
