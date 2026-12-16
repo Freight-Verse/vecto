@@ -28,12 +28,15 @@ a reason.
   `safety_rating` (Select: Not Rated, Satisfactory, Conditional, Unsatisfactory; default Not Rated),
   `auto_liability_amount` (Currency), `auto_liability_expiry` (Date), `cargo_insurance_amount` (Currency),
   `cargo_insurance_expiry` (Date), `documents` (Table: Carrier Document Detail). Section "Compliance".
-- New child **Carrier Document Detail:** `document_type` (Select: W-9, Carrier Agreement, Certificate of Insurance,
-  Operating Authority Letter; options live in the DocType, not in code), `file` (Attach), `expiry_date` (Date),
-  `notes` (Data).
+- New master **Carrier Document Type** (configurable vocabulary, ADR-0006): `document_type_name` (title, unique),
+  `is_required` (Check), `has_expiry` (Check), `is_active` (Check), `description`. Defaults inserted by `install.py`
+  only when missing (never fixtures, never overwritten): W-9 (required), Carrier Agreement (required), Certificate of
+  Insurance (has expiry), Operating Authority Letter. Users add, rename or change requirements in the app or Desk.
+- New child **Carrier Document Detail:** `document_type` (Link to Carrier Document Type, active only), `file`
+  (Attach), `expiry_date` (Date), `notes` (Data).
 - Equipment rows (Carrier Equipment Type Detail) gain `units` (Int) and `notes` (Data) (board 27).
-- TMS Settings: `insurance_warning_days` (Int, default 30) and `required_carrier_documents` (Small Text, one type per
-  line; default W-9 and Carrier Agreement). Thresholds and required documents are configuration, not code.
+- TMS Settings: `insurance_warning_days` (Int, default 30). Required documents are the active document types with
+  `is_required`; code reads the flags and never compares document type names.
 - Before v0.1.0: no patch; existing carriers start Not Checked / Not Rated.
 
 ## Service and tools
@@ -42,7 +45,8 @@ a reason.
     days_left, state}, documents: [{type, on_file, expiry, state}]}`. States:
     - `blocked`: status Do Not Use (the only hard block);
     - `review`: carrier status Inactive, any insurance expired or missing an expiry, authority not Active, safety
-      Unsatisfactory, or a required document missing or expired;
+      Unsatisfactory, or a required document type (`is_required`) missing, or a document whose type `has_expiry`
+      expired;
     - `expiring`: compliant, but an insurance or document expires within `insurance_warning_days`;
     - `compliant`: otherwise.
     Reason codes: `INSURANCE_EXPIRED`, `INSURANCE_MISSING`, `AUTHORITY_NOT_ACTIVE`, `SAFETY_UNSATISFACTORY`,
@@ -92,7 +96,8 @@ a reason.
 ## Acceptance criteria
 - [ ] The Carriers list shows the board 15 columns that have data, with compliance badges, filters, sort, group,
       preview and New Carrier.
-- [ ] Compliance follows the rules above; thresholds and required documents come from TMS Settings.
+- [ ] Compliance follows the rules above; the warning days come from TMS Settings and required documents from the
+      Carrier Document Type flags; a new type marked required is enforced without a code change.
 - [ ] Tendering to a Review carrier warns with reasons; Carrier Manager or TMS Admin can override with a reason that
       is stored and shown in activity; a Dispatcher cannot override; Blocked is refused.
 - [ ] A carrier manager creates and edits a carrier, its equipment, compliance and documents in the app with a
@@ -101,8 +106,8 @@ a reason.
 - [ ] Dry runs write nothing; commits replay with the same key.
 
 ## Tests to write
-- `vecto/tests/test_carrier.py`: compliance states and every reason code (dates around the warning days, required
-  documents from settings), search columns, filters and permissions, create and update with dry run, rows replace,
+- `vecto/tests/test_carrier.py`: compliance states and every reason code (dates around the warning days, a custom
+  document type marked required, a renamed default type), search columns, filters and permissions, create and update with dry run, rows replace,
   stale `modified`, compliance-only fields, tool contract.
 - `vecto/tests/test_tendering.py`: Review needs an override reason, permitted roles only, reason stored; Blocked
   still refused; carrier options carry compliance.
