@@ -167,7 +167,7 @@
 				</template>
 			</div>
 			<CarrierPreview
-				v-if="previewRow"
+				v-if="previewRow && !followed"
 				:row="previewRow"
 				:overlay="overlayPanels"
 				@view-loads="viewLoads"
@@ -242,6 +242,7 @@ const {
 	settingsOpen,
 	filterButton,
 	previewRow,
+	followed,
 	group,
 	columns,
 	filtered,

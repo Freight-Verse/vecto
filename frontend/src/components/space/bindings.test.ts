@@ -22,12 +22,20 @@ vi.mock("@/registry/core", async () => {
 	// Stands in for the Loads list: picking a row publishes it, as the list does with its previewed row.
 	const List = defineComponent(() => {
 		const picked = ref<string | null>(null)
-		usePublishRecord(() =>
-			picked.value ? { doctype: "Load Order", name: picked.value, title: picked.value } : null,
+		const version = ref(0) // a re-read row: the same load, published again
+		const { followed } = usePublishRecord(() =>
+			version.value >= 0 && picked.value
+				? { doctype: "Load Order", name: picked.value, title: picked.value }
+				: null,
 		)
 		const pick = (name: string | null) =>
 			h("button", { id: `pick-${name}`, onClick: () => (picked.value = name) }, `${name}`)
-		return () => h("div", ["L-1", "L-2", "SECRET", null].map(pick))
+		return () =>
+			h("div", [
+				...["L-1", "L-2", "SECRET", null].map(pick),
+				h("button", { id: "reread", onClick: () => (version.value += 1) }),
+				picked.value && !followed.value ? h("aside", "own preview") : null,
+			])
 	})
 	return {
 		CORE_COMPONENTS: {
@@ -122,6 +130,26 @@ describe("blocks bound to each other", () => {
 		expect(part("s1").text()).not.toContain("L-1")
 		await pick(null)
 		expect(part("s1").text()).toContain("No Load Selected")
+	})
+
+	it("leaves the list's own preview to the block that follows it, and keeps it otherwise", async () => {
+		const bound = await open(block("list", "vecto.load.list"), summary("s1"))
+		await bound.pick("L-1")
+		expect(bound.w.find("aside").exists()).toBe(false)
+		const alone = await open(block("list", "vecto.load.list"))
+		await alone.pick("L-1")
+		expect(alone.w.find("aside").exists()).toBe(true)
+		const denied = await open(block("list", "vecto.load.list"), summary("s1", { state: "no_access" }))
+		await denied.pick("L-1")
+		expect(denied.w.find("aside").exists()).toBe(true)
+	})
+
+	it("reads the load again when the list re-reads it", async () => {
+		const { w, pick } = await open(block("list", "vecto.load.list"), summary("s1"))
+		await pick("L-1")
+		await w.find("#reread").trigger("click")
+		await flushPromises()
+		expect(get).toHaveBeenCalledTimes(2)
 	})
 
 	it("makes one request for two blocks showing the same load", async () => {

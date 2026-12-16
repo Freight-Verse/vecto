@@ -115,7 +115,8 @@ Context only names a record and never grants access: the component reads it thro
 ### In the component (Vue)
 - A bound component gets two props: `record` (`{doctype, name, title}`, or `null` until something is selected) and
   `contextSource` (the title of the block it follows). Show an empty state for `null`.
-- A component that `gives` calls `usePublishRecord(() => record)` from `src/registry/context.ts`.
+- A component that `gives` calls `usePublishRecord(() => record)` from `src/registry/context.ts`. It returns `followed`:
+  when another working block shows the record, the lists only highlight the row and don't open their own Record Preview.
 - Read data with `useBlockData(method, () => args)` from `src/registry/data.ts`; return `null` while there is nothing to
   read. It returns `data`, `error`, `loading` and `refresh()`. Blocks asking for the same thing share one request; the
   answer is cached until another page opens; a network error is retried once; a request nobody waits for is aborted.
