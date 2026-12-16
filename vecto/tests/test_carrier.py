@@ -189,13 +189,19 @@ class TestCarrierSearchAndEdit(FrappeTestCase):
 		self.assertEqual([e["code"] for e in result["errors"]], ["NOT_PERMITTED_FIELD"])
 		self.assertTrue(same["ok"], same["errors"])  # sending the stored value back is fine
 
-	def test_a_carrier_manager_without_load_access_gets_the_carrier_screens(self):
+	def test_a_role_without_load_access_still_gets_the_carrier_screens(self):
 		name = frappe.get_doc({"doctype": "Carrier", "carrier_name": "_Test Carrier CM"}).insert().name
 		frappe.set_user(user_with("Carrier Manager"))
-		self.assertFalse(frappe.has_permission("Load Order", "read"))
-		found = carrier.search_carriers(query="_Test Carrier CM")
+		real = frappe.has_permission
+		# A site may keep carriers with a role that doesn't read loads.
+		with patch.object(
+			carrier.frappe,
+			"has_permission",
+			side_effect=lambda doctype, *a, **k: False if doctype == "Load Order" else real(doctype, *a, **k),
+		):
+			found = carrier.search_carriers(query="_Test Carrier CM")
+			got = carrier.get_carrier(name)
 		self.assertEqual((found["total"], found["items"][0]["loads_90d"]), (1, 0))
-		got = carrier.get_carrier(name)
 		self.assertEqual((got["recent_loads"], got["summary"]["top_lanes"]), ([], []))
 		self.assertTrue(got["editable"] and got["can_edit_compliance"])
 

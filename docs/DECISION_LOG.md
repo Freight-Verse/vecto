@@ -125,3 +125,5 @@ maintainer informed; open to change until confirmed (see [`OPEN_QUESTIONS.md`](O
 | 2026-12-15 | Composer previews desktop, laptop and tablet; a phone preview and phone layouts only for portal Spaces. Keeps the 2026-12-13 tablet-and-up decision | Confirmed | ADR-0010 §5 |
 | 2026-12-15 | Rollback restores an earlier version as a new draft, published through the same checks; no one-step rollback | Confirmed | ADR-0010 §4 |
 | 2026-12-16 | PR size: one PR per brief or brief part, soft cap about 1,500 changed lines excluding tests, docs and generated DocType JSON (was < 400); no stacked PRs, each starts from `develop` after the previous one merges | Confirmed | AGENTS.md §5, PHASE_SPEC |
+| 2026-12-16 | Carrier Manager tenders loads: Load Order read and write and Tender create, like a Dispatcher, so it can also override a compliance review with a reason (brief 0022) | Confirmed | `load_order.json`, `tender.json` |
+| 2026-12-16 | Carriers created before brief 0022 start in compliance Review until their insurance, authority and documents are entered; no bulk action (note it in the v0.1.0 release notes) | Confirmed | `services/carrier.py` |
