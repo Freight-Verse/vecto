@@ -147,12 +147,12 @@ vecto/
 │   ├── hooks.py                   # App hooks (events, scheduled tasks, overrides)
 │   ├── modules.txt                # Module list
 │   ├── vecto/                     # "Vecto" module
-│   │   ├── doctype/               # All doctypes live here
+│   │   ├── doctype/               # Core doctypes
 │   │   ├── report/                # Reports
 │   │   ├── page/                  # Custom pages (dispatch board, etc.)
 │   │   ├── workspace/             # Workspace JSON
 │   │   └── dashboard/             # Dashboard charts
-│   ├── agent/                     # "Agent" module: tool-call audit, idempotency keys
+│   ├── vecto_agent/               # "Vecto Agent" module: tool-call audit, idempotency keys
 │   ├── vecto_ai/                  # "Vecto AI" module: AI providers, models, suggested actions, conversations, usage
 │   ├── api/
 │   │   └── v1/                    # All public API endpoints (versioned)
@@ -172,7 +172,7 @@ vecto/
 └── pyproject.toml
 ```
 
-The `Agent` and `Vecto AI` modules exist. Later modules from the main plan (`carrier/`, `rating/`, `tracking/`, `billing/`, `edi/`) are added when their phase starts. Until then everything else stays in the `Vecto` module.
+The `Vecto Agent` and `Vecto AI` modules exist. Later modules from the main plan (`vecto_carrier/`, `vecto_rating/`, `vecto_tracking/`, `vecto_billing/`, `vecto_edi/`) are added when their phase starts; names and rules are in AGENTS.md §3a. Until then everything else stays in the `Vecto` module.
 
 ---
 
@@ -995,7 +995,7 @@ def add_load_event(load_order, event_type, notes=None, latitude=None, longitude=
 - 990 (Response to Tender) outbound → send when Tender accepted/rejected
 - 214 (Shipment Status) outbound → send on each Load Event
 - 210 (Freight Invoice) outbound → send when a load's Sales Invoice is submitted
-- Parser lives in `vecto/edi/` — each transaction set has its own module.
+- Parser lives in `vecto/vecto_edi/` — each transaction set has its own Python module.
 
 **Load Board API integration:**
 - DAT API: post available loads (status category `Tendering`, not yet covered), pull spot rates for lane benchmarking

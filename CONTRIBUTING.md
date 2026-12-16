@@ -95,7 +95,7 @@ Code goes where [`AGENTS.md` §3](AGENTS.md#3-where-code-goes) says. In short:
 | `vecto/services/` | Business logic. **The only place rules live.** |
 | `vecto/api/` | Whitelisted methods: thin adapters used by REST, MCP and the UI |
 | `vecto/mcp/` | The `@vecto_tool` registry (MCP itself is served by Frappe's `/api/v2/mcp`, ADR-0007) |
-| `vecto/<module>/doctype/` | DocTypes and their controllers (shape validation only) |
+| `vecto/<module>/doctype/` | DocTypes and their controllers (shape validation only); module rules in [`AGENTS.md` §3a](AGENTS.md#3a-frappe-modules) |
 | `vecto/patches/` | Migrations for existing sites |
 | `frontend/` | The Vue 3 SPA served at `/vecto` (from M0) |
 | `docs/` | Architecture, ADRs, task briefs, specs |

@@ -33,20 +33,41 @@ add what that tool needs.
 ## 3. Where code goes
 ```
 vecto/
-  vecto/                # module: core TMS doctypes
-  carrier/              # module: carrier management & compliance
-  rating/               # module: rates, quotes, accessorials
-  tracking/             # module: check calls, events, ETA
-  billing/              # module: customer invoicing, carrier settlement, audit
-  edi/                  # module: X12 204/990/214/210 and API connectors
-  agent/                # module: tool-call audit and idempotency keys (shared by MCP and chat)
-  vecto_ai/             # module: Vecto AI chat — providers, models, suggested actions, conversations, usage
+  vecto/ vecto_agent/ vecto_ai/   # Frappe modules: DocTypes, pages, reports (§3a)
   services/             # business logic — the ONLY place rules live
   mcp/                  # tool registry + @vecto_tool decorator (MCP is served by Frappe, ADR-0007)
   api/                  # whitelisted methods = REST + MCP (via call_method) + chat tools (thin)
   integrations/         # outbound clients (load boards, tracking, LLM providers)
 frontend/               # Vue 3 SPA (workspace + chat), served at /vecto
 ```
+
+## 3a. Frappe modules
+A module is a folder of DocTypes, pages and reports with a line in `vecto/modules.txt`. `services/`, `api/`, `mcp/`
+and `ui/` are plain Python packages, not modules. `vecto/tests/test_modules.py` checks rules 1 to 4.
+
+| Module | Folder | Holds | State |
+|---|---|---|---|
+| Vecto | `vecto/` | loads, tenders, trips, customers, locations, masters, settings, Spaces and layouts; carriers today | exists |
+| Vecto Agent | `vecto_agent/` | tool-call audit and idempotency keys, shared by MCP and chat | exists |
+| Vecto AI | `vecto_ai/` | chat: providers, models, suggested actions, conversations, usage | exists, no DocTypes yet |
+| Vecto Carrier | `vecto_carrier/` | carrier management and compliance: FMCSA checks, claims, scorecards | planned |
+| Vecto Rating | `vecto_rating/` | rates, quotes, accessorials | planned |
+| Vecto Tracking | `vecto_tracking/` | check calls, events, ETA | planned |
+| Vecto Billing | `vecto_billing/` | freight bills, carrier settlement, audit; invoices stay ERPNext's | planned |
+| Vecto EDI | `vecto_edi/` | X12 204/990/214/210 and API connectors | planned |
+
+1. **The name starts with "Vecto".** A site has one list of module names for all its apps: ERPNext already has an
+   "EDI" module, and any app may have an "Agent" or "Billing".
+2. **The folder is the name in snake_case**, with an `__init__.py`, and every record in it names that module.
+3. **A child table lives in the module of a DocType that uses it.**
+4. **No other folder holds DocTypes**, and no module is missing from `modules.txt`.
+5. **One business area per module.** A DocType goes where people would look for it, not where it is first used. Shared
+   masters and anything that fits no other module go in Vecto.
+6. **Add a module with its first DocType**, in the task brief that needs it; don't add empty ones. A module outside this
+   table needs a DECISION_LOG row first.
+7. **Modules only organise.** Roles and DocType permissions control access, and business rules stay in `services/`.
+8. **Moving a DocType or renaming a module** changes Python paths: update `hooks.py`, the JSON (`module`, `modified`) and
+   imports. From v0.1.0 on, also add a patch that removes the old Module Def: migrate adds new ones but keeps old ones.
 
 ## 4. Hard rules
 - Business rules live in `services/`. DocType controllers only call services and validate shape.

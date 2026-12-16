@@ -7,6 +7,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production yet, so schema changes before
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
+### Changed
+- The Frappe module Agent is now Vecto Agent, so it can't clash with another app's module. Python paths change from
+  `vecto.agent` to `vecto.vecto_agent`. Existing dev sites: run migrate, then delete the unused Agent row in Module Def.
+
 ### Fixed
 - Carriers show as Expiring on sites where Insurance Warning (Days) was never saved: it now means 30 days, not 0. A saved 0 still
   turns the warning off.
