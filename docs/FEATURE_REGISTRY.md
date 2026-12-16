@@ -57,7 +57,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-002 Master data — Implemented
 - **Objective:** TMS profiles on top of ERPNext parties: Shipper (→ Customer), Carrier (→ Supplier) with
   equipment types, TMS Location, Commodity, TMS Driver, TMS Vehicle.
-- **Code:** `vecto/vecto/doctype/{shipper,carrier,tms_location,commodity,tms_driver,tms_vehicle}/`.
+- **Code:** `vecto/vecto/doctype/{shipper,tms_location,commodity,tms_driver,tms_vehicle}/`,
+  `vecto/vecto_carrier/doctype/carrier/`.
   **Tests:** creation only (`test_phase1.py`); duplicate names (`test_numbering.py`).
 - **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, so loads can't always be
   billed; no compliance data yet. **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).

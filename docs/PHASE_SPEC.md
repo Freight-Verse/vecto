@@ -132,7 +132,7 @@ This project is built through a combination of three modes — understand which 
 **Context tip:** point Claude Code at the relevant Phase Requirements section of this file (e.g. "see docs/PHASE_SPEC.md → Phase 2 → Tender") so it has the field spec, naming conventions and business rules.
 
 **Frappe doctype / fixture workflow:**
-1. **DocType JSON** — create under `vecto/vecto/doctype/<name>/` (Cursor) **or** in Desk with Developer Mode on; Frappe writes/updates the JSON on save. Do **not** use `export-fixtures` for DocType schema.
+1. **DocType JSON** — create under `vecto/<module folder>/doctype/<name>/` (Cursor) **or** in Desk with Developer Mode on; Frappe writes/updates the JSON on save. Do **not** use `export-fixtures` for DocType schema.
 2. **Fixtures** (Roles, Print Formats, etc.; not workspaces) — list them in `hooks.py` `fixtures`, then run `bench --site <site> export-fixtures --app vecto`.
 3. Open the JSON + `<name>.py` in Claude Code and implement the controller / client script.
 4. `bench --site <site> migrate` after any schema change.
@@ -153,6 +153,7 @@ vecto/
 │   │   ├── workspace/             # Workspace JSON
 │   │   └── dashboard/             # Dashboard charts
 │   ├── vecto_agent/               # "Vecto Agent" module: tool-call audit, idempotency keys
+│   ├── vecto_carrier/             # "Vecto Carrier" module: carriers, equipment, documents, compliance
 │   ├── vecto_ai/                  # "Vecto AI" module: AI providers, models, suggested actions, conversations, usage
 │   ├── api/
 │   │   └── v1/                    # All public API endpoints (versioned)
@@ -172,7 +173,7 @@ vecto/
 └── pyproject.toml
 ```
 
-The `Vecto Agent` and `Vecto AI` modules exist. Later modules from the main plan (`vecto_carrier/`, `vecto_rating/`, `vecto_tracking/`, `vecto_billing/`, `vecto_edi/`) are added when their phase starts; names and rules are in AGENTS.md §3a. Until then everything else stays in the `Vecto` module.
+The `Vecto Agent`, `Vecto AI` and `Vecto Carrier` modules exist. Later modules from the main plan (`vecto_rating/`, `vecto_tracking/`, `vecto_billing/`, `vecto_edi/`) are added when their phase starts; names and rules are in AGENTS.md §3a. Until then everything else stays in the `Vecto` module.
 
 ---
 
@@ -1107,7 +1108,7 @@ Keep these out of core until the load file ships. Prefer a later phase or a sepa
 
 ### Per-feature cycle
 1. Branch off `develop`: `git checkout -b feat/NNNN-<slug>` for a task brief, otherwise `feat/<issue>-<slug>` or `fix/<issue>-<slug>` (`docs/<slug>`, `chore/<slug>` for docs and tooling; see `CONTRIBUTING.md`).
-2. If new doctypes: add JSON under `vecto/vecto/doctype/` (or create in Desk with Developer Mode) → commit schema JSON.
+2. If new doctypes: add JSON under `vecto/<module folder>/doctype/` (or create in Desk with Developer Mode) → commit schema JSON.
 3. For Roles / Print Formats: list in `hooks.py` `fixtures`, then `bench --site localhost.v16 export-fixtures --app vecto`. Workspaces live in the module folder.
 4. Implement controller, client script, API endpoints in Claude Code.
 5. `bench --site localhost.v16 migrate` after any schema change.

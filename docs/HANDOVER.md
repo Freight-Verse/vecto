@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-17 · `develop` at `f8e11b7` · CI green.
+**Updated:** 2026-12-17 · `develop` at `e92800d` · CI green.
 
 ## Status
 M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01-01.
@@ -14,6 +14,8 @@ M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2027-01
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #191 | Module rules; Agent module renamed Vecto Agent |
+| #190 | Carriers show as Expiring by default; brief 0026 |
 | #188 | Home, and Vecto opens after login (0025) |
 | #185 | A list hides its own preview when another block shows the selected record |
 | #184 | Context between blocks, Load Summary and the shared data layer (0024) |
