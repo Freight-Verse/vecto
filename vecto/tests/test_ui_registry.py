@@ -30,7 +30,7 @@ class TestManifests(FrappeTestCase):
 	def test_vecto_registers_its_screens_through_the_same_contract(self):
 		ui_registry.clear_cache()
 		found = ui_registry.components()
-		self.assertTrue({"vecto.home", "vecto.load.list", "vecto.customer.list"} <= set(found))
+		self.assertTrue({"vecto.load.attention", "vecto.load.list", "vecto.customer.list"} <= set(found))
 		self.assertEqual(found["vecto.load.list"]["app"], "vecto")
 
 	def test_validation_names_app_file_and_problem(self):
@@ -112,6 +112,13 @@ class TestSpaces(FrappeTestCase):
 		problems = ui_spaces.validate_space(broken, "vecto")
 		self.assertTrue(any("unknown page 'nowhere'" in p for p in problems))
 		self.assertTrue(any("used twice" in p for p in problems))
+
+	def test_home_is_three_blocks(self):
+		home = next(p for p in vecto_space()["pages"] if p["id"] == "home")
+		self.assertEqual(
+			[b["component"] for b in home["blocks"]],
+			["vecto.load.categories", "vecto.load.attention", "vecto.load.today"],
+		)
 
 	def test_sync_is_idempotent_and_standard_spaces_are_read_only(self):
 		ui_spaces.sync_standard_spaces()
@@ -305,7 +312,7 @@ class TestBindings(FrappeTestCase):
 
 	def test_a_component_that_takes_nothing_cant_be_bound(self):
 		space = two_block_space({"from": "block", "instance": LIST})
-		space["pages"][0]["blocks"][1]["component"] = "vecto.home"
+		space["pages"][0]["blocks"][1]["component"] = "vecto.load.today"
 		self.assertIn("doesn't take a record", ui_spaces.validate_space(space, "x")[0])
 
 	def test_components_that_arent_registered_are_left_to_their_own_state(self):

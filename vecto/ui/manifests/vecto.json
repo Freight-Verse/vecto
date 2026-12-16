@@ -3,11 +3,41 @@
  "sdk": "^1.0",
  "components": [
   {
-   "id": "vecto.home",
+   "id": "vecto.load.categories",
    "version": "1.0.0",
-   "title": "Loads by Stage",
+   "title": "Loads by Status Category",
    "description": "Load counts per status category; each opens the Loads list filtered to it.",
-   "kind": "page",
+   "kind": "widget",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.attention",
+   "version": "1.0.0",
+   "title": "Needs Attention",
+   "description": "Loads and carriers with a problem, most urgent first, each with a link to where it is fixed.",
+   "kind": "widget",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.today",
+   "version": "1.0.0",
+   "title": "Today",
+   "description": "Today's pickups and deliveries, and loads at risk.",
+   "kind": "widget",
    "refresh": "none",
    "chat": false,
    "capabilities": [

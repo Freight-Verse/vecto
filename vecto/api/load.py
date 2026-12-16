@@ -9,7 +9,7 @@ import frappe
 from frappe.utils import sbool
 
 from vecto.mcp.registry import service_source, vecto_tool
-from vecto.services import load_activity, load_edit, load_lifecycle, load_query
+from vecto.services import load_activity, load_edit, load_lifecycle, load_overview, load_query
 from vecto.services.load import resolve_load
 
 StatusCategory = Literal[
@@ -267,6 +267,45 @@ def stop_events(
 		pickup_from=pickup_from,
 		pickup_to=pickup_to,
 	)
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def overview() -> dict:
+	"""READ: how many loads are in each stage, and today's pickups, deliveries and loads at risk.
+
+	Use for "how are we doing today?" or a status count. For the loads behind a count, call vecto.api.load.search
+	with status_category; for what to fix, call vecto.api.load.attention.
+
+	Returns:
+		{by_category: [{category, count}], today: {date, pickups, deliveries, at_risk}}. by_category has every
+		lifecycle category in order, zeros included. pickups and deliveries count stops that start today in the
+		site's time zone, without cancelled loads. at_risk counts loads due for pickup soon or already late without a
+		carrier or a dispatch. Only loads the user can read.
+	"""
+	return load_overview.overview()
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def attention(limit: int = 10) -> dict:
+	"""READ: loads and carriers with a problem someone should fix now, most urgent first.
+
+	Use for "what needs attention?" or at the start of a shift. Items come from fixed rules and disappear when the
+	cause is fixed. For one load's details, call vecto.api.load.get.
+
+	Args:
+		limit: Number of items, 1 to 50. Defaults to 10.
+
+	Returns:
+		{items: [{code, severity, message, detail, action, load, load_number, carrier, carrier_title}], total}.
+		code: NO_CARRIER (pickup is near or passed and no carrier), NOT_DISPATCHED (covered, pickup passed),
+		CARRIER_COMPLIANCE (a carrier in review or blocked on a moving load or with an open tender; one item per
+		carrier) or NOT_INVOICED (delivered and not invoiced; only for users who can invoice). severity is danger or
+		warning. action says where to fix it: tender or billing (the load), or carrier. load is set for load items,
+		carrier for carrier items. total counts every item. Errors: INVALID_LIMIT.
+	"""
+	return load_overview.attention(limit)
 
 
 @frappe.whitelist(methods=["GET"])

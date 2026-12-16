@@ -7,6 +7,17 @@ app_license = "agpl-3.0"
 # Desk shows this mark for Vecto (sidebar app switcher); without it Desk draws a letter. Source: docs/brand/vecto/.
 app_logo_url = "/assets/vecto/images/vecto-logo.svg"
 
+# The apps screen and the Default App setting (brief 0025): people land here after login when it is the default.
+add_to_apps_screen = [
+	{
+		"name": "vecto",
+		"logo": "/assets/vecto/images/vecto-logo.svg",
+		"title": "Vecto",
+		"route": "/vecto",
+		"has_permission": "vecto.services.access.can_use_vecto",
+	}
+]
+
 # ERPNext is required (Company, Account, Payment Terms Template, Customer, Supplier, UOM).
 required_apps = ["erpnext"]
 

@@ -102,6 +102,7 @@ async function open(...blocks: SpaceBlock[]) {
 
 describe("blocks bound to each other", () => {
 	beforeEach(() => {
+		document.body.innerHTML = '<div id="page-actions"></div>' // the header's slot for page actions
 		setActivePinia(createPinia())
 		vi.mocked(get).mockReset()
 		vi.mocked(get).mockImplementation((async (_m: string, args: { load: string }) => {

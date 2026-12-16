@@ -73,6 +73,24 @@ export type LoadTender = {
 	expiry_datetime: string | null
 }
 
+// vecto.api.load.overview and vecto.api.load.attention: Home (brief 0025).
+export type LoadOverview = {
+	by_category: { category: string; count: number }[]
+	today: { date: string; pickups: number; deliveries: number; at_risk: number }
+}
+export type AttentionItem = {
+	code: string
+	severity: "danger" | "warning"
+	message: string
+	detail: string | null
+	action: "tender" | "carrier" | "billing" // where it is fixed
+	load: string | null
+	load_number: string | null
+	carrier: string | null
+	carrier_title: string | null
+}
+export type LoadAttention = { items: AttentionItem[]; total: number }
+
 export type LoadSummary = LoadItem & {
 	assigned_carrier: string | null
 	modified: string

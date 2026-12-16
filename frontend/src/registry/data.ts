@@ -25,6 +25,11 @@ export type DataLayer = {
 	acquire(method: string, args: Args): Entry
 	release(entry: Entry): void
 	refresh(entry: Entry): void
+	/** Read everything on the page again. Data no block shows any more is dropped instead. */
+	refreshAll(): void
+	/** Some block on the page reads through the layer. */
+	inUse: ComputedRef<boolean>
+	loading: ComputedRef<boolean>
 	clear(): void
 }
 
@@ -45,7 +50,7 @@ async function getWithRetry(method: string, args: Args, signal: AbortSignal): Pr
 }
 
 export function createDataLayer(): DataLayer {
-	const entries = new Map<string, Entry>()
+	const entries = shallowReactive(new Map<string, Entry>())
 
 	async function run(entry: Entry) {
 		const controller = new AbortController()
@@ -96,6 +101,14 @@ export function createDataLayer(): DataLayer {
 		refresh(entry) {
 			if (!entry.state.loading) run(entry)
 		},
+		refreshAll() {
+			for (const entry of [...entries.values()]) {
+				if (!entry.users) forget(entry)
+				else if (!entry.state.loading) run(entry)
+			}
+		},
+		inUse: computed(() => entries.size > 0),
+		loading: computed(() => [...entries.values()].some((e) => e.state.loading)),
 		clear() {
 			for (const entry of [...entries.values()]) forget(entry)
 		},

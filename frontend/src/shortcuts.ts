@@ -4,7 +4,8 @@ export type ShortcutAction = "search" | "assistant" | "help"
 
 type Key = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: EventTarget | null }
 
-function typing(target: EventTarget | null): boolean {
+/** Keys pressed in a field are text, not shortcuts. */
+export function typing(target: EventTarget | null): boolean {
 	const el = target as HTMLElement | null
 	return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
 }

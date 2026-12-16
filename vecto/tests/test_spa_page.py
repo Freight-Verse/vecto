@@ -7,6 +7,8 @@ from unittest.mock import patch
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
+from vecto.services.access import can_use_vecto
+from vecto.tests.test_roles import user_with
 from vecto.www import vecto as page
 
 
@@ -73,3 +75,72 @@ class TestSpaPage(FrappeTestCase):
 			"User", {"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]}
 		)
 		self.assertEqual(boot["member_count"], expected)
+
+
+def website_user() -> str:
+	email = "_test_spa_website@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Website",
+				"user_type": "Website User",
+				"send_welcome_email": 0,
+			}
+		).insert(ignore_permissions=True)
+	return email
+
+
+class TestLanding(FrappeTestCase):
+	"""Vecto as the Default App (brief 0025)."""
+
+	def setUp(self):
+		self.was = frappe.db.get_single_value("System Settings", "default_app")
+		frappe.db.set_single_value("System Settings", "default_app", "vecto")
+		frappe.clear_document_cache("System Settings", "System Settings")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.set_single_value("System Settings", "default_app", self.was)
+		frappe.clear_document_cache("System Settings", "System Settings")
+
+	def open(self, user: str, path: str):
+		"""The page as `user` gets it: a context, or where it sends them."""
+		frappe.set_user(user)
+		frappe.local.flags.redirect_location = None
+		# The page commits its CSRF token; here that would keep the Default App and the test users.
+		with (
+			patch.object(frappe.local, "request", SimpleNamespace(path=path), create=True),
+			patch.object(frappe.db, "commit"),
+		):
+			try:
+				return page.get_context(frappe._dict())
+			except frappe.Redirect:
+				return frappe.local.flags.redirect_location
+
+	def test_who_can_use_vecto(self):
+		for user, expected in (
+			(user_with("Dispatcher"), True),
+			(user_with("Carrier Manager"), True),
+			(user_with("Desk User"), False),
+			(website_user(), False),
+		):
+			frappe.set_user(user)
+			self.assertEqual(can_use_vecto(), expected, user)
+
+	def test_login_sends_a_dispatcher_to_vecto(self):
+		from frappe.apps import get_default_path
+
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(get_default_path(), "/vecto")
+		self.assertIn("vecto_boot", self.open(user_with("Dispatcher"), "/vecto").boot)
+
+	def test_people_without_vecto_access_move_on_from_its_address_only(self):
+		desk_user = user_with("Desk User")
+		self.assertEqual(self.open(desk_user, "/vecto"), "/desk")
+		self.assertEqual(self.open(desk_user, "/vecto/"), "/desk")
+		self.assertEqual(self.open(website_user(), "/vecto"), "/me")
+		# A shared link explains itself instead.
+		self.assertIn("vecto_boot", self.open(desk_user, "/vecto/loads/L-00042").boot)
+		self.assertRaises(frappe.PermissionError, self.open, website_user(), "/vecto/loads/L-00042")

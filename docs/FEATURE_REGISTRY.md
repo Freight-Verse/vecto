@@ -171,7 +171,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
   44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
   (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
-  Pages: Home (counts per status category), load list on the canvas list framework (brief 0012 part 2: sticky
+  Pages: Home (brief 0025, below), load list on the canvas list framework (brief 0012 part 2: sticky
   table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
   per-user layout `load-list`; part 3: Filters with hover summary and Filter Builder, Sort, Group By with
   collapsible groups, Refresh, keys F and R; part 4: selection bar with Export Selected (CSV), Record Preview
@@ -201,7 +201,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - New Load (brief 0016): New Load button and N key on the load screens, dialog per boards 39–40 with field errors
   and a summary; creates a Draft with Pickup and Delivery stops through `vecto.api.load.create` and shows it in the
   Record Preview (or opens the form).
-- **Limitations:** Home predates the canvas boards; appointment windows show in site time (TMS Location has no time zone yet, #79); Search
+- Home (brief 0025, board 22): three Space components, `vecto.load.categories`, `vecto.load.attention` and
+  `vecto.load.today` (`components/loads/LoadCategories|LoadAttention|LoadToday.vue`, `components/space/BlockCard.vue`),
+  from `vecto/services/load_overview.py` through `vecto.api.load.overview|attention`; thresholds in TMS Settings → Home.
+  Needs Attention uses fixed rules computed when read. **Tests:** `test_load_overview.py`, `test_mcp_contract.py`,
+  `components/loads/home.test.ts`.
+- Landing (brief 0025): Vecto is on Frappe's apps screen for System Users who can read loads, customers or carriers
+  (`services/access.py`); a fresh install makes it the Default App, so login opens `/vecto`. People without access are
+  sent on to Desk or their account page. **Tests:** `test_spa_page.py`, `test_install.py`.
+- **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); Search
   goes to the load list until Search Everything (board 48); one site is one workspace (no switching);
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
@@ -252,6 +260,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   (`components/loads/LoadSummary.vue`, sharing `LoadGlance.vue` with the Record Preview); SPA `src/registry/context.ts`
   and `src/registry/data.ts` (`useBlockData`). **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`,
   `registry/context.test.ts`, `registry/data.test.ts`, `components/space/bindings.test.ts`.
+- **Brief 0025:** Home is the first standard page with several blocks: `refreshAll()` in the data layer behind one page
+  Refresh (`R`), and blocks stack below 1024 px. **Tests:** `registry/data.test.ts`, `components/loads/home.test.ts`.
 - **Limitations:** a route binding has no record yet (no Space page carries one in its URL); existing lists and the
   Record Preview keep their own fetching; data is re-read on demand only.
 - **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, realtime and
