@@ -88,8 +88,11 @@ class DemoError(frappe.ValidationError):
 
 
 def load_demo(*, today: date | str | None = None) -> dict:
-	"""Load the demo set. Refuses with DEMO_EXISTS when one is loaded. Returns {ok, batch, counts, errors}."""
+	"""Load the demo set. Refuses with SETUP_INCOMPLETE before the setup wizard has run (the demo company needs the
+	records it creates) and with DEMO_EXISTS when a set is loaded. Returns {ok, batch, counts, errors}."""
 	frappe.only_for(ADMIN_ROLES)
+	if not frappe.is_setup_complete():
+		return _fail("SETUP_INCOMPLETE", _("Finish the setup wizard first: open /app and sign in."))
 	if frappe.db.count("Vecto Demo Record"):
 		return _fail("DEMO_EXISTS", _("Demo data is already loaded. Clear it first."))
 	today = getdate(today) if today else getdate()

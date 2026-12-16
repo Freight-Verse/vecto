@@ -99,6 +99,12 @@ class TestDemoData(FrappeTestCase):
 		self.assertTrue(frappe.db.exists("Load Order", real.name))
 		self.assertEqual(frappe.db.count("Vecto Demo Record"), len(linked))  # kept records stay logged
 
+	def test_refused_before_the_setup_wizard(self):
+		with patch.object(demo.frappe, "is_setup_complete", return_value=False):
+			result = demo.load_demo(today=TODAY)
+		self.assertEqual(result["errors"][0]["code"], "SETUP_INCOMPLETE")
+		self.assertFalse(frappe.db.exists("Vecto Demo Record"))
+
 	def test_failure_halfway_keeps_nothing(self):
 		with patch.object(demo.tendering, "create_tender", side_effect=RuntimeError("boom")):
 			result = demo.load_demo(today=TODAY)
