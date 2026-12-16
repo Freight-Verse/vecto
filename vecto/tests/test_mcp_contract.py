@@ -82,7 +82,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("for_load", "create_sales", "create_purchase"):
 			self.assertIn(f"vecto.api.invoice.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.customer"))
-		for method in ("search", "get", "credit"):
+		for method in ("search", "get", "credit", "create", "update"):
 			self.assertIn(f"vecto.api.customer.{method}", found)
 
 	def test_read_call_is_audited_despite_rollback(self):
@@ -188,6 +188,24 @@ class TestVectoToolsOverMcp(McpTestCase):
 			idempotency_key="mcp-update-2",
 		)
 		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
+
+	def test_customer_create_commits_once_per_key(self):
+		args = {
+			"values": {"shipper_name": "_Test Customer MCP"},
+			"dry_run": False,
+			"idempotency_key": "mcp-cust",
+		}
+		first = self.call("vecto.api.customer.create", **args)
+		again = self.call("vecto.api.customer.create", **args)
+		try:
+			self.assertTrue(first["ok"], first["errors"])
+			self.assertTrue(again["replayed"])
+			self.assertEqual(again["customer"], first["customer"])
+			self.assertEqual(frappe.db.count("Shipper", {"shipper_name": "_Test Customer MCP"}), 1)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("Shipper", {"shipper_name": "_Test Customer MCP"})
+			frappe.db.commit()  # nosemgrep: the MCP request committed it
 
 	def test_add_comment_preview_then_commit_once(self):
 		args = {
