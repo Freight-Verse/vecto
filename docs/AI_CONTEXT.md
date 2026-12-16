@@ -26,7 +26,7 @@ CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on
 
 ## Where we are
 - **Stage:** milestone **M0 Foundation** complete and the v0.1.0 screens built. No release yet;
-  target **v0.1.0 Public Preview on 2027-01-01** ([`RELEASES.md`](RELEASES.md)).
+  target **v0.1.0 Public Preview on 2026-12-28** ([`RELEASES.md`](RELEASES.md)).
 - **Built:** the SPA at `/vecto` (Home, Loads with list, report, Kanban and calendar, Customers, Carriers, Search
   Everything), tendering and dispatch, carrier compliance entered by hand, ERPNext invoices from loads, demo data, and 33
   audited tools for AI clients, on configurable statuses with the lifecycle service and guards on every path. Pages come

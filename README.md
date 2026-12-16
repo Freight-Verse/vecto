@@ -70,8 +70,7 @@ Also in Desk: every record, TMS Settings, trips with trip sheets, and a read-onl
 and carrier portals. Every feature's status is in [`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md).
 
 <p align="center">
-  <img alt="Search Everything open over the Loads list, showing loads and a customer that match the word northwind" src=".github/assets/screenshot-search.png" width="100%">
-  <br><sub>Search Everything over the Loads list.</sub>
+  <img alt="Loads list in Vecto: load number, status, customer, origin, destination, dates and carrier, with page totals" src=".github/assets/screenshot-loads.png" width="100%">
 </p>
 
 <details>
@@ -80,11 +79,15 @@ and carrier portals. Every feature's status is in [`docs/FEATURE_REGISTRY.md`](d
 
 **Home**: loads per stage, what needs attention, and today's stops.
 
-<img alt="Home with load counts per status category, one load that needs attention and today's pickups and deliveries" src=".github/assets/screenshot-home.png" width="100%">
+<img alt="Home with load counts per status category, three items that need attention and today's pickups and deliveries" src=".github/assets/screenshot-home.png" width="100%">
 
-**Dispatch board in Desk**: columns are your Load Statuses.
+**Tender and dispatch**: carriers for a load with the margin at their last offer and their compliance.
 
-<img alt="Dispatch board: loads in Kanban columns by status, each card showing shipper, lane and carrier" src=".github/assets/screenshot-dispatch-board.png" width="100%">
+<img alt="Tender and Dispatch tab of a load: five carrier options with last offer, margin and compliance, and two tenders" src=".github/assets/screenshot-tender.png" width="100%">
+
+**Search Everything**: any load, customer or carrier, from any screen.
+
+<img alt="Search Everything over the Loads list, with loads and a customer that match the word northwind" src=".github/assets/screenshot-search.png" width="100%">
 
 <sub>Screenshots use made-up demo data.</sub>
 </details>
@@ -102,8 +105,11 @@ bench --site your-site.localhost install-app erpnext vecto
 bench --site your-site.localhost migrate
 ```
 
-Open `http://your-site.localhost:8000/vecto` and sign in. To try it with data, load a fictional US brokerage with
-30 loads: `bench --site your-site.localhost vecto-demo load` (`clear` removes it again).
+Start the bench with `bench start`, then:
+1. On a new site, open `http://your-site.localhost:8000/app`, sign in as Administrator and finish the setup wizard.
+2. Optional: load a fictional US brokerage with 30 loads: `bench --site your-site.localhost vecto-demo load`
+   (`clear` removes it again).
+3. Open `http://your-site.localhost:8000/vecto`.
 
 > A one-command Docker setup is planned ([#69](../../issues/69)).
 
