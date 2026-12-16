@@ -33,7 +33,7 @@ add what that tool needs.
 ## 3. Where code goes
 ```
 vecto/
-  vecto/ vecto_agent/ vecto_ai/   # Frappe modules: DocTypes, pages, reports (§3a)
+  vecto/ vecto_agent/ vecto_ai/ vecto_carrier/   # Frappe modules: DocTypes, pages, reports (§3a)
   services/             # business logic — the ONLY place rules live
   mcp/                  # tool registry + @vecto_tool decorator (MCP is served by Frappe, ADR-0007)
   api/                  # whitelisted methods = REST + MCP (via call_method) + chat tools (thin)
@@ -47,10 +47,10 @@ and `ui/` are plain Python packages, not modules. `vecto/tests/test_modules.py` 
 
 | Module | Folder | Holds | State |
 |---|---|---|---|
-| Vecto | `vecto/` | loads, tenders, trips, customers, locations, masters, settings, Spaces and layouts; carriers today | exists |
+| Vecto | `vecto/` | loads, tenders, trips, customers, locations, masters, settings, Spaces and layouts | exists |
 | Vecto Agent | `vecto_agent/` | tool-call audit and idempotency keys, shared by MCP and chat | exists |
 | Vecto AI | `vecto_ai/` | chat: providers, models, suggested actions, conversations, usage | exists, no DocTypes yet |
-| Vecto Carrier | `vecto_carrier/` | carrier management and compliance: FMCSA checks, claims, scorecards | planned |
+| Vecto Carrier | `vecto_carrier/` | carriers, equipment, documents and compliance; later FMCSA checks, claims, scorecards | exists |
 | Vecto Rating | `vecto_rating/` | rates, quotes, accessorials | planned |
 | Vecto Tracking | `vecto_tracking/` | check calls, events, ETA | planned |
 | Vecto Billing | `vecto_billing/` | freight bills, carrier settlement, audit; invoices stay ERPNext's | planned |

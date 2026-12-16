@@ -8,6 +8,8 @@ Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production y
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
 ### Changed
+- Carrier and its documents, document types and equipment are in their own Frappe module, Vecto Carrier. Names, data and
+  permissions stay the same; existing dev sites run migrate.
 - The Frappe module Agent is now Vecto Agent, so it can't clash with another app's module. Python paths change from
   `vecto.agent` to `vecto.vecto_agent`. Existing dev sites: run migrate, then delete the unused Agent row in Module Def.
 
