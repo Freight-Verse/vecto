@@ -7,6 +7,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production yet, so schema changes before
 v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
 
+### Fixed
+- Loads opened from a link (Home's category counts, a customer's View Loads) no longer save that filter as the
+  user's own; their saved filters come back on the next visit.
+
 ### Added
 - Customer Form (`/vecto/customers/<customer>`, tabs in the URL: Details, Contacts, Shipping Addresses, Credit and
   Terms, Loads) with the Last 90 Days, Top Lanes and Activity rail; edit details, contacts and addresses with a

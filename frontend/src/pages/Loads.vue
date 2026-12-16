@@ -561,7 +561,8 @@ onMounted(async () => {
 	window.addEventListener("keydown", onKey)
 	await layout.load()
 	const fromRoute = categoryFromRoute()
-	if (fromRoute) layout.state.value = { ...layout.state.value, filters: fromRoute }
+	// A link's filter applies to this visit only; the user's saved filters stay as they were.
+	if (fromRoute) layout.applyOnce({ filters: fromRoute })
 	// A link with ?view= opens that view (and remembers it, as choosing it would).
 	if (isView(route.query.view) && route.query.view !== view.value)
 		layout.state.value = { ...layout.state.value, view: route.query.view }

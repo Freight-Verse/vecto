@@ -12,9 +12,28 @@ export function usePageLayout<T extends object>(
 	const lockedPaths = ref<string[]>([])
 	const ready = ref(false)
 	const sync = createLayoutSync((layout) => post("vecto.api.layout.save", { page, layout }))
-	const body = () => ({ version: LAYOUT_VERSION, ...JSON.parse(JSON.stringify(state.value)) })
+	// Values shown for this visit only (a link's filter): key → what they hide and what they show. Saving keeps the
+	// hidden value until the user changes the shown one, which then becomes theirs.
+	const once = new Map<string, { saved: unknown; shown: string }>()
+	const body = () => {
+		const out = { version: LAYOUT_VERSION, ...JSON.parse(JSON.stringify(state.value)) }
+		for (const [key, entry] of once) {
+			if (JSON.stringify(out[key]) === entry.shown) out[key] = entry.saved
+			else once.delete(key)
+		}
+		return out
+	}
+
+	/** Show `patch` now without saving it as the user's layout (e.g. ?category= from Home). */
+	function applyOnce(patch: Partial<T>) {
+		const current = state.value as Record<string, unknown>
+		for (const [key, value] of Object.entries(patch))
+			once.set(key, { saved: JSON.parse(JSON.stringify(current[key] ?? null)), shown: JSON.stringify(value) })
+		state.value = { ...state.value, ...patch }
+	}
 
 	function apply(resolved: ResolvedLayout) {
+		once.clear()
 		const saved: Record<string, unknown> = { ...resolved.layout }
 		delete saved.version
 		state.value = normalize(saved as Partial<T>)
@@ -38,5 +57,12 @@ export function usePageLayout<T extends object>(
 
 	watch(state, () => ready.value && sync.schedule(body()), { deep: true })
 
-	return { state, ready, load, reset, locked: (path: string) => isLocked(lockedPaths.value, path) }
+	return {
+		state,
+		ready,
+		load,
+		reset,
+		applyOnce,
+		locked: (path: string) => isLocked(lockedPaths.value, path),
+	}
 }
