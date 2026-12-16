@@ -13,32 +13,51 @@
 	<div
 		v-else
 		:data-part="`${space.space.id}.page.${page.id}`"
-		class="grid h-full min-h-0 grid-cols-12 content-start"
-		:class="page.blocks.length > 1 ? 'auto-rows-min gap-3 p-4' : 'grid-rows-[minmax(0,1fr)]'"
+		class="grid h-full min-h-0 content-start"
+		:class="[
+			stacked ? 'grid-cols-1' : 'grid-cols-12',
+			several ? 'auto-rows-min gap-3 overflow-auto p-4' : 'grid-rows-[minmax(0,1fr)]',
+		]"
 	>
+		<Teleport v-if="canRefresh" defer to="#page-actions">
+			<Button
+				variant="ghost"
+				icon="lucide-refresh-cw"
+				:aria-label="__('Refresh Page')"
+				:tooltip="__('Refresh (R)')"
+				:loading="data.loading.value"
+				@click="data.refreshAll()"
+			/>
+		</Teleport>
 		<BlockHost
 			v-for="block in blocks"
 			:key="block.instance"
 			:block="block"
-			:style="{
-				gridColumn: `${block.layout.x + 1} / span ${block.layout.w}`,
-				gridRow: `${block.layout.y + 1} / span ${block.layout.h ?? 1}`,
-			}"
+			:style="
+				stacked
+					? undefined
+					: {
+							gridColumn: `${block.layout.x + 1} / span ${block.layout.w}`,
+							gridRow: `${block.layout.y + 1} / span ${block.layout.h ?? 1}`,
+						}
+			"
 			class="h-full"
 		/>
 	</div>
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, watch } from "vue"
 import { Button } from "frappe-ui"
 import BlockHost from "@/components/space/BlockHost.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import NotFound from "@/pages/NotFound.vue"
 import { providePageContext } from "@/registry/context"
 import { provideDataLayer } from "@/registry/data"
+import { typing } from "@/shortcuts"
 import { useSpace } from "@/stores/space"
 import { __ } from "@/translate"
+import { NARROW_BELOW, useBelow } from "@/viewport"
 
 const props = defineProps<{ spaceId?: string; pageSlug?: string; legacyPath?: string }>()
 const space = useSpace()
@@ -63,4 +82,19 @@ watch(
 	() => `${spaceId.value}/${page.value?.id}`,
 	() => data.clear(),
 )
+
+// Narrow screens: blocks stack at full width in reading order (ADR-0010 §5, default reflow).
+const narrow = useBelow(NARROW_BELOW)
+const several = computed(() => (page.value?.blocks.length ?? 0) > 1)
+const stacked = computed(() => narrow.value && several.value)
+
+// Refresh, or R, reads the page's blocks again. A page that is one list has that list's own Refresh.
+const canRefresh = computed(() => several.value && data.inUse.value)
+function onKey(event: KeyboardEvent) {
+	if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return
+	if (event.key.toLowerCase() !== "r" || document.querySelector('[role="dialog"]')) return
+	if (canRefresh.value) data.refreshAll()
+}
+onMounted(() => window.addEventListener("keydown", onKey))
+onBeforeUnmount(() => window.removeEventListener("keydown", onKey))
 </script>

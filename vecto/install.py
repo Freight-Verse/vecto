@@ -68,6 +68,7 @@ def after_install():
 	ensure_default_layouts()
 	setup_billing()
 	sync_ui()
+	set_default_app()
 	frappe.db.commit()
 
 
@@ -83,6 +84,15 @@ def after_migrate():
 	ensure_default_layouts()
 	setup_billing()
 	sync_ui()
+
+
+def set_default_app() -> bool:
+	"""People land on Vecto after login (brief 0025). Only on install and only when no app is set: an admin's choice,
+	clearing it included, is kept."""
+	if frappe.db.get_single_value("System Settings", "default_app"):
+		return False
+	frappe.db.set_single_value("System Settings", "default_app", "vecto")
+	return True
 
 
 def sync_ui():

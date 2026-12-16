@@ -75,6 +75,10 @@ STAGES = [
 	(8, "Planning"),
 	(12, "Draft"),
 ]
+# Loads that stop short of their stage, so Home's Needs Attention shows every rule (brief 0025): one covered but never
+# dispatched, one picking up today without a carrier, and one covered by Mesa Freight, whose compliance needs review.
+BEHIND = {12: "Covered", 14: "Planning"}
+IN_REVIEW = 17
 PATH = ["Dispatched", "In Transit", "Delivered", "Billing", "Closed"]
 LOADS = 30
 
@@ -390,7 +394,12 @@ class _Run:
 			offset = -14 + i  # one load per day, two weeks back to two weeks ahead
 			stage = next(s for day, s in reversed(STAGES) if offset >= day)
 			stage = "Cancelled" if i in (9, 23) else stage
+			stage = BEHIND.get(i, stage)
 			carrier = active[i % len(active)]
+			if i == IN_REVIEW:
+				carrier = next(
+					c for c, (_n, s, _e) in zip(self.carriers, CARRIERS, strict=True) if s == "Inactive"
+				)
 			sell = flt(1200 + (i * 137) % 2400, 0)
 			pickup = today + timedelta(days=offset)
 			name = self.load(i, pickup, sell, load_types)
@@ -477,7 +486,7 @@ class _Run:
 			_check(move_to_category(name, "Planning"))
 			return
 		offer = flt(sell * 0.82, 0)
-		if i % 4 == 1:  # an earlier offer the carrier turned down
+		if i % 4 == 1 and carrier in active:  # an earlier offer the carrier turned down
 			other = active[(active.index(carrier) + 1) % len(active)]
 			rejected = self.tender(name, other, flt(offer * 0.95, 0))
 			_check(tendering.respond(rejected, "reject", "No truck available", dry_run=False))
@@ -511,7 +520,14 @@ class _Run:
 		self.log("Purchase Invoice", purchase["invoice"])
 
 	def tender(self, load: str, carrier: str, offer: float) -> str:
-		created = tendering.create_tender(load, carrier, offer, expiry_hours=24, dry_run=False)
+		created = tendering.create_tender(
+			load,
+			carrier,
+			offer,
+			expiry_hours=24,
+			dry_run=False,
+			override_reason="Approved by phone",  # kept only for a carrier in review (Mesa Freight)
+		)
 		_check(created)
 		return self.log("Tender", created["tender"])
 

@@ -19,6 +19,10 @@
   "accessorial_item",
   "credit_warning_percent",
   "insurance_warning_days",
+  "home_section",
+  "attention_pickup_hours",
+  "column_break_home",
+  "attention_uninvoiced_days",
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
@@ -128,6 +132,31 @@
    "description": "A carrier's insurance or document expiring within this many days shows as Expiring."
   },
   {
+   "fieldname": "home_section",
+   "fieldtype": "Section Break",
+   "label": "Home"
+  },
+  {
+   "fieldname": "attention_pickup_hours",
+   "fieldtype": "Int",
+   "label": "Flag Uncovered Loads (Hours Before Pickup)",
+   "default": "24",
+   "non_negative": 1,
+   "description": "Home flags a load without a carrier this many hours before pickup. 0: only once the pickup time has passed."
+  },
+  {
+   "fieldname": "column_break_home",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "attention_uninvoiced_days",
+   "fieldtype": "Int",
+   "label": "Flag Uninvoiced Loads (Days After Delivery)",
+   "default": "3",
+   "non_negative": 1,
+   "description": "Home flags a delivered load without a customer invoice after this many days. 0: from the delivery day."
+  },
+  {
    "fieldname": "automation_section",
    "fieldtype": "Section Break",
    "label": "Automation"
@@ -233,7 +262,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-16 18:00:00.000000",
+ "modified": "2026-12-16 23:55:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

@@ -10,6 +10,7 @@ import frappe.translate
 
 import vecto
 from vecto.services import customer
+from vecto.services.access import can_use_vecto
 
 no_cache = 1
 
@@ -18,7 +19,14 @@ def get_context(context):
 	if frappe.session.user == "Guest":
 		frappe.local.flags.redirect_location = "/login?redirect-to=" + quote(frappe.request.path)
 		raise frappe.Redirect
-	if frappe.get_cached_value("User", frappe.session.user, "user_type") != "System User":
+	is_desk_user = frappe.get_cached_value("User", frappe.session.user, "user_type") == "System User"
+	# The Default App sends everyone here after login, whatever they can read (brief 0025). Only the app's own address
+	# moves on; a deeper link explains that there is no access.
+	request = getattr(frappe.local, "request", None)
+	if request and request.path.rstrip("/") == "/vecto" and not can_use_vecto():
+		frappe.local.flags.redirect_location = "/desk" if is_desk_user else "/me"
+		raise frappe.Redirect
+	if not is_desk_user:
 		raise frappe.PermissionError(frappe._("Vecto is for Desk users. Portals come later."))
 	csrf_token = frappe.sessions.get_csrf_token()
 	frappe.db.commit()  # nosemgrep: a new CSRF token must be stored before the page uses it

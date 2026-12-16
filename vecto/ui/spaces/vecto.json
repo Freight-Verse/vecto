@@ -46,13 +46,33 @@
    "legacy_path": "/",
    "blocks": [
     {
-     "instance": "d1c9b7b1-7ba0-4803-9f3b-75081016df99",
-     "component": "vecto.home",
+     "instance": "2b2d5b78-8190-44c4-a6ad-142cb50c6a09",
+     "component": "vecto.load.categories",
      "version": "^1.0",
      "layout": {
       "x": 0,
       "y": 0,
       "w": 12
+     }
+    },
+    {
+     "instance": "40caee13-ba41-4b21-b17b-4ed1bde05724",
+     "component": "vecto.load.attention",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 1,
+      "w": 7
+     }
+    },
+    {
+     "instance": "bf67604f-8ea4-450e-8bb0-e8593ffa8bd6",
+     "component": "vecto.load.today",
+     "version": "^1.0",
+     "layout": {
+      "x": 7,
+      "y": 1,
+      "w": 5
      }
     }
    ]

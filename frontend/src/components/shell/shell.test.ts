@@ -53,7 +53,7 @@ const SPACE: Space = {
 		},
 	],
 	pages: [
-		page("home", "/", "vecto.home"),
+		page("home", "/", "vecto.load.categories"),
 		page("loads", "/loads", "vecto.load.list"),
 		page("customers", "/customers", "vecto.customer.list"),
 	],

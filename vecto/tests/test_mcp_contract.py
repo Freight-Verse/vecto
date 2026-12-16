@@ -73,6 +73,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"add_comment",
 			"create",
 			"assign_dispatch",
+			"overview",
+			"attention",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
@@ -90,6 +92,14 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.customer"))
 		for method in ("search", "get", "credit", "create", "update"):
 			self.assertIn(f"vecto.api.customer.{method}", found)
+
+	def test_home_tools_return_the_documented_shape(self):
+		overview = self.call("vecto.api.load.overview")
+		self.assertEqual(len(overview["by_category"]), 10)
+		self.assertEqual(set(overview["today"]), {"date", "pickups", "deliveries", "at_risk"})
+		attention = self.call("vecto.api.load.attention", limit=5)
+		self.assertEqual(set(attention), {"items", "total"})
+		self.assertLessEqual(len(attention["items"]), 5)
 
 	def test_ui_tools_return_contexts_and_bindings(self):
 		found = {c["id"]: c for c in self.call("vecto.api.ui.registry")}

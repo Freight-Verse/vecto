@@ -30,7 +30,7 @@ const SPACE: Space = {
 		},
 	],
 	pages: [
-		{ id: "home", slug: "home", title: "Home", legacy_path: "/", blocks: [block("vecto.home")] },
+		{ id: "home", slug: "home", title: "Home", legacy_path: "/", blocks: [block("vecto.load.categories")] },
 		{ id: "loads", slug: "loads", title: "Loads", legacy_path: "/loads", blocks: [block("vecto.load.list")] },
 		{ id: "lanes", slug: "lane-insights", title: "Lane Insights", blocks: [block("acme.lane.insights")] },
 	],

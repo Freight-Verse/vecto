@@ -65,6 +65,23 @@ describe("the data layer", () => {
 		expect(signal.aborted).toBe(true)
 	})
 
+	it("refreshes what the page shows and drops what it no longer does", async () => {
+		mocked.mockResolvedValue("x")
+		const layer = createDataLayer()
+		expect(layer.inUse.value).toBe(false)
+		layer.acquire("m", args("shown"))
+		const gone = layer.acquire("m", args("gone"))
+		await flushPromises()
+		layer.release(gone)
+		mocked.mockClear()
+		layer.refreshAll()
+		layer.refreshAll() // already loading: not asked twice
+		expect(mocked.mock.calls.map((c) => c[1])).toEqual([args("shown")])
+		expect([layer.inUse.value, layer.loading.value]).toEqual([true, true])
+		await flushPromises()
+		expect(layer.loading.value).toBe(false)
+	})
+
 	it("drops the data when a refresh is refused", async () => {
 		mocked.mockResolvedValueOnce("secret")
 		const layer = createDataLayer()

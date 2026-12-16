@@ -243,6 +243,11 @@ STOP_TYPES_BY_FIELD = {"both": ("Pickup", "Delivery"), "pickup": ("Pickup",), "d
 MAX_CALENDAR_LOADS = 500
 
 
+def stop_start(stop):
+	"""When a stop starts, as a query expression: its appointment window, else its scheduled time."""
+	return Coalesce(stop.window_start, stop.scheduled_datetime)
+
+
 def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args) -> dict:
 	"""Pickup and delivery stops on the calendar between `start` and `end` (inclusive dates), for the loads
 	matching the search filters that the user can read (Calendar view, brief 0015).
@@ -275,7 +280,7 @@ def stop_events(*, start: str, end: str, date_field: str = "both", **filter_args
 
 	# Child rows of loads the user may read (checked above): one query for every stop in the range.
 	stop = frappe.qb.DocType("Load Stop Detail")
-	when = Coalesce(stop.window_start, stop.scheduled_datetime)
+	when = stop_start(stop)
 	# Same end as the events below: the window's end, else an hour after the start.
 	until = (
 		Case()

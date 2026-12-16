@@ -121,6 +121,9 @@ Context only names a record and never grants access: the component reads it thro
   read. It returns `data`, `error`, `loading` and `refresh()`. Blocks asking for the same thing share one request; the
   answer is cached until another page opens; a network error is retried once; a request nobody waits for is aborted.
   A `PermissionError` turns the block into "No Access"; show other errors yourself.
+- A page with several blocks has a Refresh button (`R`) that reads everything its blocks show through `useBlockData`
+  again. Don't add your own.
+- Below 1024 px the blocks of a page stack at full width, in the order the Space lists them.
 
 ## What users see when something is wrong
 | State | When | Shown |

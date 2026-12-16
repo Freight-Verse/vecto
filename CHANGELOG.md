@@ -12,6 +12,12 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   user's own; their saved filters come back on the next visit.
 
 ### Added
+- Home (`/vecto`): loads per status category, each opening the filtered list; Needs Attention, the loads and carriers with
+  a problem (no carrier close to pickup, covered but not dispatched, a carrier that needs a compliance review, delivered
+  but not invoiced) with a button to where it is fixed; and today's pickups, deliveries and loads at risk. The hours and
+  days that flag a load are in TMS Settings → Home. The same data is available to AI clients.
+- Vecto opens after login on new installs (System Settings → Default App). Existing sites: set Default App to Vecto
+  yourself. People without access to Vecto still get Desk or their account page.
 - Blocks on a Space page can work together (ADR-0010): a block binds to the record selected in another block or to a
   fixed record, and a new Load Summary component shows the load picked in a Loads list. For app developers: components
   declare `gives` and `contexts` (now objects with `doctype` and `required`), and read through a shared data layer. A list whose selection another block shows doesn't open its own Record Preview.
