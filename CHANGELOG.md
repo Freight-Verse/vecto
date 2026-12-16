@@ -12,6 +12,8 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
   user's own; their saved filters come back on the next visit.
 
 ### Added
+- Carrier Managers can tender loads (Load Order read and write, Tender create), and so override a carrier's
+  compliance review with a reason.
 - Carriers (`/vecto/carriers`, under Operations, added through the Vecto Space): list with compliance badges
   (Compliant, Expiring, Review, Blocked), insurance expiry, equipment, home base, top lane and loads; preview with the
   reasons; New Carrier; and the Carrier Form with Compliance, Details, Equipment (units), Loads and Documents (upload,

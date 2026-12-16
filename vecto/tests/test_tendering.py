@@ -141,6 +141,16 @@ class TestTendering(FrappeTestCase):
 		)
 		self.assertTrue(any("Covered by broker policy" in c for c in comments))
 
+	def test_carrier_manager_tenders_and_overrides(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review CM", compliant=False)
+		frappe.set_user(user_with("Carrier Manager"))
+		done = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Vetted by phone", dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+
 	def test_compliant_carrier_needs_no_reason_and_stores_none(self):
 		done = tendering.create_tender(
 			self.load.name, self.good, 1000, override_reason="ignored", dry_run=False
