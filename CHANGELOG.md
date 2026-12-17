@@ -5,7 +5,7 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-28
+## [0.1.0] - 2026-12-17
 **Public Preview**, the first tagged release. Nobody ran Vecto in production before it, so earlier schema changes have no
 data patches; development sites may need their Vecto records reset. Release notes:
 [`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).

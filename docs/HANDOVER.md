@@ -4,11 +4,11 @@ What's happening now. Keep it short and current; Git history is the record of th
 **Updated:** 2026-12-17 · `develop` at `c1e73cb` · CI green.
 
 ## Status
-M0 Foundation: complete. No release yet; target v0.1.0 Public Preview on 2026-12-28.
+M0 Foundation: complete. First release: v0.1.0 Public Preview, 2026-12-17.
 
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
-   Customers, Carriers, Home and Search Everything are merged. All planned screens are built; the release is next.
+   Customers, Carriers, Home and Search Everything are merged. All planned screens are built.
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
 
 ## Recently completed (merged to `develop`)
@@ -66,10 +66,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-Toward v0.1.0 on 28 December 2026:
-1. A new bench install with assets was tested on 2026-12-17 (Frappe 16.66.0, ERPNext 16.63.0). Merge the fixes it led to
-   (#195) before the release.
-2. Release: `develop` → `main`, tag `v0.1.0`, publish [`releases/v0.1.0.md`](releases/v0.1.0.md) (the maintainer).
+Right after v0.1.0:
+1. Install the published release on a new bench, then set the registry statuses to Released (RELEASES.md step 5).
+2. Admins of a new site land in Vecto and don't see the setup wizard; the install steps cover it for now.
 3. Next for ADR-0010: realtime and polling refresh.
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

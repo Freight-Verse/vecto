@@ -3,7 +3,7 @@
 ## Plan
 | When | Release | Meaning |
 |---|---|---|
-| 2026-12-28 | **v0.1.0 Public Preview** | First tagged release. Try it, give feedback; not for production freight yet. |
+| 2026-12-17 | **v0.1.0 Public Preview** | First tagged release. Try it, give feedback; not for production freight yet. |
 | Jan–Mar 2027 | 0.x releases | Adoption, development, continuous improvement, knowledge base and community. |
 | When mature | **v1.0.0 Stable** | Decided by demonstrated maturity (real users, upgrade path proven), not a date. |
 

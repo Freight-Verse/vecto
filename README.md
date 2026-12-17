@@ -47,10 +47,10 @@ audit trail, and always with a preview before anything is written.
 
 ## What works today
 
-Vecto is in **early development**: no release yet, and not ready for production freight. The first one, v0.1.0 Public
-Preview, is being prepared ([draft release notes](docs/releases/v0.1.0.md)).
+Vecto is in **early development**. The first release is **v0.1.0 Public Preview** ([release notes](docs/releases/v0.1.0.md)):
+try it and tell us what's missing, but don't run production freight on it yet.
 
-**Built on `develop`, in the Vecto app at `/vecto`:**
+**In the Vecto app at `/vecto`:**
 - **Home:** loads per stage, today's stops, and the loads and carriers that need attention.
 - **Loads:** list, report, Kanban and calendar views; a form with stops, rates, margin and activity; status changes with
   a preview.
@@ -100,7 +100,7 @@ and carrier portals. Every feature's status is in [`docs/FEATURE_REGISTRY.md`](d
 ```bash
 cd ~/frappe-bench
 bench get-app erpnext --branch version-16      # skip if already installed
-bench get-app https://github.com/Freight-Verse/vecto
+bench get-app https://github.com/Freight-Verse/vecto --branch main   # main only receives releases
 bench --site your-site.localhost install-app erpnext vecto
 bench --site your-site.localhost migrate
 ```
