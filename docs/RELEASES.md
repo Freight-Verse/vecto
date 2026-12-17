@@ -3,12 +3,12 @@
 ## Plan
 | When | Release | Meaning |
 |---|---|---|
-| 2027-01-01 | **v0.1.0 Public Preview** | First tagged release. Try it, give feedback; not for production freight yet. |
+| 2026-12-17 | **v0.1.0 Public Preview** | First tagged release. Try it, give feedback; not for production freight yet. |
 | Jan–Mar 2027 | 0.x releases | Adoption, development, continuous improvement, knowledge base and community. |
 | When mature | **v1.0.0 Stable** | Decided by demonstrated maturity (real users, upgrade path proven), not a date. |
 
 v0.1.0 contents: the M0 foundation and the load screens (canvas boards 01–14), then as much of the broker flow as
-lands before the release date the maintainer sets (DECISION_LOG 2026-12-15): New Load, Tender and Dispatch,
+landed before the release (DECISION_LOG 2026-12-15): New Load, Tender and Dispatch,
 demo data, invoices from loads, Carriers and Customers, Home and Search. Only merged, tested work is described
 as available.
 
@@ -18,9 +18,10 @@ each is listed under **Breaking** in the changelog with migration steps. From v0
 change that existing sites need ships with a patch (AGENTS.md §4).
 
 ## How a release is cut
-1. `develop` is green and `CHANGELOG.md` → *Unreleased* is complete and accurate.
+1. A release PR into `develop` sets `__version__` and moves `CHANGELOG.md` → *Unreleased* under the version with the
+   date. Work merged after it and before the tag goes under that version too. `develop` is green.
 2. The maintainer opens a PR `develop` → `main` and merges it.
-3. Tag `vX.Y.Z` on `main`; move the changelog section under the version with the date.
+3. Tag `vX.Y.Z` on `main`.
 4. GitHub release notes, drafted in [`releases/`](releases/): highlights, **Breaking** changes with migration steps, upgrade command
    (`bench update` / `bench --site <site> migrate`), known limitations.
 5. Update [`HANDOVER.md`](HANDOVER.md) and statuses in [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md) (Tested → Released).

@@ -25,8 +25,8 @@ Frappe Framework and ERPNext **v16** (minimum Frappe 16.54), Python 3.14, MariaD
 CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on `develop` and `main`).
 
 ## Where we are
-- **Stage:** milestone **M0 Foundation** complete and the v0.1.0 screens built. No release yet;
-  target **v0.1.0 Public Preview on 2027-01-01** ([`RELEASES.md`](RELEASES.md)).
+- **Stage:** milestone **M0 Foundation** complete and the v0.1.0 screens built. First release:
+  **v0.1.0 Public Preview, 2026-12-17** ([`RELEASES.md`](RELEASES.md)).
 - **Built:** the SPA at `/vecto` (Home, Loads with list, report, Kanban and calendar, Customers, Carriers, Search
   Everything), tendering and dispatch, carrier compliance entered by hand, ERPNext invoices from loads, demo data, and 33
   audited tools for AI clients, on configurable statuses with the lifecycle service and guards on every path. Pages come
@@ -46,8 +46,8 @@ CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on
 Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [`PHASE_SPEC.md`](PHASE_SPEC.md).
 
 ## Current priorities
-1. Release v0.1.0 ([draft notes](releases/v0.1.0.md), [`RELEASES.md`](RELEASES.md)).
-2. Then the rest of the M1 broker flow: transition rules (#6), the in-app assistant (#10), FMCSA compliance (#54), rating,
+1. Feedback and fixes for v0.1.0 ([release notes](releases/v0.1.0.md)).
+2. The rest of the M1 broker flow: transition rules (#6), the in-app assistant (#10), FMCSA compliance (#54), rating,
    tracking and documents ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).
 
 Screens follow the Design canvas "Vecto UI foundation prototype", the source of truth for mockup UI.

@@ -4,14 +4,43 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 [Semantic Versioning](https://semver.org/). Release process: [`docs/RELEASES.md`](docs/RELEASES.md).
 
 ## [Unreleased]
-Target: **v0.1.0 Public Preview**, 2027-01-01. Nobody runs Vecto in production yet, so schema changes before
-v0.1.0 ship without data patches; existing dev sites may need their Vecto records reset.
+
+## [0.1.0] - 2026-12-17
+**Public Preview**, the first tagged release. Nobody ran Vecto in production before it, so earlier schema changes have no
+data patches; development sites may need their Vecto records reset. Release notes:
+[`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).
 
 ### Changed
 - Carrier and its documents, document types and equipment are in their own Frappe module, Vecto Carrier. Names, data and
   permissions stay the same; existing dev sites run migrate.
 - The Frappe module Agent is now Vecto Agent, so it can't clash with another app's module. Python paths change from
   `vecto.agent` to `vecto.vecto_agent`. Existing dev sites: run migrate, then delete the unused Agent row in Module Def.
+- Desk shows the Vecto mark in the sidebar app switcher instead of a "V" letter.
+- Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
+  permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
+  set by accepting a tender.
+- A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
+- Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
+  until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev
+  sites with submitted loads, or set their Load Order docstatus to 0.
+- Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
+  activity) with Change Status and Open Form View; double-click or Enter opens the load.
+- Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,
+  Equipment and Load Type), Sort and Group By menus, Refresh; filters, sort and grouping are saved per user.
+- The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable
+  columns, Column Settings (show, pin, reorder, density), page totals and paging; each user's setup is saved.
+- `vecto.api.load.search`: several status categories, "is not" filters, carrier assigned or not, load type,
+  equipment, multi-field sort, a `total` count and the list's money, dispatcher and freight fields.
+- Carrier equipment types use the Equipment Type master instead of a fixed list.
+- The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
+  Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that
+  overlays the content below 1366 px. Shortcuts: ⌘K, ⌘J, ?, Esc.
+- Sidebar workspace menu (company, site, members, Workspace Settings, Open Desk) and a notifications bell with
+  an unread dot and a panel of the user's notifications, with Mark All Read.
+- SPA labels use Title Case; the sidebar starts collapsed below 1024 px and the assistant panel opens over the
+  content on tablets; the assistant is marked with the sparkle icon.
+- Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
+- Load Status seeding moved from fixtures to install and migrate.
 
 ### Fixed
 - `%` and `_` typed in the customer and carrier lists' search are plain text, as in the load list.
@@ -121,30 +150,3 @@ v0.1.0 ship without data patches; existing dev sites may need their Vecto record
 - Load Order: Equipment Type, Miles and Weight UOM (default from TMS Settings); stops: appointment window and
   Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
 
-### Changed
-- Desk shows the Vecto mark in the sidebar app switcher instead of a "V" letter.
-- Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
-  permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
-  set by accepting a tender.
-- A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
-- Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
-  until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev
-  sites with submitted loads, or set their Load Order docstatus to 0.
-- Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
-  activity) with Change Status and Open Form View; double-click or Enter opens the load.
-- Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,
-  Equipment and Load Type), Sort and Group By menus, Refresh; filters, sort and grouping are saved per user.
-- The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable
-  columns, Column Settings (show, pin, reorder, density), page totals and paging; each user's setup is saved.
-- `vecto.api.load.search`: several status categories, "is not" filters, carrier assigned or not, load type,
-  equipment, multi-field sort, a `total` count and the list's money, dispatcher and freight fields.
-- Carrier equipment types use the Equipment Type master instead of a fixed list.
-- The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
-  Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that
-  overlays the content below 1366 px. Shortcuts: ⌘K, ⌘J, ?, Esc.
-- Sidebar workspace menu (company, site, members, Workspace Settings, Open Desk) and a notifications bell with
-  an unread dot and a panel of the user's notifications, with Mark All Read.
-- SPA labels use Title Case; the sidebar starts collapsed below 1024 px and the assistant panel opens over the
-  content on tablets; the assistant is marked with the sparkle icon.
-- Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
-- Load Status seeding moved from fixtures to install and migrate.
