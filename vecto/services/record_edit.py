@@ -83,6 +83,21 @@ def update(
 	return _save(spec, doc, result, dry_run)
 
 
+def check_restricted(spec: RecordSpec, doc) -> None:
+	"""DocType validate: the restricted fields stay restricted when a record is saved without the tools (Desk, REST,
+	MCP's generic tools)."""
+	if spec.may_restricted():
+		return
+	before = doc.get_doc_before_save() or frappe.new_doc(spec.doctype)
+	for name in spec.restricted:
+		if not _same(doc.meta, name, before.get(name), doc.get(name)):
+			frappe.throw(
+				_(spec.restricted_message).format(_(doc.meta.get_label(name))),
+				frappe.PermissionError,
+				title="NOT_PERMITTED_FIELD",
+			)
+
+
 def _result(spec: RecordSpec, doc, dry_run: bool) -> dict:
 	return {
 		"ok": False,

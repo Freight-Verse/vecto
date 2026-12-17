@@ -195,6 +195,8 @@ class TestCarrierSearchAndEdit(FrappeTestCase):
 		with patch.object(carrier, "can_edit_compliance", return_value=False):
 			result = carrier.update_carrier(name, {"authority_status": "Active", "city": "Austin"})
 			same = carrier.update_carrier(name, {"authority_status": "Not Checked", "city": "Austin"})
+			with self.assertRaises(frappe.PermissionError):  # a direct save
+				frappe.client.set_value("Carrier", name, "authority_status", "Active")
 		self.assertEqual([e["code"] for e in result["errors"]], ["NOT_PERMITTED_FIELD"])
 		self.assertTrue(same["ok"], same["errors"])  # sending the stored value back is fine
 

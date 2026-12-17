@@ -118,6 +118,13 @@ class TestCustomerEdit(FrappeTestCase):
 		self.assertEqual(codes(refused), ["NOT_PERMITTED_FIELD"])
 		same = customer_edit.update_customer(doc.name, {"credit_limit": 1000, "billing_city": "Plano"})
 		self.assertTrue(same["ok"], same["errors"])  # sending the unchanged value back is fine
+		with self.assertRaisesRegex(frappe.PermissionError, "Only finance"):  # a direct save
+			frappe.client.set_value("Shipper", doc.name, "credit_limit", 9000)
+		with self.assertRaisesRegex(frappe.PermissionError, "Only finance"):
+			frappe.get_doc(
+				{"doctype": "Shipper", "shipper_name": "_Test Customer ED Direct", "credit_limit": 1}
+			).insert()
+		frappe.client.set_value("Shipper", doc.name, "billing_city", "Plano")
 		frappe.set_user(user_with("TMS Finance"))
 		allowed = customer_edit.update_customer(doc.name, {"credit_limit": 9000}, dry_run=False)
 		self.assertTrue(allowed["ok"], allowed["errors"])

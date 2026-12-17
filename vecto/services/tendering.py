@@ -413,9 +413,25 @@ def _tender(name: str):
 	return frappe.get_doc("Tender", name)
 
 
-def _check_open(tender) -> list[dict]:
-	if tender.status not in OPEN:
-		return [error("TENDER_CLOSED", _("This tender is already {0}.").format(_(tender.status)))]
+def check_answer(tender) -> None:
+	"""Tender validate: a closed tender stays closed, and an expired offer can't be answered, however it is saved."""
+	before = tender.get_doc_before_save()
+	if before and before.status == tender.status:
+		return
+	errors = []
+	if before and before.status not in OPEN:
+		errors = _check_open(tender, before.status)
+	elif tender.status in ("Accepted", "Rejected"):
+		errors = _check_open(tender, "Pending")
+	if errors:
+		frappe.throw(errors[0]["message"], title=errors[0]["code"])
+
+
+def _check_open(tender, status: str | None = None) -> list[dict]:
+	"""`status` is the one before this save, when `tender` already carries the answer."""
+	status = status or tender.status
+	if status not in OPEN:
+		return [error("TENDER_CLOSED", _("This tender is already {0}.").format(_(status)))]
 	if tender.expiry_datetime and get_datetime(tender.expiry_datetime) < now_datetime():
 		return [error("TENDER_EXPIRED", _("This tender expired; send a new one."))]
 	return []
