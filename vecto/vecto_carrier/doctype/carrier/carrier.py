@@ -5,9 +5,13 @@
 
 from frappe.model.document import Document
 
+from vecto.services import carrier, record_edit
 from vecto.services.numbering import new_id
 
 
 class Carrier(Document):
 	def autoname(self):
 		self.name = new_id()
+
+	def validate(self):
+		record_edit.check_restricted(carrier.SPEC, self)

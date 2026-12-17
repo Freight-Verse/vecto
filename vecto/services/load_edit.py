@@ -194,6 +194,48 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 DISPATCH_LOCKED_FROM = ("Delivered", "Billing", "Closed", "Cancelled")
 
 
+def _dispatch_errors(status: str, doc, driver: str | None, vehicle: str | None) -> list[dict]:
+	"""Why this driver and vehicle can't be set on the load; `status` is the saved one."""
+	if category_of(status) in DISPATCH_LOCKED_FROM:
+		return [
+			_error(
+				"DISPATCH_LOCKED",
+				_("{0} is {1}: dispatch details are fixed.").format(doc.load_number, status),
+			)
+		]
+	if not doc.assigned_carrier:
+		return [_error("NO_CARRIER", _("Assign a carrier through a tender first."))]
+	return [
+		_error(code, _("{0} doesn't belong to the assigned carrier.").format(_(doctype)), field=field)
+		for field, value, doctype, code in (
+			("driver", driver, "TMS Driver", "NOT_CARRIER_DRIVER"),
+			("vehicle", vehicle, "TMS Vehicle", "NOT_CARRIER_VEHICLE"),
+		)
+		if value and frappe.db.get_value(doctype, value, "carrier") != doc.assigned_carrier
+	]
+
+
+def check_dispatch(doc) -> None:
+	"""Load Order validate: the rules of `assign_dispatch` for a load saved without it (Desk, REST, MCP's generic
+	tools). Only what changed is checked."""
+	before = doc.get_doc_before_save()
+	changed = {
+		f: doc.get(f)
+		for f in ("assigned_driver", "assigned_vehicle", "trailer_number")
+		if _norm(doc.get(f)) != _norm(before.get(f) if before else None)
+	}
+	if not changed:
+		return
+	errors = _dispatch_errors(
+		before.status if before else doc.status,
+		doc,
+		changed.get("assigned_driver"),
+		changed.get("assigned_vehicle"),
+	)
+	if errors:
+		frappe.throw(errors[0]["message"], title=errors[0]["code"])
+
+
 def assign_dispatch(
 	load_name: str,
 	*,
@@ -227,27 +269,8 @@ def assign_dispatch(
 				_("{0} was changed by someone else after you opened it.").format(doc.load_number),
 			)
 		)
-	elif category_of(doc.status) in DISPATCH_LOCKED_FROM:
-		errors.append(
-			_error(
-				"DISPATCH_LOCKED",
-				_("{0} is {1}: dispatch details are fixed.").format(doc.load_number, doc.status),
-			)
-		)
-	elif not doc.assigned_carrier:
-		errors.append(_error("NO_CARRIER", _("Assign a carrier through a tender first.")))
 	else:
-		for field, doctype, code in (
-			("driver", "TMS Driver", "NOT_CARRIER_DRIVER"),
-			("vehicle", "TMS Vehicle", "NOT_CARRIER_VEHICLE"),
-		):
-			value = locals()[field]
-			if value and frappe.db.get_value(doctype, value, "carrier") != doc.assigned_carrier:
-				errors.append(
-					_error(
-						code, _("{0} doesn't belong to the assigned carrier.").format(_(doctype)), field=field
-					)
-				)
+		errors = _dispatch_errors(doc.status, doc, driver, vehicle)
 	if errors:
 		result["errors"] = errors
 		return result

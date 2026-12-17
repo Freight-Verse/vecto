@@ -19,6 +19,9 @@ data patches; development sites may need their Vecto records reset. Release note
 - Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
   permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
   set by accepting a tender. The carrier rules also apply to tenders saved directly in Desk or through the generic API.
+- The same rules now apply when a record is saved directly in Desk or through the generic API: only finance changes a
+  customer's credit limit and payment terms, an expired or closed tender can't be answered, and a load's driver and
+  vehicle belong to its carrier. Accept and Reject on a Tender in Desk preview first, and Reject asks for a reason.
 - `vecto.api.v1.loads.tender_load` (deprecated) previews by default, needs an `idempotency_key` to commit, and returns
   the same result as `vecto.api.tender.create`. Desk's Tender Load asks for confirmation first.
 - Once a load is in Billing, overridden totals are locked like its rates.

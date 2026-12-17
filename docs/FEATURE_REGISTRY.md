@@ -151,7 +151,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `TestWriteContract`, MCP double-commit test. **Decisions:** ADR-0003. Brief 0006, PR #102.
 
 ### F-014 Guards on every path — Tested
-- **Code:** `vecto/services/guards.py`, Load Order / Tender / Trip controllers.
+- **Code:** `vecto/services/guards.py`, `record_edit.check_restricted`, `load_edit.check_dispatch`,
+  `tendering.check_compliance` and `check_answer`; Load Order / Tender / Trip / Shipper / Carrier controllers.
   **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6, ADR-0009. Brief 0007, PR #106.
 - Details and stops lock from Dispatched on (`DETAILS_LOCKED`, ADR-0009); actual stop times still record.
 - **Limitations:** money lock (rates, accessorials, overridden totals) covers Billing and Closed only; the details lock's categories are fixed, not yet

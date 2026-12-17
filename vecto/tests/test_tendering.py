@@ -221,6 +221,17 @@ class TestTendering(FrappeTestCase):
 		self.assertTrue(tendering.respond(t, "accept", dry_run=False)["ok"])
 		self.assertEqual(tendering.respond(t, "accept")["errors"][0]["code"], "TENDER_CLOSED")
 
+	def test_direct_save_cannot_answer_an_expired_or_closed_tender(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		with self.assertRaisesRegex(frappe.ValidationError, "expired"):
+			frappe.client.set_value("Tender", t, "status", "Accepted")
+		self.assertEqual(self.cat(), "Tendering")
+		tendering.expire_pending()
+		for status in ("Accepted", "Pending"):
+			with self.assertRaisesRegex(frappe.ValidationError, "already Expired"):
+				frappe.client.set_value("Tender", t, "status", status)
+
 	def test_reject_needs_reason_and_returns_load_to_planning(self):
 		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
 		self.assertEqual(tendering.respond(t, "reject")["errors"][0]["code"], "REASON_REQUIRED")
@@ -276,6 +287,25 @@ class TestDispatchAssignment(FrappeTestCase):
 		self.assertTrue(done["ok"], done["errors"])
 		doc = frappe.get_doc("Load Order", self.load.name)
 		self.assertEqual((doc.assigned_driver, doc.trailer_number), (self.driver, "TR-12"))
+
+	def test_direct_save_follows_the_dispatch_rules(self):
+		def save(**fields):
+			doc = frappe.get_doc("Load Order", self.load.name)
+			doc.update(fields)
+			doc.save()
+
+		with self.assertRaisesRegex(frappe.ValidationError, "Assign a carrier"):
+			save(assigned_driver=self.driver)
+		tender = tendering.create_tender(self.load.name, self.carrier, 900, dry_run=False)["tender"]
+		tendering.respond(tender, "accept", dry_run=False)
+		other = ensure(
+			"TMS Driver",
+			"_Test Driver DA Direct",
+			{"driver_name": "_Test Driver DA Direct", "carrier": carrier("_Test Carrier DA Direct")},
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "doesn't belong"):
+			save(assigned_driver=other.name)
+		save(assigned_driver=self.driver)
 
 	def test_get_says_what_the_tab_can_do(self):
 		out = load_api.get(self.load.name)

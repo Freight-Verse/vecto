@@ -23,6 +23,7 @@ class Tender(Document):
 		tendering.check_compliance(self)
 		if not self.expiry_datetime:
 			self.expiry_datetime = add_to_date(now_datetime(), hours=2)
+		tendering.check_answer(self)
 		if self.has_value_changed("status") and self.status in ("Accepted", "Rejected"):
 			self.response_datetime = now_datetime()
 			if not self.responded_by:
