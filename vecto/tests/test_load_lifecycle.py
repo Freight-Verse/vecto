@@ -306,7 +306,13 @@ class TestLoadLifecycle(FrappeTestCase):
 		).insert(ignore_permissions=True)
 
 		load = self._load()
-		result = tender_load(load.name, self.carrier.name, offered_rate=700)
+		result = tender_load(
+			load.name,
+			self.carrier.name,
+			offered_rate=700,
+			dry_run=False,
+			idempotency_key=frappe.generate_hash(),
+		)
 		self.assertEqual(category_of(self._status(load)), "Tendering")
 		tender = frappe.get_doc("Tender", result["tender"])
 		tender.status = "Accepted"

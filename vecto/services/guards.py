@@ -14,6 +14,8 @@ from frappe.utils import flt, get_datetime
 from vecto.services.status import category_of
 
 MONEY_FIELDS = ("sell_rate", "buy_rate", "fsc_sell", "fsc_buy")
+# Typed in, not computed, when the load has a rate override.
+OVERRIDE_FIELDS = ("total_sell", "total_buy", "margin", "margin_pct")
 ACCESSORIAL_FIELDS = ("accessorial", "description", "quantity", "rate", "billable_to")
 STATUS_LOG_FIELDS = ("timestamp", "status", "updated_by", "notes", "source", "idempotency_key")
 MONEY_LOCKED_CATEGORIES = ("Billing", "Closed")
@@ -95,11 +97,12 @@ def status_log_unchanged(doc) -> None:
 
 
 def money_unlocked(doc) -> None:
-	"""Once a load is in Billing or Closed, its rates and accessorials can't change."""
+	"""Once a load is in Billing or Closed, its rates, accessorials and overridden totals can't change."""
 	before = doc.get_doc_before_save()
 	if not before or category_of(before.status) not in MONEY_LOCKED_CATEGORIES:
 		return
-	changed = [f for f in MONEY_FIELDS if flt(doc.get(f)) != flt(before.get(f))]
+	fields = MONEY_FIELDS + (OVERRIDE_FIELDS if before.get("rate_override") else ())
+	changed = [f for f in fields if flt(doc.get(f)) != flt(before.get(f))]
 	if bool(doc.get("rate_override")) != bool(before.get("rate_override")):
 		changed.append("rate_override")
 	if _rows(doc.get("accessorials"), ACCESSORIAL_FIELDS) != _rows(

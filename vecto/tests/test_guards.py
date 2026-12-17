@@ -82,6 +82,16 @@ class TestMoneyLock(FrappeTestCase):
 		)
 		self.assertRaises(guards.MoneyLocked, load.save)
 
+	def test_overridden_totals_lock_at_billing(self):
+		load = make_load(sell_rate=1000, buy_rate=800, rate_override=1, total_sell=1500, total_buy=900)
+		walk_to(load, "Delivered")
+		frappe.client.set_value("Load Order", load.name, "total_sell", 1600)  # still editable
+		walk = transition(load.name, default_status("Billing"))
+		self.assertTrue(walk["ok"], walk["errors"])
+		for field in guards.OVERRIDE_FIELDS:
+			self.assertRaises(guards.MoneyLocked, frappe.client.set_value, "Load Order", load.name, field, 1)
+		self.assertEqual(frappe.db.get_value("Load Order", load.name, "total_sell"), 1600)
+
 	def test_money_editable_before_billing(self):
 		load = make_load(buy_rate=800)
 		walk_to(load, "Delivered")

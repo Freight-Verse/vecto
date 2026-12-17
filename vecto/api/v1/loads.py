@@ -4,20 +4,13 @@
 # Implements: Phase 2 — Load Order API
 
 import frappe
-from frappe import _
 
-from vecto.services.load_lifecycle import move_to_category
-from vecto.services.status import category_of
+from vecto.api import tender as tender_api
 
 
-@frappe.whitelist()
-def tender_load(load_order, carrier, offered_rate=None):
-	"""Deprecated Desk action: tender a load. Use vecto.api.tender.create (preview, idempotency) instead."""
-	from vecto.services import tendering
-
-	result = tendering.create_tender(
-		load_order, carrier, float(offered_rate) if offered_rate else None, dry_run=False
+@frappe.whitelist(methods=["POST"])
+def tender_load(load_order, carrier, offered_rate=None, dry_run=True, idempotency_key=None):
+	"""Deprecated: use vecto.api.tender.create. Same preview, idempotency key, audit and result as that tool."""
+	return tender_api.create(
+		load_order, carrier, offered_rate, dry_run=dry_run, idempotency_key=idempotency_key
 	)
-	if not result["ok"]:
-		frappe.throw(result["errors"][0]["message"], frappe.ValidationError)
-	return {"tender": result["tender"], "load": load_order, "status": "Pending"}
