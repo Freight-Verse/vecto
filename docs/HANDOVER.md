@@ -1,10 +1,10 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-17 · `develop` at `c1e73cb` · CI green.
+**Updated:** 2026-12-17 · v0.1.0 is released (tag `v0.1.0`, `main` at `22d2313`) · CI green.
 
 ## Status
-M0 Foundation: complete. First release: v0.1.0 Public Preview, 2026-12-17.
+M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench.
 
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
@@ -14,6 +14,8 @@ M0 Foundation: complete. First release: v0.1.0 Public Preview, 2026-12-17.
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
+| #194–#196 | v0.1.0 release notes and README; `bench update` and demo data fixes |
 | #193 | Search Everything ⌘K (0026) |
 | #192 | Carrier DocTypes moved to the Vecto Carrier module |
 | #191 | Module rules; Agent module renamed Vecto Agent |
@@ -66,9 +68,10 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-Right after v0.1.0:
-1. Install the published release on a new bench, then set the registry statuses to Released (RELEASES.md step 5).
-2. Admins of a new site land in Vecto and don't see the setup wizard; the install steps cover it for now.
-3. Next for ADR-0010: realtime and polling refresh.
+For v0.1.1:
+1. Admins of a new site land in Vecto and don't see the setup wizard; the install steps cover it for now.
+2. A load opened from a notification shows its ID in the breadcrumb instead of the load number (`notifications.ts`).
+3. Decide: refuse to accept an offer when its carrier was marked Do Not Use after it was sent? (Allowed today.)
+4. Next for ADR-0010: realtime and polling refresh.
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
