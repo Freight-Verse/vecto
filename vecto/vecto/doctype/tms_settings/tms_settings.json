@@ -1,0 +1,274 @@
+{
+ "name": "TMS Settings",
+ "issingle": 1,
+ "field_order": [
+  "defaults_section",
+  "default_company",
+  "default_currency",
+  "column_break_1",
+  "fsc_update_frequency",
+  "default_weight_uom",
+  "numbers_section",
+  "number_formats",
+  "accounts_section",
+  "default_freight_income_account",
+  "column_break_2",
+  "default_carrier_cost_account",
+  "linehaul_item",
+  "fsc_item",
+  "accessorial_item",
+  "credit_warning_percent",
+  "insurance_warning_days",
+  "home_section",
+  "attention_pickup_hours",
+  "column_break_home",
+  "attention_uninvoiced_days",
+  "automation_section",
+  "auto_invoice_on_delivery",
+  "idempotency_retention_hours",
+  "integrations_section",
+  "vecto_api_key",
+  "column_break_3",
+  "dat_api_key",
+  "truckstop_api_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "defaults_section",
+   "fieldtype": "Section Break",
+   "label": "Defaults"
+  },
+  {
+   "fieldname": "default_company",
+   "fieldtype": "Link",
+   "label": "Default Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "default_currency",
+   "fieldtype": "Link",
+   "label": "Default Currency",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fsc_update_frequency",
+   "fieldtype": "Select",
+   "label": "FSC Update Frequency",
+   "options": "Daily\nWeekly\nManual",
+   "default": "Manual"
+  },
+  {
+   "fieldname": "numbers_section",
+   "fieldtype": "Section Break",
+   "label": "Document Numbers",
+   "description": "How Load, Tender and Trip numbers look. Records keep a UUID as their ID; this number is what people read. Changes apply to new documents."
+  },
+  {
+   "fieldname": "number_formats",
+   "fieldtype": "Table",
+   "label": "Number Formats",
+   "options": "TMS Number Format"
+  },
+  {
+   "fieldname": "accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts"
+  },
+  {
+   "fieldname": "default_freight_income_account",
+   "fieldtype": "Link",
+   "label": "Default Freight Income Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_carrier_cost_account",
+   "fieldtype": "Link",
+   "label": "Default Carrier Cost Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "linehaul_item",
+   "fieldtype": "Link",
+   "label": "Linehaul Item",
+   "options": "Item",
+   "description": "Invoice line item for this charge (brief 0020). Install creates a service Item; point it at your own if you prefer."
+  },
+  {
+   "fieldname": "fsc_item",
+   "fieldtype": "Link",
+   "label": "Fuel Surcharge Item",
+   "options": "Item",
+   "description": "Invoice line item for this charge (brief 0020). Install creates a service Item; point it at your own if you prefer."
+  },
+  {
+   "fieldname": "accessorial_item",
+   "fieldtype": "Link",
+   "label": "Accessorial Item",
+   "options": "Item",
+   "description": "Invoice line item for this charge (brief 0020). Install creates a service Item; point it at your own if you prefer."
+  },
+  {
+   "fieldname": "credit_warning_percent",
+   "fieldtype": "Percent",
+   "label": "Credit Warning At (%)",
+   "default": "90",
+   "non_negative": 1,
+   "description": "Customers are shown as Near Limit when open loads and unpaid invoices reach this share of their credit limit; over 100% is Over Limit. Warn only."
+  },
+  {
+   "fieldname": "insurance_warning_days",
+   "fieldtype": "Int",
+   "label": "Insurance Warning (Days)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "A carrier's insurance or document expiring within this many days shows as Expiring."
+  },
+  {
+   "fieldname": "home_section",
+   "fieldtype": "Section Break",
+   "label": "Home"
+  },
+  {
+   "fieldname": "attention_pickup_hours",
+   "fieldtype": "Int",
+   "label": "Flag Uncovered Loads (Hours Before Pickup)",
+   "default": "24",
+   "non_negative": 1,
+   "description": "Home flags a load without a carrier this many hours before pickup. 0: only once the pickup time has passed."
+  },
+  {
+   "fieldname": "column_break_home",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "attention_uninvoiced_days",
+   "fieldtype": "Int",
+   "label": "Flag Uninvoiced Loads (Days After Delivery)",
+   "default": "3",
+   "non_negative": 1,
+   "description": "Home flags a delivered load without a customer invoice after this many days. 0: from the delivery day."
+  },
+  {
+   "fieldname": "automation_section",
+   "fieldtype": "Section Break",
+   "label": "Automation"
+  },
+  {
+   "fieldname": "auto_invoice_on_delivery",
+   "fieldtype": "Check",
+   "label": "Auto Invoice On Delivery",
+   "default": "0",
+   "description": "Phase 5: create Freight Invoice when Load Order is Delivered"
+  },
+  {
+   "fieldname": "idempotency_retention_hours",
+   "fieldtype": "Int",
+   "label": "Idempotency Retention (Hours)",
+   "default": "24",
+   "non_negative": 1,
+   "description": "How long a write tool's idempotency key replays its first result. Expired keys are deleted daily."
+  },
+  {
+   "fieldname": "integrations_section",
+   "fieldtype": "Section Break",
+   "label": "Integrations"
+  },
+  {
+   "fieldname": "vecto_api_key",
+   "fieldtype": "Password",
+   "label": "Vecto API Key"
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "dat_api_key",
+   "fieldtype": "Password",
+   "label": "DAT API Key"
+  },
+  {
+   "fieldname": "truckstop_api_key",
+   "fieldtype": "Password",
+   "label": "Truckstop API Key"
+  },
+  {
+   "fieldname": "default_weight_uom",
+   "fieldtype": "Link",
+   "label": "Default Weight UOM",
+   "options": "UOM",
+   "description": "Used when a load's weight has no unit."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "write": 1,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  }
+ ],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "creation": "2026-09-15 12:00:00.000000",
+ "modified": "2026-12-16 23:55:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "module": "Vecto",
+ "engine": "InnoDB",
+ "doctype": "DocType",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1
+}

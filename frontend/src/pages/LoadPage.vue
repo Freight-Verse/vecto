@@ -1,0 +1,449 @@
+<template>
+	<!-- Load Form (brief 0013, canvas boards 11 and 23): header actions, tabs, and the right rail. -->
+	<div class="relative flex h-full min-h-0 flex-col bg-vecto-paper text-shell">
+		<Teleport defer to="#page-crumb-extra">
+			<StatusBadge v-if="load" :status="load.status" />
+			<span v-if="dirty" class="ml-1 flex items-center gap-1.25 text-label text-vecto-ink-muted">
+				<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
+				{{ __("Unsaved changes") }}
+			</span>
+		</Teleport>
+		<Teleport defer to="#page-actions">
+			<template v-if="load">
+				<Button v-if="load.can_tender" :label="__('Assign Carrier')" @click="tab = 'tender'" />
+				<Button
+					:label="__('Change Status')"
+					:disabled="!load.allowed_transitions.length"
+					@click="openDialog()"
+				/>
+				<Dropdown :options="moreActions" placement="right">
+					<Button
+						variant="ghost"
+						icon="lucide-more-horizontal"
+						:aria-label="__('More Actions')"
+						:tooltip="__('More Actions')"
+					/>
+				</Dropdown>
+				<Button
+					v-if="overlayRail"
+					variant="ghost"
+					icon="lucide-panel-right"
+					:aria-label="__('Load Summary')"
+					:tooltip="__('Load Summary')"
+					:aria-pressed="railOpen"
+					@click="railOpen = !railOpen"
+				/>
+				<Button
+					variant="solid"
+					:label="__('Save')"
+					:tooltip="__('Save (⌘S)')"
+					:disabled="!dirty"
+					:loading="save.state.busy && save.state.step === 'idle'"
+					@click="startSave"
+				/>
+			</template>
+		</Teleport>
+
+		<ErrorState v-if="error" :error="error" class="m-4" />
+		<div v-else-if="!load" class="flex flex-col gap-3 p-4" aria-busy="true">
+			<div class="h-9 w-72 animate-pulse rounded-3 bg-vecto-line" />
+			<div class="h-40 animate-pulse rounded-4 bg-vecto-line" />
+			<div class="h-24 animate-pulse rounded-4 bg-vecto-line" />
+		</div>
+		<Tabs v-else v-model="tab" class="flex min-h-0 flex-1 flex-col">
+			<!-- Canvas `.tab`: label centred in the full 36 px, 2 px ink underline (Frappe UI draws 1 px under a 28 px pill). -->
+			<TabList
+				:aria-label="__('Form Sections')"
+				class="h-9 shrink-0 !gap-4.5 border-b border-vecto-line bg-vecto-raised px-4 [&>div]:!h-0.5 [&>div]:!bg-vecto-ink"
+			>
+				<TabTrigger
+					v-for="t in TABS"
+					:key="t.value"
+					:value="t.value"
+					class="h-9 !px-0.5 [&>span]:!h-full"
+				>
+					{{ t.label }}
+				</TabTrigger>
+			</TabList>
+			<div class="flex min-h-0 flex-1 overflow-auto">
+				<div class="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3.5">
+					<!-- Someone saved after this form was loaded (boards 34, 38): keep the user's edits. -->
+					<div
+						v-if="save.state.conflict"
+						role="alert"
+						class="flex items-center gap-2.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+					>
+						<span class="lucide-triangle-alert size-4 shrink-0" aria-hidden="true" />
+						<span class="flex-1">
+							{{
+								__(
+									"{0} was changed by someone else after you opened it. Nothing was saved and your edits are kept.",
+									[load.load_number],
+								)
+							}}
+						</span>
+						<Button :label="__('Load Latest')" @click="loadLatest" />
+					</div>
+					<!-- The customer's credit (brief 0021): warn only. -->
+					<div
+						v-if="creditWarning"
+						role="status"
+						class="flex items-center gap-2.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+					>
+						<span class="flex-1">{{ creditWarning }}</span>
+						<Button
+							:label="__('Review Credit')"
+							:route="{ name: 'customer', params: { customerId: load.shipper, tab: 'credit' } }"
+						/>
+					</div>
+					<TabPanel value="details" class="flex flex-col gap-3 [&[hidden]]:hidden">
+						<LoadDetails
+							v-model:draft="draft"
+							v-model:titles="titles"
+							:load="load"
+							:field-errors="fieldErrors"
+							:other-errors="otherErrors"
+						/>
+					</TabPanel>
+					<TabPanel value="tender" class="flex flex-col gap-3 [&[hidden]]:hidden">
+						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
+					</TabPanel>
+					<TabPanel value="billing" class="flex flex-col gap-3 [&[hidden]]:hidden">
+						<LoadBillingTab :load="load" @changed="fetchLoad(true)" />
+					</TabPanel>
+				</div>
+				<LoadRail
+					v-if="!overlayRail || railOpen"
+					:load="load"
+					:activity="activity"
+					:overlay="overlayRail"
+					@open-tenders="tab = 'tender'"
+					@commented="refreshActivity"
+				/>
+			</div>
+		</Tabs>
+
+		<SavePreviewDialog
+			:open="save.state.step === 'preview'"
+			:title="__('Save {0}', [load?.load_number || ''])"
+			:rows="diffRows"
+			:busy="save.state.busy"
+			@back="save.reset()"
+			@confirm="confirmSave"
+		/>
+
+		<ChangeStatusDialog
+			v-if="load"
+			v-model:open="dialogOpen"
+			:load="load"
+			:initial-status="initialStatus"
+			@done="onStatusDone"
+		/>
+	</div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import {
+	onBeforeRouteLeave,
+	onBeforeRouteUpdate,
+	useRoute,
+	useRouter,
+	type RouteLocationNormalized,
+} from "vue-router"
+import { Button, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
+import SavePreviewDialog from "@/components/form/SavePreviewDialog.vue"
+import ErrorState from "@/components/ErrorState.vue"
+import StatusBadge from "@/components/StatusBadge.vue"
+import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
+import LoadDetails from "@/components/loads/LoadDetails.vue"
+import LoadRail from "@/components/loads/LoadRail.vue"
+import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
+import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
+import { ApiError, get } from "@/api"
+import {
+	changesBetween,
+	createLoadSave,
+	draftFrom,
+	errorsByField,
+	type Draft,
+	type PreviewChange,
+	type Titles,
+} from "@/loadEdit"
+import { formatWindow } from "@/list/format"
+import { creditWarningText } from "@/modules/customers"
+import { __ } from "@/translate"
+import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
+import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
+
+const props = defineProps<{ loadRef: string; tab?: string }>()
+// Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
+const TABS = [
+	{ value: "details", label: __("Details") },
+	{ value: "tender", label: __("Tender and Dispatch") },
+	{ value: "billing", label: __("Billing") },
+]
+// The open tab follows the URL (/loads/L-00042/billing) and switching tabs updates it; Details has no suffix.
+const tabFromUrl = (value?: string) => (TABS.some((t) => t.value === value) ? value! : "details")
+const tab = ref(tabFromUrl(props.tab))
+const load = ref<LoadSummary | null>(null)
+const activity = ref<ActivityEvent[] | null>(null)
+// Below 1366 px the rail overlays the form and opens from the header (brief 0013).
+const overlayRail = useBelow(OVERLAY_PANELS_BELOW)
+const railOpen = ref(false)
+function onKey(event: KeyboardEvent) {
+	// ⌘S / Ctrl+S saves; Esc closes the overlay rail, after any open menu or dialog.
+	if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+		event.preventDefault()
+		if (dirty.value) startSave()
+		return
+	}
+	if (event.key === "Escape" && railOpen.value && !document.querySelector('[role="menu"], [role="dialog"]'))
+		railOpen.value = false
+}
+// The browser asks before closing or reloading the tab with unsaved changes.
+function onBeforeUnload(event: BeforeUnloadEvent) {
+	if (dirty.value) event.preventDefault()
+}
+onMounted(() => {
+	window.addEventListener("keydown", onKey)
+	window.addEventListener("beforeunload", onBeforeUnload)
+})
+onBeforeUnmount(() => {
+	window.removeEventListener("keydown", onKey)
+	window.removeEventListener("beforeunload", onBeforeUnload)
+})
+
+const error = ref<ApiError | null>(null)
+const dialogOpen = ref(false)
+const initialStatus = ref<string | null>(null)
+
+const route = useRoute()
+const router = useRouter()
+
+async function fetchLoad(keepEdits = false) {
+	error.value = null
+	activity.value = null
+	try {
+		load.value = await get<LoadSummary>("vecto.api.load.get", { load: props.loadRef })
+		resetDraft(load.value, keepEdits)
+		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
+			.then((events) => (activity.value = events))
+			.catch(() => (activity.value = []))
+		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
+		if (route.query.action === "change-status" && load.value.allowed_transitions.length) {
+			router.replace({ query: {} })
+			openDialog()
+		}
+	} catch (e) {
+		error.value = e as ApiError
+	}
+}
+
+// Cancel Load is a status change to a Cancelled-category status (ADR-0009), offered when one is allowed.
+const creditWarning = computed(() => {
+	const text = creditWarningText(load.value?.customer_credit ?? null)
+	return text ? `${load.value?.shipper_title}: ${text}` : ""
+})
+const cancelTo = computed(() => load.value?.allowed_transitions.find((t) => t.category === "Cancelled"))
+const moreActions = computed(() => [
+	{ label: __("Open in Desk"), icon: "lucide-external-link", onClick: openDesk },
+	...(cancelTo.value
+		? [
+				{
+					label: __("Cancel Load…"),
+					icon: "lucide-ban",
+					onClick: () => openDialog(cancelTo.value?.status),
+				},
+			]
+		: []),
+])
+
+function refreshActivity() {
+	if (!load.value) return
+	get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
+		.then((events) => (activity.value = events))
+		.catch(() => {})
+}
+
+function openDialog(status?: string) {
+	initialStatus.value = status ?? null
+	dialogOpen.value = true
+}
+
+function onStatusDone(result: TransitionResult) {
+	toast.success(__("{0} moved to {1}", [load.value?.load_number || "", __(result.to_status)]))
+	fetchLoad(true) // a status change keeps unsaved edits (they're lost only if the load is now locked)
+}
+
+function openDesk() {
+	if (load.value) window.location.href = `/app/load-order/${load.value.name}`
+}
+
+// --- editing (brief 0013 part 3) ---------------------------------------------------------------------------
+const original = ref<Draft | null>(null)
+const draft = ref<Draft | null>(null)
+const titles = ref<Titles>({})
+const save = ref(createLoadSave(props.loadRef))
+const changes = computed(() =>
+	original.value && draft.value ? changesBetween(original.value, draft.value) : {},
+)
+const dirty = computed(() => Object.keys(changes.value).length > 0)
+const fieldErrors = computed(() => errorsByField(save.value.state.errors))
+const otherErrors = computed(() => save.value.state.errors.filter((e) => !e.field).map((e) => e.message))
+
+/** Start editing from a fresh load, keeping edits the user hasn't saved yet. */
+function resetDraft(fresh: LoadSummary, keepEdits: boolean) {
+	const pending =
+		keepEdits && original.value && draft.value ? changesBetween(original.value, draft.value) : {}
+	const kept = draft.value
+	original.value = fresh.editable ? draftFrom(fresh) : null
+	draft.value = fresh.editable ? draftFrom(fresh) : null
+	if (draft.value && kept) {
+		for (const [field, value] of Object.entries(pending)) {
+			if (field === "stops") draft.value.stops = kept.stops
+			else (draft.value.fields as Record<string, unknown>)[field] = value
+		}
+	}
+	titles.value = {
+		...Object.fromEntries(
+			fresh.stops.map((s) => [`stop:${s.name}:location`, s.location_title || s.location]),
+		),
+		shipper: fresh.shipper_title || fresh.shipper,
+		...(fresh.dispatcher ? { dispatcher: fresh.dispatcher_title || fresh.dispatcher } : {}),
+		...(keepEdits ? titles.value : {}),
+	}
+}
+
+function startSave() {
+	if (!load.value || !dirty.value) return
+	if (save.value.state.step === "idle") save.value.runPreview(changes.value, load.value.modified)
+}
+
+async function confirmSave() {
+	if (!load.value) return
+	await save.value.confirm(load.value.modified)
+	if (save.value.state.step === "done") {
+		const number = load.value.load_number
+		await fetchLoad(false)
+		save.value.reset()
+		toast.success(__("Saved {0}", [number]))
+	}
+}
+
+async function loadLatest() {
+	await fetchLoad(true)
+	save.value.reset()
+}
+
+// Labels and display values for the preview: titles, not IDs.
+const LABELS: Record<string, string> = {
+	shipper: __("Customer"),
+	po_number: __("PO Number"),
+	load_type: __("Load Type"),
+	commodity: __("Commodity"),
+	weight: __("Weight"),
+	pieces: __("Pieces"),
+	dispatcher: __("Dispatcher"),
+	equipment_type: __("Equipment"),
+	miles: __("Miles"),
+	stop_type: __("Stop Type"),
+	location: __("Location"),
+	window_start: __("Window From"),
+	window_end: __("Window To"),
+	contact_name: __("Contact"),
+	contact_phone: __("Contact Phone"),
+	appointment_status: __("Appointment"),
+	instructions: __("Instructions"),
+}
+
+const diffRows = computed(() => {
+	const l = load.value
+	const changesList: PreviewChange[] = save.value.state.preview?.preview?.changes ?? []
+	if (!l) return []
+	const stopNumber = (name: string | null) => {
+		const i = draft.value?.stops.findIndex((s) => s.name === name) ?? -1
+		return i >= 0 ? i + 1 : (l.stops.findIndex((s) => s.name === name) ?? 0) + 1
+	}
+	// A location's name: from the saved stops, or from the picker for a stop added or changed here.
+	const locationTitle = (id: unknown) => {
+		if (!id) return "—"
+		const saved = l.stops.find((s) => s.location === id)?.location_title
+		const picked = draft.value?.stops.find((s) => s.location === id)
+		return saved || (picked && titles.value[`stop:${picked.key}:location`]) || String(id)
+	}
+	const show = (field: string, value: unknown) => {
+		if (value === null || value === undefined || value === "") return "—"
+		if (field === "location") return locationTitle(value)
+		if (field === "window_start" || field === "window_end") return formatWindow(String(value), null)
+		if (field === "shipper" || field === "dispatcher")
+			return value === (l as unknown as Record<string, unknown>)[field]
+				? String((l as unknown as Record<string, unknown>)[`${field}_title`] ?? value)
+				: (titles.value[field] ?? String(value))
+		return String(value)
+	}
+	return changesList.map((c) => {
+		if (c.field === "added") return { label: __("Stop Added"), from: "—", to: locationTitle(c.to) }
+		if (c.field === "removed")
+			return {
+				label: __("Stop {0} Removed", [stopNumber(c.name)]),
+				from: locationTitle(c.from),
+				to: "—",
+			}
+		if (c.field === "stop_order")
+			return { label: __("Stop Order"), from: __("Previous order"), to: __("New order") }
+		const label = LABELS[c.field] ?? c.field
+		return {
+			label: c.doctype === "Load Stop Detail" ? __("Stop {0} {1}", [stopNumber(c.name), label]) : label,
+			from: show(c.field, c.from),
+			to: show(c.field, c.to),
+		}
+	})
+})
+
+// --- leaving with unsaved changes (board 42) ----------------------------------------------------------------
+function guard(to: RouteLocationNormalized) {
+	if (!dirty.value) return true
+	dialog.danger({
+		title: __("Discard unsaved changes?"),
+		message: __("Your changes to this load haven’t been saved. If you leave now they are lost."),
+		confirmLabel: __("Discard Changes"),
+		cancelLabel: __("Keep Editing"),
+		onConfirm: () => {
+			if (original.value) draft.value = JSON.parse(JSON.stringify(original.value))
+			router.push(to.fullPath)
+		},
+	})
+	return false
+}
+onBeforeRouteLeave((to) => guard(to))
+onBeforeRouteUpdate((to, from) => (to.params.loadRef === from.params.loadRef ? true : guard(to)))
+
+watch(
+	() => props.tab,
+	(value) => (tab.value = tabFromUrl(value)),
+)
+watch(
+	tab,
+	(value) => {
+		const wanted = value === "details" ? undefined : value
+		if ((props.tab || undefined) !== wanted)
+			router.replace({
+				name: "load",
+				params: { loadRef: props.loadRef, tab: wanted },
+				query: route.query,
+			})
+	},
+	{ immediate: true }, // an unknown /loads/L-1/whatever settles on Details
+)
+
+// Last, so everything it touches is declared.
+watch(
+	() => props.loadRef,
+	(ref_) => {
+		save.value = createLoadSave(ref_)
+		fetchLoad(false)
+	},
+	{ immediate: true },
+)
+</script>

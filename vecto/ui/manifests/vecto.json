@@ -1,0 +1,126 @@
+{
+ "app": "vecto",
+ "sdk": "^1.0",
+ "components": [
+  {
+   "id": "vecto.load.categories",
+   "version": "1.0.0",
+   "title": "Loads by Status Category",
+   "description": "Load counts per status category; each opens the Loads list filtered to it.",
+   "kind": "widget",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.attention",
+   "version": "1.0.0",
+   "title": "Needs Attention",
+   "description": "Loads and carriers with a problem, most urgent first, each with a link to where it is fixed.",
+   "kind": "widget",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.today",
+   "version": "1.0.0",
+   "title": "Today",
+   "description": "Today's pickups and deliveries, and loads at risk.",
+   "kind": "widget",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.list",
+   "version": "1.1.0",
+   "title": "Loads",
+   "description": "The Loads list with Report, Kanban and Calendar views, filters, preview and New Load.",
+   "kind": "page",
+   "gives": [
+    "Load Order"
+   ],
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.load.summary",
+   "version": "1.0.0",
+   "title": "Load Summary",
+   "description": "One load at a glance: status, customer, lane, dates, carrier, rates and margin. Bind it to a Loads list or a load.",
+   "kind": "widget",
+   "contexts": [
+    {
+     "doctype": "Load Order",
+     "required": true
+    }
+   ],
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.customer.list",
+   "version": "1.1.0",
+   "title": "Customers",
+   "description": "Customers with credit, open loads and revenue; preview, New Customer and the Customer Form.",
+   "kind": "page",
+   "gives": [
+    "Shipper"
+   ],
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Shipper",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.carrier.list",
+   "version": "1.1.0",
+   "title": "Carriers",
+   "description": "Carriers with compliance, insurance expiry, equipment and recent loads; preview, New Carrier and the Carrier Form.",
+   "kind": "page",
+   "gives": [
+    "Carrier"
+   ],
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Carrier",
+     "ptype": "read"
+    }
+   ]
+  }
+ ]
+}

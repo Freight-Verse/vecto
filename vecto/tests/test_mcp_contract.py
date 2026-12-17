@@ -1,0 +1,267 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Vecto tools through Frappe's built-in /api/v2/mcp (ADR-0007). These requests commit; tearDown cleans up."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.mcp.test_utils import McpTestCase
+
+from vecto.mcp import registry
+from vecto.services.status import category_of, default_status
+from vecto.tests.test_load_lifecycle import make_load
+
+
+class TestVectoToolsOverMcp(McpTestCase):
+	def setUp(self):
+		super().setUp()
+		frappe.get_doc("User", self.user).add_roles("Dispatcher")
+		self.mcp_was = frappe.db.get_single_value("System Settings", "enable_mcp")
+		frappe.db.set_single_value("System Settings", "enable_mcp", 1)
+		self.load = make_load(po_number="_TMCP-1")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		self.audit = []
+		self._enqueue = patch.object(registry.frappe, "enqueue", side_effect=self._capture)
+		self._enqueue.start()
+
+	def _capture(self, method, *args, **kwargs):
+		if method == "vecto.mcp.registry.write_audit":
+			self.audit.append(kwargs["row"])
+
+	def tearDown(self):
+		self._enqueue.stop()
+		frappe.set_user("Administrator")
+		frappe.db.set_single_value("System Settings", "enable_mcp", self.mcp_was)
+		frappe.delete_doc("Load Order", self.load.name, force=True, ignore_permissions=True)
+		frappe.db.delete("Vecto Idempotency Key", {"user": self.user})
+		frappe.db.commit()  # nosemgrep
+		super().tearDown()
+
+	def tool(self, name, **arguments):
+		response = self.request(
+			{
+				"jsonrpc": "2.0",
+				"id": 1,
+				"method": "tools/call",
+				"params": {"name": name, "arguments": arguments},
+			}
+		)
+		self.assertEqual(response.status_code, 200, response.data)
+		result = response.json["result"]
+		self.assertFalse(result.get("isError"), result)
+		return result["structuredContent"]
+
+	def call(self, method, **args):
+		return self.tool("call_method", method=method, args=args)["result"]
+
+	def test_search_methods_lists_vecto_tools(self):
+		from frappe.api import discovery
+
+		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
+		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
+		for method in (
+			"search",
+			"summary",
+			"stop_events",
+			"get",
+			"activity",
+			"allowed_transitions",
+			"transition",
+			"update",
+			"add_comment",
+			"create",
+			"assign_dispatch",
+			"overview",
+			"attention",
+		):
+			self.assertIn(f"vecto.api.load.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
+		for method in ("carrier_options", "create", "respond", "cancel"):
+			self.assertIn(f"vecto.api.tender.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.invoice"))
+		for method in ("for_load", "create_sales", "create_purchase"):
+			self.assertIn(f"vecto.api.invoice.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.carrier"))
+		for method in ("search", "get", "compliance", "create", "update"):
+			self.assertIn(f"vecto.api.carrier.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.ui"))
+		for method in ("registry", "space"):
+			self.assertIn(f"vecto.api.ui.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.customer"))
+		for method in ("search", "get", "credit", "create", "update"):
+			self.assertIn(f"vecto.api.customer.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.search"))
+		self.assertIn("vecto.api.search.everything", found)
+
+	def test_home_tools_return_the_documented_shape(self):
+		overview = self.call("vecto.api.load.overview")
+		self.assertEqual(len(overview["by_category"]), 10)
+		self.assertEqual(set(overview["today"]), {"date", "pickups", "deliveries", "at_risk"})
+		attention = self.call("vecto.api.load.attention", limit=5)
+		self.assertEqual(set(attention), {"items", "total"})
+		self.assertLessEqual(len(attention["items"]), 5)
+
+	def test_search_everything_returns_the_documented_shape(self):
+		result = self.call("vecto.api.search.everything", query="_TMCP-1", limit=3)
+		self.assertEqual(result["query"], "_TMCP-1")
+		loads = next(g for g in result["groups"] if g["type"] == "load")
+		self.assertEqual((loads["total"], loads["items"][0]["id"]), (1, self.load.name))
+		self.assertEqual(set(loads["items"][0]), {"id", "title", "subtitle", "note", "tone"})
+
+	def test_ui_tools_return_contexts_and_bindings(self):
+		found = {c["id"]: c for c in self.call("vecto.api.ui.registry")}
+		self.assertEqual(
+			found["vecto.load.summary"]["contexts"], [{"doctype": "Load Order", "required": True}]
+		)
+		self.assertEqual(found["vecto.load.list"]["gives"], ["Load Order"])
+		for page in self.call("vecto.api.ui.space")["pages"]:
+			for block in page["blocks"]:
+				self.assertEqual((block["bindings"], block["takes"], block["message"]), ({}, [], None))
+
+	def test_read_call_is_audited_despite_rollback(self):
+		result = self.call("vecto.api.load.search", query="_TMCP-1")
+		self.assertEqual([i["name"] for i in result["items"]], [self.load.name])
+		self.assertEqual(len(self.audit), 1)
+		row = self.audit[0]
+		self.assertEqual(
+			(row["tool"], row["source"], row["status"], row["user"]),
+			("vecto_load_search", "mcp", "Success", self.user),
+		)
+		# The row travels outside the rolled-back request; the job then inserts it.
+		frappe.set_user("Administrator")
+		name = registry.write_audit(row)
+		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "source"), "mcp")
+		frappe.db.rollback()
+
+	def test_search_with_list_filters_sort_and_total(self):
+		result = self.call(
+			"vecto.api.load.search",
+			query="_TMCP-1",
+			status_category=["Draft", "Planning"],
+			status_category_not=["Cancelled"],
+			carrier_assigned=False,
+			sort=[{"field": "pickup_date", "dir": "asc"}],
+		)
+		self.assertEqual([i["name"] for i in result["items"]], [self.load.name])
+		self.assertEqual(result["total"], 1)
+		for key in ("dispatcher_title", "total_sell", "margin", "equipment_type", "weight_uom", "modified"):
+			self.assertIn(key, result["items"][0])
+
+	def test_get_and_allowed_transitions(self):
+		summary = self.call("vecto.api.load.get", load=self.load.name)
+		self.assertEqual(summary["name"], self.load.name)
+		self.assertEqual(summary["status_category"], "Draft")
+		allowed = self.call("vecto.api.load.allowed_transitions", load=self.load.name)
+		self.assertIn("Planning", {row["category"] for row in allowed})
+
+	def test_transition_preview_then_commit(self):
+		planning = default_status("Planning")
+		preview = self.call("vecto.api.load.transition", load=self.load.name, to_status=planning)
+		self.assertTrue(preview["ok"] and preview["dry_run"])
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", self.load.name, "status")), "Draft")
+
+		done = self.call(
+			"vecto.api.load.transition",
+			load=self.load.name,
+			to_status=planning,
+			dry_run=False,
+			idempotency_key="mcp-1",
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "status"), planning)
+		self.assertEqual(frappe.db.get_value("Load Status Log", done["status_log"], "source"), "MCP")
+		self.assertEqual([r["source"] for r in self.audit], ["mcp", "mcp"])
+		self.assertEqual(self.audit[1]["idempotency_key"], "mcp-1")
+
+	def test_commit_twice_with_one_key_acts_once(self):
+		planning = default_status("Planning")
+		args = {
+			"load": self.load.name,
+			"to_status": planning,
+			"dry_run": False,
+			"idempotency_key": "mcp-twice",
+		}
+		first = self.call("vecto.api.load.transition", **args)
+		again = self.call("vecto.api.load.transition", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertFalse(first["replayed"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(again["status_log"], first["status_log"])
+		self.assertEqual(first["preview"]["changes"][0]["to"], planning)
+		logs = frappe.get_all("Load Status Log", filters={"parent": self.load.name, "status": planning})
+		self.assertEqual(len(logs), 1)
+
+	def test_update_preview_commit_and_replay(self):
+		modified = self.call("vecto.api.load.get", load=self.load.name)["modified"]
+		preview = self.call(
+			"vecto.api.load.update", load=self.load.name, changes={"po_number": "_TMCP-2"}, modified=modified
+		)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "po_number"), "_TMCP-1")
+
+		args = {
+			"load": self.load.name,
+			"changes": {"po_number": "_TMCP-2"},
+			"modified": modified,
+			"dry_run": False,
+			"idempotency_key": "mcp-update",
+		}
+		first = self.call("vecto.api.load.update", **args)
+		again = self.call("vecto.api.load.update", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "po_number"), "_TMCP-2")
+
+		stale = self.call(
+			"vecto.api.load.update",
+			load=self.load.name,
+			changes={"po_number": "_TMCP-3"},
+			modified=modified,
+			dry_run=False,
+			idempotency_key="mcp-update-2",
+		)
+		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
+
+	def test_customer_create_commits_once_per_key(self):
+		args = {
+			"values": {"shipper_name": "_Test Customer MCP"},
+			"dry_run": False,
+			"idempotency_key": "mcp-cust",
+		}
+		first = self.call("vecto.api.customer.create", **args)
+		again = self.call("vecto.api.customer.create", **args)
+		try:
+			self.assertTrue(first["ok"], first["errors"])
+			self.assertTrue(again["replayed"])
+			self.assertEqual(again["customer"], first["customer"])
+			self.assertEqual(frappe.db.count("Shipper", {"shipper_name": "_Test Customer MCP"}), 1)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("Shipper", {"shipper_name": "_Test Customer MCP"})
+			frappe.db.commit()  # nosemgrep: the MCP request committed it
+
+	def test_add_comment_preview_then_commit_once(self):
+		args = {
+			"load": self.load.name,
+			"text": "Call the dock",
+			"dry_run": False,
+			"idempotency_key": "mcp-comment",
+		}
+		self.assertTrue(
+			self.call("vecto.api.load.add_comment", load=self.load.name, text="Call the dock")["dry_run"]
+		)
+		first = self.call("vecto.api.load.add_comment", **args)
+		again = self.call("vecto.api.load.add_comment", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		comments = frappe.get_all(
+			"Comment", filters={"reference_name": self.load.name, "comment_type": "Comment"}, pluck="name"
+		)
+		self.assertEqual(comments, [first["comment"]])
+
+	def test_summary_over_mcp(self):
+		out = self.call("vecto.api.load.summary", group_by="status", query="_TMCP-")
+		self.assertEqual(out["total"]["count"], 1)
+		self.assertEqual(out["groups"][0]["count"], 1)

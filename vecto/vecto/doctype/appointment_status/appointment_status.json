@@ -1,0 +1,156 @@
+{
+ "name": "Appointment Status",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "autoname": "field:status_name",
+ "naming_rule": "By fieldname",
+ "title_field": "status_name",
+ "track_changes": 1,
+ "sort_field": "sequence",
+ "sort_order": "ASC",
+ "search_fields": "status_name",
+ "description": "Stop appointment statuses (Not Needed, Needed, Requested, Confirmed). Rename freely; rules use the category (ADR-0006).",
+ "field_order": [
+  "status_name",
+  "category",
+  "sequence",
+  "column_break_1",
+  "is_default_for_category",
+  "is_active"
+ ],
+ "fields": [
+  {
+   "fieldname": "status_name",
+   "fieldtype": "Data",
+   "label": "Status Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Not Needed\nNeeded\nRequested\nConfirmed",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Fixed meaning used by Vecto; the name is yours to change."
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "is_default_for_category",
+   "fieldtype": "Check",
+   "label": "Default for Category"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "default": "1"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 0
+  }
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-14 12:00:00.000000",
+ "modified": "2026-12-14 19:26:53.074713",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}

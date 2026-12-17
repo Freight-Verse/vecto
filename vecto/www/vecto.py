@@ -1,0 +1,81 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Serves the Vecto SPA at /vecto/* (brief 0008). The built page is vecto/www/vecto.html (from `frontend/`)."""
+
+from urllib.parse import quote
+
+import frappe
+import frappe.translate
+
+import vecto
+from vecto.services import customer
+from vecto.services.access import can_use_vecto
+
+no_cache = 1
+
+
+def get_context(context):
+	if frappe.session.user == "Guest":
+		frappe.local.flags.redirect_location = "/login?redirect-to=" + quote(frappe.request.path)
+		raise frappe.Redirect
+	is_desk_user = frappe.get_cached_value("User", frappe.session.user, "user_type") == "System User"
+	# The Default App sends everyone here after login, whatever they can read (brief 0025). Only the app's own address
+	# moves on; a deeper link explains that there is no access.
+	request = getattr(frappe.local, "request", None)
+	if request and request.path.rstrip("/") == "/vecto" and not can_use_vecto():
+		frappe.local.flags.redirect_location = "/desk" if is_desk_user else "/me"
+		raise frappe.Redirect
+	if not is_desk_user:
+		raise frappe.PermissionError(frappe._("Vecto is for Desk users. Portals come later."))
+	csrf_token = frappe.sessions.get_csrf_token()
+	frappe.db.commit()  # nosemgrep: a new CSRF token must be stored before the page uses it
+	# Each key becomes a window global in the built page (frappe-ui jinjaBootData).
+	context.boot = {"csrf_token": csrf_token, "vecto_boot": get_boot()}
+	return context
+
+
+def get_boot() -> dict:
+	"""What the SPA needs before its first call. No business data."""
+	user = frappe.session.user
+	return {
+		"user": user,
+		"full_name": frappe.utils.get_fullname(user),
+		"roles": frappe.get_roles(user),
+		"site_name": frappe.local.site,
+		"vecto_version": vecto.__version__,
+		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
+		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
+		"currency": frappe.db.get_default("currency"),
+		# New Load labels its weight in this unit (brief 0016).
+		"default_weight_uom": frappe.db.get_single_value("TMS Settings", "default_weight_uom"),
+		"can_create_load": bool(frappe.has_permission("Load Order", "create")),
+		# Customers (brief 0021): who may add customers, and who may set their credit limit and payment terms.
+		"can_create_customer": bool(frappe.has_permission("Shipper", "create")),
+		"can_edit_credit": customer.can_edit_credit(),
+		# Carriers (brief 0022): who may add carriers.
+		"can_create_carrier": bool(frappe.has_permission("Carrier", "create")),
+		# ADR-0010: the Space the sidebar and pages come from (one standard Space today).
+		"default_space": "vecto",
+		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
+		"load_types": _options("Load Order", "load_type"),
+		"stop_types": _options("Load Stop Detail", "stop_type"),
+		"number_format": frappe.db.get_default("number_format") or "#,###.##",
+		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
+		# label can be translated or renamed without a code change.
+		"lang": frappe.local.lang,
+		"translations": frappe.translate.get_all_translations(frappe.local.lang),
+		# Workspace menu (brief 0011): one site is one workspace.
+		"company": frappe.defaults.get_user_default("Company")
+		or frappe.db.get_single_value("Global Defaults", "default_company"),
+		"member_count": frappe.db.count(
+			"User",
+			{"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
+		),
+	}
+
+
+def _options(doctype: str, fieldname: str) -> list[str]:
+	"""A Select field's configured options, as set in the DocType or Customize Form."""
+	df = frappe.get_meta(doctype).get_field(fieldname)
+	return [o for o in (df.options or "").split("\n") if o] if df else []

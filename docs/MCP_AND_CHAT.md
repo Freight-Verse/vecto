@@ -1,40 +1,102 @@
 # MCP and chat — contract and UX rules
 
-## Part A — MCP server
+## Part A — MCP
 
-**Endpoint:** `/api/method/vecto.mcp.handle_mcp` (Streamable HTTP).
-**Library:** `frappe-mcp` (official, Frappe org). It is marked experimental and supports Tools only
-(no Resources/Prompts yet) — so all our tools go through `vecto/mcp/registry.py`, a thin wrapper we
-own. If the library breaks, only the wrapper changes. See ADR-0002.
-**Auth:** Frappe OAuth2 (needs a Frappe version with the OAuth2 update for MCP clients); API key/secret
-for server-to-server. Never `allow_guest` in production. Tools run as the authenticated user.
+**Server:** Frappe's built-in MCP server (Frappe ≥ 16.54.0) at `https://<site>/api/v2/mcp`,
+Streamable HTTP. Vecto runs no MCP server of its own (ADR-0007). Switch: *System Settings → AI Agents →
+Enable MCP*.
+**Auth:** Frappe OAuth (turn on Dynamic Client Registration in OAuth Settings) or API key/secret.
+Desk users only; every call runs as that user with normal permissions.
+**How agents reach Vecto:** through Frappe's 13 generic tools. Vecto actions are whitelisted methods
+`vecto.api.<noun>.<verb>`: agents find them with `search_methods`, read arguments and docstring with
+`get_method_schema`, and run them with `call_method`. Plain reads use `list_documents` / `get_document`.
+**In-app chat:** calls the same functions in-process through `vecto/mcp/registry.py`, which presents them
+to the model as named tools (`vecto.api.load.search` ↔ `vecto_load_search`).
+
+### One definition, two doors
+Each Vecto tool is one function in `vecto/api/<noun>.py` decorated with `@vecto_tool(...)` from
+`vecto/mcp/registry.py`. The decorator:
+- whitelists it — `methods=["GET"]` for reads (Frappe's MCP then runs it read-only and rolls back),
+  `methods=["POST"]` for writes;
+- registers it for the chat agent: name `vecto_<noun>_<verb>`, schema from type hints + docstring,
+  annotations (read-only / destructive / idempotent);
+- writes a Vecto Tool Call row (source `chat`; `mcp` when the request path is `/api/v2/mcp`; else `api`);
+- turns `VectoError` into `{code, message, hint}`.
+
+### Agent Instructions (default text)
+Set on install only if *System Settings → AI Agents → Agent Instructions* is empty; never overwritten:
+
+> Vecto (transport management) is installed. For loads, carriers, quotes, tenders, tracking and billing,
+> use Vecto methods: `search_methods` with "vecto.api", then `get_method_schema`, then `call_method`.
+> Vecto write methods return a preview by default (`dry_run=true`). Show the preview to the user and
+> commit only after they confirm, by calling again with `dry_run=false` and a new `idempotency_key`.
+> Never change Load status, Load charges or Tracking Events with `create_document`, `update_document`
+> or `delete_document`.
+
+### Guards below the tools
+No door can bypass these (ADR-0007 §6): lifecycle-owned fields change only through their service;
+Tracking Event, Vecto Tool Call, Compliance Snapshot/Event and EDI Message are insert-only; Load money
+fields lock at the Billing category. Each guard has a test through `/api/v2/mcp`.
 
 ### Tool design rules
-1. **Task-shaped, not CRUD.** `vecto_tender_send(load, carrier, rate)` beats generic
-   `create_doc("Tender", …)`. Generic `vecto_search` / `vecto_get` are allowed for reads only.
-2. **Names:** `vecto_<noun>_<verb>`, snake_case, stable. Renames need a deprecation alias.
-3. **Descriptions are prompts.** The docstring says when to use the tool, when NOT to, and what
-   the output means. Reviewed like UI copy.
-4. **Typed input schema** (type hints + Google-style docstrings → generated schema). Enums for
-   statuses and modes. Dates ISO 8601 with time zone.
-5. **Bounded output.** Lists paginate (`limit` ≤ 50, `cursor`). Return IDs + the 5–10 fields a
-   human needs, plus a `url` to the record. Never dump whole documents.
-6. **Annotations:** set `readOnlyHint`, `destructiveHint`, `idempotentHint` on every tool.
-7. **Writes:** `dry_run: bool = True` by default from chat → returns a preview (what will change,
-   money impact, who gets notified). Commit call repeats with `dry_run=False` and an
-   `idempotency_key`.
-8. **Errors:** structured `{code, message, hint}` — e.g. `CARRIER_NOT_COMPLIANT` with a hint
-   about what fixes it. No stack traces to the client.
-9. **Audit:** the registry writes a Vecto Tool Call row for every call (args redacted for secrets).
+1. **Task-shaped, not CRUD.** A method exists for a TMS action with rules (`vecto.api.tender.send`), not
+   to repeat `create_document`. Read methods only when they add joins, computed fields or summaries.
+2. **Names:** method `vecto.api.<noun>.<verb>`, chat tool `vecto_<noun>_<verb>`; snake_case, stable.
+   Renames keep the old name as an alias for one minor release.
+3. **Docstrings are prompts.** First line starts with `READ:` or `WRITE:`, then when to use it, when NOT
+   to, and what the output means. External agents see only this via `get_method_schema`. Reviewed like UI copy.
+4. **Typed arguments** (type hints + Google-style docstring Args). Enums for statuses and modes as
+   names validated by category. Dates ISO 8601 with time zone.
+5. **Bounded output.** Lists paginate (`limit` ≤ 50, `cursor`). Return IDs + the 5–10 fields a human
+   needs, plus a `url` to the record. Never dump whole documents.
+6. **Annotations** set in `@vecto_tool` on every tool (used by the chat; external clients see
+   `call_method` as destructive).
+7. **Writes:** `dry_run: bool = True` → returns a preview (what will change, money impact, who gets
+   notified). Commit repeats with `dry_run=False` and an `idempotency_key`.
+8. **Errors:** structured `{code, message, hint}` — e.g. `CARRIER_NOT_COMPLIANT` with a hint about what
+   fixes it. No stack traces to the client.
+9. **Audit:** the decorator writes a Vecto Tool Call row for every call (secrets redacted).
 10. **Tests:** each tool has a contract test: schema snapshot, permission denial, dry-run vs commit,
-    idempotent replay.
+    idempotent replay, and one call through `/api/v2/mcp` `call_method`.
 
 ### Tool catalog
-Maintained here as tools land. Format: `name` — R/W — one-line purpose — service function.
+Maintained here as tools land.
 
-| Tool | R/W | Purpose | Service |
-|---|---|---|---|
-| _(empty — filled per PR)_ | | | |
+| Method | Chat tool | R/W | Purpose | Service |
+|---|---|---|---|---|
+| `vecto.api.search.everything` | `vecto_search_everything` | R | Find loads, carriers and customers by one text, best matches first (exact, starts with, contains, other field); per type `items` (id, title, subtitle, note, tone) and `total`; only what the user may read; 2 characters or more, limit 1 to 20 per type | `global_search.search_everything` |
+| `vecto.api.load.search` | `vecto_load_search` | R | Find Load Orders by text, status names (`status`), status categories (in / not in), shipper (in / not in), carrier or carrier assigned, load type, equipment, pickup dates, carrier cost present (`costed`); multi-field sort; `group_by` (rows of a group together); limit ≤ 50, cursor; returns `total`, list fields (money, dispatcher, equipment, miles, weight + unit) | `load_query.search_loads` |
+| `vecto.api.load.summary` | `vecto_load_summary` | R | Count, sell, buy, margin and margin % per group (status, shipper, carrier, equipment, load type) and in total, per currency (never converted; flat totals only when one currency covers the group) over every load matching the search filters (including `status`) | `load_query.summarize_loads` |
+| `vecto.api.load.stop_events` | `vecto_load_stop_events` | R | Pickup and delivery appointments (stops) in a date range for the loads matching the search filters; `date_field` both, pickup or delivery; window, or scheduled time plus an hour; site time; up to 500 loads (`truncated`); `start`/`end` in site time plus `local_start`, `local_end`, `time_zone_abbr` at the facility | `load_query.stop_events` |
+| `vecto.api.load.overview` | `vecto_load_overview` | R | Load counts per status category (all ten, lifecycle order) and today's pickups, deliveries and loads at risk (site time) | `load_overview.overview` |
+| `vecto.api.load.attention` | `vecto_load_attention` | R | What needs fixing now, most urgent first: `NO_CARRIER`, `NOT_DISPATCHED`, `CARRIER_COMPLIANCE` (one per carrier), `NOT_INVOICED` (only for users who can invoice); message, detail, where to fix it (`tender`, `carrier`, `billing`), `total`; limit ≤ 50 | `load_overview.attention` |
+| `vecto.api.load.get` | `vecto_load_get` | R | One Load Order summary: lane, stops (with IDs, location and place, appointment window and status category, contact), dispatcher, driver and vehicle, created, `modified`, totals and margin %, tenders, trips, recent status log, allowed transitions, blocked transitions with reasons, url; stop times in the facility's time zone (`time_zone`, `time_zone_abbr`) | `load_query.get_load` |
+| `vecto.api.load.activity` | `vecto_load_activity` | R | What happened to a load, newest first: status changes (from the status log), field and stop edits (from Version) and comments; limit ≤ 50 | `load_activity.load_activity` |
+| `vecto.api.load.allowed_transitions` | `vecto_load_allowed_transitions` | R | Statuses a Load Order can move to now, for the current user, with `billable` for cancellation statuses that can still be invoiced | `load_lifecycle.allowed_transitions` |
+| `vecto.api.load.transition` | `vecto_load_transition` | W | Move a Load Order to another status; optional `modified` from `get` refuses a stale move with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_lifecycle.transition` |
+| `vecto.api.load.add_comment` | `vecto_load_add_comment` | W | Add a plain-text comment to a load's activity (anyone who can read the load); `dry_run` defaults to true, commit needs `idempotency_key` | `load_activity.add_comment` |
+| `vecto.api.load.update` | `vecto_load_update` | W | Edit a Load Order's details (allow-list, including currency); stop windows in the facility's time zone and stops until it's dispatched (ADR-0009) (add, update, reorder, remove); field-by-field preview; `modified` from `get` refuses a stale edit with `LOAD_CHANGED`; `dry_run` defaults to true, commit needs `idempotency_key` | `load_edit.update_load` |
+| `vecto.api.load.create` | `vecto_load_create` | W | Create a Draft Load Order with a Pickup stop at the origin and a Delivery stop at the destination (customer, origin, destination required; currency defaults to the customer's billing currency, else the site's; dates, commodity, weight, PO, sell rate); field errors; `dry_run` defaults to true and creates nothing, commit needs `idempotency_key` | `load_edit.create_load` |
+| `vecto.api.load.assign_dispatch` | `vecto_load_assign_dispatch` | W | Set a load's driver, vehicle (both of the assigned carrier) and trailer number until it's Delivered; `modified` check; `dry_run` defaults to true | `load_edit.assign_dispatch` |
+| `vecto.api.tender.carrier_options` | `vecto_tender_carrier_options` | R | Carriers for a load, best first: compliance (compliant, expiring, review, blocked, with reasons; brief 0022), equipment, loads on this lane, last offer and the margin at it (full carrier cost); blocked carriers last | `tendering.carrier_options` |
+| `vecto.api.tender.create` | `vecto_tender_create` | W | Offer a load to a carrier; the load moves to Tendering; blocked carriers and duplicate open offers refused; a carrier in compliance Review needs `override_reason` from a Carrier Manager or TMS Admin (stored on the Tender, shown in the load's activity) | `tendering.create_tender` |
+| `vecto.api.tender.respond` | `vecto_tender_respond` | W | Record accept (carrier and rate on the load, Covered, other offers cancelled; a second accept refused) or reject (reason; back to Planning when no offer is open) | `tendering.respond` |
+| `vecto.api.tender.cancel` | `vecto_tender_cancel` | W | Withdraw an open tender; back to Planning when no offer is open | `tendering.cancel_tender` |
+| `vecto.api.invoice.for_load` | `vecto_invoice_for_load` | R | A load's ERPNext Sales Invoices (customer) and Purchase Invoices (carrier) the user may read: status, totals, outstanding, url | `billing.load_invoices` |
+| `vecto.api.invoice.create_sales` | `vecto_invoice_create_sales` | W | Draft (or, with `submit`, submitted) ERPNext Sales Invoice from a delivered load (lines = total sell); creates and links the ERPNext Customer on first use; the load moves to Billing | `billing.sales_invoice` |
+| `vecto.api.invoice.create_purchase` | `vecto_invoice_create_purchase` | W | Draft (or submitted) ERPNext Purchase Invoice from a delivered load (lines = total buy), with the carrier's bill number and date; creates and links the Supplier on first use | `billing.purchase_invoice` |
+| `vecto.api.customer.search` | `vecto_customer_search` | R | Find customers (Shipper) by name or code, credit status (good, near, over, none), payment terms, billing city; sort by any list column; credit used, limit and %, open loads, 90-day revenue, last pickup; limit ≤ 50, cursor | `customer.search_customers` |
+| `vecto.api.customer.get` | `vecto_customer_get` | R | One customer: details, contacts, shipping addresses, ERPNext Customer and portal user, credit, last 90 days (loads, revenue, average margin, on-time once deliveries record actual times), top lanes, recent loads, activity, `modified`, `editable`, `can_edit_credit` | `customer.get_customer` |
+| `vecto.api.customer.credit` | `vecto_customer_credit` | R | Credit used against the limit: open loads (no submitted Sales Invoice; billable cancellations count) + unpaid submitted invoices, each load once, in the customer's currency (other currencies counted, not added); status good, near (TMS Settings warning %), over, none. Warn only | `customer.credit` |
+| `vecto.api.customer.create` | `vecto_customer_create` | W | Create a customer with details, contacts and shipping addresses; credit limit and payment terms only for finance (`NOT_PERMITTED_FIELD`); field and row errors; `dry_run` defaults to true, commit needs `idempotency_key` | `customer_edit.create_customer` |
+| `vecto.api.customer.update` | `vecto_customer_update` | W | Edit a customer: details, and contacts and shipping addresses as full lists (kept by `name`, added, removed; one default address); field-by-field preview; `modified` from `get` refuses a stale edit with `CUSTOMER_CHANGED`; finance-only credit fields; `dry_run` defaults to true, commit needs `idempotency_key` | `customer_edit.update_customer` |
+| `vecto.api.carrier.search` | `vecto_carrier_search` | R | Find carriers by name, MC or USDOT, compliance (compliant, expiring, review, blocked), equipment, home base, insurance expiry; sort; loads (90 days), on-time %, top lane; limit ≤ 50, cursor | `carrier.search_carriers` |
+| `vecto.api.carrier.get` | `vecto_carrier_get` | R | One carrier: details, equipment with units, compliance detail, documents, links, last 90 days, recent loads, activity, `modified`, `editable`, `can_edit_compliance` | `carrier.get_carrier` |
+| `vecto.api.carrier.compliance` | `vecto_carrier_compliance` | R | Whether a carrier can be tendered and why not: state and reason codes, insurance (amount, expiry, days left), documents per Carrier Document Type (required, expiry). Entered by hand until FMCSA | `carrier.compliance` |
+| `vecto.api.carrier.create` | `vecto_carrier_create` | W | Create a carrier with details, equipment, compliance and documents; status and compliance only for Carrier Manager or TMS Admin; `dry_run` defaults to true, commit needs `idempotency_key` | `carrier.create_carrier` |
+| `vecto.api.carrier.update` | `vecto_carrier_update` | W | Edit a carrier; equipment and documents as full lists; `modified` refuses a stale edit with `CARRIER_CHANGED`; compliance fields for carrier managers; `dry_run` defaults to true | `carrier.update_carrier` |
+| `vecto.api.ui.registry` | `vecto_ui_registry` | R | UI components registered by every installed app's manifest that the user can use: id, version, title, kind, contexts (record types it takes), gives (types it publishes), refresh, chat, app (ADR-0010) | `ui_registry.components` |
+| `vecto.api.ui.space` | `vecto_ui_space` | R | A Space as the user sees it: navigation filtered by role and capability, pages with blocks, their bindings and each block's state (ok, no_access, needs_update, unavailable, needs_context with a message) | `ui_spaces.space_for_user` |
 
 ## Part B — In-app chat ("Vecto Assistant")
 
@@ -42,7 +104,10 @@ Maintained here as tools land. Format: `name` — R/W — one-line purpose — s
 - User message → `vecto.api.chat.send` → enqueues agent run (RQ, `long` queue) → model loop with the
   in-process tool registry → streams tokens and tool events via `frappe.publish_realtime` to the user.
 - LLM provider is pluggable (`integrations/llm/`): Anthropic, OpenAI, and any OpenAI-compatible
-  endpoint; model chosen in Vecto Settings. Keys stored as Password fields.
+  endpoint (for example DeepSeek, Gemini or a self-hosted model). Providers and models are records in the
+  Vecto AI module: company models set by admins and limited by role, and personal models a user adds with
+  their own key when their role allows it and the provider is on the admin's allowed list. A chat uses the
+  person's chosen model, else their role's default, else the company default. Keys stored as Password fields.
 - Context sent to the model: system prompt (role, company, user role, today's date and time zone),
   the page/record the user is on, and tool results — not raw database dumps.
 - Limits: max tool calls per turn, max tokens per session, per-user daily budget (Settings).

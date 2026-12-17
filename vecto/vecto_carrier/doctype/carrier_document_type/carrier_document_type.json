@@ -1,0 +1,106 @@
+{
+ "name": "Carrier Document Type",
+ "doctype": "DocType",
+ "module": "Vecto Carrier",
+ "autoname": "field:document_type_name",
+ "naming_rule": "By fieldname",
+ "track_changes": 1,
+ "title_field": "document_type_name",
+ "sort_field": "document_type_name",
+ "sort_order": "ASC",
+ "description": "Documents a carrier can have on file (ADR-0006: configurable). Required types decide carrier compliance (brief 0022).",
+ "field_order": [
+  "document_type_name",
+  "is_required",
+  "has_expiry",
+  "is_active",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "document_type_name",
+   "fieldtype": "Data",
+   "label": "Document Type",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_required",
+   "fieldtype": "Check",
+   "label": "Required",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "A carrier without it on file needs review before it is tendered."
+  },
+  {
+   "fieldname": "has_expiry",
+   "fieldtype": "Check",
+   "label": "Has Expiry",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "An expired document of this type needs review; one expiring soon shows as Expiring."
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1
+  }
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-16 18:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "modified": "2026-12-17 18:00:00.000000"
+}

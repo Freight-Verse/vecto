@@ -13,10 +13,11 @@ open-source TMS. FreightVerse is monochrome; each product adds one accent. Vecto
 
 ## Rules
 - Primary buttons are `primary` (ink in light, near-white in dark) — one per view, like Frappe UI.
-- `signal` only for: the Vecto mark, focus rings, the selected navigation marker, and Vecto Assistant (AI) actions. Never a status, never body text.
+- `signal` only for: the Vecto mark, focus rings, the selected navigation marker, and the Vecto AI sparkle icon. Never a status, never body text, never a button fill.
+- Vecto Assistant uses the same components as the rest of the app: `primary` buttons (Confirm, Send), neutral cards on `line`, statuses for state. The sparkle icon is its only accent.
 - Text on `signal` is always `on-signal` (ink). White on signal fails contrast (3.4:1).
 - Statuses use `success`, `warning`, `danger`, `info` (+ `-tint` background, `-ink` text). `warning` is yellow-amber so it is never confused with signal.
-- Borders, not shadows: cards use `line`; `shadow-overlay` only for menus, popovers, dialogs.
+- Borders, not shadows: cards use `line`; `shadow-overlay` only for menus, popovers, dialogs and panels lying over the content.
 - Type: Inter (400/500/600); JetBrains Mono for IDs and reference numbers. Spacing on a 4px base; radii 6/8/12.
 
 ## Colour tokens
@@ -26,6 +27,8 @@ open-source TMS. FreightVerse is monochrome; each product adds one accent. Vecto
 | `surface` | #FAFAF9 | #16181C | In-flow cards and table headers on paper. |
 | `surface-raised` | #FFFFFF | #1C1F24 | Panels, inputs, the load page side panel. |
 | `surface-overlay` | #FFFFFF | #23262C | Menus, popovers, dialogs. |
+| `surface-hover` | #F4F4F2 | #23262C | Hover fill on ghost buttons, icon buttons, nav items and menu rows. |
+| `shadow-overlay` | 0 8px 24px ink 12%, 0 2px 6px ink 8% | 0 8px 24px black 50%, 0 2px 6px black 40% | Menus, popovers, dialogs, and side panels overlaying the content. |
 | `line` | #E4E4E0 | #2A2D33 | Default hairline: dividers, card and input borders. |
 | `line-strong` | #D2D2CC | #3A3E45 | Hover borders, emphasised dividers. |
 | `ink` | #111318 | #F2F2F0 | Primary text and icons on paper, surface and surface-raised. FreightVerse's mark colour. |
@@ -34,11 +37,11 @@ open-source TMS. FreightVerse is monochrome; each product adds one accent. Vecto
 | `primary` | #111318 | #F2F2F0 | Primary button fill (one per view). Ink in light, inverted to near-white in dark. |
 | `primary-hover` | #2A2D33 | #D9D9D6 | Primary button hover. |
 | `on-primary` | #FFFFFF | #111318 | Text on primary. |
-| `signal` | #F05A1A | #FF6A2B | Vecto signal orange. Logo, focus ring, selected nav item marker, Vecto Assistant actions. Never a status, never body text on paper. |
+| `signal` | #F05A1A | #FF6A2B | Vecto signal orange. Logo, focus ring, selected nav item marker, Vecto AI sparkle icon. Never a status, never body text on paper, never a button fill. |
 | `signal-hover` | #D94C10 | #FF844F | Hover on signal fills. |
 | `on-signal` | #111318 | #111318 | Text on signal fills: always ink (white on signal fails contrast). |
 | `signal-text` | #C2410C | #FF8A57 | Signal-coloured text and links where the accent must read as text (5.2:1 on white, 8.2:1 on dark paper). |
-| `signal-tint` | #FDEBE2 | #3A1C10 | Quiet signal wash: assistant message background, selected row. |
+| `signal-tint` | #FDEBE2 | #3A1C10 | Quiet signal wash: selected table row. |
 | `signal-tint-ink` | #9A3412 | #FFB08C | Text on signal-tint. |
 | `focus` | = signal | = signal | Focus ring colour: 2px, offset 2px. 3:1 on paper in light, 6.7:1 in dark. |
 | `success` | #1F9D55 | #3FBF73 | Success fills and dots: delivered, compliant, paid. |

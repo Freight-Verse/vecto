@@ -1,0 +1,35 @@
+# Open questions
+
+Decisions and gaps waiting for the maintainer. Resolve one by moving it to
+[`DECISION_LOG.md`](DECISION_LOG.md) (or an ADR) and deleting it here. Newest first within each group.
+
+## Decisions needed
+| # | Question | Context | Blocks |
+|---|---|---|---|
+| Q14 | Which user runs scheduled AI jobs: one Vecto AI user per job role? Ties to the missing Vecto Agent role in PHASE_SPEC Known Gaps | Canvas board 135 | scheduled jobs brief |
+| Q15 | Where token usage per request is stored (a Vecto AI usage record?) and how long it is kept | Canvas boards 133, 134 | AI usage brief |
+| Q16 | Do the default suggested actions ship as fixtures (they are configuration) or as install data? | Canvas board 126 | suggested actions brief |
+| Q2 | Update `docs/MCP_AND_CHAT.md` "the decorator whitelists it" to "`@frappe.whitelist` is written above `@vecto_tool`, which checks it"? | Rules section agents don't edit; behaviour changed in #99 | — |
+| Q11 | Desk sidebar lists only masters; Frappe v16 configures it apart from the workspace. Fix in a small follow-up? | Found in #108 | — |
+| Q5 | ADR for business types and feature enablement, incl. the hybrid broker + carrier load model | `IMPLEMENTATION_PLAN.md` → Later | carrier features (M1) |
+| Q8 | Knowledge base: contributor ownership and initial topic order; separate repository agreed, work on hold. | Separate repository initialized; see PRODUCT_STRATEGY | — |
+| Q9 | Telemetry: exact schema, consent mechanism, destination, retention and aggregation thresholds | Default-off opt-in and permitted aggregate metric categories agreed; design pending | — |
+
+## ADR-0010 customisation
+Q17–Q36 are decided (reviews on #167) and recorded in ADR-0010 and DECISION_LOG. Their detailed implementation
+belongs to the briefs.
+
+Q37–Q41 came out of the canvas mockups (boards 13 and 36). Each line gives a proposal, not a decision.
+
+| # | Question | Context | Blocks |
+|---|---|---|---|
+| Q41 | Phone layouts only for portal Spaces: a fixed product rule tied to the Space kind, or a setting? Proposal: a fixed rule for now (the 2026-12-13 decision); revisit only if a non-portal role needs a phone. | ADR-0010 §5; canvas board 13 | responsive layouts brief |
+| Q40 | After a Developer Mode export the source site holds the Custom Space and the new Standard one. Which one stays active, and is the Custom copy archived? Proposal: on `bench migrate` the Standard copy becomes active and the Custom copy is archived, keeping its versions. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+| Q39 | Role-visibility rules can name roles the target site doesn't have. Leave them out of the package, or map them on import? Proposal: keep them in the package; import lists unknown roles and asks for a mapping before it applies. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+| Q38 | Export moves a Space from the Company layer to the App layer. Do Role and User overrides on the source site still apply? Proposal: yes; block IDs are kept, so the overrides keep matching and now sit on top of the App layer. | ADR-0010 layers; canvas board 36 | Developer Mode export brief |
+| Q37 | Who may export, and what? Proposal: only System Manager on a site with `developer_mode` on; Shared Spaces only, never Personal Spaces; configuration only, no data or secrets. | ADR-0010 §11; canvas board 36 | Developer Mode export brief |
+
+## Known gaps (verified in code)
+| # | Gap | Where | Next step |
+|---|---|---|---|
+| G3 | Configurable transition rows (roles, required fields, conditions) | — | #6 (transition-rows brief, F-006) |

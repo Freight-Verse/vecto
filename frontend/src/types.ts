@@ -1,0 +1,376 @@
+// Shapes returned by vecto.api.load.* (see their docstrings).
+export type LoadItem = {
+	name: string
+	load_number: string
+	shipper: string
+	status: string
+	status_category: string | null
+	shipper_title: string | null
+	origin_title: string | null
+	destination_title: string | null
+	pickup_date: string | null
+	delivery_date: string | null
+	assigned_carrier_title: string | null
+	equipment_type: string | null
+	miles: number | null
+	weight: number | null
+	weight_uom: string | null
+	url: string
+}
+
+// Extra fields `vecto.api.load.search` returns for list rows (brief 0012).
+export type LoadRow = LoadItem & {
+	load_type: string | null
+	dispatcher: string | null
+	dispatcher_title: string | null
+	po_number: string | null
+	total_sell: number | null
+	total_buy: number | null
+	margin: number | null
+	margin_pct: number | null
+	currency: string | null
+	modified: string
+}
+
+export type SearchResult = { items: LoadRow[]; total: number; next_cursor: string | null; has_more: boolean }
+
+export type Transition = {
+	status: string
+	category: string
+	color: string | null
+	requires_reason: boolean
+	billable: boolean // a cancellation status that can still be invoiced
+}
+
+export type LoadStop = {
+	name: string
+	sequence: number
+	stop_type: string
+	location: string
+	location_title: string | null
+	location_place: string | null
+	// Stop times are in this facility time zone (brief 0018), e.g. America/Chicago, shown as CST.
+	time_zone: string | null
+	time_zone_abbr: string | null
+	scheduled_datetime: string | null
+	window_start: string | null
+	window_end: string | null
+	appointment_status: string | null
+	appointment_category: "Not Needed" | "Needed" | "Requested" | "Confirmed" | null
+	actual_datetime: string | null
+	contact_name: string | null
+	contact_phone: string | null
+	instructions: string | null
+}
+
+export type LoadTender = {
+	name: string
+	tender_number: string
+	carrier: string
+	carrier_title: string | null
+	offered_rate: number | null
+	status: string
+	expiry_datetime: string | null
+}
+
+// vecto.api.load.overview and vecto.api.load.attention: Home (brief 0025).
+export type LoadOverview = {
+	by_category: { category: string; count: number }[]
+	today: { date: string; pickups: number; deliveries: number; at_risk: number }
+}
+export type AttentionItem = {
+	code: string
+	severity: "danger" | "warning"
+	message: string
+	detail: string | null
+	action: "tender" | "carrier" | "billing" // where it is fixed
+	load: string | null
+	load_number: string | null
+	carrier: string | null
+	carrier_title: string | null
+}
+export type LoadAttention = { items: AttentionItem[]; total: number }
+
+export type LoadSummary = LoadItem & {
+	assigned_carrier: string | null
+	modified: string
+	creation: string
+	editable: boolean
+	can_tender: boolean
+	can_dispatch: boolean
+	can_invoice: boolean
+	can_bill_carrier: boolean
+	can_open_invoices: boolean
+	can_submit_invoice: boolean
+	can_submit_bill: boolean
+	customer_credit: CustomerCredit | null // the customer's credit, to warn near or over the limit (brief 0021)
+	invoices: LoadInvoice[]
+	trailer_number: string | null
+	assigned_driver_phone: string | null
+	dispatcher: string | null
+	dispatcher_title: string | null
+	assigned_driver: string | null
+	assigned_driver_title: string | null
+	assigned_vehicle: string | null
+	assigned_vehicle_title: string | null
+	load_type: string | null
+	commodity: string | null
+	pieces: number | null
+	po_number: string | null
+	stops: LoadStop[]
+	total_sell: number
+	total_buy: number
+	margin: number
+	margin_pct: number
+	currency: string | null
+	tenders: LoadTender[]
+	trips: { name: string; trip_number: string; status: string; trip_date: string | null }[]
+	recent_status_log: { timestamp: string; status: string; source: string | null; updated_by: string }[]
+	allowed_transitions: Transition[]
+	blocked_transitions: { category: string; reason: string }[]
+}
+
+// vecto.api.load.activity, newest first.
+export type ActivityEvent = { at: string; by: string | null; by_title: string | null } & (
+	| { kind: "status"; status: string; source: string | null; notes: string | null }
+	| {
+			kind: "change"
+			changes: { field: string; label: string; from: unknown; to: unknown; row: number | null }[]
+	  }
+	| { kind: "comment"; text: string }
+)
+
+export type TransitionResult = {
+	ok: boolean
+	dry_run: boolean
+	replayed: boolean
+	from_status: string
+	to_status: string
+	from_category: string | null
+	to_category: string | null
+	preview: { changes: { field: string; from: unknown; to: unknown }[] } | null
+}
+
+export const STATUS_CATEGORIES = [
+	"Draft",
+	"Planning",
+	"Tendering",
+	"Covered",
+	"Dispatched",
+	"In Transit",
+	"Delivered",
+	"Billing",
+	"Closed",
+	"Cancelled",
+] as const
+
+// A load's ERPNext invoice (brief 0020): Sales Invoice for the customer, Purchase Invoice for the carrier.
+export type LoadInvoice = {
+	doctype: "Sales Invoice" | "Purchase Invoice"
+	name: string
+	status: string
+	docstatus: 0 | 1 | 2
+	party: string | null
+	posting_date: string
+	grand_total: number
+	outstanding_amount: number
+	currency: string
+	url: string | null // null for a summary (no invoice access)
+	summary_only?: boolean
+}
+
+// `vecto.api.customer.search` rows (brief 0021). Money is in `currency`, the customer's billing currency.
+export type CreditStatus = "good" | "near" | "over" | "none"
+export type CustomerRow = {
+	name: string
+	shipper_name: string
+	customer_code: string | null
+	billing_city: string | null
+	billing_state: string | null
+	payment_terms: string | null
+	erpnext_customer: string | null
+	currency: string | null
+	credit_limit: number | null
+	credit_used: number
+	credit_percent: number | null
+	credit_status: CreditStatus
+	open_loads: number
+	revenue_90d: number
+	last_pickup: string | null
+	url: string
+}
+export type CustomerSearchResult = {
+	items: CustomerRow[]
+	total: number
+	next_cursor: string | null
+	has_more: boolean
+}
+
+// `vecto.api.customer.credit` (brief 0021): warn only.
+export type CustomerCredit = {
+	currency: string | null
+	limit: number | null
+	open_loads: number
+	unpaid_invoices: number
+	used: number
+	available: number | null
+	percent: number | null
+	status: CreditStatus
+	warning_percent: number
+	open_load_count: number
+	other_currency_loads: number
+	other_currency_invoices: number
+}
+export type CustomerContact = {
+	name?: string
+	contact_name: string | null
+	phone: string | null
+	email: string | null
+	role: string | null
+}
+export type CustomerAddress = {
+	name?: string
+	label: string | null
+	address_line_1: string | null
+	city: string | null
+	state: string | null
+	zip: string | null
+	is_default: 0 | 1
+}
+// `vecto.api.customer.get`.
+export type CustomerDetail = CustomerRow & {
+	phone: string | null
+	email: string | null
+	billing_address_line_1: string | null
+	billing_zip: string | null
+	erpnext_customer_title: string | null
+	portal_user: string | null
+	portal_user_title: string | null
+	contacts: CustomerContact[]
+	shipping_addresses: CustomerAddress[]
+	credit: CustomerCredit
+	last_90_days: {
+		loads: number
+		revenue: number
+		currency: string | null
+		average_margin_pct: number | null
+		on_time_pct: number | null
+	}
+	top_lanes: { origin_title: string | null; destination_title: string | null; loads: number }[]
+	recent_loads: LoadRow[]
+	activity: ActivityEvent[]
+	modified: string
+	editable: boolean
+	can_edit_credit: boolean
+}
+
+// `vecto.api.ui.space` (ADR-0010, brief 0023): a Space as the current user sees it.
+export type BlockState = "ok" | "no_access" | "needs_update" | "unavailable" | "needs_context"
+// Where a block's record comes from (ADR-0010 §6, brief 0024).
+export type BlockBinding =
+	{ from: "block"; instance: string } | { from: "route" } | { from: "record"; doctype: string; name: string }
+export type SpaceBlock = {
+	instance: string
+	component: string
+	version: string
+	layout: { x: number; y: number; w: number; h?: number }
+	config: Record<string, unknown>
+	bindings: { record?: BlockBinding }
+	takes: string[] // record types it accepts
+	state: BlockState
+	message: string | null // why, for needs_context
+	title: string | null
+	app: string
+	component_version: string | null
+}
+export type SpacePage = {
+	id: string
+	slug: string
+	title: string
+	legacy_path?: string
+	blocks: SpaceBlock[]
+}
+export type SpaceNavItem = { id: string; label: string; icon?: string; page: string; roles?: string[] }
+export type Space = {
+	id: string
+	title: string
+	icon?: string
+	is_standard: boolean
+	modified: string
+	navigation: { section: string | null; items: SpaceNavItem[] }[]
+	pages: SpacePage[]
+}
+
+// `vecto.api.carrier.*` (brief 0022): manual compliance until the FMCSA check.
+export type ComplianceState = "compliant" | "expiring" | "review" | "blocked"
+export type CarrierRow = {
+	name: string
+	carrier_name: string
+	status: string
+	mc_number: string | null
+	dot_number: string | null
+	compliance: ComplianceState
+	compliance_reasons: string[]
+	insurance_expiry: string | null
+	equipment: string[]
+	home_base: string | null
+	city: string | null
+	state: string | null
+	top_lane: string | null
+	loads_90d: number
+	on_time_pct: number | null
+	contact_name: string | null
+	phone: string | null
+	url: string
+}
+export type CarrierCompliance = {
+	state: ComplianceState
+	reasons: { code: string; message: string; field: string | null }[]
+	insurance: Record<
+		"auto" | "cargo",
+		{ amount: number | null; expiry: string | null; days_left: number | null; state: string }
+	>
+	documents: {
+		type: string
+		required: boolean
+		has_expiry: boolean
+		on_file: boolean
+		expiry: string | null
+		state: string
+	}[]
+}
+export type CarrierDetail = CarrierRow & {
+	email: string | null
+	address_line_1: string | null
+	address_line_2: string | null
+	zip_code: string | null
+	notes: string | null
+	authority_status: string
+	safety_rating: string
+	auto_liability_amount: number | null
+	auto_liability_expiry: string | null
+	cargo_insurance_amount: number | null
+	cargo_insurance_expiry: string | null
+	compliance_detail: CarrierCompliance
+	equipment_types: { name: string; equipment_type: string; units: number | null; notes: string | null }[]
+	documents: {
+		name: string
+		document_type: string
+		file: string | null
+		expiry_date: string | null
+		notes: string | null
+	}[]
+	erpnext_supplier: string | null
+	portal_user: string | null
+	summary: {
+		loads_90d: number
+		on_time_pct: number | null
+		top_lane: string | null
+		top_lanes: { lane: string; loads: number }[]
+	}
+	recent_loads: LoadRow[]
+	activity: ActivityEvent[]
+	modified: string
+	editable: boolean
+	can_edit_compliance: boolean
+}

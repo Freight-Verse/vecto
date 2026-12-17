@@ -1,0 +1,54 @@
+{
+ "name": "TMS Number Format",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "document_type",
+  "prefix",
+  "digits",
+  "suffix"
+ ],
+ "fields": [
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Select",
+   "label": "Document Type",
+   "options": "Load Order\nTender\nTrip",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "prefix",
+   "fieldtype": "Data",
+   "label": "Prefix",
+   "in_list_view": 1,
+   "description": "e.g. L- or ACME-{YYYY}-. Tokens: {YYYY}, {YY}, {MM}."
+  },
+  {
+   "fieldname": "digits",
+   "fieldtype": "Int",
+   "label": "Digits",
+   "default": "5",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "description": "Zero-padded width of the number, e.g. 5 → 00042."
+  },
+  {
+   "fieldname": "suffix",
+   "fieldtype": "Data",
+   "label": "Suffix",
+   "in_list_view": 1,
+   "description": "e.g. -US. Same tokens as Prefix."
+  }
+ ],
+ "permissions": [],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "creation": "2026-12-12 14:57:39.000000",
+ "modified": "2026-12-12 14:57:39.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}
