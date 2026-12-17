@@ -1,0 +1,43 @@
+import { createRouter, createWebHistory } from "vue-router"
+
+const SpacePage = () => import("@/pages/SpacePage.vue")
+
+export default createRouter({
+	history: createWebHistory("/vecto"),
+	routes: [
+		// Pages come from the Space (ADR-0010, brief 0023). These older URLs keep working: each shows the Space page
+		// whose legacy_path matches; which component it holds is configuration, not code.
+		{ path: "/", name: "home", component: SpacePage, props: { legacyPath: "/" } },
+		{ path: "/loads", name: "loads", component: SpacePage, props: { legacyPath: "/loads" } },
+		{ path: "/customers", name: "customers", component: SpacePage, props: { legacyPath: "/customers" } },
+		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
+		{
+			path: "/s/:spaceId/p/:pageSlug",
+			name: "space-page",
+			component: SpacePage,
+			props: true,
+		},
+		// The Carrier Form; `tab` opens a tab directly: /carriers/<id>/documents (brief 0022).
+		{
+			path: "/carriers/:carrierId/:tab?",
+			name: "carrier",
+			component: () => import("@/pages/CarrierPage.vue"),
+			props: true,
+		},
+		// The Customer Form; `tab` opens a tab directly: /customers/<id>/credit (brief 0021).
+		{
+			path: "/customers/:customerId/:tab?",
+			name: "customer",
+			component: () => import("@/pages/CustomerPage.vue"),
+			props: true,
+		},
+		// The Load Form; `tab` opens a tab directly: /loads/L-00042/tender, /loads/L-00042/billing.
+		{
+			path: "/loads/:loadRef/:tab?",
+			name: "load",
+			component: () => import("@/pages/LoadPage.vue"),
+			props: true,
+		},
+		{ path: "/:pathMatch(.*)*", name: "not-found", component: () => import("@/pages/NotFound.vue") },
+	],
+})

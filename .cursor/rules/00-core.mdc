@@ -3,6 +3,7 @@ description: Core rules for Vecto — always applied
 alwaysApply: true
 ---
 - Follow AGENTS.md at the repo root. It overrides anything here if they conflict.
+- Start with docs/AI_CONTEXT.md and docs/HANDOVER.md; follow the definition of done in AGENTS.md §8.
 - Work only from a task brief in docs/tasks/. If none is given, ask for one.
 - Plan first: list the files you will touch and the service functions you will add, then implement.
 - Stay inside the brief's scope. Put anything else under "Open questions" in the PR.

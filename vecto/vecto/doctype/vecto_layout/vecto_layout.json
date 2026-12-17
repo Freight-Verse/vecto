@@ -1,0 +1,136 @@
+{
+ "name": "Vecto Layout",
+ "doctype": "DocType",
+ "module": "Vecto",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "title_field": "layout_key",
+ "search_fields": "scope,page",
+ "description": "How the Vecto app at /vecto is laid out for everyone (App), a Frappe Role or one user. A layout never grants or hides data.",
+ "field_order": [
+  "scope",
+  "page",
+  "role",
+  "user",
+  "column_break_1",
+  "priority",
+  "layout_key",
+  "layout_section",
+  "layout_json",
+  "locks"
+ ],
+ "fields": [
+  {
+   "fieldname": "scope",
+   "fieldtype": "Select",
+   "label": "Scope",
+   "options": "App\nRole\nUser",
+   "default": "Role",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "page",
+   "fieldtype": "Data",
+   "label": "Page",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "SPA page key, e.g. shell (navigation and assistant panel)."
+  },
+  {
+   "fieldname": "role",
+   "fieldtype": "Link",
+   "label": "Role",
+   "options": "Role",
+   "depends_on": "eval:doc.scope=='Role'",
+   "mandatory_depends_on": "eval:doc.scope=='Role'",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "depends_on": "eval:doc.scope=='User'",
+   "mandatory_depends_on": "eval:doc.scope=='User'",
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "priority",
+   "fieldtype": "Int",
+   "label": "Priority",
+   "depends_on": "eval:doc.scope=='Role'",
+   "description": "When a user has several roles with a layout, the highest priority wins."
+  },
+  {
+   "fieldname": "layout_key",
+   "fieldtype": "Data",
+   "label": "Layout Key",
+   "read_only": 1,
+   "unique": 1,
+   "description": "Scope, role or user, and page. One layout per combination."
+  },
+  {
+   "fieldname": "layout_section",
+   "fieldtype": "Section Break",
+   "label": "Layout"
+  },
+  {
+   "fieldname": "layout_json",
+   "fieldtype": "JSON",
+   "label": "Layout JSON",
+   "reqd": 1,
+   "description": "{\"version\": 1, ...}. Merged App, then Role, then User; objects merge, other values replace."
+  },
+  {
+   "fieldname": "locks",
+   "fieldtype": "Table",
+   "label": "Locked Paths",
+   "options": "Vecto Layout Lock",
+   "depends_on": "eval:doc.scope=='Role'"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1
+  },
+  {
+   "role": "Desk User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "links": [],
+ "states": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-12 18:00:00.000000",
+ "modified": "2026-12-12 18:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator"
+}

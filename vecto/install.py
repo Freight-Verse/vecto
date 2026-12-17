@@ -1,0 +1,271 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Phase 1-2 install hooks — roles and default masters."""
+
+import frappe
+
+from vecto.mcp.instructions import set_default_agent_instructions
+from vecto.services.layout import ensure_default_layouts
+from vecto.services.numbering import ensure_sequences
+
+TMS_ROLES = [
+	"TMS Admin",
+	"Dispatcher",
+	"Carrier Manager",
+	"TMS Finance",
+	"TMS Customer",
+	"TMS Carrier Portal",
+	# Brief 0018 part c (G1). Vecto Agent has no DocType permissions: it marks automation users, which act with
+	# the person's other roles (ADR-0007).
+	"Account Manager",
+	"Tracking Rep",
+	"Vecto Agent",
+]
+
+# Defaults per category (ADR-0006). Users rename, add and hide statuses freely; these names are used only
+# to find the rows this installer created. A category that already has any status gets no new default.
+DEFAULT_LOAD_STATUSES = [
+	{"status_name": "Draft", "category": "Draft", "sequence": 10, "color": "Gray", "default": 1},
+	{"status_name": "Quoting", "category": "Planning", "sequence": 20, "color": "Blue", "default": 1},
+	{"status_name": "Tendered", "category": "Tendering", "sequence": 30, "color": "Cyan", "default": 1},
+	{"status_name": "Confirmed", "category": "Covered", "sequence": 40, "color": "Purple", "default": 1},
+	{"status_name": "Dispatched", "category": "Dispatched", "sequence": 45, "color": "Blue", "default": 1},
+	{"status_name": "In Transit", "category": "In Transit", "sequence": 50, "color": "Orange", "default": 1},
+	{"status_name": "Delivered", "category": "Delivered", "sequence": 60, "color": "Green", "default": 1},
+	{"status_name": "Invoiced", "category": "Billing", "sequence": 70, "color": "Yellow", "default": 1},
+	{"status_name": "Closed", "category": "Closed", "sequence": 80, "color": "Gray", "default": 1},
+	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 90, "color": "Red", "default": 1},
+	{
+		"status_name": "TONU",
+		"category": "Cancelled",
+		"sequence": 95,
+		"color": "Pink",
+		"billable_cancellation": 1,
+	},
+]
+
+
+# Seeded when missing (ADR-0006: users rename and add; never fixtures). Brief 0014.
+DEFAULT_EQUIPMENT_TYPES = ["Dry Van", "Reefer", "Flatbed", "Step Deck", "LTL", "Container", "RGN"]
+DEFAULT_APPOINTMENT_STATUSES = [
+	{"status_name": "Not Needed", "category": "Not Needed", "sequence": 10},
+	{"status_name": "Needed", "category": "Needed", "sequence": 20},
+	{"status_name": "Requested", "category": "Requested", "sequence": 30},
+	{"status_name": "Confirmed", "category": "Confirmed", "sequence": 40},
+]
+
+
+def after_install():
+	ensure_sequences()
+	set_default_agent_instructions()
+	create_tms_roles()
+	create_default_load_statuses()
+	create_default_equipment_types()
+	create_default_carrier_document_types()
+	create_default_appointment_statuses()
+	set_default_weight_uom()
+	ensure_default_layouts()
+	setup_billing()
+	sync_ui()
+	set_default_app()
+	frappe.db.commit()
+
+
+def after_migrate():
+	ensure_sequences()
+	set_default_agent_instructions()
+	create_tms_roles()
+	create_default_load_statuses()
+	create_default_equipment_types()
+	create_default_carrier_document_types()
+	create_default_appointment_statuses()
+	set_default_weight_uom()
+	ensure_default_layouts()
+	setup_billing()
+	sync_ui()
+
+
+def set_default_app() -> bool:
+	"""People land on Vecto after login (brief 0025). Only on install and only when no app is set: an admin's choice,
+	clearing it included, is kept."""
+	if frappe.db.get_single_value("System Settings", "default_app"):
+		return False
+	frappe.db.set_single_value("System Settings", "default_app", "vecto")
+	return True
+
+
+def sync_ui():
+	"""ADR-0010: re-read the component manifests (validating them) and sync the standard Spaces."""
+	from vecto.services import ui_registry, ui_spaces
+
+	ui_registry.clear_cache()
+	ui_registry.components()  # fails migrate on an invalid manifest, as an invalid DocType would
+	for line in ui_spaces.sync_standard_spaces():
+		print(line)
+
+
+# --- billing (brief 0020) ---------------------------------------------------------------------------------
+BILLING_ITEMS = {
+	"linehaul_item": ("Freight Linehaul", "Linehaul charge for a load"),
+	"fsc_item": ("Fuel Surcharge", "Fuel surcharge for a load"),
+	"accessorial_item": ("Accessorial Charge", "Accessorial charge for a load (detention, lumper, ...)"),
+}
+# ERPNext roles that billing needs, bundled with TMS Finance; ERPNext's own permissions are not changed.
+VECTO_FINANCE_ROLES = ("TMS Finance", "Accounts User", "Sales User", "Purchase Master Manager")
+
+
+def setup_billing():
+	"""Load Order link on ERPNext invoices, the invoice line Items, and the Vecto Finance Role Profile."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	link = {
+		"fieldname": "vecto_load_order",
+		"label": "Load Order",
+		"fieldtype": "Link",
+		"options": "Load Order",
+		"insert_after": "customer",
+		"read_only": 1,
+		"in_standard_filter": 1,
+		"no_copy": 1,
+	}
+	create_custom_fields(
+		{"Sales Invoice": [link], "Purchase Invoice": [{**link, "insert_after": "supplier"}]}, update=True
+	)
+	settings = frappe.get_single("TMS Settings")
+	changed = False
+	uom = next((u for u in ("Nos", "Unit") if frappe.db.exists("UOM", u)), None)
+	group = _leaf("Item Group", "Services")
+	for field, (item_code, description) in BILLING_ITEMS.items():
+		if settings.get(field):
+			continue
+		if not frappe.db.exists("Item", item_code):
+			if not (uom and group):
+				continue  # before ERPNext's setup wizard: no UOMs or item groups yet; a later migrate adds them
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": item_code,
+					"item_name": item_code,
+					"description": description,
+					"item_group": group,
+					"stock_uom": uom,
+					"is_stock_item": 0,
+					"include_item_in_manufacturing": 0,
+				}
+			).insert(ignore_permissions=True)  # installer runs as Administrator; config, not user data
+		settings.set(field, item_code)
+		changed = True
+	if changed:
+		settings.flags.ignore_mandatory = True
+		settings.save(ignore_permissions=True)  # installer, as above
+	roles = [r for r in VECTO_FINANCE_ROLES if frappe.db.exists("Role", r)]
+	if not frappe.db.exists("Role Profile", "Vecto Finance"):
+		frappe.get_doc(
+			{
+				"doctype": "Role Profile",
+				"role_profile": "Vecto Finance",
+				"roles": [{"role": r} for r in roles],
+			}
+		).insert(ignore_permissions=True)  # installer, as above
+
+
+def _leaf(doctype: str, preferred: str) -> str | None:
+	if frappe.db.exists(doctype, {"name": preferred, "is_group": 0}):
+		return preferred
+	return frappe.db.get_value(doctype, {"is_group": 0}) or frappe.db.get_value(doctype, {})
+
+
+def create_tms_roles():
+	"""Ensure TMS roles exist and are assignable from User."""
+	portal_roles = {"TMS Customer", "TMS Carrier Portal", "Vecto Agent"}  # no Desk
+	for role_name in TMS_ROLES:
+		if frappe.db.exists("Role", role_name):
+			continue
+		doc = frappe.get_doc(
+			{
+				"doctype": "Role",
+				"role_name": role_name,
+				"desk_access": 0 if role_name in portal_roles else 1,
+			}
+		)
+		doc.insert(ignore_permissions=True)
+
+
+def create_default_load_statuses():
+	"""Insert missing default Load Statuses. Never overwrites or re-creates rows users renamed."""
+	if not frappe.db.exists("DocType", "Load Status"):
+		return
+
+	for row in DEFAULT_LOAD_STATUSES:
+		if frappe.db.exists("Load Status", row["status_name"]):
+			continue
+		if row.get("default") and frappe.db.exists("Load Status", {"category": row["category"]}):
+			continue
+		if row.get("billable_cancellation") and frappe.db.exists("Load Status", {"billable_cancellation": 1}):
+			continue
+		frappe.get_doc(
+			{
+				"doctype": "Load Status",
+				"status_name": row["status_name"],
+				"category": row["category"],
+				"is_default_for_category": row.get("default", 0),
+				"billable_cancellation": row.get("billable_cancellation", 0),
+				"sequence": row["sequence"],
+				"color": row["color"],
+				"is_active": 1,
+			}
+		).insert(ignore_permissions=True)
+
+
+def create_default_equipment_types():
+	"""Insert the default equipment types once; a site that has any keeps its own list."""
+	if not frappe.db.exists("DocType", "Equipment Type") or frappe.db.count("Equipment Type"):
+		return
+	for name in DEFAULT_EQUIPMENT_TYPES:
+		frappe.get_doc({"doctype": "Equipment Type", "equipment_name": name, "is_active": 1}).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+# Carrier documents (brief 0022): defaults only; users add, rename or change what's required (ADR-0006).
+DEFAULT_CARRIER_DOCUMENT_TYPES = [
+	{"document_type_name": "W-9", "is_required": 1, "has_expiry": 0},
+	{"document_type_name": "Carrier Agreement", "is_required": 1, "has_expiry": 0},
+	{"document_type_name": "Certificate of Insurance", "is_required": 0, "has_expiry": 1},
+	{"document_type_name": "Operating Authority Letter", "is_required": 0, "has_expiry": 0},
+]
+
+
+def create_default_carrier_document_types():
+	"""Insert the default carrier document types once; a site that has any keeps its own list."""
+	if not frappe.db.exists("DocType", "Carrier Document Type") or frappe.db.count("Carrier Document Type"):
+		return
+	for row in DEFAULT_CARRIER_DOCUMENT_TYPES:
+		frappe.get_doc({"doctype": "Carrier Document Type", **row, "is_active": 1}).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+def create_default_appointment_statuses():
+	"""One default status per category; a category that already has a status gets none."""
+	if not frappe.db.exists("DocType", "Appointment Status"):
+		return
+	for row in DEFAULT_APPOINTMENT_STATUSES:
+		if frappe.db.exists("Appointment Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Appointment Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Appointment Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+def set_default_weight_uom():
+	"""Default weight unit: Pound when ERPNext's UOM list has it and nothing is set yet."""
+	if not frappe.db.exists("DocType", "TMS Settings"):
+		return
+	if frappe.db.get_single_value("TMS Settings", "default_weight_uom"):
+		return
+	if frappe.db.exists("UOM", "Pound"):
+		frappe.db.set_single_value("TMS Settings", "default_weight_uom", "Pound")

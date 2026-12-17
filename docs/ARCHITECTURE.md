@@ -18,12 +18,12 @@ Status: Proposed (v0.1, 2026-10-26). Changes go through ADRs in `docs/adr/`.
 ```
             ┌───────────── Users ─────────────┐   ┌──── External agents ────┐
             │ Vue SPA (/vecto)   Frappe Desk   │   │ Claude / Cursor / n8n   │
-            │  ├ Workspace views               │   │ ChatGPT / custom        │
+            │  ├ Spaces (ADR-0010)             │   │ ChatGPT / custom        │
             │  └ Chat prompt ──► Vecto Agent   │   └───────────┬─────────────┘
-            └──────┬───────────────────┬───────┘               │ MCP (Streamable HTTP + OAuth2)
+            └──────┬───────────────────┬───────┘               │ Frappe MCP /api/v2/mcp → call_method
                    │ REST              │ in-process tool calls  │
             ┌──────▼──────┐     ┌──────▼──────────────────────▼──┐
-            │ api/ (thin) │     │ mcp/ tool adapters (thin)       │
+            │ api/ (thin) │     │ mcp/registry (@vecto_tool)      │
             └──────┬──────┘     └──────────────┬──────────────────┘
                    └──────────────┬────────────┘
                           ┌───────▼────────┐
@@ -37,7 +37,8 @@ Status: Proposed (v0.1, 2026-10-26). Changes go through ADRs in `docs/adr/`.
        Background: RQ workers (long, short, default) · Realtime: socket.io · Scheduler
 ```
 
-The chat agent calls the **same tool registry in-process** that the MCP server exposes over HTTP,
+MCP is served by Frappe's built-in server (ADR-0007): external agents call Vecto's whitelisted methods via
+`call_method`, and the chat agent calls the **same functions in-process** through the registry,
 so a tool that works in Claude Desktop works in the in-app chat, and vice versa.
 
 ## 3. Core data model (first cut)
@@ -89,7 +90,7 @@ Cancelled: Cancelled, TONU.
 
 Each transition row defines allowed roles, required fields/documents, a condition and auto-actions.
 The service enforces those rows plus fixed category guards, writes a Tracking Event, and fires hooks
-(notifications, EDI 214 out, portal update). Transitions are tools too (`vecto_load_transition`,
+(notifications, EDI 214 out, portal update). Transitions are tools too (`vecto.api.load.transition` / chat `vecto_load_transition`,
 takes a status name, always with `dry_run`). Each status has internal, customer and carrier labels.
 
 ## 5. Roles
@@ -119,3 +120,54 @@ All outbound calls: timeout, retry with backoff, idempotency, request log, per-t
 - Background jobs for anything > 2 s; realtime updates to the SPA via `frappe.publish_realtime`.
 - Observability: Vecto Tool Call + Integration Request logs; error log alerts.
 - Performance budget: list views < 300 ms server time for 10k loads; chat first token < 2 s.
+
+## 9. Composable UI (ADR-0010)
+The SPA is built from registered components. The default Vecto Space, customer Spaces and external apps use the same
+contracts; nothing needs Desk.
+
+```mermaid
+flowchart LR
+  subgraph Apps["Installed apps"]
+    VM["vecto manifest"]
+    XM["extension manifests\n(vecto_ui_extensions, SDK range)"]
+  end
+  VM --> CAT["Component catalogue\n(IDs, versions, schemas, slots,\ncontexts, data, refresh, chat)"]
+  XM --> CAT
+  subgraph Config["Configuration (versioned)"]
+    SP["Vecto Space\n(navigation, pages, blocks)"]
+    RL["Record layouts (parts)"]
+    CL["Custom lists, AI actions"]
+  end
+  RES["Resolver\nSystem → App → Company → Role → User\n(overrides, locks, role precedence)"]
+  Config --> RES
+  CAT --> RES
+  RES --> RENDER["SPA renderer\n(route resolver, blocks, context,\ndata layer, realtime)"]
+  COMPOSER["Composer\n(draft → preview → publish)"] --> Config
+  AGENT["AI agent\n(same actions, drafts, confirm)"] --> Config
+  RENDER --> USER["People and portals"]
+```
+
+- **Catalogue:** server-readable manifests from every app; the source for discovery and validation.
+- **Configuration:** Spaces (an inheriting child stores only overrides), record layouts, custom lists and AI
+  definitions; draft, preview, publish, immutable versions with an active-version pointer, rollback, JSON packages.
+  Personal and Shared Spaces share this lifecycle and differ only in scope and permissions.
+- **Storage (like Standard and Custom DocTypes):** Standard Spaces are JSON in the app repository, synced on
+  `bench migrate` and read-only on a site; Custom Spaces are versioned JSON in the database; customisations of a
+  Standard Space are separate overrides, reviewed when an update conflicts; Developer Mode exports a Custom Space as
+  Standard JSON; binary assets are stored separately by reference.
+- **Resolver:** one deterministic merge of the layers with locks; personal preferences are the User layer.
+- **Renderer:** each block renders in an error boundary; missing extensions show "Needs an update" and block
+  publishing until resolved.
+- **Data and permissions:** Composer permissions are separate from business data permissions; customisation never
+  changes who can read or write data; the server checks every read and write for the actual user, AI-agent requests
+  included (AGENTS §4).
+- **Without AI:** every customisation works manually in Composer; the agent uses the same actions.
+
+**Built so far (brief 0023):** the manifest and Space contracts (`vecto/ui/schema/*.schema.json`), the registry
+(`services/ui_registry.py`, hook `vecto_ui_manifests`), the standard Vecto Space (`vecto/ui/spaces/vecto.json`, hook
+`vecto_ui_spaces`, synced into **Vecto Space** on migrate by `services/ui_spaces.py`), the read tools
+`vecto.api.ui.registry` and `vecto.api.ui.space`, and in the SPA one `BlockHost` per block (error boundary,
+No Access, Needs an update, Component unavailable) on `SpacePage` (`/s/<space>/p/<page>` and older URLs). The sidebar
+comes from the Space. Not yet: Composer, Custom Spaces, versions, the resolver and layers, extension bundles, the
+context provider and data layer. Developer guide: [`docs/ui/REGISTRY.md`](ui/REGISTRY.md).
+

@@ -1,0 +1,74 @@
+# Handover
+
+What's happening now. Keep it short and current; Git history is the record of the past.
+**Updated:** 2026-12-17 · `develop` at `c1e73cb` · CI green.
+
+## Status
+M0 Foundation: complete. First release: v0.1.0 Public Preview, 2026-12-17.
+
+## Focus now
+1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
+   Customers, Carriers, Home and Search Everything are merged. All planned screens are built.
+2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
+
+## Recently completed (merged to `develop`)
+| PR | What |
+|---|---|
+| #193 | Search Everything ⌘K (0026) |
+| #192 | Carrier DocTypes moved to the Vecto Carrier module |
+| #191 | Module rules; Agent module renamed Vecto Agent |
+| #190 | Carriers show as Expiring by default; brief 0026 |
+| #188 | Home, and Vecto opens after login (0025) |
+| #185 | A list hides its own preview when another block shows the selected record |
+| #184 | Context between blocks, Load Summary and the shared data layer (0024) |
+| #181 | Carrier Managers tender loads and override compliance reviews |
+| #180 | Carriers: list, form, manual compliance, tender override (0022) |
+| #177 | UI component registry, manifests and the default Vecto Space (0023) |
+| #168–#171 | Customers: service and credit, create and edit, list, form (0021) |
+| #127–#128 | Load list table, Column Settings, toolbar with filters, sort, group by and refresh (0012 parts 2, 3) |
+| #124–#126 | Briefs 0012–0015; load data (0014); load search for the canvas list (0012 part 1) |
+| #123 | Sidebar workspace menu and notifications bell (0011) |
+| #121–#122 | Shell rebuilt to the Design canvas (0010); Frappe links point to GitHub |
+| #120 | Brief 0010: rebuild the SPA shell to the Design canvas |
+| #119 | Title Case labels, tablet widths, sparkle and lock icons, doc fixes; shell to be rebuilt by 0010 |
+| #116–#118 | UI decisions (assistant styling, Title Case, canvas as UI source, tablet), `vecto-ui-component` skill, Vecto AI decisions and module |
+| #113–#114 | Per-role/per-user SPA layouts: Vecto Layout, locks, reset (0009) |
+| #111–#112 | SPA at `/vecto`: shell, tokens, Home, load list, load page with Change Status (0008) |
+| #107–#109 | Shared project memory docs (ADR-0008 accepted); status badge, single workspace source, Frappe range; brief 0008 |
+| #106 | Guards on every path (append-only status log, fixed numbers, money lock at Billing), default Agent Instructions, `CONNECT_AI_CLIENT.md` |
+| #103 | UUIDv7 record IDs and configurable document numbers from DB sequences (ADR-0008, accepted) |
+| #102 | Write-tool framework: idempotency store, write contract in `@vecto_tool`, previews |
+| #98–#100 | `@vecto_tool` registry, Vecto Tool Call audit, `vecto.api.load.search` / `get` |
+| #94–#96 | Status categories, lifecycle service, transition API, Change Status button |
+| #93 | CI (Lint, Server tests, Attribution) and branch protection |
+| #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
+
+## In progress
+- ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
+
+## Pending
+- Brief: transition rows (F-006). Desk sidebar (Q11).
+- M1 epics after M0 (IMPLEMENTATION_PLAN → M1).
+
+## Blockers and unresolved decisions
+No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`OPEN_QUESTIONS.md`](OPEN_QUESTIONS.md).
+
+## Environment notes
+- Dev site `localhost.v16` (default site via `bench use`). Running `bench start` processes were started with an
+  older default; restart them or run `bench --site localhost.v16 serve --port 8010` for a pinned server.
+- The dev site holds the generated demo set (`bench --site localhost.v16 vecto-demo load|clear`) and the user
+  `demo.dispatcher@example.com`; it runs on America/Chicago and USD.
+- Running the test suite on localhost.v16 resets System Settings' time zone to Asia/Kolkata (ERPNext's test bootstrap
+  runs when a test creates a Customer). Set it back to America/Chicago after a test run before taking screenshots.
+- Test runs on the dev site draw from the document-number sequences, so dev numbers jump (expected).
+- Local MariaDB is 10.6.20; CI uses 11.8.
+- SPA: `cd frontend && yarn install && yarn build` (Node 24 via nvm), then open `/vecto`. After changing
+  `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
+
+## Recommended next steps
+Right after v0.1.0:
+1. Install the published release on a new bench, then set the registry statuses to Released (RELEASES.md step 5).
+2. Admins of a new site land in Vecto and don't see the setup wizard; the install steps cover it for now.
+3. Next for ADR-0010: realtime and polling refresh.
+
+After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

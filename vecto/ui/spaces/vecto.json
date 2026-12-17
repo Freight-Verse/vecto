@@ -1,0 +1,135 @@
+{
+ "id": "vecto",
+ "title": "Vecto",
+ "icon": "home",
+ "sdk": "^1.0",
+ "navigation": [
+  {
+   "items": [
+    {
+     "id": "vecto.nav.home",
+     "label": "Home",
+     "icon": "home",
+     "page": "home"
+    }
+   ]
+  },
+  {
+   "section": "Operations",
+   "items": [
+    {
+     "id": "vecto.nav.loads",
+     "label": "Loads",
+     "icon": "loads",
+     "page": "loads"
+    },
+    {
+     "id": "vecto.nav.customers",
+     "label": "Customers",
+     "icon": "customers",
+     "page": "customers"
+    },
+    {
+     "id": "vecto.nav.carriers",
+     "label": "Carriers",
+     "icon": "carriers",
+     "page": "carriers"
+    }
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "id": "home",
+   "slug": "home",
+   "title": "Home",
+   "legacy_path": "/",
+   "blocks": [
+    {
+     "instance": "2b2d5b78-8190-44c4-a6ad-142cb50c6a09",
+     "component": "vecto.load.categories",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    },
+    {
+     "instance": "40caee13-ba41-4b21-b17b-4ed1bde05724",
+     "component": "vecto.load.attention",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 1,
+      "w": 7
+     }
+    },
+    {
+     "instance": "bf67604f-8ea4-450e-8bb0-e8593ffa8bd6",
+     "component": "vecto.load.today",
+     "version": "^1.0",
+     "layout": {
+      "x": 7,
+      "y": 1,
+      "w": 5
+     }
+    }
+   ]
+  },
+  {
+   "id": "loads",
+   "slug": "loads",
+   "title": "Loads",
+   "legacy_path": "/loads",
+   "blocks": [
+    {
+     "instance": "6c8377f5-e978-41aa-aada-fac261ae025e",
+     "component": "vecto.load.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "customers",
+   "slug": "customers",
+   "title": "Customers",
+   "legacy_path": "/customers",
+   "blocks": [
+    {
+     "instance": "9dbe1d5c-5c67-4c3f-8c2d-2eee5f7ff424",
+     "component": "vecto.customer.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "carriers",
+   "slug": "carriers",
+   "title": "Carriers",
+   "legacy_path": "/carriers",
+   "blocks": [
+    {
+     "instance": "0b916197-cc9c-4b1a-bf9a-5dd13c47eb77",
+     "component": "vecto.carrier.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  }
+ ]
+}

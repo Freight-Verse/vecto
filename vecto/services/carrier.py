@@ -1,0 +1,476 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Carriers (brief 0022): manual compliance, search, one carrier, create and edit.
+
+Compliance is entered by hand until the FMCSA check exists (ADR-0005). States, worst first:
+- `blocked`: status Do Not Use; tendering is refused;
+- `review`: something needs attention (reason codes below); tendering warns, and Carrier Manager or TMS Admin may
+  override with a reason;
+- `expiring`: compliant, but insurance or a document expires within TMS Settings' warning days;
+- `compliant`.
+Required documents are the active Carrier Document Types with `is_required`; code reads flags, never type names
+(ADR-0006).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, cint, cstr, date_diff, get_url_to_form, getdate, nowdate
+
+from vecto.exceptions import VectoError
+from vecto.services import load_activity, record_edit
+from vecto.services.record_edit import RecordSpec, Table
+from vecto.services.settings import int_setting
+from vecto.services.sorting import sort_key
+from vecto.services.titles import add_titles, like_text
+
+MAX_LIMIT = 50
+RECENT_DAYS = 90
+STATES = ("compliant", "expiring", "review", "blocked")
+# Carrier status is a fixed Select on Carrier (brief 0017); these two values have meaning in tendering.
+BLOCKED_STATUS, INACTIVE_STATUS = "Do Not Use", "Inactive"
+INSURANCE = {
+	"auto": ("auto_liability_amount", "auto_liability_expiry"),
+	"cargo": ("cargo_insurance_amount", "cargo_insurance_expiry"),
+}
+INSURANCE_FILTERS = ("expired", "within_30", "next_90")
+SORTABLE = {
+	"carrier_name",
+	"mc_number",
+	"dot_number",
+	"compliance",
+	"insurance_expiry",
+	"home_base",
+	"loads_90d",
+	"on_time_pct",
+	"contact_name",
+}
+COMPLIANCE_FIELDS = (
+	"authority_status",
+	"safety_rating",
+	"auto_liability_amount",
+	"auto_liability_expiry",
+	"cargo_insurance_amount",
+	"cargo_insurance_expiry",
+)
+
+
+def can_edit_compliance() -> bool:
+	"""Compliance belongs to carrier managers (brief 0022)."""
+	return bool({"Carrier Manager", "TMS Admin", "System Manager"} & set(frappe.get_roles()))
+
+
+# --- compliance ---------------------------------------------------------------------------------------------
+def compliance(carrier: str) -> dict:
+	"""{state, reasons: [{code, message, field}], insurance: {auto, cargo}, documents: [...]} for one carrier."""
+	_check_read(carrier)
+	return compliance_map([carrier])[carrier]
+
+
+def compliance_map(carriers: list[str]) -> dict:
+	"""Compliance for several carriers in three queries. The caller checked read permission on the carriers."""
+	if not carriers:
+		return {}
+	rows = frappe.get_all(
+		"Carrier",
+		filters={"name": ["in", carriers]},
+		fields=["name", "status", *COMPLIANCE_FIELDS],
+	)
+	docs = {}
+	for d in frappe.get_all(
+		"Carrier Document Detail",
+		filters={"parent": ["in", carriers], "parenttype": "Carrier"},
+		fields=["parent", "document_type", "file", "expiry_date"],
+	):  # child rows of carriers the caller may read
+		docs.setdefault(d.parent, []).append(d)
+	types = frappe.get_all(
+		"Carrier Document Type",
+		filters={"is_active": 1},
+		fields=["name", "is_required", "has_expiry"],
+		order_by="document_type_name asc",
+	)
+	today = getdate(nowdate())
+	warn = int_setting("insurance_warning_days", 30)  # 0 is a valid setting: no warning window
+	return {r.name: _compliance(r, docs.get(r.name, []), types, today, warn) for r in rows}
+
+
+def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
+	reasons = []
+
+	def reason(code: str, message: str, field: str | None = None):
+		reasons.append({"code": code, "message": message, "field": field})
+
+	if row.status == BLOCKED_STATUS:
+		reason("DO_NOT_USE", _("Marked Do Not Use."), "status")
+	elif row.status == INACTIVE_STATUS:
+		reason("CARRIER_INACTIVE", _("The carrier is Inactive."), "status")
+	if row.authority_status != "Active":
+		reason(
+			"AUTHORITY_NOT_ACTIVE",
+			_("Operating authority is {0}.").format(_(row.authority_status or "Not Checked")),
+			"authority_status",
+		)
+	if row.safety_rating == "Unsatisfactory":
+		reason("SAFETY_UNSATISFACTORY", _("Safety rating is Unsatisfactory."), "safety_rating")
+
+	insurance = {}
+	labels = {"auto": _("Auto liability"), "cargo": _("Cargo insurance")}
+	for kind, (amount_field, expiry_field) in INSURANCE.items():
+		expiry = row.get(expiry_field)
+		left = date_diff(expiry, today) if expiry else None
+		if expiry is None:
+			state = "missing"
+			reason("INSURANCE_MISSING", _("{0} has no expiry date.").format(labels[kind]), expiry_field)
+		elif left < 0:
+			state = "expired"
+			reason("INSURANCE_EXPIRED", _("{0} expired on {1}.").format(labels[kind], expiry), expiry_field)
+		elif left <= warn:
+			state = "expiring"
+			reason(
+				"INSURANCE_EXPIRING", _("{0} expires in {1} days.").format(labels[kind], left), expiry_field
+			)
+		else:
+			state = "ok"
+		insurance[kind] = {
+			"amount": row.get(amount_field),
+			"expiry": expiry,
+			"days_left": left,
+			"state": state,
+		}
+
+	documents = []
+	for t in types:
+		mine = [d for d in docs if d.document_type == t.name and d.file]
+		expiries = [getdate(d.expiry_date) for d in mine if d.expiry_date] if t.has_expiry else []
+		latest = max(expiries) if expiries else None
+		left = date_diff(latest, today) if latest else None
+		if not mine:
+			state = "missing" if t.is_required else "not_on_file"
+			if t.is_required:
+				reason("DOCUMENT_MISSING", _("{0} isn't on file.").format(t.name), "documents")
+		elif t.has_expiry and latest and left < 0:
+			state = "expired"
+			reason("DOCUMENT_EXPIRED", _("{0} expired on {1}.").format(t.name, latest), "documents")
+		elif t.has_expiry and latest and left <= warn:
+			state = "expiring"
+			reason("DOCUMENT_EXPIRING", _("{0} expires in {1} days.").format(t.name, left), "documents")
+		else:
+			state = "ok"
+		documents.append(
+			{
+				"type": t.name,
+				"required": bool(t.is_required),
+				"has_expiry": bool(t.has_expiry),
+				"on_file": bool(mine),
+				"expiry": latest,
+				"state": state,
+			}
+		)
+
+	codes = {r["code"] for r in reasons}
+	if "DO_NOT_USE" in codes:
+		state = "blocked"
+	elif codes - {"INSURANCE_EXPIRING", "DOCUMENT_EXPIRING"}:
+		state = "review"
+	elif codes:
+		state = "expiring"
+	else:
+		state = "compliant"
+	return {"state": state, "reasons": reasons, "insurance": insurance, "documents": documents}
+
+
+# --- search and one carrier ----------------------------------------------------------------------------------
+def text_filters(query: str) -> list:
+	"""What a carrier is found by, as `or_filters`; shared by the list and Search Everything."""
+	like = f"%{like_text(query)}%"
+	return [["carrier_name", "like", like], ["mc_number", "like", like], ["dot_number", "like", like]]
+
+
+def search_carriers(
+	*,
+	query: str | None = None,
+	compliance_state: list[str] | None = None,
+	equipment_type: str | None = None,
+	home_base: str | None = None,
+	insurance: str | None = None,
+	sort: list[dict] | None = None,
+	limit: int = 20,
+	cursor: str | None = None,
+) -> dict:
+	"""Carriers the user can read with board 15's columns that have data. Returns {items, total, next_cursor,
+	has_more}. Compliance is computed for every match so it can be filtered and sorted."""
+	from vecto.services import load_query  # load_query → tendering → carrier: import when used
+
+	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
+	offset = load_query._decode_cursor(cursor)
+	unknown = [s for s in compliance_state or [] if s not in STATES]
+	if unknown or (insurance and insurance not in INSURANCE_FILTERS):
+		raise VectoError(
+			"INVALID_FILTER",
+			_("Unknown filter value {0}").format(", ".join(unknown) or insurance),
+			_("Compliance: {0}. Insurance: {1}.").format(", ".join(STATES), ", ".join(INSURANCE_FILTERS)),
+		)
+	sort = sort or [{"field": "carrier_name", "dir": "asc"}]
+	for part in sort:
+		if part.get("field") not in SORTABLE or part.get("dir", "asc") not in ("asc", "desc"):
+			raise VectoError(
+				"INVALID_SORT",
+				_("Can't sort by {0}").format(part.get("field")),
+				_("Sort by one of: {0}").format(", ".join(sorted(SORTABLE))),
+			)
+
+	filters = {}
+	if home_base:
+		filters["city"] = home_base
+	or_filters = text_filters(query) if query else None
+	rows = frappe.get_list(
+		"Carrier",
+		filters=filters,
+		or_filters=or_filters,
+		fields=[
+			"name",
+			"carrier_name",
+			"status",
+			"mc_number",
+			"dot_number",
+			"city",
+			"state",
+			"contact_name",
+			"phone",
+			"auto_liability_expiry",
+			"cargo_insurance_expiry",
+		],
+		limit_page_length=0,
+	)
+	names = [r.name for r in rows]
+	equipment = _equipment(names)
+	if equipment_type:
+		rows = [r for r in rows if equipment_type in equipment.get(r.name, [])]
+	states = compliance_map([r.name for r in rows])
+	figures = _figures([r.name for r in rows])
+	items = [_list_item(r, states[r.name], equipment.get(r.name, []), figures.get(r.name, {})) for r in rows]
+	if compliance_state is not None:
+		items = [i for i in items if i["compliance"] in compliance_state]
+	if insurance:
+		items = [i for i in items if _insurance_matches(i["insurance_expiry"], insurance)]
+	for part in reversed(sort):
+		name, reverse = part["field"], part.get("dir", "asc") == "desc"
+		key = (
+			(lambda i: STATES.index(i["compliance"]))
+			if name == "compliance"
+			else (lambda i: sort_key(i.get(name)))
+		)
+		items.sort(key=key, reverse=reverse)
+		items.sort(key=lambda i: i.get(name) in (None, ""))
+	page = items[offset : offset + limit]
+	has_more = len(items) > offset + limit
+	return {
+		"items": page,
+		"total": len(items),
+		"next_cursor": load_query._encode_cursor(offset + limit) if has_more else None,
+		"has_more": has_more,
+	}
+
+
+def get_carrier(name: str) -> dict:
+	"""One carrier: details, equipment, compliance, documents, links, summary (90 days), recent loads, activity."""
+	_check_read(name)
+	doc = frappe.get_doc("Carrier", name)
+	row = frappe._dict(doc.as_dict())
+	state = compliance_map([name])[name]
+	equipment = add_titles(
+		[e.as_dict() for e in doc.equipment_types], {"equipment_type": ("Equipment Type", "equipment_name")}
+	)
+	figures = _figures([name]).get(name, {})
+	return {
+		**_list_item(row, state, [e.equipment_type for e in doc.equipment_types], figures),
+		"status": doc.status,
+		"email": doc.email,
+		"address_line_1": doc.address_line_1,
+		"address_line_2": doc.address_line_2,
+		"zip_code": doc.zip_code,
+		"notes": doc.notes,
+		"authority_status": doc.authority_status,
+		"safety_rating": doc.safety_rating,
+		"auto_liability_amount": doc.auto_liability_amount,
+		"auto_liability_expiry": doc.auto_liability_expiry,
+		"cargo_insurance_amount": doc.cargo_insurance_amount,
+		"cargo_insurance_expiry": doc.cargo_insurance_expiry,
+		"compliance_detail": state,
+		"equipment_types": [
+			{"name": e.name, "equipment_type": e.equipment_type, "units": e.units, "notes": e.notes}
+			for e in equipment
+		],
+		"documents": [
+			{f: d.get(f) for f in ("name", "document_type", "file", "expiry_date", "notes")}
+			for d in doc.documents
+		],
+		"erpnext_supplier": doc.erpnext_supplier,
+		"portal_user": doc.portal_user,
+		"summary": figures,
+		"recent_loads": _recent_loads(name),
+		"activity": load_activity.record_activity("Carrier", name, limit=10),
+		"modified": cstr(doc.modified),
+		"editable": bool(frappe.has_permission("Carrier", "write", name)),
+		"can_edit_compliance": can_edit_compliance(),
+	}
+
+
+def _check_read(name: str) -> None:
+	if not name or not frappe.db.exists("Carrier", name):
+		raise frappe.DoesNotExistError(_("Carrier {0} not found").format(name))
+	if not frappe.has_permission("Carrier", "read", name):
+		raise frappe.PermissionError(_("Not permitted to read carrier {0}").format(name))
+
+
+def _equipment(carriers: list[str]) -> dict:
+	out = {}
+	for e in frappe.get_all(
+		"Carrier Equipment Type Detail",
+		filters={"parent": ["in", carriers or [""]], "parenttype": "Carrier"},
+		fields=["parent", "equipment_type"],
+		order_by="idx asc",
+	):  # child rows of carriers the caller read through get_list
+		out.setdefault(e.parent, []).append(e.equipment_type)
+	return out
+
+
+def _figures(carriers: list[str]) -> dict:
+	"""Per carrier, from loads the user may read picked up in the last 90 days (up to today): loads, on-time % (null
+	until deliveries record actual times), top lane."""
+	empty = {c: {"loads_90d": 0, "on_time_pct": None, "top_lane": None, "top_lanes": []} for c in carriers}
+	# A role that keeps carriers but doesn't read loads (Carrier Manager) still gets the carrier screens.
+	if not carriers or not frappe.has_permission("Load Order", "read"):
+		return empty
+	loads = add_titles(
+		frappe.get_list(
+			"Load Order",
+			filters={
+				"assigned_carrier": ["in", carriers],
+				"pickup_date": ["between", [add_days(nowdate(), -RECENT_DAYS), nowdate()]],
+			},
+			fields=["name", "assigned_carrier", "origin", "destination"],
+			limit_page_length=0,
+		)
+	)
+	stops = frappe.get_all(
+		"Load Stop Detail",
+		filters={
+			"parent": ["in", [l.name for l in loads] or [""]],
+			"parenttype": "Load Order",
+			"stop_type": "Delivery",
+			"actual_datetime": ["is", "set"],
+			"window_end": ["is", "set"],
+		},
+		fields=["parent", "actual_datetime", "window_end"],
+	)  # child rows of loads already read through get_list
+	by_load = {l.name: l.assigned_carrier for l in loads}
+	out = {c: {"loads_90d": 0, "on_time": [0, 0], "lanes": {}} for c in carriers}
+	for l in loads:
+		f = out[l.assigned_carrier]
+		f["loads_90d"] += 1
+		if l.origin and l.destination:
+			lane = f"{l.origin_title} → {l.destination_title}"
+			f["lanes"][lane] = f["lanes"].get(lane, 0) + 1
+	for s in stops:
+		f = out[by_load[s.parent]]
+		f["on_time"][1] += 1
+		f["on_time"][0] += 1 if s.actual_datetime <= s.window_end else 0
+	for f in out.values():
+		on_time, total = f.pop("on_time")
+		f["on_time_pct"] = round(on_time / total * 100, 1) if total else None
+		lanes = sorted(f.pop("lanes").items(), key=lambda kv: -kv[1])
+		f["top_lane"] = lanes[0][0] if lanes else None
+		f["top_lanes"] = [{"lane": lane, "loads": n} for lane, n in lanes[:3]]
+	return out
+
+
+def _list_item(row, state: dict, equipment: list[str], figures: dict) -> dict:
+	expiries = [d for d in (row.auto_liability_expiry, row.cargo_insurance_expiry) if d]
+	return {
+		"name": row.name,
+		"carrier_name": row.carrier_name,
+		"status": row.status,
+		"mc_number": row.mc_number,
+		"dot_number": row.dot_number,
+		"compliance": state["state"],
+		"compliance_reasons": [r["message"] for r in state["reasons"]],
+		"insurance_expiry": min(getdate(d) for d in expiries) if expiries else None,
+		"equipment": equipment,
+		"home_base": ", ".join(p for p in (row.city, row.state) if p) or None,
+		"city": row.city,
+		"state": row.state,
+		"top_lane": figures.get("top_lane"),
+		"loads_90d": figures.get("loads_90d", 0),
+		"on_time_pct": figures.get("on_time_pct"),
+		"contact_name": row.contact_name,
+		"phone": row.phone,
+		"url": get_url_to_form("Carrier", row.name),
+	}
+
+
+def _insurance_matches(expiry, wanted: str) -> bool:
+	if not expiry:
+		return wanted == "expired"  # no expiry date counts as not covered
+	left = date_diff(expiry, nowdate())
+	return {"expired": left < 0, "within_30": 0 <= left <= 30, "next_90": 0 <= left <= 90}[wanted]
+
+
+def _recent_loads(carrier: str) -> list[dict]:
+	from vecto.services import load_query  # load_query → tendering → carrier: import when used
+
+	if not frappe.has_permission("Load Order", "read"):
+		return []  # a carrier manager without load access sees the carrier, not its loads
+	return load_query.search_loads(carrier=carrier, sort=[{"field": "pickup_date", "dir": "desc"}], limit=10)[
+		"items"
+	]
+
+
+# --- create and edit -----------------------------------------------------------------------------------------
+SPEC = RecordSpec(
+	doctype="Carrier",
+	key="carrier",
+	noun="carrier",
+	title_field="carrier_name",
+	fields=(
+		"carrier_name",
+		"status",
+		"mc_number",
+		"dot_number",
+		"contact_name",
+		"phone",
+		"email",
+		"address_line_1",
+		"address_line_2",
+		"city",
+		"state",
+		"zip_code",
+		"erpnext_supplier",
+		"portal_user",
+		"notes",
+		*COMPLIANCE_FIELDS,
+	),
+	tables={
+		"equipment_types": Table(
+			"Carrier Equipment Type Detail", ("equipment_type", "units", "notes"), "equipment_type"
+		),
+		"documents": Table(
+			"Carrier Document Detail", ("document_type", "file", "expiry_date", "notes"), "document_type"
+		),
+	},
+	restricted=("status", *COMPLIANCE_FIELDS),
+	may_restricted=lambda: can_edit_compliance(),  # looked up when called
+	restricted_message="Only carrier managers can change {0}.",  # translated when shown
+	restricted_hint="Ask a Carrier Manager or TMS Admin to change it.",
+	conflict_code="CARRIER_CHANGED",
+)
+
+
+def create_carrier(values: dict, *, dry_run: bool = True) -> dict:
+	"""Preview (dry run) or create a carrier. Returns {ok, dry_run, replayed, carrier, url, preview, errors}."""
+	return record_edit.create(SPEC, values, dry_run=dry_run)
+
+
+def update_carrier(name: str, changes: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""Preview (dry run) or apply changes. Returns {ok, dry_run, replayed, carrier, modified, url, preview, errors}."""
+	return record_edit.update(SPEC, name, changes, modified=modified, dry_run=dry_run)

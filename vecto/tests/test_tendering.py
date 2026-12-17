@@ -1,0 +1,316 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Tendering and dispatch (brief 0017): options, tender, accept/reject/cancel, expiry, guard G4, dispatch."""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_to_date, now_datetime
+
+from vecto.api import load as load_api
+from vecto.api import tender as tender_api
+from vecto.services import guards, tendering
+from vecto.services.load_edit import assign_dispatch
+from vecto.services.load_lifecycle import move_to_category
+from vecto.services.status import category_of
+from vecto.tests.test_load_lifecycle import ensure, make_load
+
+
+def make_compliant(carrier_name: str) -> None:
+	"""Active authority, insurance a year out and every required document on file (brief 0022)."""
+	expiry = frappe.utils.add_days(frappe.utils.nowdate(), 365)
+	doc = frappe.get_doc("Carrier", carrier_name)
+	doc.update(
+		{
+			"authority_status": "Active",
+			"auto_liability_amount": 1000000,
+			"auto_liability_expiry": expiry,
+			"cargo_insurance_amount": 100000,
+			"cargo_insurance_expiry": expiry,
+		}
+	)
+	have = {d.document_type for d in doc.documents}
+	for t in frappe.get_all(
+		"Carrier Document Type", filters={"is_required": 1, "is_active": 1}, pluck="name"
+	):
+		if t not in have:
+			doc.append("documents", {"document_type": t, "file": f"/files/_test_{frappe.scrub(t)}.pdf"})
+	doc.save(ignore_permissions=True)
+
+
+def carrier(name, status="Active", compliant=True):
+	"""A carrier for tests; compliant unless asked otherwise, so tendering to it needs no override."""
+	doc = ensure("Carrier", name, {"carrier_name": name, "status": status})
+	if doc.status != status:
+		frappe.db.set_value("Carrier", doc.name, "status", status)
+	if compliant:
+		make_compliant(doc.name)
+	return doc.name
+
+
+class TestTendering(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.load = make_load(po_number="_TTN-1", sell_rate=2300, fsc_buy=50)
+		self.good = carrier("_Test Carrier TN Good")
+		self.bad = carrier("_Test Carrier TN Bad", "Do Not Use")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def cat(self):
+		return category_of(frappe.db.get_value("Load Order", self.load.name, "status"))
+
+	def test_options_rank_blocked_last_and_margin_uses_full_cost(self):
+		past = make_load(po_number="_TTN-P", sell_rate=2000)
+		tendering.create_tender(past.name, self.good, 1800, dry_run=False)
+		options = {o["carrier"]: o for o in tendering.carrier_options(self.load.name)}
+		self.assertEqual(options[self.bad]["compliance"], "blocked")
+		self.assertEqual(options[self.good]["last_offer"], 1800)
+		# Total Sell 2300 - (offer 1800 + fsc_buy 50)
+		self.assertEqual(options[self.good]["margin"], 450)
+		order = [o["carrier"] for o in tendering.carrier_options(self.load.name)]
+		self.assertLess(order.index(self.good), order.index(self.bad))
+
+	def test_tender_preview_then_commit_moves_to_tendering(self):
+		preview = tendering.create_tender(self.load.name, self.good, 1850)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertFalse(frappe.db.exists("Tender", {"load_order": self.load.name}))
+		done = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(self.cat(), "Tendering")
+		again = tendering.create_tender(self.load.name, self.good, 1850)
+		self.assertEqual(again["errors"][0]["code"], "TENDER_EXISTS")
+
+	def test_preview_runs_the_lifecycle_check(self):
+		bare = make_load(po_number="_TTN-B", stops=[])
+		result = tendering.create_tender(bare.name, self.good, 1000)
+		self.assertEqual([e["code"] for e in result["errors"]], ["STOPS_REQUIRED"])
+
+	def test_retender_after_covered_returns_to_planning(self):
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		tendering.respond(first, "accept", dry_run=False)
+		move_to_category(self.load.name, "Planning", source="User")  # allowed back-move from Covered
+		second = tendering.create_tender(
+			self.load.name, carrier("_Test Carrier TN Two"), 1900, dry_run=False
+		)["tender"]
+		self.assertEqual(self.cat(), "Tendering")
+		tendering.cancel_tender(second, dry_run=False)
+		self.assertEqual(self.cat(), "Planning")
+
+	def test_lane_history_respects_record_permissions(self):
+		past = make_load(po_number="_TTN-H", sell_rate=2000)
+		tendering.create_tender(past.name, self.good, 1800, dry_run=False)
+		with patch.object(tendering.frappe, "get_list", wraps=frappe.get_list) as spy:
+			tendering.carrier_options(self.load.name)
+		# Carriers, loads and tenders are read with the user's permissions (get_all also calls get_list, but with
+		# ignore_permissions, for the configuration it reads).
+		checked = {c.args[0] for c in spy.call_args_list if not c.kwargs.get("ignore_permissions")}
+		self.assertTrue({"Carrier", "Load Order", "Tender"} <= checked, checked)
+
+	def test_carrier_in_review_needs_an_override_reason_from_a_permitted_role(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review", compliant=False)
+		refused = tendering.create_tender(self.load.name, review, 1000)
+		self.assertEqual(refused["errors"][0]["code"], "COMPLIANCE_REVIEW")
+		self.assertIn("AUTHORITY_NOT_ACTIVE", [r["code"] for r in refused["errors"][0]["reasons"]])
+
+		frappe.set_user(user_with("Dispatcher"))  # tenders loads, but can't override compliance
+		denied = tendering.create_tender(self.load.name, review, 1000, override_reason="Urgent")
+		self.assertEqual(denied["errors"][0]["code"], "OVERRIDE_NOT_PERMITTED")
+
+		frappe.set_user(user_with("TMS Admin"))
+		preview = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Covered by broker policy"
+		)
+		self.assertTrue(preview["ok"], preview["errors"])
+		self.assertIn("compliance_override_reason", [c["field"] for c in preview["preview"]["changes"]])
+		done = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Covered by broker policy", dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Tender", done["tender"], "compliance_override_reason"),
+			"Covered by broker policy",
+		)
+		comments = frappe.get_all(
+			"Comment", filters={"reference_name": self.load.name, "comment_type": "Comment"}, pluck="content"
+		)
+		self.assertTrue(any("Covered by broker policy" in c for c in comments))
+
+	def test_carrier_manager_tenders_and_overrides(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review CM", compliant=False)
+		frappe.set_user(user_with("Carrier Manager"))
+		done = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Vetted by phone", dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+
+	def test_compliant_carrier_needs_no_reason_and_stores_none(self):
+		done = tendering.create_tender(
+			self.load.name, self.good, 1000, override_reason="ignored", dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertIsNone(frappe.db.get_value("Tender", done["tender"], "compliance_override_reason"))
+
+	def test_blocked_carrier_refused(self):
+		result = tendering.create_tender(self.load.name, self.bad, 1000)
+		self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
+
+	def direct(self, carrier_name, **fields):
+		"""A tender saved without the service, as Desk and the generic REST and MCP tools do."""
+		return frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": carrier_name, **fields}
+		).insert()
+
+	def test_direct_save_follows_the_carrier_rules(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review Direct", compliant=False)
+		frappe.set_user(user_with("Dispatcher"))
+		for status in ("Pending", "Accepted"):
+			with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+				self.direct(self.bad, status=status)
+		with self.assertRaisesRegex(frappe.ValidationError, "needs a compliance review"):
+			self.direct(review)
+		with self.assertRaisesRegex(frappe.ValidationError, "Only a Carrier Manager"):
+			self.direct(review, compliance_override_reason="Urgent")
+
+		tender = self.direct(self.good)
+		tender.carrier = self.bad
+		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+			tender.save()
+
+	def test_dispatcher_records_the_answer_to_an_approved_override(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review Answer", compliant=False)
+		tender = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Vetted by phone", dry_run=False
+		)["tender"]
+		frappe.set_user(user_with("Dispatcher"))
+		done = tendering.respond(tender, "accept", dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(self.cat(), "Covered")
+
+	def test_accept_covers_once_and_cancels_other_offers(self):
+		other = carrier("_Test Carrier TN Other")
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		second = tendering.create_tender(self.load.name, other, 1900, dry_run=False)["tender"]
+		accepted = tendering.respond(first, "accept", dry_run=False)
+		self.assertTrue(accepted["ok"], accepted["errors"])
+		load = frappe.get_doc("Load Order", self.load.name)
+		self.assertEqual((load.assigned_carrier, float(load.buy_rate)), (self.good, 1850))
+		self.assertEqual(category_of(load.status), "Covered")
+		self.assertEqual(frappe.db.get_value("Tender", second, "status"), "Cancelled")
+		# The load's totals match what the options promised.
+		self.assertEqual(float(load.margin), tendering.margin_at(load, 1850)[1])
+		late = tendering.create_tender(self.load.name, other, 1700)
+		self.assertEqual(late["errors"][0]["code"], "TENDER_NOT_ALLOWED")
+
+	def test_second_accept_and_expired_accept_refused(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		self.assertEqual(tendering.respond(t, "accept")["errors"][0]["code"], "TENDER_EXPIRED")
+		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=2))
+		self.assertTrue(tendering.respond(t, "accept", dry_run=False)["ok"])
+		self.assertEqual(tendering.respond(t, "accept")["errors"][0]["code"], "TENDER_CLOSED")
+
+	def test_reject_needs_reason_and_returns_load_to_planning(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		self.assertEqual(tendering.respond(t, "reject")["errors"][0]["code"], "REASON_REQUIRED")
+		self.assertTrue(tendering.respond(t, "reject", "Truck not available", dry_run=False)["ok"])
+		self.assertEqual(self.cat(), "Planning")
+
+	def test_expiry_returns_load_to_planning(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		self.assertGreaterEqual(tendering.expire_pending(), 1)
+		self.assertEqual(frappe.db.get_value("Tender", t, "status"), "Expired")
+		self.assertEqual(self.cat(), "Planning")
+
+	def test_carrier_set_directly_is_refused(self):
+		doc = frappe.get_doc("Load Order", self.load.name)
+		doc.assigned_carrier = self.good
+		self.assertRaises(guards.CarrierFromTender, doc.save)
+
+	def test_permission_denied(self):
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			tendering.create_tender(self.load.name, self.good, 1000)
+
+	def test_api_commit_replays(self):
+		args = {"load": self.load.load_number, "carrier": self.good, "offered_rate": 1850, "dry_run": False}
+		first = tender_api.create(**args, idempotency_key="ttn-1")
+		again = tender_api.create(**args, idempotency_key="ttn-1")
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(frappe.db.count("Tender", {"load_order": self.load.name}), 1)
+
+
+class TestDispatchAssignment(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.load = make_load(po_number="_TDA-1")
+		self.carrier = carrier("_Test Carrier DA")
+		self.driver = ensure(
+			"TMS Driver", "_Test Driver DA", {"driver_name": "_Test Driver DA", "carrier": self.carrier}
+		).name
+		self.other = ensure("TMS Driver", "_Test Driver DA2", {"driver_name": "_Test Driver DA2"}).name
+
+	def test_needs_a_carrier_then_takes_only_its_drivers(self):
+		self.assertEqual(
+			assign_dispatch(self.load.name, driver=self.driver)["errors"][0]["code"], "NO_CARRIER"
+		)
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		self.assertEqual(
+			assign_dispatch(self.load.name, driver=self.other)["errors"][0]["code"], "NOT_CARRIER_DRIVER"
+		)
+		done = assign_dispatch(self.load.name, driver=self.driver, trailer_number="TR-12", dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		doc = frappe.get_doc("Load Order", self.load.name)
+		self.assertEqual((doc.assigned_driver, doc.trailer_number), (self.driver, "TR-12"))
+
+	def test_get_says_what_the_tab_can_do(self):
+		out = load_api.get(self.load.name)
+		self.assertTrue(out["can_tender"])
+		self.assertFalse(out["can_dispatch"])  # no carrier yet
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		assign_dispatch(self.load.name, driver=self.driver, trailer_number="TR-9", dry_run=False)
+		out = load_api.get(self.load.name)
+		self.assertEqual((out["can_tender"], out["can_dispatch"]), (False, True))
+		self.assertEqual(out["trailer_number"], "TR-9")
+		self.assertIn("assigned_driver_phone", out)
+
+	def test_clearing_a_driver_with_empty_string(self):
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		assign_dispatch(self.load.name, driver=self.driver, dry_run=False)
+		cleared = assign_dispatch(self.load.name, driver="", vehicle="", trailer_number="", dry_run=False)
+		self.assertTrue(cleared["ok"], cleared["errors"])
+		self.assertIsNone(frappe.db.get_value("Load Order", self.load.name, "assigned_driver"))
+
+	def test_driver_phone_needs_driver_read_permission(self):
+		t = tendering.create_tender(self.load.name, self.carrier, 1000, dry_run=False)["tender"]
+		tendering.respond(t, "accept", dry_run=False)
+		frappe.db.set_value("TMS Driver", self.driver, "phone", "+1 555 0100")
+		assign_dispatch(self.load.name, driver=self.driver, dry_run=False)
+		self.assertEqual(load_api.get(self.load.name)["assigned_driver_phone"], "+1 555 0100")
+		real = frappe.has_permission
+
+		def no_driver(doctype, *args, **kwargs):
+			return False if doctype == "TMS Driver" else real(doctype, *args, **kwargs)
+
+		with patch.object(frappe, "has_permission", side_effect=no_driver):
+			self.assertIsNone(load_api.get(self.load.name)["assigned_driver_phone"])
+
+	def test_api_preview(self):
+		result = load_api.assign_dispatch(self.load.name, trailer_number="X")
+		self.assertEqual(result["errors"][0]["code"], "NO_CARRIER")

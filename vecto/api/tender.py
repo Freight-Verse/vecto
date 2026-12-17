@@ -1,0 +1,123 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Tender tools (brief 0017): REST, Frappe's /api/v2/mcp `call_method`, the in-app chat and the SPA. Thin."""
+
+from typing import Literal
+
+import frappe
+from frappe.utils import sbool
+
+from vecto.mcp.registry import vecto_tool
+from vecto.services import tendering
+from vecto.services.load import resolve_load
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def carrier_options(load: str) -> list[dict]:
+	"""READ: carriers to tender a Load Order to, best first.
+
+	Use before vecto.api.tender.create to suggest carriers. Blocked carriers (status Do Not Use) are listed last
+	with the reason and can't be tendered. Compliance is the carrier's status until FMCSA checks exist.
+
+	Args:
+		load: Load Order ID or load number, e.g. L-00042.
+
+	Returns:
+		[{carrier, carrier_title, status, compliance (compliant, expiring, review, blocked), compliance_reasons
+		(messages), blocked_reason, has_equipment,
+		lane_loads, last_offer, margin, margin_pct}]. last_offer is the carrier's latest offer on this lane; margin is
+		what the load would make at that offer (full carrier cost), in the load's currency.
+	"""
+	return tendering.carrier_options(resolve_load(load))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def create(
+	load: str,
+	carrier: str,
+	offered_rate: float | str | None = None,
+	expiry_hours: float | str = 2,
+	override_reason: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: offer a Load Order to a carrier (a tender); the load moves to the Tendering category.
+
+	Call with dry_run=true first and show the preview; then dry_run=false with an idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		carrier: Carrier record ID (from carrier_options).
+		offered_rate: The linehaul offered to the carrier, in the load's currency.
+		expiry_hours: Hours until the offer expires. Defaults to 2.
+		override_reason: Why a carrier whose compliance needs review is tendered anyway. Only a Carrier Manager or
+			TMS Admin may give one; show the reasons from COMPLIANCE_REVIEW to the user first.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, load, tender, tender_number, preview, errors}. Codes: CARRIER_NOT_FOUND,
+		CARRIER_BLOCKED, COMPLIANCE_REVIEW (carries `reasons`), OVERRIDE_NOT_PERMITTED, TENDER_NOT_ALLOWED,
+		TENDER_EXISTS, INVALID_NUMBER, IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return tendering.create_tender(
+		resolve_load(load),
+		carrier,
+		None if offered_rate in (None, "") else float(offered_rate),
+		float(expiry_hours or 2),
+		override_reason=override_reason,
+		dry_run=sbool(dry_run),
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def respond(
+	tender: str,
+	answer: Literal["accept", "reject"],
+	reason: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: record a carrier's answer to a tender.
+
+	accept assigns the carrier and the offered rate to the load and moves it to Covered (other open offers are
+	cancelled). reject needs a reason; the load goes back to Planning if no other offer is open.
+
+	Args:
+		tender: Tender ID.
+		answer: accept or reject.
+		reason: Why the carrier rejected (required for reject).
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, tender, load, preview, errors}. Codes: INVALID_ANSWER, TENDER_CLOSED, TENDER_EXPIRED,
+		ALREADY_COVERED, REASON_REQUIRED, IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return tendering.respond(tender, answer, reason, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def cancel(
+	tender: str,
+	reason: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: withdraw an open tender. The load goes back to Planning if no other offer is open.
+
+	Args:
+		tender: Tender ID.
+		reason: Optional note.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, tender, load, preview, errors}. Codes: TENDER_CLOSED, IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return tendering.cancel_tender(tender, reason, dry_run=sbool(dry_run))

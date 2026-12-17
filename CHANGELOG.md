@@ -1,0 +1,155 @@
+# Changelog
+
+All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/). Release process: [`docs/RELEASES.md`](docs/RELEASES.md).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-17
+**Public Preview**, the first tagged release. Nobody ran Vecto in production before it, so earlier schema changes have no
+data patches; development sites may need their Vecto records reset. Release notes:
+[`docs/releases/v0.1.0.md`](docs/releases/v0.1.0.md).
+
+### Changed
+- Carrier and its documents, document types and equipment are in their own Frappe module, Vecto Carrier. Names, data and
+  permissions stay the same; existing dev sites run migrate.
+- The Frappe module Agent is now Vecto Agent, so it can't clash with another app's module. Python paths change from
+  `vecto.agent` to `vecto.vecto_agent`. Existing dev sites: run migrate, then delete the unused Agent row in Module Def.
+- Desk shows the Vecto mark in the sidebar app switcher instead of a "V" letter.
+- Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
+  permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
+  set by accepting a tender. The carrier rules also apply to tenders saved directly in Desk or through the generic API.
+- `vecto.api.v1.loads.tender_load` (deprecated) previews by default, needs an `idempotency_key` to commit, and returns
+  the same result as `vecto.api.tender.create`. Desk's Tender Load asks for confirmation first.
+- Once a load is in Billing, overridden totals are locked like its rates.
+- A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
+- Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
+  until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev
+  sites with submitted loads, or set their Load Order docstatus to 0.
+- Load list: select rows and Export Selected to CSV; click a row for the Record Preview (lane, carrier, money,
+  activity) with Change Status and Open Form View; double-click or Enter opens the load.
+- Load list toolbar: Filters (hover summary, Filter Builder with Status Category, Pickup Date, Carrier, Customer,
+  Equipment and Load Type), Sort and Group By menus, Refresh; filters, sort and grouping are saved per user.
+- The SPA load list follows the Design canvas: dense table with pinned load number, sortable and resizable
+  columns, Column Settings (show, pin, reorder, density), page totals and paging; each user's setup is saved.
+- `vecto.api.load.search`: several status categories, "is not" filters, carrier assigned or not, load type,
+  equipment, multi-field sort, a `total` count and the list's money, dispatcher and freight fields.
+- Carrier equipment types use the Equipment Type master instead of a fixed list.
+- The SPA shell follows the Design canvas: sidebar with sections and Search, profile menu with Theme and
+  Keyboard Shortcuts, header with breadcrumb and the Vecto AI button, and a resizable assistant panel that
+  overlays the content below 1366 px. Shortcuts: ⌘K, ⌘J, ?, Esc.
+- Sidebar workspace menu (company, site, members, Workspace Settings, Open Desk) and a notifications bell with
+  an unread dot and a panel of the user's notifications, with Mark All Read.
+- SPA labels use Title Case; the sidebar starts collapsed below 1024 px and the assistant panel opens over the
+  content on tablets; the assistant is marked with the sparkle icon.
+- Record IDs are UUIDv7; loads, tenders and trips show a number (`L-00042`) as title (ADR-0008). Naming series removed.
+- Load Status seeding moved from fixtures to install and migrate.
+
+### Fixed
+- `%` and `_` typed in the customer and carrier lists' search are plain text, as in the load list.
+- Carriers show as Expiring on sites where Insurance Warning (Days) was never saved: it now means 30 days, not 0. A saved 0 still
+  turns the warning off.
+- Loads opened from a link (Home's category counts, a customer's View Loads) no longer save that filter as the
+  user's own; their saved filters come back on the next visit.
+
+### Added
+- Search Everything (⌘K / Ctrl+K, or Search in the sidebar): find a load by number, PO, customer, location or carrier, a
+  carrier by name, MC or USDOT, or a customer by name or code, from any screen, and open it with Enter. It also opens
+  pages, starts New Load, New Customer and New Carrier, and See All opens the list with every match. New tool
+  `vecto.api.search.everything`.
+- Home (`/vecto`): loads per status category, each opening the filtered list; Needs Attention, the loads and carriers with
+  a problem (no carrier close to pickup, covered but not dispatched, a carrier that needs a compliance review, delivered
+  but not invoiced) with a button to where it is fixed; and today's pickups, deliveries and loads at risk. The hours and
+  days that flag a load are in TMS Settings → Home. The same data is available to AI clients.
+- Vecto opens after login on new installs (System Settings → Default App). Existing sites: set Default App to Vecto
+  yourself. People without access to Vecto still get Desk or their account page.
+- Blocks on a Space page can work together (ADR-0010): a block binds to the record selected in another block or to a
+  fixed record, and a new Load Summary component shows the load picked in a Loads list. For app developers: components
+  declare `gives` and `contexts` (now objects with `doctype` and `required`), and read through a shared data layer. A list whose selection another block shows doesn't open its own Record Preview.
+- Carrier Managers can tender loads (Load Order read and write, Tender create), and so override a carrier's
+  compliance review with a reason.
+- Carriers (`/vecto/carriers`, under Operations, added through the Vecto Space): list with compliance badges
+  (Compliant, Expiring, Review, Blocked), insurance expiry, equipment, home base, top lane and loads; preview with the
+  reasons; New Carrier; and the Carrier Form with Compliance, Details, Equipment (units), Loads and Documents (upload,
+  expiry). Compliance is entered by hand until the FMCSA check: authority, safety rating, auto liability and cargo
+  insurance, and documents; required documents are set per Carrier Document Type. Tendering to a carrier in Review
+  shows the reasons and needs an override reason from a Carrier Manager or TMS Admin, stored on the tender and shown in
+  the load's activity. Demo carriers cover every compliance state.
+- Composable UI foundation (ADR-0010): apps register UI components in a validated manifest; the sidebar and pages
+  come from the standard Vecto Space (JSON in the app, synced on migrate); every block renders in its own error
+  boundary with No Access, Needs an update and Component unavailable states; pages also open at
+  `/vecto/s/<space>/p/<page>`. Developer guide in `docs/ui/REGISTRY.md`.
+- Customer Form (`/vecto/customers/<customer>`, tabs in the URL: Details, Contacts, Shipping Addresses, Credit and
+  Terms, Loads) with the Last 90 Days, Top Lanes and Activity rail; edit details, contacts and addresses with a
+  preview and Save (finance edits credit limit and payment terms). A credit banner at the warning percent, and the
+  same warning on New Load and the Load Form; nothing is blocked. The Load Form's Customer link opens the form.
+- Customers list (`/vecto/customers`, under Operations): name, code, credit badge (Good, Near Limit, Over Limit, No
+  Limit), billing city, payment terms, open loads, credit used and limit, 90-day revenue and last pickup; filters,
+  sort, group by credit or terms, column settings, a preview with a credit meter, New Load for the customer and
+  View Loads, and New Customer (`N`). Demo customers get codes, credit limits and payment terms.
+- Customer tools: search customers with credit, open loads and 90-day revenue; one customer with contacts, addresses,
+  last 90 days, top lanes and recent loads; credit used against the limit (open loads plus unpaid invoices, warn
+  only, warning threshold in TMS Settings). Loads and the New Load preview carry the customer's credit status.
+- Customer create and edit tools with a preview: details, contacts and shipping addresses; only finance changes the
+  credit limit and payment terms.
+- Load Form tabs have their own URL: `/vecto/loads/<load>/tender` and `/vecto/loads/<load>/billing`.
+- Load Form → Billing tab: the load's customer invoice and carrier bill with status and totals, and Create (carrier
+  invoice number and date for the bill) with a preview of the lines; save as a draft or submit at once.
+- Invoices from loads: draft ERPNext Sales Invoice (customer) and Purchase Invoice (carrier) with a preview; the
+  ERPNext Customer or Supplier is created on first use; the customer invoice moves the load to Billing and a cancelled
+  one moves it back. Vecto Finance Role Profile. Demo data adds a US company and draft invoices.
+- Demo data: `bench --site <site> vecto-demo load|clear` and TMS Settings → Demo Data load a fictional US brokerage
+  (customers, facilities in five time zones, carriers, 30 loads in every status, tenders, trips) and clear exactly it.
+- Roles Account Manager (customers and loads, no tendering), Tracking Rep (read loads, trips, tenders) and Vecto
+  Agent (marks automation users; no permissions of its own).
+- Facilities have a time zone; stop windows show and are entered in the facility's local time ("08:00–10:00 CST"),
+  and Calendar events carry the local time while sitting on the site-time grid.
+- Every load has a currency (from the customer's billing currency, else the site's); amounts show in it, and
+  Report and Kanban totals are per currency, never converted. Currency on New Load and the Load Form.
+- Load Form → Tender and Dispatch tab: Carrier Options with margin at the last offer and compliance, Tender with a
+  preview, Record Accept / Reject / Cancel on each tender, and Dispatch (driver, vehicle, trailer number) with a preview.
+- Tendering tools: carrier options with margin at offer, tender, record accept or reject, cancel; dispatch assignment
+  (driver, vehicle, trailer number).
+- New Load: create a load from the SPA (button or the N key); it starts as a Draft with a pickup and a delivery stop.
+- `vecto.api.load.create`: create a Draft load with a preview first.
+- Load Calendar view: pickup and delivery appointments by day, week or month, with the list's search and filters.
+- `vecto.api.load.stop_events`: appointments in a date range for agents and the Calendar.
+- Load Kanban view: a column per status; drag a card to change its status through the usual preview and confirm, or
+  see why the move isn't allowed.
+- Load Form: a clearer Change Status dialog (allowed statuses by stage, why others aren't allowed, preview, and a
+  warning when someone changed the load first) and Add a Comment in the activity rail.
+- Load Report view: margin by customer with a chart, subtotals and a total over every filtered load, and CSV
+  export; switch views from the header (your choice is remembered).
+- `vecto.api.load.summary`: counts and money per group over the filtered loads.
+- Load Form editing: change details and stops until a load is dispatched; Save shows what changes first, warns if
+  someone else saved meanwhile (your edits are kept), and asks before you leave with unsaved changes.
+- Load Form layout: status in the breadcrumb, Assign Carrier, Change Status and More (Open in Desk, Cancel Load),
+  Details and Tender and Dispatch tabs, and a right rail with totals, related records and activity.
+- `vecto.api.load.activity`: a load's status changes, edits and comments, newest first.
+- `vecto.api.load.update`: edit a load's details and stops until it's dispatched, with a preview, idempotent commit and a stale-edit check.
+- SPA labels are translatable, and admins can rename any label with a Desk Translation record.
+- Records in lists, notifications and menus open in a new tab with ⌘/Ctrl/middle-click, and right-click has Open in New Tab and Copy Link.
+- Masters on top of ERPNext: Shipper, Carrier (with equipment types), TMS Location, Commodity, TMS Driver,
+  TMS Vehicle, TMS Settings.
+- Load Order with stops, rates, fuel surcharge, accessorials, totals and margin; Tender; Trip; Desk dispatch board.
+- Configurable Load Statuses with ten fixed categories, and a lifecycle service with category guards, dry run,
+  idempotent retries and a Change Status button.
+- Tool registry (`@vecto_tool`): one definition for REST, Frappe's `/api/v2/mcp` and the in-app chat; every
+  call audited in Vecto Tool Call.
+- Load tools: `vecto.api.load.search`, `get`, `allowed_transitions`, `transition`.
+- Write-tool framework: previews by default, idempotency key store with replay and conflict detection,
+  `Idempotency-Key` header.
+- Guards on every path: status only via the lifecycle, append-only status log, fixed document numbers, money lock
+  at Billing, insert-only audit tables.
+- Default Agent Instructions for MCP clients; `docs/CONNECT_AI_CLIENT.md`.
+- Configurable document numbers (TMS Settings → Document Numbers).
+- CI: lint, server tests on a fresh site with migrate, attribution check, and a Frontend job.
+- Vecto SPA at `/vecto`: brand light/dark themes, navigation, assistant panel (placeholder), Home with counts per
+  status category, load list with search and category filter, load page with Change Status (preview → confirm).
+- SPA layouts saved per user on the server: App → Frappe Role → User, with role locks and "Reset layout to
+  role default" (Vecto Layout).
+
+### Added (load data)
+- Load Order: Equipment Type, Miles and Weight UOM (default from TMS Settings); stops: appointment window and
+  Appointment Status. Equipment Type and Appointment Status are configurable masters with defaults.
+

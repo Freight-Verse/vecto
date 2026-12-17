@@ -1,0 +1,286 @@
+# Feature registry
+
+The single list of features and their real status. **A status needs evidence:** code paths for Implemented,
+automated tests passing in CI for Tested, a tagged release for Released. Product scope by phase lives in
+[`FEATURE_MAP.md`](FEATURE_MAP.md); build order in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+
+**Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
+Released · Deferred · Deprecated. Nothing is Released yet (no tag).
+
+Verified on branch `feat/0020b-billing-tab` on 2026-12-15: 248 server tests, 91 frontend tests.
+
+## Summary
+| ID | Feature | Module | Priority | Status | Target |
+|---|---|---|---|---|---|
+| F-001 | App skeleton, roles, settings | Vecto | P0 | Partially Implemented | v0.1.0 |
+| F-002 | Master data (shipper, carrier, location, commodity, driver, vehicle) | Vecto | P0 | Implemented | v0.1.0 |
+| F-003 | Load Order (stops, rates, totals, margin) | Vecto | P0 | Tested | v0.1.0 |
+| F-004 | Configurable load statuses with categories | Vecto | P0 | Tested | v0.1.0 |
+| F-005 | Load lifecycle service and Change Status | Vecto | P0 | Tested | v0.1.0 |
+| F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
+| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Implemented | v0.1.0 |
+| F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
+| F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
+| F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
+| F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
+| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, create, update, add comment | Vecto | P0 | Tested | v0.1.0 |
+| F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
+| F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
+| F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
+| F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
+| F-017 | SPA shell at `/vecto` | UI | P0 | Tested | v0.1.0 |
+| F-018 | Per-role and per-user SPA layouts | UI | P1 | Tested | v0.1.0 |
+| F-019 | Setup wizard and demo data | Vecto | P1 | Partially Implemented | v0.1.0 |
+| F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
+| F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
+| F-022 | Carriers and compliance: by hand now, FMCSA (US) later | Carrier | P0 (M1) | Partially Implemented | v0.1.0 |
+| F-023 | Rating and quotes | Rating | P0 (M1) | Planned | — |
+| F-024 | Dispatch: assign carrier/driver/equipment, rate confirmation | Vecto | P0 (M1) | Planned | — |
+| F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
+| F-026 | Load documents (BOL, POD) | Vecto | P0 (M1) | Planned | — |
+| F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Partially Implemented | v0.1.0 |
+| F-028 | Composable UI: component registry, Spaces, Composer (ADR-0010) | UI | P0 | Partially Implemented | v0.1.0 |
+
+M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
+`FEATURE_MAP.md` until it is planned.
+
+## Details
+
+### F-001 App skeleton, roles, settings — Partially Implemented
+- **Objective:** `vecto` installs on Frappe ≥ 16.54 + ERPNext v16 with roles, settings and a workspace.
+- **Code:** `vecto/hooks.py`, `vecto/install.py`, `vecto/fixtures/role.json`, `vecto/vecto/workspace/vecto/`,
+  TMS Settings. **Tests:** `vecto/tests/test_phase1.py`, `test_install.py`, `test_roles.py` (Account Manager,
+  Tracking Rep, Vecto Agent; brief 0018c).
+- **Limitations:** workspace has no links to Load Order or the dispatch board; Frappe version range is a comment in `pyproject.toml`, not
+  `[tool.bench.frappe-dependencies]` (ADR-0007 §1). **Decisions:** ADR-0001. Issue #4.
+
+### F-002 Master data — Implemented
+- **Objective:** TMS profiles on top of ERPNext parties: Shipper (→ Customer), Carrier (→ Supplier) with
+  equipment types, TMS Location, Commodity, TMS Driver, TMS Vehicle.
+- **Code:** `vecto/vecto/doctype/{shipper,tms_location,commodity,tms_driver,tms_vehicle}/`,
+  `vecto/vecto_carrier/doctype/carrier/`.
+  **Tests:** creation only (`test_phase1.py`); duplicate names (`test_numbering.py`).
+- **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, and are
+  created with the first invoice (brief 0020). **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).
+- **Customers (brief 0021 part a):** `vecto/services/customer.py` (search with board 45's columns, one customer,
+  credit = open loads without a submitted invoice + unpaid submitted invoices, in the customer's currency; warn
+  only), `vecto/api/customer.py` (`search`, `get`, `credit`), TMS Settings `credit_warning_percent`; loads carry
+  `customer_credit` (`load.get`, New Load preview). **Tests:** `test_customer.py`, `test_mcp_contract.py`.
+  Create and edit (`vecto/services/customer_edit.py`, `vecto.api.customer.create|update`): preview, full-list
+  contacts and addresses, stale-form check, credit limit and payment terms for finance only. **Tests:**
+  `test_customer_edit.py`, `test_mcp_contract.py` (replay).
+- **Customers list (brief 0021 part b):** `frontend/src/pages/Customers.vue`, `src/modules/customers.ts` (columns
+  `vecto.customer.list.*`), `components/customers/{CustomerPreview,NewCustomerDialog}.vue`, `ToneBadge.vue`; tests
+  `modules/customers.test.ts`, `customerPreview.test.ts`. Not yet: saved views (Near Credit Limit).
+- **Customer Form (brief 0021 part c):** `frontend/src/pages/CustomerPage.vue`, `src/customerEdit.ts`,
+  `components/customers/{CustomerDetailsTab,EditableRows,CustomerCreditTab,CustomerRail}.vue`, shared
+  `components/form/SavePreviewDialog.vue` and `loadEdit.createRecordSave`; credit warnings in `NewLoadDialog.vue` and
+  `LoadPage.vue`. Tests `customerEdit.test.ts`, `customerForm.test.ts`. Not yet: comments on customers.
+
+### F-003 Load Order — Tested
+- **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,
+  automatic totals and margin, status history; equipment type, miles, weight with its unit, and stop appointment
+  windows with a configurable Appointment Status (brief 0014). Not submittable: the status category decides what
+  can change (ADR-0009).
+- **Code:** `vecto/vecto/doctype/load_order/`, `vecto/services/load.py`, Equipment Type and Appointment Status
+  masters, `install.py` defaults. **Tests:** `test_phase2.py`, `test_load_data.py`.
+- **Limitations:** currency fields have no explicit currency field (AGENTS.md §4) and Buy Rate shows no symbol;
+  the list badge shows docstatus, not Load Status; no Shipment Order (deferred, PHASE_SPEC).
+
+- **Currency (brief 0018a):** `Load Order.currency` defaults from the customer (`services/load.py::default_currency`,
+  `LoadOrder.insert`); summary per currency (`load_query._money_group`). Tests: `test_load_currency.py`,
+  `reportView.test.ts`.
+- **Facility time zones (brief 0018b):** `TMS Location.time_zone` (IANA); `services/time_zones.py`; stop windows
+  in facility-local time in `get_load`, `update_load`, `stop_events`. Tests: `test_facility_time_zone.py`,
+  `loadCalendar.test.ts`.
+### F-004 Configurable load statuses — Tested
+- **Objective:** users rename and add statuses; code relies on ten fixed categories.
+- **Code:** Load Status DocType, `vecto/services/status.py`, `install.py`, patch `v0_1.set_load_status_categories`.
+  **Tests:** `test_load_status.py`, `TestCategoryGuards`. **Decisions:** ADR-0006. Briefs 0003. PRs #94.
+
+### F-005 Load lifecycle — Tested
+- **Objective:** every status change goes through one service with category guards, dry run and idempotent retries.
+- **Code:** `vecto/services/load_lifecycle.py`, Load Order guard, Desk "Change Status" (`load_order.js`).
+  **Tests:** `test_load_lifecycle.py`. Desk flow checked manually (headless Chrome), no automated UI test.
+- **Limitations:** Draft → TONU is allowed by the guards (transition rows will narrow it). Issue #6 still open.
+  PRs #95, #96.
+
+### F-006 Configurable status transitions — Planned
+- Load Status Transition rows (allowed roles, required fields, conditions, mode/customer scope). Deferred out of
+  0003; needs its own brief. Depends on F-005.
+
+### F-007 Tendering — Implemented
+- **Code:** `vecto/services/tendering.py` (options, tender, respond, cancel, expiry, accept hook), `guards.carrier_from_tender`,
+  `tendering.check_compliance` (carrier rules on every Tender save),
+  `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
+  `frontend/src/components/loads/LoadTenderTab.vue`, `WritePreviewDialog.vue`, `src/writeFlow.ts`.
+- **Tests:** `test_tendering.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
+- **Limitations:** compliance is the carrier's status until FMCSA checks (#54); tender statuses are the Tender's own
+  fixed Select; no waterfall (tender several carriers in sequence) yet.
+
+### F-008 Trips — Implemented
+- **Code:** Trip, Trip Sheet Detail. **Tests:** total miles (`test_phase2.py`).
+
+### F-009 Dispatch board — Implemented
+- **Code:** `vecto/vecto/page/dispatch/`. **Tests:** none automated; checked manually.
+- **Limitations:** read-only (no drag and drop); Desk page, not yet the SPA.
+
+### F-010 CI and guardrails — Implemented
+- **Code:** `.github/workflows/ci.yml`, `attribution.yml`, `.github/scripts/check_attribution.py`.
+  **Tests:** 26 unit tests for the attribution script; every PR runs the checks. Branch protection requires
+  Lint, Server tests, Attribution, Frontend. Brief 0004, PR #93.
+
+### F-011 Tool registry with audit — Tested
+- **Code:** `vecto/mcp/registry.py`, Vecto Tool Call (insert-only), `vecto/exceptions.py`.
+  **Tests:** `vecto/mcp/test_registry.py`, `test_vecto_tool_call.py`, `test_mcp_contract.py` (real `/api/v2/mcp`).
+- **Limitations:** audit rows go through RQ (about 1 s lag; lost if Redis is down; logged). `docs/MCP_AND_CHAT.md`
+  still says the decorator whitelists; in fact `@frappe.whitelist` is written above it. Brief 0005, PRs #98–#100.
+
+### F-012 Load tools — Tested
+- **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/load_edit.py`,
+  `vecto/services/load_activity.py`,
+  `vecto/services/titles.py`.
+  **Tests:** `test_load_query.py`, `test_load_update.py`, `test_load_activity.py`, `test_mcp_contract.py`, `test_numbering.py`.
+- **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
+  aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
+  `update` (brief 0013) edits until Covered (ADR-0009); Origin and Destination follow the stops.
+
+### F-013 Write-tool framework — Tested
+- **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,
+  `vecto/services/preview.py`. **Tests:** `test_idempotency.py`, `test_vecto_idempotency_key.py`,
+  `TestWriteContract`, MCP double-commit test. **Decisions:** ADR-0003. Brief 0006, PR #102.
+
+### F-014 Guards on every path — Tested
+- **Code:** `vecto/services/guards.py`, Load Order / Tender / Trip controllers.
+  **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6, ADR-0009. Brief 0007, PR #106.
+- Details and stops lock from Dispatched on (`DETAILS_LOCKED`, ADR-0009); actual stop times still record.
+- **Limitations:** money lock (rates, accessorials, overridden totals) covers Billing and Closed only; the details lock's categories are fixed, not yet
+  configurable per company; no admin unlock; guards for future event tables
+  come with them.
+
+### F-015 Agent setup — Tested
+- **Code:** `vecto/mcp/instructions.py`, `docs/CONNECT_AI_CLIENT.md`. **Tests:** `test_install.py`. ADR-0007 §7.
+
+### F-016 UUID IDs and document numbers — Tested
+- **Code:** `vecto/services/numbering.py`, TMS Number Format, controllers' `autoname()`.
+  **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
+- **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
+
+### F-017 SPA shell — Tested
+- **Objective:** Vecto's own app at `/vecto`, framed as on the Design canvas "Vecto UI foundation prototype"
+  (briefs 0010, 0011): workspace menu (company, site, members) and notifications bell and panel (Frappe's
+  Notification Log); sidebar (216 px, 52 px collapsed; matched to the canvas's rendered styles) with Search ⌘K, navigation in canvas sections showing only
+  built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
+  44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
+  (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
+  Pages: Home (brief 0025, below), load list on the canvas list framework (brief 0012 part 2: sticky
+  table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
+  per-user layout `load-list`; part 3: Filters with hover summary and Filter Builder, Sort, Group By with
+  collapsible groups, Refresh, keys F and R; part 4: selection bar with Export Selected (CSV), Record Preview
+  panel with lane, money and activity, keys P and Esc); Load Form (brief 0013 part 2: status in the breadcrumb,
+  Assign Carrier, Change Status, More with Open in Desk and Cancel Load, read-only Details (grid and stops) and
+  Tender and Dispatch tabs, right rail with totals, related records and activity, overlaid below 1366 px).
+- **Code:** `frontend/` (Vue 3 + TypeScript + Vite + Frappe UI 1.2.0): `layouts/AppShell.vue`,
+  `components/shell/`, `navigation.ts`, `shortcuts.ts`, `viewport.ts`; `vecto/www/vecto.py`, `website_route_rules`.
+  **Tests:** Vitest unit tests and `@vue/test-utils` component tests (`components/shell/shell.test.ts`: sidebar,
+  locks, profile menu, panel, Esc order), `vecto/tests/test_spa_page.py`; Frontend CI job. Manual walkthrough in
+  headless Chrome at 768, 1280 and 1440 px, light and dark, and with a role lock. Briefs 0008, 0010; ADR-0004.
+- Load Form editing (0013 part 3a): fields and stops (add, reorder, remove) while the load is before Dispatched,
+  Unsaved changes marker, Save with a preview and one idempotency key (⌘S), LOAD_CHANGED banner that keeps the
+  user's edits (Load Latest), field errors with a summary (board 41), Discard or Keep Editing when leaving (board 42).
+- Load Form part 3b: Change Status dialog to boards 35/36/38 (allowed statuses grouped by category, Not Allowed
+  aside with the rule's reason, Billable tag, reason when required, preview, LOAD_CHANGED back to choosing) and
+  Add a Comment in the rail.
+- Load views (brief 0015 part 1): View Switcher in the header (List, Report, Kanban, Calendar),
+  saved per user and in the URL; Report view Margin by Customer with a Frappe UI bar chart, subtotals and total
+  from `vecto.api.load.summary` (every filtered load), CSV export, row click opens the Record Preview.
+  Kanban view (part 2): a column per active Load Status with count and sum; dragging a card checks the load's
+  allowed and blocked moves on the server, refuses with the rule's reason, or opens the Change Status preview with
+  the target preselected; card menu (Preview, Open Load, Change Status…) as the keyboard alternative; 40 cards per
+  column, then Load More. Calendar view (part 3): Frappe UI's Calendar (`frappe-ui/experimental`), Day / Week /
+  Month, pickup and delivery stops from `vecto.api.load.stop_events` (blue pickups, green deliveries, dashed until
+  the appointment is Confirmed), Date Field, event click opens the Record Preview; site time (facility time, #144).
+- New Load (brief 0016): New Load button and N key on the load screens, dialog per boards 39–40 with field errors
+  and a summary; creates a Draft with Pickup and Delivery stops through `vecto.api.load.create` and shows it in the
+  Record Preview (or opens the form).
+- Home (brief 0025, board 22): three Space components, `vecto.load.categories`, `vecto.load.attention` and
+  `vecto.load.today` (`components/loads/LoadCategories|LoadAttention|LoadToday.vue`, `components/space/BlockCard.vue`),
+  from `vecto/services/load_overview.py` through `vecto.api.load.overview|attention`; thresholds in TMS Settings → Home.
+  Needs Attention uses fixed rules computed when read. **Tests:** `test_load_overview.py`, `test_mcp_contract.py`,
+  `components/loads/home.test.ts`.
+- Landing (brief 0025): Vecto is on Frappe's apps screen for System Users who can read loads, customers or carriers
+  (`services/access.py`); a fresh install makes it the Default App, so login opens `/vecto`. People without access are
+  sent on to Desk or their account page. **Tests:** `test_spa_page.py`, `test_install.py`.
+- Search Everything (brief 0026, board 48): `components/shell/SearchPalette.vue` (the only file that imports Frappe UI's
+  experimental command palette), `search.ts`, and `services/global_search.py` through `vecto.api.search.everything`. It
+  shares each list's text filters, so See All shows the same records. `list/listRoute.ts` lets a link search an open
+  list, show every match (`?q=…&all=1`, saved filters set aside) or open its New dialog (`?new=1`). **Tests:**
+  `test_global_search.py`, `test_mcp_contract.py`, `search.test.ts`, `searchPalette.test.ts`, `listRoute.test.ts`.
+- **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); one site is one workspace (no switching);
+  notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
+  is an empty state; built assets aren't committed (`yarn build` / `bench build`).
+
+### F-018 Per-role and per-user layouts — Tested
+- **Objective:** each user gets back the layout they left, on any device; new users start from their role's
+  layout; admins lock paths users can't change. UI state only: never grants or hides data.
+- **Code:** Vecto Layout (+ Vecto Layout Lock), `vecto/services/layout.py`, `vecto/api/layout.py`
+  (`get`, `save`, `reset`; plain whitelisted, not tools; the response names the role that set the locks), App
+  layout `shell` (incl. `chat.width`) seeded by `install.py`,
+  `frontend/src/layoutSync.ts`, `stores/layout.ts`. **Tests:** `test_vecto_layout.py` (resolve order, priority,
+  locks, reset, validation, cross-user denial via `frappe.client` and `/api/v2/mcp`, API contract),
+  `layoutSync.test.ts`. Manual: save in one session, read in a fresh login. Brief 0009.
+- **Limitations:** only the shell regions (nav, chat) are stored; desk users only; one layout per user per
+  page; locks only on Role layouts; no admin layout editor beyond the Desk form.
+
+### F-019 Setup wizard and demo data — Partially Implemented
+- **Demo data (brief 0019):** `vecto/services/demo.py`, Vecto Demo Record, `bench --site <site> vecto-demo load|clear`,
+  TMS Settings → Demo Data. **Tests:** `test_demo.py`.
+- **Not yet:** setup wizard and spreadsheet import (#74); business-type and region variants of the demo.
+
+### F-020 Business types and feature enablement — Proposed
+- Per-company business types controlling what is shown; hybrid broker + carrier load model. Needs an ADR.
+  Outline in `IMPLEMENTATION_PLAN.md` → Later.
+
+### F-021 – F-026 M1 broker flow — Planned
+- Order and recipe in `IMPLEMENTATION_PLAN.md` → M1. Carrier compliance follows ADR-0005 and
+  `docs/integrations/CARRIER_COMPLIANCE.md`. No briefs yet.
+
+### F-027 Billing — Partially Implemented
+- **Brief 0020 part a:** `vecto/services/billing.py` (draft ERPNext Sales/Purchase Invoices from a load, party links
+  on first use, undo Billing on a cancelled customer invoice), `vecto/api/invoice.py`, custom field
+  `vecto_load_order`, TMS Settings line Items, the Vecto Finance Role Profile (`install.setup_billing`), demo invoices.
+  **Tests:** `test_billing.py`, `test_demo.py`, `test_mcp_contract.py`.
+- **Brief 0020 part b:** Load Form → Billing tab (`frontend/src/components/loads/LoadBillingTab.vue`); tests
+  `billingTab.test.ts`, `writePreviewDialog.test.ts`.
+- **Not yet:** the Billing Queue (board 28), auto-invoice on delivery.
+
+### F-028 Composable UI (ADR-0010) — Partially Implemented
+- **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,
+  hook `vecto_ui_manifests`), standard Vecto Space (`vecto/ui/spaces/vecto.json`, hook `vecto_ui_spaces`, **Vecto
+  Space** DocType synced on migrate by `services/ui_spaces.py`), tools `vecto.api.ui.registry|space`; SPA
+  `src/registry/core.ts`, `stores/space.ts`, `components/space/BlockHost.vue`, `pages/SpacePage.vue`, sidebar from
+  the Space. **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`, `space.test.ts`, `navigation.test.ts`,
+  `shell.test.ts`. Guide: `docs/ui/REGISTRY.md`.
+- **Brief 0024:** blocks bound to each other: `gives`, `contexts` and `bindings` in the contracts,
+  `ui_spaces.binding_problem` (sync, save and serving; state `needs_context`), component `vecto.load.summary`
+  (`components/loads/LoadSummary.vue`, sharing `LoadGlance.vue` with the Record Preview); SPA `src/registry/context.ts`
+  and `src/registry/data.ts` (`useBlockData`). **Tests:** `test_ui_registry.py`, `test_mcp_contract.py`,
+  `registry/context.test.ts`, `registry/data.test.ts`, `components/space/bindings.test.ts`.
+- **Brief 0025:** Home is the first standard page with several blocks: `refreshAll()` in the data layer behind one page
+  Refresh (`R`), and blocks stack below 1024 px. **Tests:** `registry/data.test.ts`, `components/loads/home.test.ts`.
+- **Limitations:** a route binding has no record yet (no Space page carries one in its URL); existing lists and the
+  Record Preview keep their own fetching; data is re-read on demand only.
+- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, realtime and
+  polling refresh, record layouts, AI customisation.
+
+### F-022 Carriers and compliance (brief 0022) — Partially Implemented
+- **Server:** Carrier compliance fields, **Carrier Document Type** master (defaults in `install.py`), **Carrier
+  Document Detail**, equipment units and notes, Tender `compliance_override_reason`, TMS Settings
+  `insurance_warning_days`; `vecto/services/carrier.py` (compliance, search, get, create, update on the shared
+  `record_edit.py`, which customers now use too); tendering uses compliance and the override; tools
+  `vecto.api.carrier.*`. **Tests:** `test_carrier.py`, `test_tendering.py`, `test_mcp_contract.py`.
+- **UI:** Carriers registered in `vecto/ui/manifests/vecto.json` and the Vecto Space; `pages/Carriers.vue`,
+  `pages/CarrierPage.vue`, `components/carriers/*`, shared `list/useRecordList.ts`, `useRecordForm.ts`,
+  `recordDraft.ts`, `components/form/*`; override in `LoadTenderTab.vue`. **Tests:** `modules/carriers.test.ts`,
+  `carrierForm.test.ts`.
+- **Not yet:** FMCSA checks, check history and fraud signals; claims; scorecards; expiry reminders.

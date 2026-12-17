@@ -1,0 +1,208 @@
+app_name = "vecto"
+app_title = "Vecto"
+app_publisher = "Freightverse"
+app_description = "A modern Transportation Management System built on Frappe — manage freight, shipments, carriers, and logistics operations end to end."
+app_email = "tech@freightverse.io"
+app_license = "agpl-3.0"
+# Desk shows this mark for Vecto (sidebar app switcher); without it Desk draws a letter. Source: docs/brand/vecto/.
+app_logo_url = "/assets/vecto/images/vecto-logo.svg"
+
+# The apps screen and the Default App setting (brief 0025): people land here after login when it is the default.
+add_to_apps_screen = [
+	{
+		"name": "vecto",
+		"logo": "/assets/vecto/images/vecto-logo.svg",
+		"title": "Vecto",
+		"route": "/vecto",
+		"has_permission": "vecto.services.access.can_use_vecto",
+	}
+]
+
+# ERPNext is required (Company, Account, Payment Terms Template, Customer, Supplier, UOM).
+required_apps = ["erpnext"]
+
+after_install = "vecto.install.after_install"
+after_migrate = "vecto.install.after_migrate"
+
+# Fixtures exported via: bench --site localhost.v16 export-fixtures --app vecto
+fixtures = [
+	{
+		"dt": "Role",
+		"filters": [
+			[
+				"name",
+				"in",
+				[
+					"TMS Admin",
+					"Dispatcher",
+					"Carrier Manager",
+					"TMS Finance",
+					"TMS Customer",
+					"TMS Carrier Portal",
+					"Account Manager",
+					"Tracking Rep",
+					"Vecto Agent",
+				],
+			]
+		],
+	},
+]
+
+# Includes in <head>
+# ------------------
+
+# include js, css files in header of desk.html
+# app_include_css = "/assets/vecto/css/vecto.css"
+# app_include_js = "/assets/vecto/js/vecto.js"
+
+# include js, css files in header of web template
+# web_include_css = "/assets/vecto/css/vecto.css"
+# web_include_js = "/assets/vecto/js/vecto.js"
+
+# Document Events
+# ---------------
+# Tenders are created by tender_load or the Desk action, never automatically (ADR-0009).
+# The SPA (brief 0008): every /vecto/* path renders vecto/www/vecto.html.
+website_route_rules = [{"from_route": "/vecto/<path:app_path>", "to_route": "vecto"}]
+
+# Composable UI (ADR-0010, brief 0023): manifests of the components this app registers, and its standard Spaces.
+# Paths are relative to the app's package. Other apps declare the same hooks to add components and Spaces.
+vecto_ui_manifests = ["ui/manifests/vecto.json"]
+vecto_ui_spaces = ["ui/spaces/vecto.json"]
+
+# Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
+permission_query_conditions = {
+	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
+	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.get_permission_query_conditions",
+}
+
+has_permission = {
+	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
+	"Vecto Idempotency Key": "vecto.vecto_agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
+	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.has_permission",
+}
+
+doc_events = {
+	"Tender": {
+		"on_update": "vecto.vecto.doctype.tender.tender.sync_load_order_status",
+	},
+	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
+	"Sales Invoice": {
+		"on_cancel": "vecto.services.billing.on_sales_invoice_gone",
+		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
+	},
+}
+
+# Scheduled Tasks
+# ---------------
+scheduler_events = {
+	"hourly": ["vecto.tasks.expire_pending_tenders"],
+	"daily": ["vecto.services.idempotency.delete_expired"],
+}
+
+# scheduler_events_template = {
+# 	"all": [
+# 		"vecto.tasks.all"
+# 	],
+# 	"daily": [
+# 		"vecto.tasks.daily"
+# 	],
+# 	"hourly": [
+# 		"vecto.tasks.hourly"
+# 	],
+# 	"weekly": [
+# 		"vecto.tasks.weekly"
+# 	],
+# 	"monthly": [
+# 		"vecto.tasks.monthly"
+# 	],
+# }
+
+# Testing
+# -------
+
+# before_tests = "vecto.install.before_tests"
+
+# Extend DocType Class
+# ------------------------------
+#
+# Specify custom mixins to extend the standard doctype controller.
+# extend_doctype_class = {
+# 	"Task": "vecto.custom.task.CustomTaskMixin"
+# }
+
+# Overriding Methods
+# ------------------------------
+#
+# override_whitelisted_methods = {
+# 	"frappe.desk.doctype.event.event.get_events": "vecto.event.get_events"
+# }
+#
+# each overriding function accepts a `data` argument;
+# generated from the base implementation of the doctype dashboard,
+# along with any modifications made in other Frappe apps
+# override_doctype_dashboards = {
+# 	"Task": "vecto.task.get_dashboard_data"
+# }
+
+# exempt linked doctypes from being automatically cancelled
+#
+# auto_cancel_exempted_doctypes = ["Auto Repeat"]
+
+# Ignore links to specified DocTypes when deleting documents
+# -----------------------------------------------------------
+
+# ignore_links_on_delete = ["Communication", "ToDo"]
+
+# Request Events
+# ----------------
+# before_request = ["vecto.utils.before_request"]
+# after_request = ["vecto.utils.after_request"]
+
+# Job Events
+# ----------
+# before_job = ["vecto.utils.before_job"]
+# after_job = ["vecto.utils.after_job"]
+
+# User Data Protection
+# --------------------
+
+# user_data_fields = [
+# 	{
+# 		"doctype": "{doctype_1}",
+# 		"filter_by": "{filter_by}",
+# 		"redact_fields": ["{field_1}", "{field_2}"],
+# 		"partial": 1,
+# 	},
+# 	{
+# 		"doctype": "{doctype_2}",
+# 		"filter_by": "{filter_by}",
+# 		"partial": 1,
+# 	},
+# 	{
+# 		"doctype": "{doctype_3}",
+# 		"strict": False,
+# 	},
+# 	{
+# 		"doctype": "{doctype_4}"
+# 	}
+# ]
+
+# Authentication and authorization
+# --------------------------------
+
+# auth_hooks = [
+# 	"vecto.auth.validate"
+# ]
+
+# Automatically update python controller files with type annotations for this app.
+# export_python_type_annotations = True
+
+# default_log_clearing_doctypes = {
+# 	"Logging DocType Name": 30  # days to retain logs
+# }
+
+# Translation
+# ------------
+# List of apps whose translatable strings should be excluded from this app's translations.
+# ignore_translatable_strings_from = []
