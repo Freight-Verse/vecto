@@ -16,6 +16,7 @@ from vecto.services.load import (
 	default_currency,
 	validate_stops,
 )
+from vecto.services.load_edit import check_dispatch
 from vecto.services.numbering import new_id, next_number
 from vecto.services.status import category_of, default_status
 
@@ -47,6 +48,7 @@ class LoadOrder(Document):
 		guards.money_unlocked(self)
 		guards.details_unlocked(self)
 		guards.carrier_from_tender(self)
+		check_dispatch(self)
 		apply_load_defaults(self)
 		validate_stops(self)
 		apply_lane_from_stops(self)
