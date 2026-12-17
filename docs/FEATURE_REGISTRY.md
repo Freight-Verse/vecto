@@ -111,6 +111,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 
 ### F-007 Tendering — Implemented
 - **Code:** `vecto/services/tendering.py` (options, tender, respond, cancel, expiry, accept hook), `guards.carrier_from_tender`,
+  `tendering.check_compliance` (carrier rules on every Tender save),
   `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
   `frontend/src/components/loads/LoadTenderTab.vue`, `WritePreviewDialog.vue`, `src/writeFlow.ts`.
 - **Tests:** `test_tendering.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
@@ -153,7 +154,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Code:** `vecto/services/guards.py`, Load Order / Tender / Trip controllers.
   **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6, ADR-0009. Brief 0007, PR #106.
 - Details and stops lock from Dispatched on (`DETAILS_LOCKED`, ADR-0009); actual stop times still record.
-- **Limitations:** money lock covers Billing and Closed only; the details lock's categories are fixed, not yet
+- **Limitations:** money lock (rates, accessorials, overridden totals) covers Billing and Closed only; the details lock's categories are fixed, not yet
   configurable per company; no admin unlock; guards for future event tables
   come with them.
 

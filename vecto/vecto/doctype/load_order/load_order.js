@@ -36,24 +36,9 @@ frappe.ui.form.on("Load Order", {
 								label: __("Offered Rate"),
 							},
 						],
-						(values) => {
-							frappe.call({
-								method: "vecto.api.v1.loads.tender_load",
-								args: {
-									load_order: frm.doc.name,
-									carrier: values.carrier,
-									offered_rate: values.offered_rate,
-								},
-								freeze: true,
-								callback(r) {
-									if (r.message) {
-										frappe.set_route("Form", "Tender", r.message.tender);
-									}
-								},
-							});
-						},
+						(values) => preview_and_tender(frm, values),
 						__("Tender Load"),
-						__("Create")
+						__("Preview")
 					);
 				},
 				__("Actions")
@@ -148,6 +133,46 @@ function preview_and_apply(frm, values) {
 							if (!res.message?.ok) return show_errors(res.message || {});
 							frappe.show_alert({ message: __("Status changed"), indicator: "green" });
 							frm.reload_doc();
+						},
+					})
+			);
+		},
+	});
+}
+
+// Tenders go through vecto.api.tender.create: preview (dry run), confirm, then apply.
+function preview_and_tender(frm, values) {
+	const args = {
+		load: frm.doc.name,
+		carrier: values.carrier,
+		offered_rate: values.offered_rate,
+	};
+	const show_errors = (res) =>
+		frappe.msgprint({
+			title: __("Load not tendered"),
+			indicator: "red",
+			message: (res.errors || []).map((e) => frappe.utils.escape_html(e.message)).join("<br>"),
+		});
+	frappe.call({
+		method: "vecto.api.tender.create",
+		args: { ...args, dry_run: 1 },
+		callback(r) {
+			const preview = r.message || {};
+			if (!preview.ok) return show_errors(preview);
+			const change = (preview.preview?.changes || []).find((c) => c.field === "carrier");
+			frappe.confirm(
+				__("Tender {0} to {1}?", [
+					frappe.utils.escape_html(frm.doc.load_number || frm.doc.name),
+					frappe.utils.escape_html(change?.to || values.carrier),
+				]),
+				() =>
+					frappe.call({
+						method: "vecto.api.tender.create",
+						args: { ...args, dry_run: 0, idempotency_key: frappe.utils.get_random(20) },
+						freeze: true,
+						callback(res) {
+							if (!res.message?.ok) return show_errors(res.message || {});
+							frappe.set_route("Form", "Tender", res.message.tender);
 						},
 					})
 			);

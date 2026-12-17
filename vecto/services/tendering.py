@@ -130,6 +130,55 @@ def _result(**extra) -> dict:
 	return {"ok": False, "replayed": False, "preview": None, "errors": [], **extra}
 
 
+def _compliance_errors(carrier_title: str, state: dict, override_reason: str | None) -> list[dict]:
+	"""Why this user can't tender a carrier in this compliance state (brief 0022); empty when they can."""
+	if state["state"] == "blocked":
+		return [
+			error(
+				"CARRIER_BLOCKED", _("{0} is marked Do Not Use and can't be tendered.").format(carrier_title)
+			)
+		]
+	if state["state"] != "review":
+		return []
+	if not override_reason:
+		return [
+			{
+				**error(
+					"COMPLIANCE_REVIEW",
+					_("{0} needs a compliance review: {1}").format(
+						carrier_title, " ".join(r["message"] for r in state["reasons"])
+					),
+					_("A Carrier Manager or TMS Admin can tender anyway with an override reason."),
+				),
+				"reasons": state["reasons"],
+			}
+		]
+	if not carrier_service.can_edit_compliance():
+		return [
+			error(
+				"OVERRIDE_NOT_PERMITTED",
+				_("Only a Carrier Manager or TMS Admin can tender a carrier that needs a compliance review."),
+			)
+		]
+	return []
+
+
+def check_compliance(tender) -> None:
+	"""Tender validate: the carrier rules of `create_tender` for every other way to save one (Desk, REST, MCP's
+	generic tools). Checked when the offer is made or changed, so an answer to an existing offer still saves."""
+	if not tender.is_new() and not any(
+		tender.has_value_changed(f) for f in ("load_order", "carrier", "compliance_override_reason")
+	):
+		return
+	state = carrier_service.compliance_map([tender.carrier]).get(tender.carrier)
+	if not state:
+		return  # no such carrier: Frappe's link validation reports it
+	title = frappe.db.get_value("Carrier", tender.carrier, "carrier_name")
+	errors = _compliance_errors(title, state, (tender.compliance_override_reason or "").strip() or None)
+	if errors:
+		frappe.throw(errors[0]["message"], title=errors[0]["code"])
+
+
 def create_tender(
 	load_name: str,
 	carrier: str,
@@ -154,13 +203,9 @@ def create_tender(
 	# The tender is checked on the carrier's compliance, whoever reads it: it decides what the load is offered to.
 	state = carrier_service.compliance_map([carrier])[carrier]
 	override_reason = (override_reason or "").strip() or None
+	refused = _compliance_errors(carrier_doc.carrier_name, state, override_reason)
 	if state["state"] == "blocked":
-		result["errors"] = [
-			error(
-				"CARRIER_BLOCKED",
-				_("{0} is marked Do Not Use and can't be tendered.").format(carrier_doc.carrier_name),
-			)
-		]
+		result["errors"] = refused
 	elif category not in TENDERABLE_FROM:
 		result["errors"] = [
 			error(
@@ -181,26 +226,8 @@ def create_tender(
 		]
 	elif offered_rate is not None and flt(offered_rate) < 0:
 		result["errors"] = [error("INVALID_NUMBER", _("The offer can't be negative."))]
-	elif state["state"] == "review" and not override_reason:
-		result["errors"] = [
-			{
-				**error(
-					"COMPLIANCE_REVIEW",
-					_("{0} needs a compliance review: {1}").format(
-						carrier_doc.carrier_name, " ".join(r["message"] for r in state["reasons"])
-					),
-					_("A Carrier Manager or TMS Admin can tender anyway with an override reason."),
-				),
-				"reasons": state["reasons"],
-			}
-		]
-	elif state["state"] == "review" and not carrier_service.can_edit_compliance():
-		result["errors"] = [
-			error(
-				"OVERRIDE_NOT_PERMITTED",
-				_("Only a Carrier Manager or TMS Admin can tender a carrier that needs a compliance review."),
-			)
-		]
+	else:
+		result["errors"] = refused
 	if result["errors"]:
 		return result
 

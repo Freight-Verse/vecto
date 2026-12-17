@@ -82,7 +82,16 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 
 	def test_tender_load_then_accept(self):
 		load = self._make_load()
-		result = tender_load(load.name, self.carrier.name, offered_rate=750)
+		preview = tender_load(load.name, self.carrier.name, offered_rate=750)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertFalse(frappe.db.exists("Tender", {"load_order": load.name}))
+		no_key = tender_load(load.name, self.carrier.name, offered_rate=750, dry_run=False)
+		self.assertEqual(no_key["errors"][0]["code"], "IDEMPOTENCY_KEY_REQUIRED")
+
+		key = frappe.generate_hash()
+		result = tender_load(
+			load.name, self.carrier.name, offered_rate=750, dry_run=False, idempotency_key=key
+		)
 		self.assertTrue(frappe.db.exists("Tender", result["tender"]))
 		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Tendering")
 

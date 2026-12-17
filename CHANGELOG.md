@@ -18,7 +18,10 @@ data patches; development sites may need their Vecto records reset. Release note
 - Desk shows the Vecto mark in the sidebar app switcher instead of a "V" letter.
 - Tendering is safer: a second accept is refused, Do Not Use carriers can't be tendered, accepting runs with your own
   permissions, a load whose offers all expire or are rejected goes back to Planning, and a load's carrier can only be
-  set by accepting a tender.
+  set by accepting a tender. The carrier rules also apply to tenders saved directly in Desk or through the generic API.
+- `vecto.api.v1.loads.tender_load` (deprecated) previews by default, needs an `idempotency_key` to commit, and returns
+  the same result as `vecto.api.tender.create`. Desk's Tender Load asks for confirmation first.
+- Once a load is in Billing, overridden totals are locked like its rates.
 - A load's Origin and Destination now follow its stops: the first pickup and the last delivery.
 - Load Order is no longer submittable (ADR-0009): no Submit, Cancel or Amend. Details and stops can be edited
   until the load is dispatched; leaving Draft needs a stop; cancel a load by changing its status. Reset dev

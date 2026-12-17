@@ -7,7 +7,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import add_to_date, now_datetime
 
-from vecto.services import guards
+from vecto.services import guards, tendering
 from vecto.services.numbering import new_id, next_number
 
 
@@ -20,6 +20,7 @@ class Tender(Document):
 
 	def validate(self):
 		guards.fixed_after_insert(self, "tender_number")
+		tendering.check_compliance(self)
 		if not self.expiry_datetime:
 			self.expiry_datetime = add_to_date(now_datetime(), hours=2)
 		if self.has_value_changed("status") and self.status in ("Accepted", "Rejected"):
@@ -31,6 +32,4 @@ class Tender(Document):
 def sync_load_order_status(doc, method=None):
 	"""When a Tender becomes Accepted, the tender service assigns its carrier and covers the load (brief 0017)."""
 	if doc.status == "Accepted" and doc.load_order and doc.has_value_changed("status"):
-		from vecto.services.tendering import on_accepted
-
-		on_accepted(doc)
+		tendering.on_accepted(doc)

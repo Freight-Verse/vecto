@@ -162,6 +162,42 @@ class TestTendering(FrappeTestCase):
 		result = tendering.create_tender(self.load.name, self.bad, 1000)
 		self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
 
+	def direct(self, carrier_name, **fields):
+		"""A tender saved without the service, as Desk and the generic REST and MCP tools do."""
+		return frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": carrier_name, **fields}
+		).insert()
+
+	def test_direct_save_follows_the_carrier_rules(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review Direct", compliant=False)
+		frappe.set_user(user_with("Dispatcher"))
+		for status in ("Pending", "Accepted"):
+			with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+				self.direct(self.bad, status=status)
+		with self.assertRaisesRegex(frappe.ValidationError, "needs a compliance review"):
+			self.direct(review)
+		with self.assertRaisesRegex(frappe.ValidationError, "Only a Carrier Manager"):
+			self.direct(review, compliance_override_reason="Urgent")
+
+		tender = self.direct(self.good)
+		tender.carrier = self.bad
+		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+			tender.save()
+
+	def test_dispatcher_records_the_answer_to_an_approved_override(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		review = carrier("_Test Carrier TN Review Answer", compliant=False)
+		tender = tendering.create_tender(
+			self.load.name, review, 1000, override_reason="Vetted by phone", dry_run=False
+		)["tender"]
+		frappe.set_user(user_with("Dispatcher"))
+		done = tendering.respond(tender, "accept", dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(self.cat(), "Covered")
+
 	def test_accept_covers_once_and_cancels_other_offers(self):
 		other = carrier("_Test Carrier TN Other")
 		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
