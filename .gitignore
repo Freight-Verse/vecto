@@ -68,3 +68,6 @@ node_modules/
 frontend/node_modules/
 vecto/public/frontend/
 vecto/www/vecto.html
+# bench writes these when it installs the app; `bench update` refuses to run while git lists untracked files
+/yarn.lock
+vecto/public/node_modules
