@@ -136,6 +136,16 @@ class TestLanding(FrappeTestCase):
 		self.assertEqual(get_default_path(), "/vecto")
 		self.assertIn("vecto_boot", self.open(user_with("Dispatcher"), "/vecto").boot)
 
+	def test_setup_wizard_comes_first_on_a_new_site(self):
+		with patch.object(page.frappe, "is_setup_complete", return_value=False):
+			for path in ("/vecto", "/vecto/loads/L-00042"):
+				self.assertEqual(self.open("Administrator", path), "/desk", path)
+				self.assertEqual(self.open(user_with("Dispatcher"), path), "/desk", path)
+			# Guests still log in first; the wizard follows from Desk.
+			self.assertTrue(self.open("Guest", "/vecto").startswith("/login"))
+			self.assertRaises(frappe.PermissionError, self.open, website_user(), "/vecto/loads/L-00042")
+		self.assertIn("vecto_boot", self.open("Administrator", "/vecto").boot)
+
 	def test_people_without_vecto_access_move_on_from_its_address_only(self):
 		desk_user = user_with("Desk User")
 		self.assertEqual(self.open(desk_user, "/vecto"), "/desk")
