@@ -1,0 +1,148 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:region_code",
+ "creation": "2026-12-19 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "A region whose carrier registry Vecto checks (ADR-0005, brief 0027): provider, key and how a failed check counts.",
+ "field_order": [
+  "region_code",
+  "region_name",
+  "regulator",
+  "column_break_1",
+  "provider",
+  "enabled",
+  "web_key",
+  "check_section",
+  "freshness_hours",
+  "timeout_seconds",
+  "column_break_2",
+  "cant_operate_state"
+ ],
+ "fields": [
+  {
+   "fieldname": "region_code",
+   "fieldtype": "Data",
+   "label": "Region Code",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Country or region code, e.g. US."
+  },
+  {
+   "fieldname": "region_name",
+   "fieldtype": "Data",
+   "label": "Region Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "regulator",
+   "fieldtype": "Data",
+   "label": "Regulator",
+   "in_list_view": 1,
+   "description": "Shown as the source of a check, e.g. FMCSA."
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Select",
+   "label": "Provider",
+   "options": "Manual\nFMCSA QCMobile",
+   "default": "Manual",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "description": "Registry checks run only when enabled and the key is set."
+  },
+  {
+   "fieldname": "web_key",
+   "fieldtype": "Password",
+   "label": "Web Key",
+   "depends_on": "eval:doc.provider!='Manual'",
+   "description": "The provider's API key. It never leaves the server."
+  },
+  {
+   "fieldname": "check_section",
+   "fieldtype": "Section Break",
+   "label": "Checks"
+  },
+  {
+   "fieldname": "freshness_hours",
+   "fieldtype": "Int",
+   "label": "Freshness (Hours)",
+   "default": "24",
+   "non_negative": 1,
+   "description": "A check younger than this is reused instead of calling the registry again."
+  },
+  {
+   "fieldname": "timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Timeout (Seconds)",
+   "default": "10",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cant_operate_state",
+   "fieldtype": "Select",
+   "label": "When FMCSA Says It Can't Operate",
+   "options": "Review\nBlocked",
+   "default": "Review",
+   "reqd": 1,
+   "description": "Out of service or not allowed to operate: Review lets a Carrier Manager tender with an override reason; Blocked refuses tenders and accepts, as for Do Not Use."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-19 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Region",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "region_code",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "region_name",
+ "track_changes": 1
+}

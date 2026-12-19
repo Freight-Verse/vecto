@@ -64,6 +64,7 @@ def after_install():
 	create_default_equipment_types()
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
+	create_default_compliance_regions()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -259,6 +260,33 @@ def create_default_appointment_statuses():
 		frappe.get_doc(
 			{"doctype": "Appointment Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+# Registry regions (brief 0027): off until a TMS Admin enters the key. Not re-added on migrate once deleted.
+DEFAULT_COMPLIANCE_REGIONS = [
+	{
+		"region_code": "US",
+		"region_name": "United States",
+		"regulator": "FMCSA",
+		"provider": "FMCSA QCMobile",
+		"enabled": 0,
+		"freshness_hours": 24,
+		"timeout_seconds": 10,
+		"cant_operate_state": "Review",
+	},
+]
+
+
+def create_default_compliance_regions():
+	"""Insert the default regions that are missing (install, and the v0.2 patch for existing sites)."""
+	if not frappe.db.exists("DocType", "Compliance Region"):
+		return
+	for row in DEFAULT_COMPLIANCE_REGIONS:
+		if frappe.db.exists("Compliance Region", row["region_code"]):
+			continue
+		frappe.get_doc({"doctype": "Compliance Region", **row}).insert(
+			ignore_permissions=True  # install hook and patch, run as Administrator
+		)
 
 
 def set_default_weight_uom():

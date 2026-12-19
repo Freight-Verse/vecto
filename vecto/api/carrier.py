@@ -11,6 +11,7 @@ from frappe.utils import sbool
 from vecto.api.load import _list_arg
 from vecto.mcp.registry import vecto_tool
 from vecto.services import carrier
+from vecto.services import compliance_check as registry_check
 
 ComplianceState = Literal["compliant", "expiring", "review", "blocked"]
 
@@ -86,19 +87,23 @@ def get(carrier_id: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
 def compliance(carrier_id: str) -> dict:
-	"""READ: whether a carrier can be tendered and why not. Entered by hand until the FMCSA check exists.
+	"""READ: whether a carrier can be tendered and why not, and its last registry (FMCSA) check.
 
-	Use before tendering, or when asked whether a carrier is compliant.
+	Use before tendering, or when asked whether a carrier is compliant. To refresh it from FMCSA, use
+	vecto.api.carrier.compliance_check.
 
 	Args:
 		carrier_id: Carrier record ID.
 
 	Returns:
 		{state, reasons: [{code, message, field}], insurance: {auto, cargo: {amount, expiry, days_left, state}},
-		documents: [{type, required, has_expiry, on_file, expiry, state}]}. state: compliant, expiring, review
-		(tendering needs an override reason from a Carrier Manager or TMS Admin) or blocked (Do Not Use; refused).
-		Reason codes: DO_NOT_USE, CARRIER_INACTIVE, AUTHORITY_NOT_ACTIVE, SAFETY_UNSATISFACTORY, INSURANCE_MISSING,
-		INSURANCE_EXPIRED, INSURANCE_EXPIRING, DOCUMENT_MISSING, DOCUMENT_EXPIRED, DOCUMENT_EXPIRING.
+		documents: [{type, required, has_expiry, on_file, expiry, state}], blocked_by (the reason that blocks, or
+		null), last_check: {snapshot, checked_at, checked_by, result (Found, Not Found, Error), source, reused_until}
+		or null, registry_configured, can_run_check}. state: compliant, expiring, review (tendering needs an override
+		reason from a Carrier Manager or TMS Admin) or blocked (Do Not Use, or the registry says it can't operate and
+		its region is set to Blocked; refused). Reason codes: DO_NOT_USE, CARRIER_INACTIVE, AUTHORITY_NOT_ACTIVE,
+		SAFETY_UNSATISFACTORY, OUT_OF_SERVICE, NOT_ALLOWED_TO_OPERATE, INSURANCE_MISSING, INSURANCE_EXPIRED,
+		INSURANCE_EXPIRING, DOCUMENT_MISSING, DOCUMENT_EXPIRED, DOCUMENT_EXPIRING.
 	"""
 	return carrier.compliance(carrier_id)
 
@@ -163,3 +168,57 @@ def update(
 	if isinstance(changes, str):
 		changes = frappe.parse_json(changes)
 	return carrier.update_carrier(carrier_id, changes, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def registry_lookup(id_type: Literal["dot", "mc"], value: str) -> dict:
+	"""READ: find a carrier in the regulator's registry (FMCSA in the US) by USDOT or MC number.
+
+	Use to fill in a new carrier before vecto.api.carrier.create, and to see whether Vecto already has it. Not for
+	checking an existing carrier: use vecto.api.carrier.compliance_check. Needs permission to add or edit carriers.
+
+	Args:
+		id_type: dot (USDOT number) or mc (MC number).
+		value: The number; "MC-123456" and "123456" are the same MC.
+
+	Returns:
+		{region, source, matches: [{dot_number, mc_number, legal_name, dba_name, phone, address_line_1, city, state,
+		zip_code, country, allowed_to_operate, authority_status, safety_rating, out_of_service, out_of_service_date,
+		bipd_on_file, cargo_on_file, existing_carrier: {name, carrier_name} or null}]}. An empty list means the
+		registry has no such carrier. Errors: INVALID_IDENTIFIER, REGION_NOT_CONFIGURED (no key or the region is
+		off), REGISTRY_UNAVAILABLE, REGISTRY_REJECTED.
+	"""
+	return registry_check.registry_lookup(id_type, value)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def compliance_check(
+	carrier_id: str,
+	force: bool | str = False,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: check a carrier against the regulator's registry (FMCSA in the US) and update it.
+
+	Call with dry_run=true first and show the preview (carrier changes and the compliance state they lead to); after
+	the user confirms, call again with dry_run=false and an idempotency_key. The registry's authority, safety rating,
+	out of service and allowed to operate replace what was entered by hand; insurance and documents don't change.
+	Dispatchers, Carrier Managers and TMS Admins may run it.
+
+	Args:
+		carrier_id: Carrier record ID. The carrier needs a USDOT number, or an MC number.
+		force: Ask the registry even if a check within the region's freshness window (24 hours by default) exists.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended check.
+
+	Returns:
+		{ok, dry_run, replayed, carrier, result (Found, Not Found or Error), reused (an earlier check was used),
+		message, preview: {changes: [{doctype, name, field, from, to}]}, compliance: {state, reasons}, snapshot,
+		last_check, errors}. Not Found records the check and changes nothing on the carrier. Codes:
+		CARRIER_NOT_FOUND, NOT_PERMITTED, IDENTIFIER_MISSING, INVALID_IDENTIFIER, REGION_NOT_CONFIGURED,
+		REGISTRY_UNAVAILABLE, REGISTRY_REJECTED (a failed call is recorded as an Error check on commit),
+		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
+	"""
+	return registry_check.check_carrier(carrier_id, dry_run=sbool(dry_run), force=sbool(force))

@@ -35,7 +35,7 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-019 | Setup wizard and demo data | Vecto | P1 | Partially Implemented | v0.1.0 |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
 | F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
-| F-022 | Carriers and compliance: by hand now, FMCSA (US) later | Carrier | P0 (M1) | Partially Implemented | v0.1.0 |
+| F-022 | Carriers and compliance: by hand, and the FMCSA (US) check | Carrier | P0 (M1) | Partially Implemented | v0.1.0 |
 | F-023 | Rating and quotes | Rating | P0 (M1) | Planned | — |
 | F-024 | Dispatch: assign carrier/driver/equipment, rate confirmation | Vecto | P0 (M1) | Planned | — |
 | F-025 | Tracking: check calls, ETA, exceptions | Tracking | P0 (M1) | Planned | — |
@@ -286,4 +286,14 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `pages/CarrierPage.vue`, `components/carriers/*`, shared `list/useRecordList.ts`, `useRecordForm.ts`,
   `recordDraft.ts`, `components/form/*`; override in `LoadTenderTab.vue`. **Tests:** `modules/carriers.test.ts`,
   `carrierForm.test.ts`.
-- **Not yet:** FMCSA checks, check history and fraud signals; claims; scorecards; expiry reminders.
+- **FMCSA check (brief 0027 part 1, server):** **Compliance Region** (US added by `install.py` and the patch
+  `vecto/patches/v0_2/add_us_compliance_region.py`, off until a key is entered; `cant_operate_state` Review or
+  Blocked) and insert-only **Compliance Snapshot**; Carrier `allowed_to_operate`, `out_of_service`,
+  `last_compliance_check`, `compliance_region`, set only by a check. Adapter `vecto/integrations/compliance/`
+  (`base.py`, `fmcsa.py`, `registry.py`); `vecto/services/compliance_check.py` (lookup, check, reuse); reasons
+  `OUT_OF_SERVICE` and `NOT_ALLOWED_TO_OPERATE` in `services/carrier.py`; refusals name the reason in
+  `services/tendering.py`; tools `vecto.api.carrier.registry_lookup` and `compliance_check`. **Tests:**
+  `test_fmcsa_adapter.py`, `test_compliance_check.py` with recorded answers in `vecto/tests/fixtures/fmcsa/`. Not
+  tried against FMCSA yet: no key.
+- **Not yet:** the FMCSA screens (0027 part 2); policies as data, scheduled re-checks, per-load region gates,
+  insurance data and fraud signals; claims; scorecards; expiry reminders.

@@ -1,0 +1,15 @@
+{
+ "content": {
+  "carrier": {
+   "allowedToOperate": "Y",
+   "commonAuthorityStatus": "N",
+   "contractAuthorityStatus": "A",
+   "dotNumber": 99000003,
+   "legalName": "Test Fixture Contract Carriers Co",
+   "oosDate": null,
+   "safetyRating": "C",
+   "statusCode": "A"
+  }
+ },
+ "retrievalDate": "2026-12-19T10:00:00.000+0000"
+}

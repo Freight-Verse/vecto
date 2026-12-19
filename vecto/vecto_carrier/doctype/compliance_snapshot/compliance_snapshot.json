@@ -1,0 +1,227 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-19 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "in_create": 1,
+ "description": "One registry check of a carrier (brief 0027). Insert-only: nobody edits or deletes one.",
+ "field_order": [
+  "carrier",
+  "region",
+  "result",
+  "error_message",
+  "column_break_1",
+  "checked_at",
+  "checked_by",
+  "dot_number",
+  "mc_number",
+  "registry_section",
+  "legal_name",
+  "dba_name",
+  "allowed_to_operate",
+  "out_of_service",
+  "out_of_service_date",
+  "column_break_2",
+  "authority_status",
+  "safety_rating",
+  "bipd_on_file",
+  "cargo_on_file",
+  "payload_section",
+  "raw_payload"
+ ],
+ "fields": [
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Link",
+   "label": "Region",
+   "options": "Compliance Region",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Select",
+   "label": "Result",
+   "options": "Found\nNot Found\nError",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "depends_on": "eval:doc.result=='Error'"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "checked_at",
+   "fieldtype": "Datetime",
+   "label": "Checked At",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "checked_by",
+   "fieldtype": "Link",
+   "label": "Checked By",
+   "options": "User"
+  },
+  {
+   "fieldname": "dot_number",
+   "fieldtype": "Data",
+   "label": "USDOT Number"
+  },
+  {
+   "fieldname": "mc_number",
+   "fieldtype": "Data",
+   "label": "MC Number"
+  },
+  {
+   "fieldname": "registry_section",
+   "fieldtype": "Section Break",
+   "label": "Registry Values"
+  },
+  {
+   "fieldname": "legal_name",
+   "fieldtype": "Data",
+   "label": "Legal Name"
+  },
+  {
+   "fieldname": "dba_name",
+   "fieldtype": "Data",
+   "label": "DBA Name"
+  },
+  {
+   "fieldname": "allowed_to_operate",
+   "fieldtype": "Select",
+   "label": "Allowed to Operate",
+   "options": "Unknown\nYes\nNo",
+   "default": "Unknown",
+   "description": "Unknown when the registry didn't say."
+  },
+  {
+   "fieldname": "out_of_service",
+   "fieldtype": "Check",
+   "label": "Out of Service"
+  },
+  {
+   "fieldname": "out_of_service_date",
+   "fieldtype": "Date",
+   "label": "Out of Service Date"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "authority_status",
+   "fieldtype": "Data",
+   "label": "Authority Status"
+  },
+  {
+   "fieldname": "safety_rating",
+   "fieldtype": "Data",
+   "label": "Safety Rating"
+  },
+  {
+   "fieldname": "bipd_on_file",
+   "fieldtype": "Currency",
+   "label": "BIPD Insurance on File",
+   "options": "USD",
+   "description": "Informational only; insurance stays manual."
+  },
+  {
+   "fieldname": "cargo_on_file",
+   "fieldtype": "Currency",
+   "label": "Cargo Insurance on File",
+   "options": "USD",
+   "description": "Informational only; insurance stays manual."
+  },
+  {
+   "fieldname": "payload_section",
+   "fieldtype": "Section Break",
+   "label": "Registry Response",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "raw_payload",
+   "fieldtype": "JSON",
+   "label": "Raw Payload"
+  }
+ ],
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-19 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Snapshot",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "carrier",
+ "track_changes": 0,
+ "search_fields": "carrier,result"
+}

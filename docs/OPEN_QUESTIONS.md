@@ -6,6 +6,7 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 ## Decisions needed
 | # | Question | Context | Blocks |
 |---|---|---|---|
+| Q42 | FMCSA answers to confirm with the first real key (brief 0027): is `oosDate` on `/carriers/{dot}` the out-of-service signal, or should the check also call `/carriers/{dot}/oos`? Is insurance on file in thousands of dollars? Which field gives the phone number? The adapter assumes `oosDate`, thousands and `telephone` | `integrations/compliance/fmcsa.py`; fixtures are made up in the documented shape | 0027 sign-off |
 | Q14 | Which user runs scheduled AI jobs: one Vecto AI user per job role? Ties to the missing Vecto Agent role in PHASE_SPEC Known Gaps | Canvas board 135 | scheduled jobs brief |
 | Q15 | Where token usage per request is stored (a Vecto AI usage record?) and how long it is kept | Canvas boards 133, 134 | AI usage brief |
 | Q16 | Do the default suggested actions ship as fixtures (they are configuration) or as install data? | Canvas board 126 | suggested actions brief |

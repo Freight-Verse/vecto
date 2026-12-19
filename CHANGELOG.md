@@ -5,6 +5,18 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+### Added
+- FMCSA carrier check (US), server side: look up a carrier by USDOT or MC number, and check a carrier against
+  FMCSA with a preview first. Each check is kept as a Compliance Snapshot. FMCSA's authority and safety rating
+  replace what was entered by hand. A carrier FMCSA lists as out of service or not allowed to operate goes to Review,
+  or is blocked if the US Compliance Region is set to Blocked. Dispatchers, Carrier Managers and TMS Admins can run a
+  check. The US region is added turned off: a TMS Admin enters the FMCSA web key and enables it. Tools
+  `vecto_carrier_registry_lookup` and `vecto_carrier_compliance_check`.
+
+### Changed
+- A blocked carrier's tender and accept refusals give the reason (for example out of service), not only Do Not Use.
+- A carrier with check history can't be deleted; mark it Inactive instead.
+
 ## [0.1.1] - 2026-12-19
 Fixes for v0.1.0; no schema changes, so updating needs no data steps. Release notes:
 [`docs/releases/v0.1.1.md`](docs/releases/v0.1.1.md).
