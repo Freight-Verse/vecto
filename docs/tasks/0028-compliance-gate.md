@@ -27,9 +27,12 @@ dispatcher doesn't have to remember to click Check FMCSA first.
 ## Decisions (maintainer: please answer; each has a proposal)
 1. **Out-of-date check at tender and accept.** When the US region is enabled and the carrier's last Found check is
    older than `freshness_hours` (or there is none):
-   - **Proposal:** run the check inline (as `check_carrier(force=False)` would, committed, so it lands in the
-     carrier's history) and decide on the fresh answer. The dry run of create tender shows "Checked FMCSA just
-     now" in its preview; the commit reuses that answer, as `check_carrier` already reuses a fresh snapshot.
+   - **Proposal:** check inline and decide on the fresh answer, keeping preview then confirm (ADR-0003). The dry
+     run of create tender asks FMCSA through `check_carrier(dry_run=True)`: nothing is written, and the answer is
+     kept in the preview cache 0027 already has (10 minutes). Its preview shows "Checked FMCSA just now" and the
+     carrier changes the check would make. The commit runs `check_carrier(dry_run=False)` first, which reuses the
+     cached answer, stores the snapshot and updates the carrier, then tenders. A cancelled preview leaves nothing
+     behind.
    - Alternatives: refuse with "run Check FMCSA first"; or warn only.
 2. **FMCSA unavailable during the gate** (timeout, 5xx, bad key), or the carrier has no USDOT or MC:
    - **Proposal:** treat it as **Review** with the reason "FMCSA couldn't be checked: …", so a Carrier Manager or
@@ -89,8 +92,9 @@ dispatcher doesn't have to remember to click Check FMCSA first.
 - A compliance screen in the SPA for regions (board 100).
 
 ## Acceptance criteria
-- [ ] Region on, last check older than the window: tender's dry run runs one check and previews on its answer; the
-      commit makes no second call; the check appears in the carrier's history.
+- [ ] Region on, last check older than the window: tender's dry run asks FMCSA once, writes nothing, and previews on
+      the answer; cancelling leaves no snapshot; the commit makes no second call and the check appears in the
+      carrier's history.
 - [ ] Region on, check fresh: no call to FMCSA.
 - [ ] FMCSA out of service (region set to Review): tender refused with `COMPLIANCE_REVIEW` and the reason; a Carrier
       Manager tenders with an override reason; a Dispatcher can't.
@@ -109,6 +113,6 @@ dispatcher doesn't have to remember to click Check FMCSA first.
 
 ## Notes for the implementer
 - Keep the gate's network call out of `allowed_transitions` and list endpoints.
-- A tender's dry run and commit can be minutes apart: the commit reuses the snapshot through the freshness window,
-  so there is still one call.
+- A tender's dry run and commit can be minutes apart: the commit reuses the cached preview answer (10 minutes), so
+  there is still one call; after that it asks FMCSA again.
 - Messages follow 0027's style: "Out of service, according to FMCSA on {date}."
