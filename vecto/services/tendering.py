@@ -299,6 +299,8 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 				_("Cancel this tender, or change the load's status first."),
 			)
 		]
+	if not errors and answer == "accept":
+		errors = _blocked_since_sent(tender)
 	if not errors and answer == "reject" and not (reason or "").strip():
 		errors = [error("REASON_REQUIRED", _("Add why the carrier rejected."))]
 	if errors:
@@ -423,8 +425,26 @@ def check_answer(tender) -> None:
 		errors = _check_open(tender, before.status)
 	elif tender.status in ("Accepted", "Rejected"):
 		errors = _check_open(tender, "Pending")
+	if not errors and tender.status == "Accepted":
+		errors = _blocked_since_sent(tender)
 	if errors:
 		frappe.throw(errors[0]["message"], title=errors[0]["code"])
+
+
+def _blocked_since_sent(tender) -> list[dict]:
+	"""An offer can't be accepted once its carrier is marked Do Not Use, even if that happened after it was sent.
+	Rejecting or cancelling it still works."""
+	state = carrier_service.compliance_map([tender.carrier]).get(tender.carrier)
+	if not state or state["state"] != "blocked":
+		return []
+	title = frappe.db.get_value("Carrier", tender.carrier, "carrier_name")
+	return [
+		error(
+			"CARRIER_BLOCKED",
+			_("{0} is marked Do Not Use, so this offer can't be accepted.").format(title),
+			_("Cancel this tender and tender another carrier."),
+		)
+	]
 
 
 def _check_open(tender, status: str | None = None) -> list[dict]:

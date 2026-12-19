@@ -10,6 +10,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   showing Vecto without a company or currency.
 - A load opened from a notification or a Desk link shows its load number in the address and the breadcrumb, not its
   internal ID.
+- An offer can't be accepted once its carrier is marked Do Not Use, even if that happened after the offer was sent.
+  Rejecting or cancelling it still works, in Vecto, Desk and the API.
 
 ## [0.1.0] - 2026-12-17
 **Public Preview**, the first tagged release. Nobody ran Vecto in production before it, so earlier schema changes have no

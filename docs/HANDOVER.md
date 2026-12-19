@@ -70,8 +70,8 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
 ## Recommended next steps
 For v0.1.1:
 1. Setup wizard first on a new site: merged (#205).
-2. Load number in the address and breadcrumb when a load is opened by ID: PR `fix/load-number-in-address`.
-3. Decide: refuse to accept an offer when its carrier was marked Do Not Use after it was sent? (Allowed today.)
+2. Load number in the address and breadcrumb when a load is opened by ID: merged (#206).
+3. Accepting an offer from a carrier marked Do Not Use since it was sent is refused: PR `fix/do-not-use-accept`. Then release v0.1.1.
 4. Next for ADR-0010: realtime and polling refresh.
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
