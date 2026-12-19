@@ -24,6 +24,7 @@ def search(
 	equipment_type: str | None = None,
 	home_base: str | None = None,
 	insurance: Literal["expired", "within_30", "next_90"] | None = None,
+	last_check: Literal["never", "stale"] | None = None,
 	sort: list[dict] | str | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
@@ -40,16 +41,18 @@ def search(
 		equipment_type: Equipment Type name, e.g. "Reefer".
 		home_base: City, exact match.
 		insurance: expired (or no expiry date), within_30 or next_90 days, by the earlier of auto and cargo.
+		last_check: never (no registry check) or stale (never, or older than the region's freshness window).
 		sort: List of {field, dir}; field one of carrier_name, mc_number, dot_number, compliance, insurance_expiry,
-			home_base, loads_90d, on_time_pct, contact_name; dir asc or desc. Defaults to name, A to Z.
+			home_base, loads_90d, on_time_pct, contact_name, last_compliance_check; dir asc or desc. Defaults to
+			name, A to Z.
 		limit: Page size, 1 to 50. Defaults to 20.
 		cursor: next_cursor from the previous page.
 
 	Returns:
 		{items: [{name, carrier_name, status, mc_number, dot_number, compliance, compliance_reasons,
 		insurance_expiry, equipment, home_base, city, state, top_lane, loads_90d, on_time_pct, contact_name, phone,
-		url}], total, next_cursor, has_more}. loads_90d, on_time_pct (null until deliveries record actual times) and
-		top_lane count loads the user may read. Errors: INVALID_FILTER, INVALID_SORT, INVALID_CURSOR.
+		last_compliance_check, url}], total, next_cursor, has_more}. loads_90d, on_time_pct (null until deliveries
+		record actual times) and top_lane count loads the user may read. Errors: INVALID_FILTER, INVALID_SORT, INVALID_CURSOR.
 	"""
 	return carrier.search_carriers(
 		query=query,
@@ -57,6 +60,7 @@ def search(
 		equipment_type=equipment_type,
 		home_base=home_base,
 		insurance=insurance,
+		last_check=last_check,
 		sort=_list_arg(sort),
 		limit=limit,
 		cursor=cursor,
@@ -98,8 +102,10 @@ def compliance(carrier_id: str) -> dict:
 	Returns:
 		{state, reasons: [{code, message, field}], insurance: {auto, cargo: {amount, expiry, days_left, state}},
 		documents: [{type, required, has_expiry, on_file, expiry, state}], blocked_by (the reason that blocks, or
-		null), last_check: {snapshot, checked_at, checked_by, result (Found, Not Found, Error), source, reused_until}
-		or null, registry_configured, can_run_check}. state: compliant, expiring, review (tendering needs an override
+		null), last_check: {snapshot, checked_at, checked_by, checked_by_title, result (Found, Not Found, Error),
+		source, reused_until} or null, history (the last 10 checks, newest first, each with error_message and
+		changes [{field, from, to}] against the Found check before it), registry_configured, can_run_check,
+		registry_url (the regulator's public page for the carrier)}. state: compliant, expiring, review (tendering needs an override
 		reason from a Carrier Manager or TMS Admin) or blocked (Do Not Use, or the registry says it can't operate and
 		its region is set to Blocked; refused). Reason codes: DO_NOT_USE, CARRIER_INACTIVE, AUTHORITY_NOT_ACTIVE,
 		SAFETY_UNSATISFACTORY, OUT_OF_SERVICE, NOT_ALLOWED_TO_OPERATE, INSURANCE_MISSING, INSURANCE_EXPIRED,

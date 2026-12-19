@@ -30,6 +30,8 @@
 					{{ __("Check the fields below, then try again.") }}
 					<div v-for="(m, i) in otherErrors" :key="i">{{ m }}</div>
 				</div>
+				<!-- Above the fields, e.g. New Carrier's Look Up: `fill` sets fields for the user to review. -->
+				<slot name="top" :fill="fill" />
 				<div class="grid grid-cols-2 gap-x-3.5 gap-y-3">
 					<label
 						v-for="f in fields"
@@ -127,6 +129,11 @@ watch(
 	},
 	{ immediate: true },
 )
+
+function fill(found: Record<string, string | null>) {
+	for (const f of fields.value) if (f.key in found) values[f.key] = found[f.key] || null
+	errors.value = []
+}
 
 function invalid(key: string) {
 	return fieldErrors.value[key] ? "rounded-3 ring-1 ring-vecto-danger" : ""

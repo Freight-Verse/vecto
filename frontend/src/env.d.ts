@@ -14,6 +14,7 @@ export type Boot = {
 	can_create_customer: boolean
 	can_edit_credit: boolean
 	can_create_carrier: boolean
+	carrier_lookup?: boolean
 	default_space: string
 	load_types: string[]
 	stop_types: string[]

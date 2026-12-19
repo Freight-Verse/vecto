@@ -11,12 +11,13 @@ three fixes, released on 2026-12-19.
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
    Customers, Carriers, Home and Search Everything are merged. All planned screens are built.
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
-3. FMCSA carrier check (brief 0027): part 1 (server, tools) in review; part 2 (screens) after it's merged. No FMCSA
-   key yet: everything runs on recorded answers (Q42).
+3. FMCSA carrier check (brief 0027): part 1 merged (#214); part 2 (screens) in review. No FMCSA key yet: everything
+   runs on recorded answers (Q42).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #213, #214 | Brief 0027 (FMCSA check); part 1: server, tools, Compliance Region and Snapshot |
 | #205–#211 | v0.1.1: setup wizard first, load number in the address (and its activity, #210), no accept from a Do Not Use carrier; released |
 | #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
 | #194–#196 | v0.1.0 release notes and README; `bench update` and demo data fixes |

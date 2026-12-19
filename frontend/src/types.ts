@@ -301,7 +301,7 @@ export type Space = {
 	pages: SpacePage[]
 }
 
-// `vecto.api.carrier.*` (brief 0022): manual compliance until the FMCSA check.
+// `vecto.api.carrier.*` (brief 0022): manual compliance, and the FMCSA check (brief 0027).
 export type ComplianceState = "compliant" | "expiring" | "review" | "blocked"
 export type CarrierRow = {
 	name: string
@@ -321,11 +321,33 @@ export type CarrierRow = {
 	on_time_pct: number | null
 	contact_name: string | null
 	phone: string | null
+	last_compliance_check: string | null
 	url: string
+}
+export type ComplianceReason = { code: string; message: string; field: string | null }
+export type RegistryCheck = {
+	snapshot: string
+	checked_at: string
+	checked_by: string | null
+	checked_by_title: string | null
+	result: "Found" | "Not Found" | "Error"
+	source: string
+	reused_until: string | null
+}
+export type RegistryCheckRow = RegistryCheck & {
+	error_message: string | null
+	// Against the Found check before it; null for the first Found check.
+	changes: { field: string; from: unknown; to: unknown }[] | null
 }
 export type CarrierCompliance = {
 	state: ComplianceState
-	reasons: { code: string; message: string; field: string | null }[]
+	reasons: ComplianceReason[]
+	blocked_by: ComplianceReason | null
+	last_check: RegistryCheck | null
+	history: RegistryCheckRow[]
+	registry_configured: boolean
+	can_run_check: boolean
+	registry_url: string | null
 	insurance: Record<
 		"auto" | "cargo",
 		{ amount: number | null; expiry: string | null; days_left: number | null; state: string }
@@ -347,6 +369,8 @@ export type CarrierDetail = CarrierRow & {
 	notes: string | null
 	authority_status: string
 	safety_rating: string
+	allowed_to_operate: "Not Checked" | "Yes" | "No"
+	out_of_service: boolean
 	auto_liability_amount: number | null
 	auto_liability_expiry: string | null
 	cargo_insurance_amount: number | null

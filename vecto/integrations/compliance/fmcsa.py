@@ -18,8 +18,16 @@ SAFETY = {"S": "Satisfactory", "C": "Conditional", "U": "Unsatisfactory"}
 UNAVAILABLE_HINT = "Try again in a few minutes. FMCSA's service may be down."
 
 
+SAFER_URL = "https://safer.fmcsa.dot.gov/query.asp?searchtype=ANY&query_type=queryCarrierSnapshot&query_param=USDOT&query_string={0}"
+
+
 class FmcsaQcMobile:
 	id_types = ("dot", "mc")
+
+	@staticmethod
+	def public_url(dot_number: str) -> str:
+		"""FMCSA's SAFER company snapshot, for people to read."""
+		return SAFER_URL.format(dot_number)
 
 	def __init__(self, web_key: str, timeout: int = 10):
 		self.web_key = web_key

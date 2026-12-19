@@ -26,6 +26,10 @@ def demo_loads():
 	)
 
 
+def demo_records(doctype: str) -> list[str]:
+	return frappe.get_all("Vecto Demo Record", filters={"reference_doctype": doctype}, pluck="reference_name")
+
+
 class TestDemoData(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -52,6 +56,22 @@ class TestDemoData(FrappeTestCase):
 		self.assertEqual({category_of(r.status) for r in loads}, set(STATUS_CATEGORIES))
 		self.assertEqual({r.currency for r in loads}, {"USD"})
 		self.assertEqual(min(r.pickup_date for r in loads), date(2026, 12, 1))  # today - 14
+		# Registry checks without FMCSA (brief 0027): Heartland passes, Mesa is out of service.
+		self.assertEqual(result["counts"]["Compliance Snapshot"], 4)
+		checked = {
+			c.carrier_name: c
+			for c in frappe.get_all(
+				"Carrier",
+				filters={"name": ["in", demo_records("Carrier")]},
+				fields=["carrier_name", "out_of_service", "allowed_to_operate", "last_compliance_check"],
+			)
+		}
+		self.assertEqual(checked["Heartland Express Lines"].allowed_to_operate, "Yes")
+		self.assertEqual(checked["Mesa Freight"].out_of_service, 1)
+		self.assertIsNone(checked["Coastline Carriers"].last_compliance_check)
+		cleared = demo.clear_demo()
+		self.assertEqual(cleared["deleted"]["Compliance Snapshot"], 4)
+		self.assertEqual(cleared["deleted"]["Carrier"], len(demo.CARRIERS))
 
 	def test_billing_loads_get_draft_invoices_when_the_company_bills_in_usd(self):
 		result = self.load()

@@ -13,7 +13,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from vecto.api import carrier as carrier_api
 from vecto.api import tender as tender_api
-from vecto.integrations.compliance import fmcsa
+from vecto.integrations.compliance import fmcsa, registry
 from vecto.patches.v0_2 import add_us_compliance_region
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_check, tendering
@@ -411,6 +411,87 @@ class TestCheckPermissions(RegistryTestCase):
 			frappe.delete_doc("Carrier", self.ok)
 
 
+class TestHistory(RegistryTestCase):
+	def test_history_lists_the_last_ten_checks_with_their_changes(self):
+		ok = make_carrier("_Test Carrier RC History", dot="99000001")
+		now = now_datetime()
+		compliance_check.record_check(
+			ok, "US", checked_at=add_to_date(now, days=-12), safety_rating="Satisfactory"
+		)
+		for days in range(-11, -1):
+			compliance_check.record_check(
+				ok, "US", checked_at=add_to_date(now, days=days), safety_rating="Satisfactory"
+			)
+		compliance_check.record_check(
+			ok,
+			"US",
+			checked_at=add_to_date(now, hours=-1),
+			safety_rating="Conditional",
+			allowed=False,
+			oos=True,
+		)
+		summary = compliance_check.check_summary(ok)
+		history = summary["history"]
+		self.assertEqual(len(history), 10)
+		self.assertEqual(
+			{c["field"]: (c["from"], c["to"]) for c in history[0]["changes"]},
+			{
+				"safety_rating": ("Satisfactory", "Conditional"),
+				"out_of_service": (0, 1),
+				"allowed_to_operate": ("Yes", "No"),
+			},
+		)
+		self.assertEqual(history[1]["changes"], [])  # same as the check before it
+		self.assertEqual(history[0]["checked_by_title"], "Administrator")
+		self.assertEqual(summary["last_check"]["snapshot"], history[0]["snapshot"])
+		self.assertIn("query_string=99000001", summary["registry_url"])
+		v = self.values(ok)
+		self.assertEqual((v.out_of_service, v.allowed_to_operate, v.safety_rating), (1, "No", "Conditional"))
+
+	def test_the_first_check_and_failed_checks(self):
+		ok = make_carrier("_Test Carrier RC First", dot="99000001")
+		compliance_check.check_carrier(ok, dry_run=False)
+		self.get.side_effect = [requests.Timeout("x")] * 2
+		compliance_check.check_carrier(ok, dry_run=False, force=True)
+		failed, first = compliance_check.check_summary(ok)["history"]
+		self.assertIsNone(first["changes"])
+		self.assertEqual((failed["result"], failed["changes"]), ("Error", []))
+		self.assertIn("didn't answer", failed["error_message"])
+		self.assertIsNone(
+			compliance_check.check_summary(make_carrier("_Test Carrier RC NoDot"))["registry_url"]
+		)
+
+	def test_last_check_filter(self):
+		fresh = make_carrier("_Test Carrier RC Fresh", dot="99000001")
+		old = make_carrier("_Test Carrier RC Old", dot="99000003")
+		never = make_carrier("_Test Carrier RC Never")
+		compliance_check.record_check(fresh, "US", checked_at=now_datetime())
+		compliance_check.record_check(old, "US", checked_at=add_to_date(now_datetime(), hours=-30))
+
+		def names(last_check):
+			items = carrier_service.search_carriers(
+				query="_Test Carrier RC", last_check=last_check, limit=50
+			)["items"]
+			return {i["name"] for i in items} & {fresh, old, never}
+
+		self.assertEqual(names("never"), {never})
+		self.assertEqual(names("stale"), {old, never})
+		frappe.db.set_value(
+			"Compliance Region", "US", "freshness_hours", 0
+		)  # no reuse: every check is out of date
+		self.assertEqual(names("stale"), {fresh, old, never})
+		frappe.db.set_value("Compliance Region", "US", "freshness_hours", 24)
+		with (
+			patch.object(carrier_service, "_stale_cutoff", wraps=carrier_service._stale_cutoff) as cutoff,
+			patch.object(registry, "region_for", wraps=registry.region_for) as regions,
+		):
+			names("stale")
+		self.assertEqual((cutoff.call_count, regions.call_count), (1, 1))
+		with self.assertRaises(frappe.ValidationError) as e:
+			carrier_service.search_carriers(last_check="soon")
+		self.assertEqual(e.exception.code, "INVALID_FILTER")
+
+
 class TestPatchAndTools(RegistryTestCase):
 	def test_the_patch_adds_the_us_region_once_and_keeps_its_settings(self):
 		frappe.db.delete("Compliance Region", {"name": "US"})
@@ -471,6 +552,11 @@ class TestPatchAndTools(RegistryTestCase):
 		frappe.db.set_value("Compliance Region", "US", "enabled", 0)
 		with self.assertRaisesRegex(frappe.ValidationError, "REGION_NOT_CONFIGURED"):
 			carrier_api.registry_lookup(id_type="dot", value="99000001")
+
+	def test_search_tool_filters_by_last_check(self):
+		never = make_carrier("_Test Carrier RC Tool Never")
+		items = carrier_api.search(query="_Test Carrier RC Tool Never", last_check="never")["items"]
+		self.assertEqual([i["name"] for i in items], [never])
 
 	def test_search_has_the_last_check_column(self):
 		ok = make_carrier("_Test Carrier RC Search", dot="99000001")
