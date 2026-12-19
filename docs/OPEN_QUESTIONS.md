@@ -6,6 +6,8 @@ Decisions and gaps waiting for the maintainer. Resolve one by moving it to
 ## Decisions needed
 | # | Question | Context | Blocks |
 |---|---|---|---|
+| Q43 | Intrastate loads with a carrier that has no active interstate authority: should a region (or a load flag) allow them while `cant_operate_state` is Blocked? Proposal: no exception until a customer needs it; then a per-load "Intrastate Only" flag that skips only the not-allowed-to-operate reason, never out of service | DECISION_LOG 2026-12-19 (can't operate is Blocked); vecto-UI-mockup#2 | can't-operate brief |
+| Q44 | Registry correction: which evidence is required (document type, who may attach it), how long it lasts if no check runs (until the next check, or a fixed time), and whether it notifies the Carrier Manager | DECISION_LOG 2026-12-19 | can't-operate brief |
 | Q42 | FMCSA answers to confirm with the first real key (brief 0027): is `oosDate` on `/carriers/{dot}` the out-of-service signal, or should the check also call `/carriers/{dot}/oos`? Is insurance on file in thousands of dollars? Which field gives the phone number? The adapter assumes `oosDate`, thousands and `telephone` | `integrations/compliance/fmcsa.py`; fixtures are made up in the documented shape | 0027 sign-off |
 | Q14 | Which user runs scheduled AI jobs: one Vecto AI user per job role? Ties to the missing Vecto Agent role in PHASE_SPEC Known Gaps | Canvas board 135 | scheduled jobs brief |
 | Q15 | Where token usage per request is stored (a Vecto AI usage record?) and how long it is kept | Canvas boards 133, 134 | AI usage brief |
