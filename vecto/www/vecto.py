@@ -20,6 +20,11 @@ def get_context(context):
 		frappe.local.flags.redirect_location = "/login?redirect-to=" + quote(frappe.request.path)
 		raise frappe.Redirect
 	is_desk_user = frappe.get_cached_value("User", frappe.session.user, "user_type") == "System User"
+	# Until the setup wizard is finished there is no company or currency to work with. Desk sends people on to the
+	# wizard (or the one an app provides), so a new site's first login goes there instead of a half-set-up Vecto.
+	if is_desk_user and not frappe.is_setup_complete():
+		frappe.local.flags.redirect_location = "/desk"
+		raise frappe.Redirect
 	# The Default App sends everyone here after login, whatever they can read (brief 0025). Only the app's own address
 	# moves on; a deeper link explains that there is no access.
 	request = getattr(frappe.local, "request", None)

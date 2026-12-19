@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-17 · v0.1.0 is released (tag `v0.1.0`, `main` at `22d2313`) · CI green.
+**Updated:** 2026-12-19 · v0.1.0 is released (tag `v0.1.0`, `main` at `22d2313`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench.
@@ -69,7 +69,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
 
 ## Recommended next steps
 For v0.1.1:
-1. Admins of a new site land in Vecto and don't see the setup wizard; the install steps cover it for now.
+1. Setup wizard first on a new site: PR `fix/setup-wizard-redirect`.
 2. A load opened from a notification shows its ID in the breadcrumb instead of the load number (`notifications.ts`).
 3. Decide: refuse to accept an offer when its carrier was marked Do Not Use after it was sent? (Allowed today.)
 4. Next for ADR-0010: realtime and polling refresh.
