@@ -70,7 +70,7 @@ import ChangeStatusDialog from "./ChangeStatusDialog.vue"
 import { createPinia, setActivePinia } from "pinia"
 import { formatShortTime, formatStamp, formatWindow } from "@/list/format"
 import { ApiError } from "@/api"
-import { changesBetween, createLoadSave, draftFrom, errorsByField, newStop } from "@/loadEdit"
+import { changesBetween, createLoadSave, draftFrom, errorsByField, loadNumberRef, newStop } from "@/loadEdit"
 import type { ActivityEvent, LoadSummary } from "@/types"
 
 const LOAD = {
@@ -369,5 +369,18 @@ describe("LoadRail comments", () => {
 		expect(spy).toHaveBeenCalledTimes(1)
 		expect(spy.mock.calls[0][1]).toMatchObject({ text: "Call the dock", dry_run: false })
 		expect(w.emitted("commented")).toHaveLength(1)
+	})
+})
+
+describe("loadNumberRef", () => {
+	const load = { name: "019b2f3c-7d41-7e2a-9c1d-3f5e8a2b4c6d", load_number: "L-00042" }
+	it("swaps an ID in the address for the load number", () => {
+		expect(loadNumberRef(load.name, load)).toBe("L-00042")
+	})
+	it("leaves an address that already has the number", () => {
+		expect(loadNumberRef("L-00042", load)).toBeNull()
+	})
+	it("keeps the ID when the load has no number", () => {
+		expect(loadNumberRef(load.name, { ...load, load_number: "" })).toBeNull()
 	})
 })

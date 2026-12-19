@@ -162,6 +162,44 @@ class TestTendering(FrappeTestCase):
 		result = tendering.create_tender(self.load.name, self.bad, 1000)
 		self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
 
+	def test_offer_to_a_carrier_marked_do_not_use_later_cant_be_accepted(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Carrier", self.good, "status", "Do Not Use")
+		self.addCleanup(frappe.db.set_value, "Carrier", self.good, "status", "Active")
+		for dry_run in (True, False):
+			result = tendering.respond(t, "accept", dry_run=dry_run)
+			self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
+			self.assertFalse(result["ok"])
+		# However it is saved: Desk, REST or MCP's generic tools.
+		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+			frappe.client.set_value("Tender", t, "status", "Accepted")
+		self.assertEqual(frappe.db.get_value("Tender", t, "status"), "Pending")
+		self.assertEqual(self.cat(), "Tendering")
+		self.assertIsNone(frappe.db.get_value("Load Order", self.load.name, "assigned_carrier"))
+		# The offer can still be closed.
+		self.assertTrue(tendering.respond(t, "reject", "Carrier blocked", dry_run=False)["ok"])
+		self.assertEqual(self.cat(), "Planning")
+
+	def test_respond_tool_refuses_an_offer_to_a_carrier_marked_do_not_use(self):
+		"""Contract for vecto_tender_respond: the tool returns CARRIER_BLOCKED, for a preview and a keyed commit alike."""
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Carrier", self.good, "status", "Do Not Use")
+		self.addCleanup(frappe.db.set_value, "Carrier", self.good, "status", "Active")
+		preview = tender_api.respond(tender=t, answer="accept")
+		commit = tender_api.respond(tender=t, answer="accept", dry_run=False, idempotency_key="ttn-blocked")
+		again = tender_api.respond(tender=t, answer="accept", dry_run=False, idempotency_key="ttn-blocked")
+		for result in (preview, commit, again):
+			self.assertFalse(result["ok"])
+			self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
+			self.assertTrue(result["errors"][0]["message"])
+			self.assertEqual((result["tender"], result["load"]), (t, self.load.name))
+			self.assertIsNone(result["preview"])
+		self.assertTrue(preview["dry_run"])
+		self.assertFalse(commit["dry_run"])
+		self.assertEqual(frappe.db.get_value("Tender", t, "status"), "Pending")
+		self.assertEqual(self.cat(), "Tendering")
+		self.assertIsNone(frappe.db.get_value("Load Order", self.load.name, "assigned_carrier"))
+
 	def direct(self, carrier_name, **fields):
 		"""A tender saved without the service, as Desk and the generic REST and MCP tools do."""
 		return frappe.get_doc(
