@@ -224,14 +224,17 @@ const router = useRouter()
 
 // The load number fetchLoad put in the address in place of an ID; that route change needs no new fetch.
 let renamedTo: string | null = null
-// A response that arrives after the user left the page or opened another load is ignored: it must not show the old
-// load or move the address back to it.
+// A response that arrives after the user left the page or a newer fetch started (another load) is ignored: it must
+// not show the old load or move the address back to it. Replacing an ID with the load number starts no fetch, so the
+// same load's activity still lands.
 let left = false
+let latest = 0
 onBeforeUnmount(() => (left = true))
 
 async function fetchLoad(keepEdits = false) {
 	const requested = props.loadRef
-	const current = () => !left && props.loadRef === requested
+	const fetchId = ++latest
+	const current = () => !left && fetchId === latest
 	error.value = null
 	activity.value = null
 	try {
