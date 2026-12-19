@@ -224,34 +224,42 @@ const router = useRouter()
 
 // The load number fetchLoad put in the address in place of an ID; that route change needs no new fetch.
 let renamedTo: string | null = null
+// A response that arrives after the user left the page or opened another load is ignored: it must not show the old
+// load or move the address back to it.
+let left = false
+onBeforeUnmount(() => (left = true))
 
 async function fetchLoad(keepEdits = false) {
+	const requested = props.loadRef
+	const current = () => !left && props.loadRef === requested
 	error.value = null
 	activity.value = null
 	try {
-		load.value = await get<LoadSummary>("vecto.api.load.get", { load: props.loadRef })
+		const fetched = await get<LoadSummary>("vecto.api.load.get", { load: requested })
+		if (!current()) return
+		load.value = fetched
 		resetDraft(load.value, keepEdits)
 		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
-			.then((events) => (activity.value = events))
-			.catch(() => (activity.value = []))
+			.then((events) => current() && (activity.value = events))
+			.catch(() => current() && (activity.value = []))
 		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
 		const changeStatus =
 			route.query.action === "change-status" && load.value.allowed_transitions.length > 0
 		// Opened by ID (a notification, a Desk link): show the load number in the address and the breadcrumb.
-		const number = loadNumberRef(props.loadRef, load.value)
+		const number = loadNumberRef(requested, load.value)
 		if (changeStatus || number) {
 			// One replace for both, so neither undoes the other; the new address needs no second fetch.
 			renamedTo = number
 			const query = changeStatus ? {} : route.query
 			router.replace({
 				name: "load",
-				params: { loadRef: number ?? props.loadRef, tab: props.tab },
+				params: { loadRef: number ?? requested, tab: props.tab },
 				query,
 			})
 		}
 		if (changeStatus) openDialog()
 	} catch (e) {
-		error.value = e as ApiError
+		if (current()) error.value = e as ApiError
 	}
 }
 
