@@ -8,6 +8,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ### Fixed
 - On a new site, opening Vecto before the setup wizard is finished goes to the wizard first, as Desk does, instead of
   showing Vecto without a company or currency.
+- A load opened from a notification or a Desk link shows its load number in the address and the breadcrumb, not its
+  internal ID.
 
 ## [0.1.0] - 2026-12-17
 **Public Preview**, the first tagged release. Nobody ran Vecto in production before it, so earlier schema changes have no

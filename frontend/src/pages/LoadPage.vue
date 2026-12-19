@@ -166,6 +166,7 @@ import {
 	createLoadSave,
 	draftFrom,
 	errorsByField,
+	loadNumberRef,
 	type Draft,
 	type PreviewChange,
 	type Titles,
@@ -221,6 +222,9 @@ const initialStatus = ref<string | null>(null)
 const route = useRoute()
 const router = useRouter()
 
+// The load number fetchLoad put in the address in place of an ID; that route change needs no new fetch.
+let renamedTo: string | null = null
+
 async function fetchLoad(keepEdits = false) {
 	error.value = null
 	activity.value = null
@@ -231,10 +235,21 @@ async function fetchLoad(keepEdits = false) {
 			.then((events) => (activity.value = events))
 			.catch(() => (activity.value = []))
 		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
-		if (route.query.action === "change-status" && load.value.allowed_transitions.length) {
-			router.replace({ query: {} })
-			openDialog()
+		const changeStatus =
+			route.query.action === "change-status" && load.value.allowed_transitions.length > 0
+		// Opened by ID (a notification, a Desk link): show the load number in the address and the breadcrumb.
+		const number = loadNumberRef(props.loadRef, load.value)
+		if (changeStatus || number) {
+			// One replace for both, so neither undoes the other; the new address needs no second fetch.
+			renamedTo = number
+			const query = changeStatus ? {} : route.query
+			router.replace({
+				name: "load",
+				params: { loadRef: number ?? props.loadRef, tab: props.tab },
+				query,
+			})
 		}
+		if (changeStatus) openDialog()
 	} catch (e) {
 		error.value = e as ApiError
 	}
@@ -442,7 +457,8 @@ watch(
 	() => props.loadRef,
 	(ref_) => {
 		save.value = createLoadSave(ref_)
-		fetchLoad(false)
+		if (ref_ === renamedTo) renamedTo = null
+		else fetchLoad(false)
 	},
 	{ immediate: true },
 )
