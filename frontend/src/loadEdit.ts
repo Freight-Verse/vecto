@@ -193,3 +193,9 @@ export function errorsByField(errors: FieldError[]): Record<string, string> {
 function newKey(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
+
+/** The load number to show in the address when a load was opened by its ID (a notification, a Desk link), so the
+ * breadcrumb and a copied link read "L-00042". Null when the address already has it, or the load has no number. */
+export function loadNumberRef(ref: string, load: Pick<LoadSummary, "name" | "load_number">): string | null {
+	return load.load_number && ref !== load.load_number ? load.load_number : null
+}
