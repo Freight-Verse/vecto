@@ -20,6 +20,13 @@ compliance state, so tendering warns about a carrier FMCSA no longer allows, wit
   values.
 - **No webKey yet.** Build and test against recorded sample responses; the maintainer adds the key later. Tests never
   call FMCSA.
+- **The response to a carrier FMCSA won't let operate is configuration.** The region's `cant_operate_state` says
+  whether out of service or not allowed to operate puts the carrier in Review (default; overridable with a reason) or
+  Blocked (no tender, no accept, no override, as for Do Not Use).
+- **Dispatchers may run a check.** It needs Carrier write permission and only records registry facts; editing
+  compliance by hand stays with Carrier Manager and TMS Admin (0022).
+- **Rules stay in code for now.** ADR-0005 §3 puts compliance rules in data; this slice keeps 0022's rules in code and
+  adds two reasons as an interim step. Policies as data come with #55.
 - **Parts:** part 1 is the data, adapter, services, tools and patch; part 2 is the UI. Each is one PR into `develop`
   (AGENTS.md §5); part 2 starts after part 1 is merged.
 
@@ -27,7 +34,8 @@ compliance state, so tendering warns about a carrier FMCSA no longer allows, wit
 All new DocTypes: UUIDv7 IDs, `track_changes` where editable, permissions per role below (ADR-0008, AGENTS.md §4).
 - **Compliance Region** (new, configuration): `region_code` (Data, unique, e.g. `US`), `region_name`, `regulator`
   (Data), `provider` (Select: `FMCSA QCMobile`, `Manual`), `enabled` (Check), `web_key` (Password),
-  `freshness_hours` (Int, default 24), `timeout_seconds` (Int, default 10). Read: TMS Admin, Carrier Manager; write:
+  `freshness_hours` (Int, default 24), `timeout_seconds` (Int, default 10), `cant_operate_state` (Select: `Review`,
+  `Blocked`; default `Review`; label "When FMCSA Says It Can't Operate"). Read: TMS Admin, Carrier Manager; write:
   TMS Admin. Edited in Desk for now (canvas board 100 is out of scope). The key never leaves the server: tools and
   the SPA see only whether it is set.
 - **Compliance Snapshot** (new, insert-only like the tool-call audit): `carrier` (Link), `region` (Link),
@@ -76,9 +84,11 @@ All new DocTypes: UUIDv7 IDs, `track_changes` where editable, permissions per ro
       `allowed_to_operate` and `last_compliance_check` on the carrier through one save, flagged as a registry update
       so 0022's manual-field permission check doesn't refuse it. Log "FMCSA check: …" in the carrier's activity.
     - `Not Found` and `Error` results store a snapshot too, but never change the carrier.
-- **`services/carrier.py`:** two more reasons put a carrier in `review`: `OUT_OF_SERVICE` and
-  `NOT_ALLOWED_TO_OPERATE`. Both have messages with the date and source, and nothing else in the state rules
-  changes. `compliance()` and `get_carrier()` add `last_check: {checked_at, result, source, reused_until}` and
+- **`services/carrier.py`:** two more reasons, `OUT_OF_SERVICE` and `NOT_ALLOWED_TO_OPERATE`, put a carrier in
+  `review` or `blocked`, as the region's `cant_operate_state` says (read when the state is computed, so changing the
+  setting applies at once). Both have messages with the date and source, and nothing else in the state rules
+  changes. Blocked reuses 0022's and #207's blocked paths: the tender and accept refusals name the reason, not only
+  Do Not Use. `compliance()` and `get_carrier()` add `last_check: {checked_at, result, source, reused_until}` and
   `registry_configured`. `search_carriers` adds the Last FMCSA Check column (sortable).
 
 ## Tools (`vecto/api/carrier.py`; catalog rows in `MCP_AND_CHAT.md`)
@@ -124,8 +134,9 @@ result and doesn't call FMCSA again (ADR-0003). Error codes: the adapter codes a
 - [ ] Check FMCSA previews the carrier changes without writing; Confirm writes one snapshot and updates the five
       fields; a replay with the same key writes nothing more and makes no call.
 - [ ] A check within the freshness window reuses the last snapshot unless `force`; `force` needs no extra role.
-- [ ] FMCSA saying out of service or not allowed to operate puts the carrier in Review with that reason; tendering
-      then needs 0022's override.
+- [ ] FMCSA saying out of service or not allowed to operate puts the carrier in Review with that reason, and
+      tendering then needs 0022's override; with the region set to Blocked, the carrier is Blocked and tender and
+      accept are refused without override.
 - [ ] Not Found and errors store a snapshot and leave the carrier unchanged.
 - [ ] The webKey appears in no response, log, error message or stored payload.
 - [ ] A Dispatcher can run a check but still can't edit authority or safety by hand; a user without Carrier write
@@ -139,7 +150,7 @@ result and doesn't call FMCSA again (ADR-0003). Error codes: the adapter codes a
   `vecto/tests/fixtures/fmcsa/` (made-up carriers in FMCSA's shape, never real company data). Also cover timeout and
   5xx retry once, 4xx no retry, and the key stripped from errors and payloads. `requests` is mocked: no network.
 - `vecto/tests/test_compliance_check.py`: lookup, check preview and commit, reuse and force, Not Found and Error,
-  permissions, the two new reasons in `carrier.compliance`, snapshot guard, patch idempotency.
+  permissions, the two new reasons in `carrier.compliance` under both `cant_operate_state` values, snapshot guard, patch idempotency.
 - Tool contract tests for both new tools and the changed `compliance` output.
 - Frontend (part 2): Look Up fills the dialog, the FMCSA panel states, the preview then confirm flow, the list column.
 
