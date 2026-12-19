@@ -11,6 +11,8 @@ three fixes, released on 2026-12-19.
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
    Customers, Carriers, Home and Search Everything are merged. All planned screens are built.
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
+3. FMCSA carrier check (brief 0027): part 1 (server, tools) in review; part 2 (screens) after it's merged. No FMCSA
+   key yet: everything runs on recorded answers (Q42).
 
 ## Recently completed (merged to `develop`)
 | PR | What |
@@ -62,6 +64,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   older default; restart them or run `bench --site localhost.v16 serve --port 8010` for a pinned server.
 - The dev site holds the generated demo set (`bench --site localhost.v16 vecto-demo load|clear`) and the user
   `demo.dispatcher@example.com`; it runs on America/Chicago and USD.
+- The US Compliance Region is off on the dev site until an FMCSA web key is entered in Desk.
 - Running the test suite on localhost.v16 resets System Settings' time zone to Asia/Kolkata (ERPNext's test bootstrap
   runs when a test creates a Customer). Set it back to America/Chicago after a test run before taking screenshots.
 - Test runs on the dev site draw from the document-number sequences, so dev numbers jump (expected).

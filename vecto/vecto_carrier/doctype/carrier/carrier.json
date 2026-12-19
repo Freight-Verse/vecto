@@ -15,6 +15,11 @@
   "compliance_section",
   "authority_status",
   "safety_rating",
+  "column_break_c0",
+  "allowed_to_operate",
+  "out_of_service",
+  "last_compliance_check",
+  "compliance_region",
   "column_break_c1",
   "auto_liability_amount",
   "auto_liability_expiry",
@@ -82,7 +87,7 @@
    "fieldname": "compliance_section",
    "fieldtype": "Section Break",
    "label": "Compliance",
-   "description": "Entered by hand until the FMCSA check exists (ADR-0005, brief 0022)."
+   "description": "Authority and safety come from the registry check when one has run (brief 0027); insurance and documents are entered by hand."
   },
   {
    "fieldname": "authority_status",
@@ -98,6 +103,42 @@
    "label": "Safety Rating",
    "options": "Not Rated\nSatisfactory\nConditional\nUnsatisfactory",
    "default": "Not Rated"
+  },
+  {
+   "fieldname": "column_break_c0",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "allowed_to_operate",
+   "fieldtype": "Select",
+   "label": "Allowed to Operate",
+   "options": "Not Checked\nYes\nNo",
+   "default": "Not Checked",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "out_of_service",
+   "fieldtype": "Check",
+   "label": "Out of Service",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_compliance_check",
+   "fieldtype": "Datetime",
+   "label": "Last Compliance Check",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "compliance_region",
+   "fieldtype": "Link",
+   "label": "Compliance Region",
+   "options": "Compliance Region",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "column_break_c1",
@@ -333,7 +374,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-17 18:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto Carrier",

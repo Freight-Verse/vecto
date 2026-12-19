@@ -104,9 +104,7 @@ def carrier_options(load_name: str) -> list[dict]:
 				# compliant, expiring, review (tender needs an override) or blocked (brief 0022)
 				"compliance": state["state"],
 				"compliance_reasons": [r["message"] for r in state["reasons"]],
-				"blocked_reason": _("This carrier is marked Do Not Use.")
-				if state["state"] == "blocked"
-				else None,
+				"blocked_reason": _blocked_reason(state),
 				"has_equipment": c.name in equipped,
 				"lane_loads": lane_loads.get(c.name, 0),
 				"last_offer": offer,
@@ -130,14 +128,24 @@ def _result(**extra) -> dict:
 	return {"ok": False, "replayed": False, "preview": None, "errors": [], **extra}
 
 
+def _blocked_reason(state: dict) -> str | None:
+	"""Why a blocked carrier can't be used: Do Not Use, or the registry's answer (brief 0027)."""
+	reason = state.get("blocked_by")
+	if not reason:
+		return None
+	if reason["code"] == "DO_NOT_USE":
+		return _("This carrier is marked Do Not Use.")
+	return reason["message"]
+
+
 def _compliance_errors(carrier_title: str, state: dict, override_reason: str | None) -> list[dict]:
 	"""Why this user can't tender a carrier in this compliance state (brief 0022); empty when they can."""
 	if state["state"] == "blocked":
-		return [
-			error(
-				"CARRIER_BLOCKED", _("{0} is marked Do Not Use and can't be tendered.").format(carrier_title)
-			)
-		]
+		if state["blocked_by"]["code"] == "DO_NOT_USE":
+			message = _("{0} is marked Do Not Use and can't be tendered.").format(carrier_title)
+		else:
+			message = _("{0} can't be tendered: {1}").format(carrier_title, state["blocked_by"]["message"])
+		return [error("CARRIER_BLOCKED", message)]
 	if state["state"] != "review":
 		return []
 	if not override_reason:
@@ -432,8 +440,8 @@ def check_answer(tender) -> None:
 
 
 def _blocked_since_sent(tender) -> list[dict]:
-	"""An offer can't be accepted once its carrier is marked Do Not Use, even if that happened after it was sent.
-	Rejecting or cancelling it still works."""
+	"""An offer can't be accepted once its carrier is blocked (Do Not Use, or a registry check with the region set to
+	Blocked), even if that happened after it was sent. Rejecting or cancelling it still works."""
 	state = carrier_service.compliance_map([tender.carrier]).get(tender.carrier)
 	if not state or state["state"] != "blocked":
 		return []
@@ -441,7 +449,9 @@ def _blocked_since_sent(tender) -> list[dict]:
 	return [
 		error(
 			"CARRIER_BLOCKED",
-			_("{0} is marked Do Not Use, so this offer can't be accepted.").format(title),
+			_("{0} is marked Do Not Use, so this offer can't be accepted.").format(title)
+			if state["blocked_by"]["code"] == "DO_NOT_USE"
+			else _("{0} can't be accepted: {1}").format(title, state["blocked_by"]["message"]),
 			_("Cancel this tender and tender another carrier."),
 		)
 	]

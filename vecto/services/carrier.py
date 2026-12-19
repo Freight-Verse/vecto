@@ -3,8 +3,10 @@
 
 """Carriers (brief 0022): manual compliance, search, one carrier, create and edit.
 
-Compliance is entered by hand until the FMCSA check exists (ADR-0005). States, worst first:
-- `blocked`: status Do Not Use; tendering is refused;
+Compliance is entered by hand; a registry check (brief 0027, `compliance_check`) overwrites authority and safety and
+records whether the carrier may operate. States, worst first:
+- `blocked`: status Do Not Use, or the registry says the carrier can't operate and its Compliance Region is set to
+  Blocked; tendering and accepting are refused;
 - `review`: something needs attention (reason codes below); tendering warns, and Carrier Manager or TMS Admin may
   override with a reason;
 - `expiring`: compliant, but insurance or a document expires within TMS Settings' warning days;
@@ -44,6 +46,7 @@ SORTABLE = {
 	"loads_90d",
 	"on_time_pct",
 	"contact_name",
+	"last_compliance_check",
 }
 COMPLIANCE_FIELDS = (
 	"authority_status",
@@ -55,6 +58,27 @@ COMPLIANCE_FIELDS = (
 )
 
 
+# Set only by a registry check (`compliance_check.check_carrier`), never by hand or through the edit tools.
+REGISTRY_FIELDS = ("allowed_to_operate", "out_of_service", "last_compliance_check", "compliance_region")
+# The registry says the carrier may not haul; its Compliance Region decides whether that's review or blocked.
+CANT_OPERATE = ("OUT_OF_SERVICE", "NOT_ALLOWED_TO_OPERATE")
+
+
+def check_registry_fields(doc) -> None:
+	"""Carrier validate: the registry fields change only through a check."""
+	if doc.flags.registry_update:
+		return
+	before = doc.get_doc_before_save()
+	for name in REGISTRY_FIELDS:
+		old = before.get(name) if before else doc.meta.get_field(name).default
+		if cstr(old or "") != cstr(doc.get(name) or ""):  # 0, None and "" are all "not set"
+			frappe.throw(
+				_("{0} is set by the registry check.").format(_(doc.meta.get_label(name))),
+				frappe.PermissionError,
+				title="FIELD_NOT_EDITABLE",
+			)
+
+
 def can_edit_compliance() -> bool:
 	"""Compliance belongs to carrier managers (brief 0022)."""
 	return bool({"Carrier Manager", "TMS Admin", "System Manager"} & set(frappe.get_roles()))
@@ -63,19 +87,24 @@ def can_edit_compliance() -> bool:
 # --- compliance ---------------------------------------------------------------------------------------------
 def compliance(carrier: str) -> dict:
 	"""{state, reasons: [{code, message, field}], insurance: {auto, cargo}, documents: [...]} for one carrier."""
+	from vecto.services import compliance_check  # compliance_check imports this module
+
 	_check_read(carrier)
-	return compliance_map([carrier])[carrier]
+	return {**compliance_map([carrier])[carrier], **compliance_check.check_summary(carrier)}
 
 
-def compliance_map(carriers: list[str]) -> dict:
-	"""Compliance for several carriers in three queries. The caller checked read permission on the carriers."""
+def compliance_map(carriers: list[str], changes: dict | None = None) -> dict:
+	"""Compliance for several carriers in four queries. The caller checked read permission on the carriers.
+	`changes` ({carrier: {field: value}}) gives the state a write would lead to, for its preview."""
 	if not carriers:
 		return {}
 	rows = frappe.get_all(
 		"Carrier",
 		filters={"name": ["in", carriers]},
-		fields=["name", "status", *COMPLIANCE_FIELDS],
+		fields=["name", "status", *COMPLIANCE_FIELDS, *REGISTRY_FIELDS],
 	)
+	for row in rows:
+		row.update((changes or {}).get(row.name) or {})
 	docs = {}
 	for d in frappe.get_all(
 		"Carrier Document Detail",
@@ -91,10 +120,23 @@ def compliance_map(carriers: list[str]) -> dict:
 	)
 	today = getdate(nowdate())
 	warn = int_setting("insurance_warning_days", 30)  # 0 is a valid setting: no warning window
-	return {r.name: _compliance(r, docs.get(r.name, []), types, today, warn) for r in rows}
+	regions = {
+		r.name: r
+		for r in frappe.get_all(
+			"Compliance Region",
+			filters={
+				"name": ["in", list({r.compliance_region for r in rows if r.compliance_region}) or [""]]
+			},
+			fields=["name", "regulator", "region_name", "cant_operate_state"],
+		)
+	}  # configuration: how a registry answer counts, read for every carrier the caller may read
+	return {
+		r.name: _compliance(r, docs.get(r.name, []), types, today, warn, regions.get(r.compliance_region))
+		for r in rows
+	}
 
 
-def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
+def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> dict:
 	reasons = []
 
 	def reason(code: str, message: str, field: str | None = None):
@@ -112,6 +154,21 @@ def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
 		)
 	if row.safety_rating == "Unsatisfactory":
 		reason("SAFETY_UNSATISFACTORY", _("Safety rating is Unsatisfactory."), "safety_rating")
+	if row.last_compliance_check:
+		source = (region and (region.regulator or region.region_name)) or _("the registry")
+		checked = getdate(row.last_compliance_check)
+		if row.out_of_service:
+			reason(
+				"OUT_OF_SERVICE",
+				_("Out of service, according to {0} on {1}.").format(source, checked),
+				"out_of_service",
+			)
+		if row.allowed_to_operate == "No":
+			reason(
+				"NOT_ALLOWED_TO_OPERATE",
+				_("Not allowed to operate, according to {0} on {1}.").format(source, checked),
+				"allowed_to_operate",
+			)
 
 	insurance = {}
 	labels = {"auto": _("Auto liability"), "cargo": _("Cargo insurance")}
@@ -168,7 +225,11 @@ def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
 		)
 
 	codes = {r["code"] for r in reasons}
-	if "DO_NOT_USE" in codes:
+	blocking = {"DO_NOT_USE"}
+	if region and region.cant_operate_state == "Blocked":
+		blocking.update(CANT_OPERATE)
+	blocked_by = next((r for r in reasons if r["code"] in blocking), None)
+	if blocked_by:
 		state = "blocked"
 	elif codes - {"INSURANCE_EXPIRING", "DOCUMENT_EXPIRING"}:
 		state = "review"
@@ -176,7 +237,14 @@ def _compliance(row, docs: list, types: list, today, warn: int) -> dict:
 		state = "expiring"
 	else:
 		state = "compliant"
-	return {"state": state, "reasons": reasons, "insurance": insurance, "documents": documents}
+	return {
+		"state": state,
+		"reasons": reasons,
+		# Why tendering is refused: the first blocking reason (DO_NOT_USE first), or None
+		"blocked_by": blocked_by,
+		"insurance": insurance,
+		"documents": documents,
+	}
 
 
 # --- search and one carrier ----------------------------------------------------------------------------------
@@ -239,6 +307,7 @@ def search_carriers(
 			"phone",
 			"auto_liability_expiry",
 			"cargo_insurance_expiry",
+			"last_compliance_check",
 		],
 		limit_page_length=0,
 	)
@@ -274,6 +343,8 @@ def search_carriers(
 
 def get_carrier(name: str) -> dict:
 	"""One carrier: details, equipment, compliance, documents, links, summary (90 days), recent loads, activity."""
+	from vecto.services import compliance_check  # compliance_check imports this module
+
 	_check_read(name)
 	doc = frappe.get_doc("Carrier", name)
 	row = frappe._dict(doc.as_dict())
@@ -296,7 +367,9 @@ def get_carrier(name: str) -> dict:
 		"auto_liability_expiry": doc.auto_liability_expiry,
 		"cargo_insurance_amount": doc.cargo_insurance_amount,
 		"cargo_insurance_expiry": doc.cargo_insurance_expiry,
-		"compliance_detail": state,
+		"allowed_to_operate": doc.allowed_to_operate,
+		"out_of_service": bool(doc.out_of_service),
+		"compliance_detail": {**state, **compliance_check.check_summary(name)},
 		"equipment_types": [
 			{"name": e.name, "equipment_type": e.equipment_type, "units": e.units, "notes": e.notes}
 			for e in equipment
@@ -405,6 +478,7 @@ def _list_item(row, state: dict, equipment: list[str], figures: dict) -> dict:
 		"on_time_pct": figures.get("on_time_pct"),
 		"contact_name": row.contact_name,
 		"phone": row.phone,
+		"last_compliance_check": row.get("last_compliance_check"),
 		"url": get_url_to_form("Carrier", row.name),
 	}
 

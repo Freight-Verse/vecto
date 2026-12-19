@@ -1,0 +1,29 @@
+{
+ "content": {
+  "_links": {"self": {"href": "https://mobile.fmcsa.dot.gov/qc/services/carriers/99000001"}},
+  "carrier": {
+   "allowedToOperate": "Y",
+   "bipdInsuranceOnFile": "1000",
+   "bipdInsuranceRequired": "Y",
+   "bipdRequiredAmount": "750",
+   "brokerAuthorityStatus": "N",
+   "cargoInsuranceOnFile": "100",
+   "commonAuthorityStatus": "A",
+   "contractAuthorityStatus": "N",
+   "dbaName": "Prairie Line",
+   "dotNumber": 99000001,
+   "legalName": "Test Fixture Prairie Freight LLC",
+   "oosDate": null,
+   "phyCity": "Springfield",
+   "phyCountry": "US",
+   "phyState": "IL",
+   "phyStreet": "100 Sample Road",
+   "phyZipcode": "62701",
+   "safetyRating": "S",
+   "safetyRatingDate": "2025-04-02",
+   "statusCode": "A",
+   "telephone": "(217) 555-0100"
+  }
+ },
+ "retrievalDate": "2026-12-19T10:00:00.000+0000"
+}

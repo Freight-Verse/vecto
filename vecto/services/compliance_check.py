@@ -1,0 +1,360 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Registry checks of carriers (brief 0027, ADR-0005): look a carrier up by USDOT or MC number, and check one.
+
+A check records what the regulator says in a Compliance Snapshot and copies authority, safety, out of service and
+allowed to operate onto the carrier ("FMCSA wins"). Insurance and documents stay manual. Running a check needs
+create permission on Compliance Snapshot (Dispatcher, Carrier Manager, TMS Admin), not Carrier write: it records
+registry facts, while editing compliance by hand stays with carrier managers (brief 0022).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import add_to_date, cint, cstr, get_datetime, now_datetime
+
+from vecto.exceptions import VectoError
+from vecto.integrations.compliance import registry
+from vecto.integrations.compliance.base import RegistryCarrier, normalize
+from vecto.services import carrier as carrier_service
+from vecto.services.preview import field_change, preview
+from vecto.services.status import error
+
+ANSWER_TTL = 600  # seconds a previewed answer is kept, so Confirm applies what the preview showed
+REGISTRY_ERRORS = (
+	"REGISTRY_UNAVAILABLE",
+	"REGISTRY_REJECTED",
+)  # a check ran and failed: kept as an Error snapshot
+
+
+def can_run_check() -> bool:
+	return bool(frappe.has_permission("Compliance Snapshot", "create"))
+
+
+# --- lookup ---------------------------------------------------------------------------------------------------
+def registry_lookup(id_type: str, value: str) -> dict:
+	"""Registry carriers with this USDOT (`dot`) or MC (`mc`) number, to fill a new carrier. Read-only.
+
+	Returns {region, source, matches: [{dot_number, mc_number, legal_name, dba_name, phone, address_line_1, city,
+	state, zip_code, country, allowed_to_operate, authority_status, safety_rating, out_of_service,
+	out_of_service_date, bipd_on_file, cargo_on_file, existing_carrier: {name, carrier_name} | None}]}.
+	"""
+	if not (frappe.has_permission("Carrier", "create") or frappe.has_permission("Carrier", "write")):
+		raise frappe.PermissionError(_("Not permitted to add or edit carriers"))
+	number = normalize(id_type, value)
+	region = registry.region_for(id_type)
+	matches = registry.provider(region).lookup(id_type, number)
+	return {
+		"region": region.name,
+		"source": region.regulator or region.region_name,
+		"matches": [{**m.as_dict(), "existing_carrier": _existing(m)} for m in matches],
+	}
+
+
+def _existing(match: RegistryCarrier) -> dict | None:
+	or_filters = [["dot_number", "=", match.dot_number]]
+	if match.mc_number:
+		or_filters.append(["mc_number", "in", _mc_spellings(match.mc_number)])
+	rows = frappe.get_list(
+		"Carrier", or_filters=or_filters, fields=["name", "carrier_name"], order_by="creation asc", limit=1
+	)
+	return {"name": rows[0].name, "carrier_name": rows[0].carrier_name} if rows else None
+
+
+def _mc_spellings(number: str) -> list[str]:
+	return [
+		number,
+		f"MC{number}",
+		f"MC-{number}",
+		f"MC {number}",
+		f"MC#{number}",
+		f"mc{number}",
+		f"mc-{number}",
+	]
+
+
+# --- check ----------------------------------------------------------------------------------------------------
+def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) -> dict:
+	"""Check one carrier against its region's registry.
+
+	Dry run: ask the registry (or reuse a Found check younger than the region's freshness window, unless `force`)
+	and return the carrier changes and the compliance state they lead to; nothing is written. Commit: insert the
+	Compliance Snapshot and apply the changes in one save. A Not Found answer and a failed call store a snapshot
+	too, but never change the carrier.
+
+	Returns {ok, dry_run, replayed, carrier, result (Found, Not Found, Error), reused, message, preview,
+	compliance: {state, reasons}, snapshot, last_check, errors}.
+	"""
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"carrier": carrier,
+		"result": None,
+		"reused": False,
+		"message": None,
+		"preview": None,
+		"compliance": None,
+		"snapshot": None,
+		"last_check": None,
+		"errors": [],
+	}
+	if not carrier or not frappe.db.exists("Carrier", carrier):
+		result["errors"] = [error("CARRIER_NOT_FOUND", _("Carrier {0} not found").format(carrier))]
+		return result
+	if not (frappe.has_permission("Carrier", "read", carrier) and can_run_check()):
+		result["errors"] = [
+			error(
+				"NOT_PERMITTED",
+				_("You can't run a registry check."),
+				_("Dispatchers, Carrier Managers and TMS Admins can run one."),
+			)
+		]
+		return result
+	doc = frappe.get_doc("Carrier", carrier)
+	try:
+		id_type, number = _identifier(doc)
+		region = registry.region_for(id_type)
+		snapshot = None if cint(force) else _fresh_snapshot(carrier, region)
+		if snapshot:
+			result["reused"] = True
+			answer = _answer_from_snapshot(snapshot)
+		else:
+			answer = _ask(region, id_type, number, dry_run=dry_run)
+	except VectoError as e:
+		if not dry_run and e.code in REGISTRY_ERRORS:
+			result["snapshot"] = _insert_snapshot(
+				doc, region, "Error", None, now_datetime(), error_message=e.message
+			)
+			result["last_check"] = check_summary(carrier)["last_check"]
+		result["errors"] = [e.as_dict()]
+		return result
+
+	found = answer["carrier"]
+	result["result"] = "Found" if found else "Not Found"
+	values = _carrier_values(found, region, answer["checked_at"]) if found else {}
+	changes = [
+		field_change("Carrier", carrier, f, doc.get(f), v)
+		for f, v in values.items()
+		if not _same(doc.get(f), v)
+	]
+	result["preview"] = preview(changes=changes)
+	state = carrier_service.compliance_map([carrier], changes={carrier: values})[carrier]
+	result["compliance"] = {"state": state["state"], "reasons": state["reasons"]}
+	result["message"] = _message(found, region, result["reused"])
+	if dry_run:
+		result["ok"] = True
+		return result
+
+	if snapshot:
+		result["snapshot"] = snapshot.name
+	else:
+		result["snapshot"] = _insert_snapshot(doc, region, result["result"], found, answer["checked_at"])
+		frappe.cache.delete_value(_cache_key(region, id_type, number))
+	if changes:
+		doc.update(values)
+		doc.flags.registry_update = True
+		# ignore_permissions: running a check needs Compliance Snapshot create, not Carrier write, so a Dispatcher
+		# can record what the registry says; only the registry fields above change (brief 0027, ADR-0005).
+		doc.save(ignore_permissions=True)
+	if not result["reused"]:
+		doc.add_comment("Comment", result["message"])
+	result["ok"] = True
+	result["last_check"] = check_summary(carrier)["last_check"]
+	return result
+
+
+def _identifier(doc) -> tuple[str, str]:
+	"""The USDOT number, else the MC number."""
+	for id_type, field in (("dot", "dot_number"), ("mc", "mc_number")):
+		if cstr(doc.get(field)).strip():
+			return id_type, normalize(id_type, doc.get(field))
+	raise VectoError(
+		"IDENTIFIER_MISSING",
+		_("{0} has no USDOT or MC number.").format(doc.carrier_name),
+		_("Enter the USDOT number on the carrier, then check again."),
+	)
+
+
+def _fresh_snapshot(carrier: str, region):
+	hours = cint(region.freshness_hours) if region else 0
+	if hours <= 0:
+		return None
+	# Snapshots of a carrier the caller may read (checked above).
+	rows = frappe.get_all(
+		"Compliance Snapshot",
+		filters={
+			"carrier": carrier,
+			"region": region.name,
+			"result": "Found",
+			"checked_at": [">", add_to_date(now_datetime(), hours=-hours)],
+		},
+		fields=["*"],
+		order_by="checked_at desc",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+def _answer_from_snapshot(snapshot) -> dict:
+	return {
+		"checked_at": snapshot.checked_at,
+		"carrier": RegistryCarrier(
+			dot_number=snapshot.dot_number,
+			mc_number=snapshot.mc_number,
+			legal_name=snapshot.legal_name,
+			dba_name=snapshot.dba_name,
+			allowed_to_operate=bool(snapshot.allowed_to_operate),
+			authority_status=snapshot.authority_status,
+			safety_rating=snapshot.safety_rating,
+			out_of_service=bool(snapshot.out_of_service),
+			out_of_service_date=cstr(snapshot.out_of_service_date) or None,
+		),
+	}
+
+
+def _ask(region, id_type: str, number: str, *, dry_run: bool) -> dict:
+	"""The registry's answer. A preview's answer is kept for ANSWER_TTL, so Confirm doesn't call again."""
+	key = _cache_key(region, id_type, number)
+	cached = frappe.cache.get_value(key)
+	if cached and not dry_run:
+		return {"checked_at": get_datetime(cached["checked_at"]), "carrier": _from_cache(cached["carrier"])}
+	adapter = registry.provider(region)
+	matches = adapter.lookup(id_type, number)
+	if id_type == "mc" and len(matches) > 1:
+		raise VectoError(
+			"IDENTIFIER_MISSING",
+			_("Several carriers have MC {0}.").format(number),
+			_("Enter the USDOT number on the carrier, then check again."),
+		)
+	answer = {"checked_at": now_datetime(), "carrier": matches[0] if matches else None}
+	if dry_run:
+		frappe.cache.set_value(
+			key,
+			{"checked_at": cstr(answer["checked_at"]), "carrier": _to_cache(answer["carrier"])},
+			expires_in_sec=ANSWER_TTL,
+		)
+	return answer
+
+
+def _cache_key(region, id_type: str, number: str) -> str:
+	return f"vecto:registry_answer:{region.name if region else ''}:{id_type}:{number}"
+
+
+def _to_cache(found: RegistryCarrier | None) -> dict | None:
+	return {**found.as_dict(), "raw": found.raw} if found else None
+
+
+def _from_cache(values: dict | None) -> RegistryCarrier | None:
+	return RegistryCarrier(**values) if values else None
+
+
+def _carrier_values(found: RegistryCarrier, region, checked_at) -> dict:
+	"""The registry fields a Found answer sets on the carrier ("FMCSA wins": authority and safety too)."""
+	return {
+		"authority_status": found.authority_status,
+		"safety_rating": found.safety_rating,
+		"out_of_service": 1 if found.out_of_service else 0,
+		"allowed_to_operate": {True: "Yes", False: "No"}.get(found.allowed_to_operate, "Not Checked"),
+		"last_compliance_check": get_datetime(checked_at),
+		"compliance_region": region.name,
+	}
+
+
+def _same(old, new) -> bool:
+	if isinstance(new, int | float) and not isinstance(new, bool):
+		return cint(old) == new
+	if hasattr(new, "year"):
+		return bool(old) and get_datetime(old) == get_datetime(new)
+	return cstr(old or "") == cstr(new or "")
+
+
+def _insert_snapshot(
+	doc, region, result: str, found: RegistryCarrier | None, checked_at, *, error_message: str | None = None
+) -> str:
+	snapshot = frappe.get_doc(
+		{
+			"doctype": "Compliance Snapshot",
+			"carrier": doc.name,
+			"region": region.name,
+			"result": result,
+			"error_message": error_message,
+			"checked_at": checked_at,  # when the registry answered: the carrier's last check is the same time
+			"checked_by": frappe.session.user,
+			"dot_number": (found and found.dot_number) or doc.dot_number,
+			"mc_number": (found and found.mc_number) or doc.mc_number,
+		}
+	)
+	if found:
+		snapshot.update(
+			{
+				"legal_name": found.legal_name,
+				"dba_name": found.dba_name,
+				"allowed_to_operate": 1 if found.allowed_to_operate else 0,
+				"authority_status": found.authority_status,
+				"safety_rating": found.safety_rating,
+				"out_of_service": 1 if found.out_of_service else 0,
+				"out_of_service_date": found.out_of_service_date,
+				"bipd_on_file": found.bipd_on_file,
+				"cargo_on_file": found.cargo_on_file,
+				"raw_payload": frappe.as_json(found.raw) if found.raw else None,
+			}
+		)
+	snapshot.flags.via_compliance_check = True
+	snapshot.insert()  # Compliance Snapshot create permission was checked in check_carrier
+	return snapshot.name
+
+
+def _message(found: RegistryCarrier | None, region, reused: bool) -> str:
+	source = region.regulator or region.region_name
+	if not found:
+		return _("{0} check: no carrier with this number. Nothing on the carrier changed.").format(source)
+	parts = [
+		_("authority {0}").format(_(found.authority_status)),
+		_("safety {0}").format(_(found.safety_rating)),
+		_("allowed to operate") if found.allowed_to_operate else _("not allowed to operate"),
+	]
+	if found.out_of_service:
+		parts.append(_("out of service"))
+	text = _("{0} check: {1}.").format(source, ", ".join(parts))
+	return (
+		_("{0} (Reused a check from the last {1} hours.)").format(text, region.freshness_hours)
+		if reused
+		else text
+	)
+
+
+# --- last check -------------------------------------------------------------------------------------------------
+def check_summary(carrier: str) -> dict:
+	"""{last_check: {snapshot, checked_at, checked_by, result, source, reused_until} | None, registry_configured,
+	can_run_check}. The caller checked read permission on the carrier."""
+	rows = frappe.get_all(
+		"Compliance Snapshot",
+		filters={"carrier": carrier},
+		fields=["name", "checked_at", "checked_by", "result", "region"],
+		order_by="checked_at desc",
+		limit=1,
+	)  # snapshots of a carrier the caller may read
+	region = registry.region_for("dot")
+	last = None
+	if rows:
+		row = rows[0]
+		meta = frappe.db.get_value(
+			"Compliance Region", row.region, ["regulator", "region_name", "freshness_hours"], as_dict=True
+		)
+		hours = cint(meta.freshness_hours) if meta else 0
+		last = {
+			"snapshot": row.name,
+			"checked_at": row.checked_at,
+			"checked_by": row.checked_by,
+			"result": row.result,
+			"source": (meta.regulator or meta.region_name) if meta else row.region,
+			"reused_until": add_to_date(row.checked_at, hours=hours)
+			if row.result == "Found" and hours > 0
+			else None,
+		}
+	return {
+		"last_check": last,
+		"registry_configured": registry.is_configured(region),
+		"can_run_check": can_run_check(),
+	}
