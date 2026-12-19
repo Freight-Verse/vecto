@@ -1,10 +1,11 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-19 · v0.1.0 is released (tag `v0.1.0`, `main` at `22d2313`) · CI green.
+**Updated:** 2026-12-19 · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
-M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench.
+M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
+three fixes, released on 2026-12-19.
 
 ## Focus now
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
@@ -14,7 +15,7 @@ M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checke
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
-| #205–#207 | v0.1.1 fixes: setup wizard first, load number in the address, no accept from a Do Not Use carrier |
+| #205–#211 | v0.1.1: setup wizard first, load number in the address (and its activity, #210), no accept from a Do Not Use carrier; released |
 | #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
 | #194–#196 | v0.1.0 release notes and README; `bench update` and demo data fixes |
 | #193 | Search Everything ⌘K (0026) |
@@ -69,9 +70,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. Release v0.1.1: this PR, then the release branch into `main`, the tag and the GitHub release (RELEASES.md).
+1. FMCSA compliance (#54): task brief first. It gates tendering to carriers that aren't compliant (#22).
 2. Next for ADR-0010: realtime and polling refresh.
-3. Choose the v0.2 work. Proposals: FMCSA (#54), rating (#16, #81), "What's missing" on each load (#204), margin
+3. Other v0.2 candidates. Proposals: FMCSA (#54), rating (#16, #81), "What's missing" on each load (#204), margin
    bands and counter offers (#203), import (#74).
 
-After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
+After v0.1.1: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

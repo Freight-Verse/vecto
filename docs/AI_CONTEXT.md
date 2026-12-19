@@ -26,13 +26,13 @@ CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on
 
 ## Where we are
 - **Stage:** milestone **M0 Foundation** complete and the v0.1.0 screens built. First release:
-  **v0.1.0 Public Preview, 2026-12-17** ([`RELEASES.md`](RELEASES.md)).
+  **v0.1.0 Public Preview, 2026-12-17**; latest **v0.1.1, 2026-12-19** ([`RELEASES.md`](RELEASES.md)).
 - **Built:** the SPA at `/vecto` (Home, Loads with list, report, Kanban and calendar, Customers, Carriers, Search
   Everything), tendering and dispatch, carrier compliance entered by hand, ERPNext invoices from loads, demo data, and 33
   audited tools for AI clients, on configurable statuses with the lifecycle service and guards on every path. Pages come
   from a Space (ADR-0010). Detail and evidence: [`FEATURE_REGISTRY.md`](FEATURE_REGISTRY.md).
-- **Nobody runs Vecto in production yet**, so schema changes currently need no data patches (decided
-  2026-12-12; revisit at the first public release).
+- **Nobody runs Vecto in production yet**, but from v0.1.0 on, schema and data changes that existing sites need ship
+  with a patch (AGENTS.md §4).
 
 ## Architecture in five lines
 1. **One brain:** rules live only in `vecto/services/`; DocType controllers, `vecto/api/` methods and the UI are thin.
@@ -46,7 +46,7 @@ CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on
 Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md). Field-level spec and names: [`PHASE_SPEC.md`](PHASE_SPEC.md).
 
 ## Current priorities
-1. Feedback and fixes for v0.1.0 ([release notes](releases/v0.1.0.md)).
+1. Feedback and fixes for v0.1.x ([v0.1.0](releases/v0.1.0.md), [v0.1.1](releases/v0.1.1.md)).
 2. The rest of the M1 broker flow: transition rules (#6), the in-app assistant (#10), FMCSA compliance (#54), rating,
    tracking and documents ([`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)).
 
