@@ -6,7 +6,7 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
 Released · Deferred · Deprecated. Features marked Released are in v0.1.0 (tag `v0.1.0`, 2026-12-17); partly built
-ones keep their status.
+ones keep their status. v0.1.1 (tag `v0.1.1`, 2026-12-19) adds three fixes and no features ([notes](releases/v0.1.1.md)).
 
 Verified on 2026-12-17: all CI checks pass on the released code, and v0.1.0 was installed on a new bench (Frappe 16.66.0,
 ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and the Desk tender dialogs checked.
