@@ -295,5 +295,11 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `services/tendering.py`; tools `vecto.api.carrier.registry_lookup` and `compliance_check`. **Tests:**
   `test_fmcsa_adapter.py`, `test_compliance_check.py` with recorded answers in `vecto/tests/fixtures/fmcsa/`. Not
   tried against FMCSA yet: no key.
-- **Not yet:** the FMCSA screens (0027 part 2); policies as data, scheduled re-checks, per-load region gates,
+- **FMCSA screens (brief 0027 part 2):** `components/carriers/CarrierFmcsaPanel.vue`
+  (`vecto.carrier.form.compliance.fmcsa`), `CarrierCheckHistory.vue` (`vecto.carrier.form.compliance.history`),
+  `CarrierLookup.vue` in New Carrier (boot `carrier_lookup`), `fmcsaCheck.ts`; the list column
+  `vecto.carrier.list.last_check` and its filter in `modules/carriers.ts`. Server: `check_summary` history and
+  `registry_url`, `search_carriers(last_check=)`, `record_check` for the demo set. **Tests:** `carrierForm.test.ts`,
+  `fmcsaCheck.test.ts`, `modules/carriers.test.ts`, `test_compliance_check.py`, `test_demo.py`.
+- **Not yet:** policies as data, scheduled re-checks, per-load region gates,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

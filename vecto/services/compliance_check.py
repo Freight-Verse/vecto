@@ -33,6 +33,13 @@ def can_run_check() -> bool:
 
 
 # --- lookup ---------------------------------------------------------------------------------------------------
+def lookup_available() -> bool:
+	"""Whether this user can look carriers up: the registry is set up and they may add or edit carriers."""
+	if not (frappe.has_permission("Carrier", "create") or frappe.has_permission("Carrier", "write")):
+		return False
+	return registry.is_configured(registry.region_for("dot"))
+
+
 def registry_lookup(id_type: str, value: str) -> dict:
 	"""Registry carriers with this USDOT (`dot`) or MC (`mc`) number, to fill a new carrier. Read-only.
 
@@ -329,36 +336,110 @@ def _message(found: RegistryCarrier | None, region, reused: bool) -> str:
 
 
 # --- last check -------------------------------------------------------------------------------------------------
+HISTORY = 10
+COMPARED = ("authority_status", "safety_rating", "out_of_service", "allowed_to_operate")
+
+
 def check_summary(carrier: str) -> dict:
-	"""{last_check: {snapshot, checked_at, checked_by, result, source, reused_until} | None, registry_configured,
-	can_run_check}. The caller checked read permission on the carrier."""
+	"""What the screens and tools show about registry checks. The caller checked read permission on the carrier.
+
+	Returns {last_check: {snapshot, checked_at, checked_by, checked_by_title, result, source, reused_until} | None,
+	history: [the last 10 checks, newest first: last_check's fields plus error_message and changes ([{field, from,
+	to}] against the Found check before it; null for the first Found check)], registry_configured, can_run_check,
+	registry_url (the regulator's public page for the carrier's USDOT number, or null)}.
+	"""
 	rows = frappe.get_all(
 		"Compliance Snapshot",
 		filters={"carrier": carrier},
-		fields=["name", "checked_at", "checked_by", "result", "region"],
-		order_by="checked_at desc",
-		limit=1,
+		fields=["name", "checked_at", "checked_by", "result", "region", "error_message", *COMPARED],
+		order_by="checked_at desc, creation desc",
+		limit=HISTORY + 20,  # older Found checks to compare the 10th with
 	)  # snapshots of a carrier the caller may read
-	region = registry.region_for("dot")
-	last = None
-	if rows:
-		row = rows[0]
-		meta = frappe.db.get_value(
-			"Compliance Region", row.region, ["regulator", "region_name", "freshness_hours"], as_dict=True
+	regions = {
+		r.name: r
+		for r in frappe.get_all(
+			"Compliance Region",
+			filters={"name": ["in", list({r.region for r in rows}) or [""]]},
+			fields=["name", "regulator", "region_name", "freshness_hours"],
 		)
+	}  # configuration: the source's name and freshness window
+	names = dict(
+		frappe.get_all(
+			"User",
+			filters={"name": ["in", list({r.checked_by for r in rows if r.checked_by}) or [""]]},
+			fields=["name", "full_name"],
+			as_list=True,
+		)
+	)
+	history = []
+	for i, row in enumerate(rows[:HISTORY]):
+		meta = regions.get(row.region)
 		hours = cint(meta.freshness_hours) if meta else 0
-		last = {
-			"snapshot": row.name,
-			"checked_at": row.checked_at,
-			"checked_by": row.checked_by,
-			"result": row.result,
-			"source": (meta.regulator or meta.region_name) if meta else row.region,
-			"reused_until": add_to_date(row.checked_at, hours=hours)
-			if row.result == "Found" and hours > 0
-			else None,
-		}
+		before = next((r for r in rows[i + 1 :] if r.result == "Found"), None)
+		changes = None
+		if row.result != "Found":
+			changes = []
+		elif before:
+			changes = [
+				{"field": f, "from": before.get(f), "to": row.get(f)}
+				for f in COMPARED
+				if cstr(before.get(f)) != cstr(row.get(f))
+			]
+		history.append(
+			{
+				"snapshot": row.name,
+				"checked_at": row.checked_at,
+				"checked_by": row.checked_by,
+				"checked_by_title": names.get(row.checked_by) or row.checked_by,
+				"result": row.result,
+				"source": (meta.regulator or meta.region_name) if meta else row.region,
+				"reused_until": add_to_date(row.checked_at, hours=hours)
+				if row.result == "Found" and hours > 0
+				else None,
+				"error_message": row.error_message,
+				"changes": changes,
+			}
+		)
+	region = registry.region_for("dot")
+	dot = frappe.db.get_value("Carrier", carrier, "dot_number")
 	return {
-		"last_check": last,
+		"last_check": {k: v for k, v in history[0].items() if k not in ("error_message", "changes")}
+		if history
+		else None,
+		"history": history,
 		"registry_configured": registry.is_configured(region),
 		"can_run_check": can_run_check(),
+		"registry_url": registry.public_url(region, dot),
 	}
+
+
+def record_check(
+	carrier: str,
+	region_name: str,
+	*,
+	checked_at,
+	legal_name: str | None = None,
+	authority_status: str = "Active",
+	safety_rating: str = "Not Rated",
+	allowed: bool | None = True,
+	oos: bool = False,
+) -> str:
+	"""A Found check recorded without asking the registry, for the demo set (`services/demo.py`): the snapshot and the
+	carrier's registry fields, as `check_carrier` writes them. Returns the snapshot name."""
+	doc = frappe.get_doc("Carrier", carrier)
+	region = frappe._dict(name=region_name)
+	found = RegistryCarrier(
+		dot_number=cstr(doc.dot_number),
+		mc_number=normalize("mc", doc.mc_number) if doc.mc_number else None,
+		legal_name=legal_name,
+		allowed_to_operate=allowed,
+		authority_status=authority_status,
+		safety_rating=safety_rating,
+		out_of_service=oos,
+		out_of_service_date=cstr(get_datetime(checked_at).date()) if oos else None,
+	)
+	name = _insert_snapshot(doc, region, "Found", found, get_datetime(checked_at))
+	doc.update(_carrier_values(found, region, checked_at))
+	doc.flags.registry_update = True
+	doc.save()  # the demo loader runs as a TMS Admin or Administrator, who may write carriers
+	return name

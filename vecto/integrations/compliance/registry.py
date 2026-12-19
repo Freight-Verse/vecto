@@ -6,8 +6,9 @@
 import frappe
 from frappe import _
 
+from vecto.exceptions import VectoError
 from vecto.integrations.compliance import fmcsa
-from vecto.integrations.compliance.base import Provider, registry_error
+from vecto.integrations.compliance.base import Provider, normalize, registry_error
 
 PROVIDERS = {"FMCSA QCMobile": fmcsa.FmcsaQcMobile}
 
@@ -36,6 +37,16 @@ def region_for(id_type: str) -> frappe._dict | None:
 
 def is_configured(region) -> bool:
 	return bool(region and region.enabled and _key(region.name))
+
+
+def public_url(region, dot_number) -> str | None:
+	"""The regulator's public page for a carrier, or None without a USDOT number."""
+	if not (region and dot_number):
+		return None
+	try:
+		return PROVIDERS[region.provider].public_url(normalize("dot", dot_number))
+	except VectoError:
+		return None  # a malformed number on the carrier: no link
 
 
 def provider(region) -> Provider:

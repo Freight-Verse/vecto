@@ -12,6 +12,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   or is blocked if the US Compliance Region is set to Blocked. Dispatchers, Carrier Managers and TMS Admins can run a
   check. The US region is added turned off: a TMS Admin enters the FMCSA web key and enables it. Tools
   `vecto_carrier_registry_lookup` and `vecto_carrier_compliance_check`.
+- FMCSA screens: the carrier's Compliance tab has an FMCSA Check panel (last check, allowed to operate, out of
+  service, authority, safety, a SAFER link, and Check FMCSA with a preview first) and the last 10 checks with what each
+  changed. New Carrier has Look Up by USDOT or MC number when the FMCSA key is set. The Carriers list has a Last FMCSA
+  Check column and filter (Never, Older Than Freshness). The demo set includes two checked carriers.
 
 ### Changed
 - A blocked carrier's tender and accept refusals give the reason (for example out of service), not only Do Not Use.

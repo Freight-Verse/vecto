@@ -1,6 +1,6 @@
 <template>
-	<!-- Compliance (brief 0022, canvas board 27 without the FMCSA check): the state and its reasons, insurance and
-	     documents, then the fields carrier managers edit. Entered by hand until the FMCSA integration. -->
+	<!-- Compliance (briefs 0022 and 0027, canvas board 27): the state and its reasons, the FMCSA check, insurance and
+	     documents, the fields carrier managers edit, and the check history. -->
 	<section
 		data-part="vecto.carrier.form.compliance.summary"
 		class="rounded-4 border px-3.5 py-3"
@@ -10,16 +10,14 @@
 		<div class="flex items-center gap-2">
 			<h2 id="compliance-summary" class="font-semibold">{{ __("Compliance") }}</h2>
 			<ToneBadge :label="state.label" :tone="state.tone" />
-			<span class="flex-1" />
-			<span class="text-label text-vecto-ink-muted">{{
-				__("Entered by hand until the FMCSA check")
-			}}</span>
 		</div>
 		<ul v-if="carrier.compliance_detail.reasons.length" class="mt-2 list-disc pl-5">
 			<li v-for="r in carrier.compliance_detail.reasons" :key="r.code + r.message">{{ r.message }}</li>
 		</ul>
 		<p v-else class="mt-1 text-vecto-ink-secondary">{{ __("Nothing needs attention.") }}</p>
 	</section>
+
+	<CarrierFmcsaPanel :carrier="carrier" @checked="emit('checked')" />
 
 	<div class="grid grid-cols-3 gap-2.5" data-part="vecto.carrier.form.compliance.checks">
 		<div v-for="c in checks" :key="c.label" class="rounded-4 border px-3 py-2.5" :class="CARD[c.tone]">
@@ -46,6 +44,11 @@
 	<p v-if="!editable" class="text-label text-vecto-ink-muted">
 		{{ __("Only a Carrier Manager or TMS Admin can change compliance.") }}
 	</p>
+	<p v-else-if="fromRegistry" class="text-label text-vecto-ink-muted">
+		{{ __("Authority and safety: {0}. The next check replaces changes made by hand.", [fromRegistry]) }}
+	</p>
+
+	<CarrierCheckHistory :history="carrier.compliance_detail.history" />
 </template>
 
 <script setup lang="ts">
@@ -58,6 +61,9 @@ import { COMPLIANCE } from "@/modules/carriers"
 import type { RecordDraft } from "@/recordDraft"
 import { __ } from "@/translate"
 import type { CarrierDetail, ComplianceState } from "@/types"
+import CarrierCheckHistory from "./CarrierCheckHistory.vue"
+import CarrierFmcsaPanel from "./CarrierFmcsaPanel.vue"
+import { sourceNote } from "./fmcsaCheck"
 
 const props = defineProps<{
 	carrier: CarrierDetail
@@ -66,6 +72,8 @@ const props = defineProps<{
 	currency: string | null
 }>()
 const draft = defineModel<RecordDraft | null>("draft", { required: true })
+const emit = defineEmits<{ checked: [] }>()
+const fromRegistry = computed(() => sourceNote(props.carrier))
 
 const FIELDS: RecordField[] = [
 	{
@@ -122,22 +130,6 @@ const checks = computed(() => {
 		note: i.expiry ? `${money(i.amount)} · ${formatDay(i.expiry)}` : money(i.amount),
 	})
 	return [
-		{
-			label: __("Operating Authority"),
-			tone: (c.authority_status === "Active" ? "success" : "danger") as Tone,
-			value: __(c.authority_status),
-			note: __("Entered by hand"),
-		},
-		{
-			label: __("Safety Rating"),
-			tone: (c.safety_rating === "Unsatisfactory"
-				? "danger"
-				: c.safety_rating === "Conditional"
-					? "warning"
-					: "success") as Tone,
-			value: __(c.safety_rating),
-			note: "",
-		},
 		insurance(__("Auto Liability"), ins.auto),
 		insurance(__("Cargo Insurance"), ins.cargo),
 		...c.compliance_detail.documents

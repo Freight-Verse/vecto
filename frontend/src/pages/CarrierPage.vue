@@ -1,5 +1,5 @@
 <template>
-	<!-- Carrier Form (brief 0022, canvas board 27 without the FMCSA check): tabs in the URL, compliance, Save with a
+	<!-- Carrier Form (briefs 0022 and 0027, canvas board 27): tabs in the URL, compliance, Save with a
 	     preview, and the right rail. Tabs, sections and rail cards have stable IDs (ADR-0010). -->
 	<div class="relative flex h-full min-h-0 flex-col bg-vecto-paper text-shell">
 		<Teleport defer to="#page-crumb-extra">
@@ -92,6 +92,7 @@
 							:editable="record.editable && record.can_edit_compliance"
 							:field-errors="fieldErrors"
 							:currency="currency"
+							@checked="loadLatest"
 						/>
 					</TabPanel>
 					<TabPanel value="details" class="flex flex-col gap-3 [&[hidden]]:hidden">

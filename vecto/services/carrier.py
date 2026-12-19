@@ -17,7 +17,18 @@ Required documents are the active Carrier Document Types with `is_required`; cod
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, cstr, date_diff, get_url_to_form, getdate, nowdate
+from frappe.utils import (
+	add_days,
+	add_to_date,
+	cint,
+	cstr,
+	date_diff,
+	get_datetime,
+	get_url_to_form,
+	getdate,
+	now_datetime,
+	nowdate,
+)
 
 from vecto.exceptions import VectoError
 from vecto.services import load_activity, record_edit
@@ -36,6 +47,7 @@ INSURANCE = {
 	"cargo": ("cargo_insurance_amount", "cargo_insurance_expiry"),
 }
 INSURANCE_FILTERS = ("expired", "within_30", "next_90")
+LAST_CHECK_FILTERS = ("never", "stale")  # no registry check, or one older than the region's freshness window
 SORTABLE = {
 	"carrier_name",
 	"mc_number",
@@ -261,6 +273,7 @@ def search_carriers(
 	equipment_type: str | None = None,
 	home_base: str | None = None,
 	insurance: str | None = None,
+	last_check: str | None = None,
 	sort: list[dict] | None = None,
 	limit: int = 20,
 	cursor: str | None = None,
@@ -272,11 +285,17 @@ def search_carriers(
 	limit = max(1, min(cint(limit) or 20, MAX_LIMIT))
 	offset = load_query._decode_cursor(cursor)
 	unknown = [s for s in compliance_state or [] if s not in STATES]
-	if unknown or (insurance and insurance not in INSURANCE_FILTERS):
+	if (
+		unknown
+		or (insurance and insurance not in INSURANCE_FILTERS)
+		or (last_check and last_check not in LAST_CHECK_FILTERS)
+	):
 		raise VectoError(
 			"INVALID_FILTER",
-			_("Unknown filter value {0}").format(", ".join(unknown) or insurance),
-			_("Compliance: {0}. Insurance: {1}.").format(", ".join(STATES), ", ".join(INSURANCE_FILTERS)),
+			_("Unknown filter value {0}").format(", ".join(unknown) or insurance or last_check),
+			_("Compliance: {0}. Insurance: {1}. Last check: {2}.").format(
+				", ".join(STATES), ", ".join(INSURANCE_FILTERS), ", ".join(LAST_CHECK_FILTERS)
+			),
 		)
 	sort = sort or [{"field": "carrier_name", "dir": "asc"}]
 	for part in sort:
@@ -322,6 +341,8 @@ def search_carriers(
 		items = [i for i in items if i["compliance"] in compliance_state]
 	if insurance:
 		items = [i for i in items if _insurance_matches(i["insurance_expiry"], insurance)]
+	if last_check:
+		items = [i for i in items if _last_check_matches(i["last_compliance_check"], last_check)]
 	for part in reversed(sort):
 		name, reverse = part["field"], part.get("dir", "asc") == "desc"
 		key = (
@@ -488,6 +509,18 @@ def _insurance_matches(expiry, wanted: str) -> bool:
 		return wanted == "expired"  # no expiry date counts as not covered
 	left = date_diff(expiry, nowdate())
 	return {"expired": left < 0, "within_30": 0 <= left <= 30, "next_90": 0 <= left <= 90}[wanted]
+
+
+def _last_check_matches(checked_at, wanted: str) -> bool:
+	if not checked_at:
+		return True  # never checked is also out of date
+	if wanted == "never":
+		return False
+	from vecto.integrations.compliance import registry
+
+	region = registry.region_for("dot")
+	hours = cint(region.freshness_hours) if region else 24
+	return get_datetime(checked_at) < add_to_date(now_datetime(), hours=-(hours or 24))
 
 
 def _recent_loads(carrier: str) -> list[dict]:

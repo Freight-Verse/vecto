@@ -1,12 +1,12 @@
 import type { Column } from "@/list/columns"
 import { isComplete, type Condition, type FilterField } from "@/list/filters"
-import { formatDay, formatNumber, formatPercent } from "@/list/format"
+import { formatDay, formatNumber, formatPercent, formatStamp } from "@/list/format"
 import type { Tone } from "@/list/tones"
 import { __ } from "@/translate"
 import type { CarrierRow, ComplianceState } from "@/types"
 
-// The Carriers list (brief 0022, canvas board 15). Columns with stable, namespaced IDs (ADR-0010). FMCSA and claims
-// columns come with their epics.
+// The Carriers list (briefs 0022 and 0027, canvas board 15). Columns with stable, namespaced IDs (ADR-0010). Claims
+// columns come with their epic.
 export const CARRIER_LIST_PAGE = "carrier-list"
 const ID = "vecto.carrier.list."
 export const CARRIER_PINNED = [`${ID}name`]
@@ -20,6 +20,11 @@ export const COMPLIANCE: Record<ComplianceState, { label: string; tone: Tone }> 
 	blocked: { label: __("Blocked"), tone: "danger" },
 }
 const STATES = Object.keys(COMPLIANCE) as ComplianceState[]
+// The region's freshness window decides "out of date" on the server (24 hours by default).
+const LAST_CHECK: Record<string, string> = {
+	never: __("Never"),
+	stale: __("Older Than Freshness"),
+}
 const INSURANCE: Record<string, string> = {
 	expired: __("Expired"),
 	within_30: __("Within 30 Days"),
@@ -69,6 +74,14 @@ export function carrierColumns(): Column<CarrierRow>[] {
 			kind: "text",
 			sortField: "insurance_expiry",
 			value: (r) => (r.insurance_expiry ? formatDay(r.insurance_expiry) : null),
+		},
+		{
+			key: `${ID}last_check`,
+			label: __("Last FMCSA Check"),
+			width: 150,
+			kind: "text",
+			sortField: "last_compliance_check",
+			value: (r) => (r.last_compliance_check ? formatStamp(r.last_compliance_check) : __("Never")),
 		},
 		{
 			key: `${ID}equipment`,
@@ -140,6 +153,12 @@ export const CARRIER_FILTER_FIELDS: FilterField[] = [
 		ops: ["Is"],
 		input: { kind: "select", options: Object.keys(INSURANCE), labels: INSURANCE },
 	},
+	{
+		key: "last_check",
+		label: __("Last FMCSA Check"),
+		ops: ["Is"],
+		input: { kind: "select", options: Object.keys(LAST_CHECK), labels: LAST_CHECK },
+	},
 ]
 
 /** Search arguments for `vecto.api.carrier.search`; incomplete conditions are ignored. */
@@ -153,6 +172,7 @@ export function carrierSearchArgs(conditions: Condition[]): Record<string, unkno
 		} else if (c.field === "equipment") args.equipment_type = c.value
 		else if (c.field === "home_base") args.home_base = c.value
 		else if (c.field === "insurance") args.insurance = c.value
+		else if (c.field === "last_check") args.last_check = c.value
 	}
 	return args
 }
@@ -162,6 +182,7 @@ export const CARRIER_SORTS = [
 	{ field: "compliance", label: __("Compliance") },
 	{ field: "insurance_expiry", label: __("Insurance Expiry") },
 	{ field: "loads_90d", label: __("Loads (90 Days)") },
+	{ field: "last_compliance_check", label: __("Last FMCSA Check") },
 ]
 
 export const CARRIER_GROUPS = [

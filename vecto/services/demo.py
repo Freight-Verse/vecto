@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import add_to_date, flt, getdate, now_datetime, nowdate
 
 from vecto.services import billing, tendering
 from vecto.services.load_edit import assign_dispatch, create_load, update_load
@@ -60,6 +60,9 @@ CARRIERS = [
 # has no compliance entered). Heartland and Great Plains are compliant, Coastline's cargo insurance is expiring,
 # Mesa is Inactive (review) and Shortcut is Do Not Use (blocked).
 CARRIER_CARGO_DAYS = [300, 240, 20, 180, None]
+# Registry checks (brief 0027), so the FMCSA panel has history without a key: Heartland passes, Mesa is out of service.
+# USDOT numbers from 99000101 are outside the range FMCSA has issued.
+CARRIER_CHECKS = {0: "pass", 3: "out_of_service"}
 CARRIER_HOMES = [("Omaha", "NE"), ("Wichita", "KS"), ("Savannah", "GA"), ("Tucson", "AZ"), ("Reno", "NV")]
 DRIVERS = [("Maria Lopez", 0, "Dry Van"), ("James Carter", 1, "Flatbed"), ("Aisha Brown", 2, "Reefer")]
 
@@ -154,6 +157,10 @@ def _delete_logged(row) -> str | None:
 	frappe.delete_doc("Vecto Demo Record", row.name)
 	if not frappe.db.exists(row.reference_doctype, row.reference_name):
 		return None
+	if row.reference_doctype == "Compliance Snapshot":
+		# Snapshots refuse deletion (insert-only audit); demo ones are made up and go with their demo carrier.
+		frappe.db.delete("Compliance Snapshot", {"name": row.reference_name})
+		return "DELETED"
 	try:
 		frappe.delete_doc(row.reference_doctype, row.reference_name)
 	except (frappe.LinkExistsError, frappe.PermissionError) as e:
@@ -308,6 +315,8 @@ class _Run:
 						"carrier_name": name,
 						"status": status,
 						"phone": f"+1 312 555 01{30 + i:02d}",
+						"dot_number": str(99000101 + i),
+						"mc_number": f"MC-{9900101 + i}",
 						"city": CARRIER_HOMES[i][0],
 						"state": CARRIER_HOMES[i][1],
 						"contact_name": f"{name.split()[0]} Dispatch",
@@ -319,6 +328,8 @@ class _Run:
 				)
 			)
 			self.compliance(self.carriers[-1], name, CARRIER_CARGO_DAYS[i])
+			if i in CARRIER_CHECKS:
+				self.registry_checks(self.carriers[-1], name, CARRIER_CHECKS[i])
 		for i, (name, carrier_index, kind) in enumerate(DRIVERS):
 			carrier = self.carriers[carrier_index]
 			driver = self.insert(
@@ -383,6 +394,39 @@ class _Run:
 				},
 			)
 		doc.save()
+
+	def registry_checks(self, carrier: str, title: str, outcome: str):
+		"""Two past registry checks, as the check service would record them, without calling FMCSA."""
+		from vecto.services import compliance_check
+
+		if not frappe.db.exists("Compliance Region", "US"):
+			return
+		now = now_datetime()
+		passed = {
+			"authority_status": "Active",
+			"safety_rating": "Satisfactory",
+			"allowed": True,
+			"oos": False,
+		}
+		latest = (
+			passed
+			if outcome == "pass"
+			else {
+				"authority_status": "Inactive",
+				"safety_rating": "Satisfactory",
+				"allowed": False,
+				"oos": True,
+			}
+		)
+		for days, values in ((-30, passed), (0, latest)):
+			name = compliance_check.record_check(
+				carrier,
+				"US",
+				legal_name=f"{title} LLC",
+				checked_at=add_to_date(now, days=days, hours=-2),
+				**values,
+			)
+			self.log("Compliance Snapshot", name)
 
 	# --- loads ----------------------------------------------------------------------------------------------
 	def loads(self, today: date):

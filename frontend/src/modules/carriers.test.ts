@@ -21,8 +21,26 @@ const row: CarrierRow = {
 	on_time_pct: null,
 	contact_name: "Coastline Dispatch",
 	phone: "+1 312 555 0132",
+	last_compliance_check: null,
 	url: "",
 }
+
+describe("last FMCSA check (brief 0027)", () => {
+	it("is a sortable column that reads Never until a check", () => {
+		const col = carrierColumns().find((c) => c.key === "vecto.carrier.list.last_check")!
+		expect(col.sortField).toBe("last_compliance_check")
+		expect(col.value(row)).toBe("Never")
+		expect(col.value({ ...row, last_compliance_check: "2026-12-14 08:47:00" })).toContain("2026")
+	})
+
+	it("filters by never or out of date", () => {
+		const field = CARRIER_FILTER_FIELDS.find((f) => f.key === "last_check")!
+		expect(field.input).toMatchObject({ options: ["never", "stale"] })
+		expect(carrierSearchArgs([{ field: "last_check", op: "Is", value: "stale" }])).toEqual({
+			last_check: "stale",
+		})
+	})
+})
 
 describe("carrier columns", () => {
 	it("have stable namespaced IDs in the board 15 order", () => {

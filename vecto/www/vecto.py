@@ -9,7 +9,7 @@ import frappe
 import frappe.translate
 
 import vecto
-from vecto.services import customer
+from vecto.services import compliance_check, customer
 from vecto.services.access import can_use_vecto
 
 no_cache = 1
@@ -60,6 +60,8 @@ def get_boot() -> dict:
 		"can_edit_credit": customer.can_edit_credit(),
 		# Carriers (brief 0022): who may add carriers.
 		"can_create_carrier": bool(frappe.has_permission("Carrier", "create")),
+		# FMCSA (brief 0027): New Carrier shows Look Up only when the registry is set up and the user may use it.
+		"carrier_lookup": compliance_check.lookup_available(),
 		# ADR-0010: the Space the sidebar and pages come from (one standard Space today).
 		"default_space": "vecto",
 		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
