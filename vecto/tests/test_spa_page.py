@@ -12,7 +12,17 @@ from vecto.tests.test_roles import user_with
 from vecto.www import vecto as page
 
 
+def setup_complete(test: FrappeTestCase):
+	"""The CI site never runs the setup wizard: the page tests act on a set-up site unless a test says otherwise."""
+	patcher = patch.object(frappe, "is_setup_complete", return_value=True)
+	patcher.start()
+	test.addCleanup(patcher.stop)
+
+
 class TestSpaPage(FrappeTestCase):
+	def setUp(self):
+		setup_complete(self)
+
 	def tearDown(self):
 		frappe.set_user("Administrator")
 
@@ -96,6 +106,7 @@ class TestLanding(FrappeTestCase):
 	"""Vecto as the Default App (brief 0025)."""
 
 	def setUp(self):
+		setup_complete(self)
 		self.was = frappe.db.get_single_value("System Settings", "default_app")
 		frappe.db.set_single_value("System Settings", "default_app", "vecto")
 		frappe.clear_document_cache("System Settings", "System Settings")
