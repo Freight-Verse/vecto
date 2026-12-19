@@ -5,31 +5,33 @@ automated tests passing in CI for Tested, a tagged release for Released. Product
 [`FEATURE_MAP.md`](FEATURE_MAP.md); build order in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
 **Statuses:** Proposed · Approved · Planned · In Progress · Partially Implemented · Implemented · Tested ·
-Released · Deferred · Deprecated. Nothing is Released yet (no tag).
+Released · Deferred · Deprecated. Features marked Released are in v0.1.0 (tag `v0.1.0`, 2026-12-17); partly built
+ones keep their status.
 
-Verified on branch `feat/0020b-billing-tab` on 2026-12-15: 248 server tests, 91 frontend tests.
+Verified on 2026-12-17: all CI checks pass on the released code, and v0.1.0 was installed on a new bench (Frappe 16.66.0,
+ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and the Desk tender dialogs checked.
 
 ## Summary
 | ID | Feature | Module | Priority | Status | Target |
 |---|---|---|---|---|---|
 | F-001 | App skeleton, roles, settings | Vecto | P0 | Partially Implemented | v0.1.0 |
 | F-002 | Master data (shipper, carrier, location, commodity, driver, vehicle) | Vecto | P0 | Implemented | v0.1.0 |
-| F-003 | Load Order (stops, rates, totals, margin) | Vecto | P0 | Tested | v0.1.0 |
-| F-004 | Configurable load statuses with categories | Vecto | P0 | Tested | v0.1.0 |
-| F-005 | Load lifecycle service and Change Status | Vecto | P0 | Tested | v0.1.0 |
+| F-003 | Load Order (stops, rates, totals, margin) | Vecto | P0 | Released | v0.1.0 |
+| F-004 | Configurable load statuses with categories | Vecto | P0 | Released | v0.1.0 |
+| F-005 | Load lifecycle service and Change Status | Vecto | P0 | Released | v0.1.0 |
 | F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
-| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Implemented | v0.1.0 |
+| F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Released | v0.1.0 |
 | F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
-| F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Tested | v0.1.0 |
-| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, create, update, add comment | Vecto | P0 | Tested | v0.1.0 |
-| F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Tested | v0.1.0 |
-| F-014 | Guards on every path | Vecto | P0 | Tested | v0.1.0 |
-| F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Tested | v0.1.0 |
-| F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Tested | v0.1.0 |
-| F-017 | SPA shell at `/vecto` | UI | P0 | Tested | v0.1.0 |
-| F-018 | Per-role and per-user SPA layouts | UI | P1 | Tested | v0.1.0 |
+| F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Released | v0.1.0 |
+| F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, create, update, add comment | Vecto | P0 | Released | v0.1.0 |
+| F-013 | Write-tool framework (idempotency, previews) | Agent | P0 | Released | v0.1.0 |
+| F-014 | Guards on every path | Vecto | P0 | Released | v0.1.0 |
+| F-015 | Agent setup (default instructions, connect guide) | Agent | P0 | Released | v0.1.0 |
+| F-016 | UUID IDs and configurable document numbers | Vecto | P0 | Released | v0.1.0 |
+| F-017 | SPA shell at `/vecto` | UI | P0 | Released | v0.1.0 |
+| F-018 | Per-role and per-user SPA layouts | UI | P1 | Released | v0.1.0 |
 | F-019 | Setup wizard and demo data | Vecto | P1 | Partially Implemented | v0.1.0 |
 | F-020 | Business types and feature enablement | Vecto | P1 | Proposed | — |
 | F-021 | In-app chat (Vecto Assistant) | Agent | P0 (M1) | Planned | — |
@@ -77,7 +79,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `components/form/SavePreviewDialog.vue` and `loadEdit.createRecordSave`; credit warnings in `NewLoadDialog.vue` and
   `LoadPage.vue`. Tests `customerEdit.test.ts`, `customerForm.test.ts`. Not yet: comments on customers.
 
-### F-003 Load Order — Tested
+### F-003 Load Order — Released
 - **Objective:** one document per move with stops, commodity, sell/buy rates, fuel surcharge, accessorials,
   automatic totals and margin, status history; equipment type, miles, weight with its unit, and stop appointment
   windows with a configurable Appointment Status (brief 0014). Not submittable: the status category decides what
@@ -93,12 +95,12 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Facility time zones (brief 0018b):** `TMS Location.time_zone` (IANA); `services/time_zones.py`; stop windows
   in facility-local time in `get_load`, `update_load`, `stop_events`. Tests: `test_facility_time_zone.py`,
   `loadCalendar.test.ts`.
-### F-004 Configurable load statuses — Tested
+### F-004 Configurable load statuses — Released
 - **Objective:** users rename and add statuses; code relies on ten fixed categories.
 - **Code:** Load Status DocType, `vecto/services/status.py`, `install.py`, patch `v0_1.set_load_status_categories`.
   **Tests:** `test_load_status.py`, `TestCategoryGuards`. **Decisions:** ADR-0006. Briefs 0003. PRs #94.
 
-### F-005 Load lifecycle — Tested
+### F-005 Load lifecycle — Released
 - **Objective:** every status change goes through one service with category guards, dry run and idempotent retries.
 - **Code:** `vecto/services/load_lifecycle.py`, Load Order guard, Desk "Change Status" (`load_order.js`).
   **Tests:** `test_load_lifecycle.py`. Desk flow checked manually (headless Chrome), no automated UI test.
@@ -109,7 +111,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - Load Status Transition rows (allowed roles, required fields, conditions, mode/customer scope). Deferred out of
   0003; needs its own brief. Depends on F-005.
 
-### F-007 Tendering — Implemented
+### F-007 Tendering — Released
 - **Code:** `vecto/services/tendering.py` (options, tender, respond, cancel, expiry, accept hook), `guards.carrier_from_tender`,
   `tendering.check_compliance` (carrier rules on every Tender save),
   `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
@@ -130,13 +132,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** 26 unit tests for the attribution script; every PR runs the checks. Branch protection requires
   Lint, Server tests, Attribution, Frontend. Brief 0004, PR #93.
 
-### F-011 Tool registry with audit — Tested
+### F-011 Tool registry with audit — Released
 - **Code:** `vecto/mcp/registry.py`, Vecto Tool Call (insert-only), `vecto/exceptions.py`.
   **Tests:** `vecto/mcp/test_registry.py`, `test_vecto_tool_call.py`, `test_mcp_contract.py` (real `/api/v2/mcp`).
 - **Limitations:** audit rows go through RQ (about 1 s lag; lost if Redis is down; logged). `docs/MCP_AND_CHAT.md`
   still says the decorator whitelists; in fact `@frappe.whitelist` is written above it. Brief 0005, PRs #98–#100.
 
-### F-012 Load tools — Tested
+### F-012 Load tools — Released
 - **Code:** `vecto/api/load.py`, `vecto/services/load_query.py`, `vecto/services/load_edit.py`,
   `vecto/services/load_activity.py`,
   `vecto/services/titles.py`.
@@ -145,12 +147,12 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
   `update` (brief 0013) edits until Covered (ADR-0009); Origin and Destination follow the stops.
 
-### F-013 Write-tool framework — Tested
+### F-013 Write-tool framework — Released
 - **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,
   `vecto/services/preview.py`. **Tests:** `test_idempotency.py`, `test_vecto_idempotency_key.py`,
   `TestWriteContract`, MCP double-commit test. **Decisions:** ADR-0003. Brief 0006, PR #102.
 
-### F-014 Guards on every path — Tested
+### F-014 Guards on every path — Released
 - **Code:** `vecto/services/guards.py`, `record_edit.check_restricted`, `load_edit.check_dispatch`,
   `tendering.check_compliance` and `check_answer`; Load Order / Tender / Trip / Shipper / Carrier controllers.
   **Tests:** `test_guards.py`, `test_mcp_guards.py`. **Decisions:** ADR-0007 §6, ADR-0009. Brief 0007, PR #106.
@@ -159,15 +161,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   configurable per company; no admin unlock; guards for future event tables
   come with them.
 
-### F-015 Agent setup — Tested
+### F-015 Agent setup — Released
 - **Code:** `vecto/mcp/instructions.py`, `docs/CONNECT_AI_CLIENT.md`. **Tests:** `test_install.py`. ADR-0007 §7.
 
-### F-016 UUID IDs and document numbers — Tested
+### F-016 UUID IDs and document numbers — Released
 - **Code:** `vecto/services/numbering.py`, TMS Number Format, controllers' `autoname()`.
   **Tests:** `test_numbering.py`. **Decisions:** ADR-0008 (accepted). PR #103.
 - **Limitations:** no yearly counter reset; gaps after rollbacks; text UUIDs (36 bytes).
 
-### F-017 SPA shell — Tested
+### F-017 SPA shell — Released
 - **Objective:** Vecto's own app at `/vecto`, framed as on the Design canvas "Vecto UI foundation prototype"
   (briefs 0010, 0011): workspace menu (company, site, members) and notifications bell and panel (Frappe's
   Notification Log); sidebar (216 px, 52 px collapsed; matched to the canvas's rendered styles) with Search ⌘K, navigation in canvas sections showing only
@@ -221,7 +223,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
 
-### F-018 Per-role and per-user layouts — Tested
+### F-018 Per-role and per-user layouts — Released
 - **Objective:** each user gets back the layout they left, on any device; new users start from their role's
   layout; admins lock paths users can't change. UI state only: never grants or hides data.
 - **Code:** Vecto Layout (+ Vecto Layout Lock), `vecto/services/layout.py`, `vecto/api/layout.py`

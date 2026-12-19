@@ -96,7 +96,8 @@ def respond(
 
 	Returns:
 		{ok, dry_run, replayed, tender, load, preview, errors}. Codes: INVALID_ANSWER, TENDER_CLOSED, TENDER_EXPIRED,
-		ALREADY_COVERED, REASON_REQUIRED, IDEMPOTENCY_KEY_REQUIRED.
+		ALREADY_COVERED, CARRIER_BLOCKED (the carrier was marked Do Not Use; accept only), REASON_REQUIRED,
+		IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return tendering.respond(tender, answer, reason, dry_run=sbool(dry_run))
 

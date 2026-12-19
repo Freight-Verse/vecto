@@ -20,7 +20,16 @@ change that existing sites need ships with a patch (AGENTS.md §4).
 ## How a release is cut
 1. A release PR into `develop` sets `__version__` and moves `CHANGELOG.md` → *Unreleased* under the version with the
    date. Work merged after it and before the tag goes under that version too. `develop` is green.
-2. The maintainer opens a PR `develop` → `main` and merges it.
+2. Bring `develop` into `main` with a release branch: one commit on top of `main` with exactly the files of `develop`.
+   A direct `develop` → `main` PR fails the Attribution check, which reads every commit in the PR and finds three old
+   messages (#116–#118). It would also conflict, because squash merges give the two branches different histories.
+   ```bash
+   git fetch origin
+   git branch release/vX.Y.Z "$(git commit-tree 'origin/develop^{tree}' -p origin/main -m 'Release vX.Y.Z')"
+   git push -u origin release/vX.Y.Z
+   ```
+   Open the PR into `main`. Wait for the checks **and the review comments**; fixes go to `develop` first, then into a
+   new release branch. The maintainer squash-merges it. `git diff origin/main origin/develop` must then be empty.
 3. Tag `vX.Y.Z` on `main`.
 4. GitHub release notes, drafted in [`releases/`](releases/): highlights, **Breaking** changes with migration steps, upgrade command
    (`bench update` / `bench --site <site> migrate`), known limitations.
