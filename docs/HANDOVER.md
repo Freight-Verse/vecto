@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-19 · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-19 · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -11,13 +11,14 @@ three fixes, released on 2026-12-19.
 1. v0.1.0 scope (DECISION_LOG 2026-12-15): the load module, New Load, Tender and Dispatch, demo data, invoices,
    Customers, Carriers, Home and Search Everything are merged. All planned screens are built.
 2. Composable UI (ADR-0010): the registry (0023) is merged, and context with the data layer (0024).
-3. FMCSA carrier check (brief 0027): part 1 merged (#214); part 2 (screens) in review. No FMCSA key yet: everything
-   runs on recorded answers (Q42).
+3. FMCSA carrier check (brief 0027) is done (#214, #215). No FMCSA key yet: everything runs on recorded answers.
+   When the key arrives, a TMS Admin enters it on the US Compliance Region and enables it; then check three real
+   carriers on the dev site and answer Q42.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
-| #213, #214 | Brief 0027 (FMCSA check); part 1: server, tools, Compliance Region and Snapshot |
+| #213–#215 | FMCSA check (0027): Compliance Region and Snapshot, lookup and check tools, FMCSA panel, check history, Look Up in New Carrier, Last FMCSA Check column |
 | #205–#211 | v0.1.1: setup wizard first, load number in the address (and its activity, #210), no accept from a Do Not Use carrier; released |
 | #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
 | #194–#196 | v0.1.0 release notes and README; `bench update` and demo data fixes |
@@ -74,9 +75,10 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA compliance (#54): task brief first. It gates tendering to carriers that aren't compliant (#22).
+1. FMCSA, next slices of #54: the per-load gate for tender and dispatch (#58, which closes #22) first, then daily
+   re-checks (#59), policies as data (#55) and the insurance data (#57).
 2. Next for ADR-0010: realtime and polling refresh.
-3. Other v0.2 candidates. Proposals: FMCSA (#54), rating (#16, #81), "What's missing" on each load (#204), margin
+3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin
    bands and counter offers (#203), import (#74).
 
 After v0.1.1: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
