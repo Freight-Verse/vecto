@@ -14,6 +14,7 @@ M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checke
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #205–#207 | v0.1.1 fixes: setup wizard first, load number in the address, no accept from a Do Not Use carrier |
 | #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
 | #194–#196 | v0.1.0 release notes and README; `bench update` and demo data fixes |
 | #193 | Search Everything ⌘K (0026) |
@@ -68,10 +69,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-For v0.1.1:
-1. Setup wizard first on a new site: merged (#205).
-2. Load number in the address and breadcrumb when a load is opened by ID: merged (#206).
-3. Accepting an offer from a carrier marked Do Not Use since it was sent is refused: PR `fix/do-not-use-accept`. Then release v0.1.1.
-4. Next for ADR-0010: realtime and polling refresh.
+1. Release v0.1.1: this PR, then the release branch into `main`, the tag and the GitHub release (RELEASES.md).
+2. Next for ADR-0010: realtime and polling refresh.
+3. Choose the v0.2 work. Proposals: FMCSA (#54), rating (#16, #81), "What's missing" on each load (#204), margin
+   bands and counter offers (#203), import (#74).
 
 After v0.1.0: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).

@@ -47,8 +47,8 @@ audit trail, and always with a preview before anything is written.
 
 ## What works today
 
-Vecto is in **early development**. The first release is **v0.1.0 Public Preview** ([release notes](docs/releases/v0.1.0.md)):
-try it and tell us what's missing, but don't run production freight on it yet.
+Vecto is in **early development**. The latest release is **v0.1.1**, fixes for the first release, v0.1.0 Public Preview
+([release notes](docs/releases/v0.1.1.md), [v0.1.0](docs/releases/v0.1.0.md)): try it and tell us what's missing, but don't run production freight on it yet.
 
 **In the Vecto app at `/vecto`:**
 - **Home:** loads per stage, today's stops, and the loads and carriers that need attention.

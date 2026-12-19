@@ -5,6 +5,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+Fixes for v0.1.0; no schema changes, so updating needs no data steps. Release notes:
+[`docs/releases/v0.1.1.md`](docs/releases/v0.1.1.md).
+
 ### Fixed
 - On a new site, opening Vecto before the setup wizard is finished goes to the wizard first, as Desk does, instead of
   showing Vecto without a company or currency.
