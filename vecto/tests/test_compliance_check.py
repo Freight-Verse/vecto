@@ -13,7 +13,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from vecto.api import carrier as carrier_api
 from vecto.api import tender as tender_api
-from vecto.integrations.compliance import fmcsa
+from vecto.integrations.compliance import fmcsa, registry
 from vecto.patches.v0_2 import add_us_compliance_region
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_check, tendering
@@ -476,6 +476,17 @@ class TestHistory(RegistryTestCase):
 
 		self.assertEqual(names("never"), {never})
 		self.assertEqual(names("stale"), {old, never})
+		frappe.db.set_value(
+			"Compliance Region", "US", "freshness_hours", 0
+		)  # no reuse: every check is out of date
+		self.assertEqual(names("stale"), {fresh, old, never})
+		frappe.db.set_value("Compliance Region", "US", "freshness_hours", 24)
+		with (
+			patch.object(carrier_service, "_stale_cutoff", wraps=carrier_service._stale_cutoff) as cutoff,
+			patch.object(registry, "region_for", wraps=registry.region_for) as regions,
+		):
+			names("stale")
+		self.assertEqual((cutoff.call_count, regions.call_count), (1, 1))
 		with self.assertRaises(frappe.ValidationError) as e:
 			carrier_service.search_carriers(last_check="soon")
 		self.assertEqual(e.exception.code, "INVALID_FILTER")

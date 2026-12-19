@@ -342,7 +342,8 @@ def search_carriers(
 	if insurance:
 		items = [i for i in items if _insurance_matches(i["insurance_expiry"], insurance)]
 	if last_check:
-		items = [i for i in items if _last_check_matches(i["last_compliance_check"], last_check)]
+		cutoff = _stale_cutoff()  # once per search, not per carrier
+		items = [i for i in items if _last_check_matches(i["last_compliance_check"], last_check, cutoff)]
 	for part in reversed(sort):
 		name, reverse = part["field"], part.get("dir", "asc") == "desc"
 		key = (
@@ -511,16 +512,22 @@ def _insurance_matches(expiry, wanted: str) -> bool:
 	return {"expired": left < 0, "within_30": 0 <= left <= 30, "next_90": 0 <= left <= 90}[wanted]
 
 
-def _last_check_matches(checked_at, wanted: str) -> bool:
-	if not checked_at:
-		return True  # never checked is also out of date
-	if wanted == "never":
-		return False
+def _stale_cutoff():
+	"""Checks before this are out of date: the region's freshness window (0 means every check is), 24 hours without
+	a region."""
 	from vecto.integrations.compliance import registry
 
 	region = registry.region_for("dot")
 	hours = cint(region.freshness_hours) if region else 24
-	return get_datetime(checked_at) < add_to_date(now_datetime(), hours=-(hours or 24))
+	return add_to_date(now_datetime(), hours=-max(hours, 0))
+
+
+def _last_check_matches(checked_at, wanted: str, cutoff) -> bool:
+	if not checked_at:
+		return True  # never checked is also out of date
+	if wanted == "never":
+		return False
+	return get_datetime(checked_at) <= cutoff
 
 
 def _recent_loads(carrier: str) -> list[dict]:
