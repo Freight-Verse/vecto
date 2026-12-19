@@ -21,6 +21,7 @@ from vecto.services.preview import field_change, preview
 from vecto.services.status import error
 
 ANSWER_TTL = 600  # seconds a previewed answer is kept, so Confirm applies what the preview showed
+ALLOWED = {"Yes": True, "No": False}  # Compliance Snapshot.allowed_to_operate; Unknown stays None
 REGISTRY_ERRORS = (
 	"REGISTRY_UNAVAILABLE",
 	"REGISTRY_REJECTED",
@@ -115,7 +116,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	try:
 		id_type, number = _identifier(doc)
 		region = registry.region_for(id_type)
-		snapshot = None if cint(force) else _fresh_snapshot(carrier, region)
+		snapshot = None if cint(force) else _fresh_snapshot(carrier, region, id_type, number)
 		if snapshot:
 			result["reused"] = True
 			answer = _answer_from_snapshot(snapshot)
@@ -176,7 +177,9 @@ def _identifier(doc) -> tuple[str, str]:
 	)
 
 
-def _fresh_snapshot(carrier: str, region):
+def _fresh_snapshot(carrier: str, region, id_type: str, number: str):
+	"""The newest Found check of this carrier, in the window, for the number it has now: a corrected USDOT or MC
+	number is asked again."""
 	hours = cint(region.freshness_hours) if region else 0
 	if hours <= 0:
 		return None
@@ -187,6 +190,7 @@ def _fresh_snapshot(carrier: str, region):
 			"carrier": carrier,
 			"region": region.name,
 			"result": "Found",
+			"dot_number" if id_type == "dot" else "mc_number": number,
 			"checked_at": [">", add_to_date(now_datetime(), hours=-hours)],
 		},
 		fields=["*"],
@@ -204,7 +208,7 @@ def _answer_from_snapshot(snapshot) -> dict:
 			mc_number=snapshot.mc_number,
 			legal_name=snapshot.legal_name,
 			dba_name=snapshot.dba_name,
-			allowed_to_operate=bool(snapshot.allowed_to_operate),
+			allowed_to_operate=ALLOWED.get(snapshot.allowed_to_operate),
 			authority_status=snapshot.authority_status,
 			safety_rating=snapshot.safety_rating,
 			out_of_service=bool(snapshot.out_of_service),
@@ -290,7 +294,7 @@ def _insert_snapshot(
 			{
 				"legal_name": found.legal_name,
 				"dba_name": found.dba_name,
-				"allowed_to_operate": 1 if found.allowed_to_operate else 0,
+				"allowed_to_operate": {True: "Yes", False: "No"}.get(found.allowed_to_operate, "Unknown"),
 				"authority_status": found.authority_status,
 				"safety_rating": found.safety_rating,
 				"out_of_service": 1 if found.out_of_service else 0,

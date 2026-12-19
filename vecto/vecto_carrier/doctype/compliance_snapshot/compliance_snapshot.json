@@ -108,8 +108,11 @@
   },
   {
    "fieldname": "allowed_to_operate",
-   "fieldtype": "Check",
-   "label": "Allowed to Operate"
+   "fieldtype": "Select",
+   "label": "Allowed to Operate",
+   "options": "Unknown\nYes\nNo",
+   "default": "Unknown",
+   "description": "Unknown when the registry didn't say."
   },
   {
    "fieldname": "out_of_service",

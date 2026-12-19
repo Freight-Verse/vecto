@@ -17,6 +17,7 @@ from vecto.integrations.compliance import fmcsa
 from vecto.patches.v0_2 import add_us_compliance_region
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_check, tendering
+from vecto.tests import test_fmcsa_adapter
 from vecto.tests.test_fmcsa_adapter import KEY, fake_get
 from vecto.tests.test_load_lifecycle import make_load
 from vecto.tests.test_roles import user_with
@@ -179,7 +180,7 @@ class TestComplianceCheck(RegistryTestCase):
 		)
 		self.assertEqual(
 			(snap.legal_name, snap.dot_number, snap.allowed_to_operate, snap.bipd_on_file),
-			("Test Fixture Prairie Freight LLC", "99000001", 1, 1000000),
+			("Test Fixture Prairie Freight LLC", "99000001", "Yes", 1000000),
 		)
 		self.assertNotIn(KEY, snap.raw_payload)
 		v = self.values(self.ok)
@@ -222,6 +223,34 @@ class TestComplianceCheck(RegistryTestCase):
 		self.assertTrue(again["reused"])
 		self.assertEqual([c["field"] for c in again["preview"]["changes"]], ["safety_rating"])
 		self.assertEqual(frappe.db.get_value("Carrier", self.ok, "safety_rating"), "Satisfactory")
+
+	def test_a_corrected_number_is_asked_again(self):
+		compliance_check.check_carrier(self.ok, dry_run=False)
+		frappe.db.set_value("Carrier", self.ok, "dot_number", "99000002")
+		again = compliance_check.check_carrier(self.ok, dry_run=False)
+		self.assertFalse(again["reused"])
+		self.assertEqual(self.get.call_count, 2)
+		self.assertEqual(self.values(self.ok).allowed_to_operate, "No")
+
+	def test_an_unknown_operating_answer_stays_unknown_when_reused(self):
+		unknown = {
+			"content": {
+				"carrier": {
+					"dotNumber": 99000004,
+					"legalName": "Test Fixture Quiet Freight",
+					"commonAuthorityStatus": "A",
+				}
+			}
+		}
+		self.get.side_effect = lambda url, **k: test_fmcsa_adapter.response(200, unknown)
+		quiet = make_carrier("_Test Carrier RC Quiet", dot="99000004")
+		compliance_check.check_carrier(quiet, dry_run=False)
+		self.assertEqual(self.snapshots(quiet)[0].allowed_to_operate, "Unknown")
+		again = compliance_check.check_carrier(quiet, dry_run=False)
+		self.assertTrue(again["reused"])
+		self.assertEqual(again["preview"]["changes"], [])
+		self.assertEqual(self.values(quiet).allowed_to_operate, "Not Checked")
+		self.assertNotIn("NOT_ALLOWED_TO_OPERATE", [r["code"] for r in again["compliance"]["reasons"]])
 
 	def test_an_mc_only_carrier_is_checked_by_its_mc(self):
 		mc_only = make_carrier("_Test Carrier RC MC", mc="MC 9900001")
