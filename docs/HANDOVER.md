@@ -75,9 +75,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA, next slices of #54: the compliance gate (#58, brief 0028): part 1 (server, #220) is merged; part 2 (the
-   tender, accept and Change Status dialogs) is in review. Then daily re-checks (#59), policies as data (#55) and the
-   insurance data (#57).
+1. FMCSA, next slices of #54: the compliance gate (#58, brief 0028) is done (#220, #221). Next: daily re-checks
+   (#59), policies as data (#55) and the insurance data (#57). Real FMCSA answers (Q42) wait for a key and a US
+   network (Q45): FMCSA refuses the dev site's network.
 2. Next for ADR-0010: realtime and polling refresh.
 3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin
    bands and counter offers (#203), import (#74).
