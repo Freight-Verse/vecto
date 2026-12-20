@@ -73,9 +73,12 @@ board.
 - **DocType** Compliance Event (Vecto Carrier): `carrier` (Link), `region` (Link), `snapshot` and
   `previous_snapshot` (Link Compliance Snapshot), `kinds` (Small Text, codes), `changes` (JSON), `state_before`,
   `state_after` (Data), `message` (Small Text), `notified` (Check). Read for Dispatcher, Carrier Manager, TMS Admin;
-  created only by the service. `track_changes` off (it is itself a record of change).
-- **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500). Existing regions
-  get the defaults on migrate; no data patch.
+  created only by the service. `track_changes` on (AGENTS.md §4), so a later change such as `notified` is in its
+  history.
+- **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500).
+- **Patches:** `vecto/patches/v0_2/compliance_monitoring_defaults.py` sets `recheck_daily = 1` and
+  `daily_check_limit = 500` on existing Compliance Regions (AGENTS.md §4: v0.1.x sites need a patch). It leaves a
+  region alone if someone has already set a value, and running it twice does nothing more.
 - **`services/compliance_monitor.py`** (new):
   - `record_changes(carrier, snapshot, previous, state_before, state_after) -> event | None`, called by
     `check_carrier` after it stores a Found snapshot that changed something.
@@ -107,6 +110,7 @@ board.
 - [ ] `vecto_carrier_compliance_events` lists only events of carriers the user can read.
 
 ## Tests to write
+- The patch: an existing region gets both defaults; a second run changes nothing.
 - `vecto/tests/test_compliance_monitor.py`: each acceptance row with the recorded FMCSA answers
   (`vecto/tests/fixtures/fmcsa/`); no real network; time frozen.
 - `test_compliance_check.py`: an event is made only when a compared field changes.
