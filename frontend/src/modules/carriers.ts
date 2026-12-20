@@ -15,7 +15,7 @@ export const CARRIER_HIDDEN = [`${ID}dot`, `${ID}on_time`]
 // The server decides the state (the region's Compliance Policy, brief 0030); labels and tones only show it.
 export const COMPLIANCE: Record<ComplianceState, { label: string; tone: Tone }> = {
 	compliant: { label: __("Compliant"), tone: "success" },
-	warning: { label: __("Warning"), tone: "info" },
+	warning: { label: __("Warning"), tone: "warning" },
 	review: { label: __("Review"), tone: "warning" },
 	blocked: { label: __("Blocked"), tone: "danger" },
 }

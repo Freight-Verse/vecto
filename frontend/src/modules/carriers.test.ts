@@ -69,6 +69,7 @@ describe("carrier columns", () => {
 		expect(cols.equipment.value(row)).toBe("Reefer, Dry Van")
 		expect(cols.on_time.value(row)).toBeNull()
 		expect(COMPLIANCE.blocked.tone).toBe("danger")
+		expect(COMPLIANCE.warning.tone).toBe("warning")
 	})
 })
 
