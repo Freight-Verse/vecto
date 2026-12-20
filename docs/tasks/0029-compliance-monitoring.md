@@ -1,0 +1,118 @@
+# Task 0029: daily FMCSA re-checks and compliance change alerts
+Issue: #59 (part of epic #54) · Branch: `feat/0029-compliance-monitoring` · Phase: v0.2 ·
+Modules: Vecto Carrier (Compliance Region, Compliance Event), Vecto (`services/`, `vecto.api.carrier`, `tasks`), UI
+(`frontend/`)
+Depends on: 0027 (FMCSA check), 0028 (compliance gate), 0011 (notifications), ADR-0005 (regional compliance),
+[`CARRIER_COMPLIANCE.md`](../integrations/CARRIER_COMPLIANCE.md) "Monitoring".
+Canvas: no board yet for the carrier's change list or the alert (see UI).
+
+## Goal
+Vecto re-checks active carriers against FMCSA every day. When a carrier's standing changes (authority revoked, out of
+service, back in service), it records the change and tells the people who need to know, before anyone tenders or
+dispatches with that carrier.
+
+## What exists today (facts)
+- `compliance_check.check_carrier(carrier, dry_run, force)` asks FMCSA, or reuses a Found check younger than the
+  region's `freshness_hours`. It stores a Compliance Snapshot (Found, Not Found or Error) and updates the carrier's
+  registry fields. It runs only when someone clicks Check FMCSA, or inline in the 0028 gate.
+- `check_summary` already lists each check's `changes` against the Found check before it. Nothing stores those
+  changes or tells anyone.
+- The compliance state (Compliant, Expiring, Review, Blocked) is computed from the carrier's fields
+  (`carrier.compliance_map`). After a check, new tenders and dispatches already follow the new state through the gate.
+- Notifications: the SPA's bell lists the user's Notification Log entries (0011). The scheduler has `hourly` and
+  `daily` jobs in `hooks.py`.
+- The carrier has no owner field. Loads have `dispatcher`.
+- From the dev site's network FMCSA refuses every call (Q45). Tests use recorded answers anyway.
+
+## Decisions (maintainer: please answer; each has a proposal)
+1. **Which carriers are re-checked.**
+   - **Proposal:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
+     check first, skipping checks younger than `freshness_hours`. A new region field, Daily Check Limit (default
+     500), caps the calls per run; the rest wait for the next day.
+   - Alternative: only carriers used in the last 90 days (tenders or loads).
+2. **When it runs.** **Proposal:** once a day, on the `daily_long` scheduler event, as a background job. A region
+   field, Re-check Daily (Check, default on), turns it off per region. One call at a time, with the region's timeout.
+3. **What counts as a change** (a Compliance Event).
+   - **Proposal:** a new DocType, Compliance Event (Vecto Carrier, UUIDv7, read-only to users): carrier, region,
+     snapshot, previous snapshot, the fields that changed (`[{field, from, to}]`, the same shape as
+     `check_summary`), the state before and after, and a message. One event per Found check that changes any compared
+     field, whoever ran the check (daily job, Check FMCSA or the gate), so the carrier's record is complete.
+   - Change kinds are fixed codes in code (`STATE_CHANGED`, `OUT_OF_SERVICE`, `BACK_IN_SERVICE`,
+     `AUTHORITY_CHANGED`, `ALLOWED_TO_OPERATE_CHANGED`, `SAFETY_RATING_CHANGED`, `INSURANCE_CHANGED`), like error
+     codes; they aren't user vocabulary (ADR-0006).
+   - Alternative: no new DocType; derive changes from snapshots when shown (as `check_summary` does) and only notify.
+4. **Who is told, and when.**
+   - **Proposal:** a Notification Log entry when the state gets worse (to Review or Blocked) or recovers (back to
+     Compliant), to:
+     - every Carrier Manager;
+     - the dispatcher of each open load assigned to the carrier (categories Covered, Dispatched, In Transit);
+     - whoever sent an open tender to the carrier.
+   - Field changes that don't change the state (a new safety rating that is still allowed) are recorded but not
+     notified. No email in this brief.
+   - Alternative: notify on every event; or Carrier Managers only.
+5. **Auto-block** (#59's "optional auto-block per policy").
+   - **Proposal:** no extra step. The state is already computed from the new answer, so an out-of-service carrier
+     is Blocked for new tenders and dispatches at once (0028). The job never changes the carrier's status (Do Not
+     Use) and never touches loads already dispatched: the notification asks a person to act. Policies as data stay
+     in #55.
+6. **Failures.**
+   - **Proposal:** a carrier whose check fails gets an Error snapshot, as today, and no event; it is tried again the
+     next day. When the whole run can't reach FMCSA (the first calls end with `REGISTRY_REJECTED` or
+     `REGISTRY_UNAVAILABLE`), the job stops for that region and notifies TMS Admins once that day: "The daily FMCSA
+     check couldn't run: …".
+7. **Who the job runs as.** **Proposal:** Administrator, with `checked_by` empty and the source shown as "Daily
+   Check". Q14 (a Vecto Agent user) is for AI jobs; this job makes no AI calls.
+8. **UI.**
+   - **Proposal:** the carrier's compliance history marks the checks that made an event, with the change message;
+     the bell shows the notification, which opens the carrier. No new screen.
+   - Needs a board: the event row in the carrier's history and the notification text (ask Claude desktop for it).
+9. **Tools.** **Proposal:** one read tool, `vecto.api.carrier.compliance_events(carrier=None, since=None,
+   limit=20, cursor=None)` (`vecto_carrier_compliance_events`), for "what changed with my carriers this week?" in
+   chat. No write tool: the job isn't started from chat.
+
+## Design (as proposed above)
+- **DocType** Compliance Event (Vecto Carrier): `carrier` (Link), `region` (Link), `snapshot` and
+  `previous_snapshot` (Link Compliance Snapshot), `kinds` (Small Text, codes), `changes` (JSON), `state_before`,
+  `state_after` (Data), `message` (Small Text), `notified` (Check). Read for Dispatcher, Carrier Manager, TMS Admin;
+  created only by the service. `track_changes` off (it is itself a record of change).
+- **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500). Existing regions
+  get the defaults on migrate; no data patch.
+- **`services/compliance_monitor.py`** (new):
+  - `record_changes(carrier, snapshot, previous, state_before, state_after) -> event | None`, called by
+    `check_carrier` after it stores a Found snapshot that changed something.
+  - `notify(event)`: decision 4.
+  - `run_daily()`: decision 1, 2, 6; enqueued by `vecto.tasks.recheck_carriers` from `daily_long`. Idempotent: a
+    second run the same day finds every check fresh and makes no call.
+  - `events(carrier=None, since=None, limit, cursor)`: permission-filtered list for the tool and the screen.
+- **`services/compliance_check.py`:** after the snapshot, call `record_changes` with the state before and after
+  (`compliance_map` is already computed for the preview).
+- **Tool** `vecto.api.carrier.compliance_events` (read), catalog row and contract test.
+- **UI:** decision 8, after a board exists; may be part 2.
+
+## Out of scope (do NOT build)
+- Policies as data (#55), insurance from open data (#57), other regions (#44).
+- Changing a carrier's status or a load automatically.
+- Email or SMS alerts; a compliance dashboard.
+- A proxy for reaching FMCSA (Q45).
+
+## Acceptance criteria
+- [ ] The daily job checks Active carriers with a USDOT or MC whose check is out of date, oldest first, up to the
+      limit; carriers with a fresh check, Inactive or Do Not Use carriers, and disabled regions make no call.
+- [ ] A check that makes an Active carrier out of service creates one Compliance Event (`OUT_OF_SERVICE`,
+      `STATE_CHANGED`, Compliant → Blocked) and notifies Carrier Managers, the dispatcher of its open load and the
+      sender of its open tender; a second run makes no event.
+- [ ] A check that changes only the safety rating, with the state unchanged, creates an event and notifies no one.
+- [ ] Check FMCSA from the carrier page and the gate's check create events the same way.
+- [ ] FMCSA refusing the network: the run stops after the first failures and TMS Admins get one notification that
+      day.
+- [ ] `vecto_carrier_compliance_events` lists only events of carriers the user can read.
+
+## Tests to write
+- `vecto/tests/test_compliance_monitor.py`: each acceptance row with the recorded FMCSA answers
+  (`vecto/tests/fixtures/fmcsa/`); no real network; time frozen.
+- `test_compliance_check.py`: an event is made only when a compared field changes.
+- Tool contract test for `compliance_events`.
+
+## Notes for the implementer
+- QCMobile has no change feed, so this is polling (CARRIER_COMPLIANCE.md). Keep the limit and the one-at-a-time calls.
+- A daily run that dies mid-way is safe to restart: the carriers it did are fresh.
