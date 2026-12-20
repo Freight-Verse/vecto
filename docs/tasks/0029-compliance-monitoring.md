@@ -26,7 +26,7 @@ dispatches with that carrier.
 
 ## Decisions
 Answered on 2026-12-20: 1, 3, 4, 5 and 6 as proposed; 2, 7 and 8 with the changes below. 9 is still to confirm. Canvas:
-boards 165–167 (vecto-UI-mockup, design/compliance-alerts) and 100 (Settings · Carrier Compliance).
+boards 165–175 (vecto-UI-mockup #7): 165–167 history and notifications, 168–175 the region screen (extends 100).
 1. **Which carriers are re-checked.**
    - **Decided:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
      check first, skipping checks younger than `freshness_hours`. A new region field, Daily Check Limit (default
@@ -75,8 +75,12 @@ boards 165–167 (vecto-UI-mockup, design/compliance-alerts) and 100 (Settings �
      require fresh check, re-check daily, daily limit), the carriers affected now, the last run and Run Now. Board
      167's notification opens it. Edits go through a preview, then Confirm (ADR-0003). The web key is write-only: the
      screen shows whether one is set, never the key. Board 100's "Your Rules" table is #55, not this brief.
-   - Needs a board for what board 100 doesn't show: the settings form and its preview, the web key field, the last
-     run and Run Now (ask Claude desktop).
+   - Boards 168–175: Settings · Carrier Compliance in today's SPA (168), unsaved changes (169), the save preview
+     (170), replacing the web key (171), Run Now running (172) and already going (173), a stopped run (174), and
+     the read-only view for Carrier Managers (175). "When FMCSA Says It Can't Operate" is shown locked (Blocked,
+     DECISION_LOG 2026-12-19), not edited here.
+   - Region cards come from the Compliance Region records; the boards' "Planned" Canada and Mexico cards aren't
+     records and aren't shown until those regions exist (#44).
 9. **Tools.** **Proposal:** one read tool, `vecto.api.carrier.compliance_events(carrier=None, since=None,
    limit=20, cursor=None)` (`vecto_carrier_compliance_events`), for "what changed with my carriers this week?" in
    chat. The region screen adds `vecto.api.compliance_region.get`, `.update` (write: preview, then Confirm) and
@@ -96,7 +100,15 @@ boards 165–167 (vecto-UI-mockup, design/compliance-alerts) and 100 (Settings �
   Read for Dispatcher, Carrier Manager, TMS Admin;
   created only by the service. `track_changes` on (AGENTS.md §4), so a later change such as `notified` is in its
   history.
-- **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500).
+- **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500), and read-only
+  `web_key_set_on` (Datetime) and `web_key_set_by` (Link User), filled by the service when the key is replaced
+  (board 171).
+- **DocType** Compliance Run (Vecto Carrier, UUIDv7, `track_changes` on, read-only to users): `region`, `trigger`
+  (Daily, Run Now), `started_by`, `started_at`, `finished_at`, `status` (Running, Finished, Stopped), `due`,
+  `checked`, `changed`, `failed`, `stop_reason` (error code and message). One Running run per region at a time is
+  the lock for Run Now (board 173); a Running run older than a few hours is treated as dead and marked Stopped, so
+  a crashed job doesn't block the next one. The screen polls the run while it is Running (board 172) until realtime
+  refresh exists (ADR-0010).
 - **Patches:** `vecto/patches/v0_2/compliance_monitoring_defaults.py` sets `recheck_daily = 1` and
   `daily_check_limit = 500` on existing Compliance Regions (AGENTS.md §4: v0.1.x sites need a patch). It leaves a
   region alone if someone has already set a value, and running it twice does nothing more.
@@ -106,6 +118,13 @@ boards 165–167 (vecto-UI-mockup, design/compliance-alerts) and 100 (Settings �
   - `notify(event)`: decision 4.
   - `run_daily()`: decision 1, 2, 6; enqueued by `vecto.tasks.recheck_carriers` from `daily_long`. Idempotent: a
     second run the same day finds every check fresh and makes no call.
+  - `run_now(region, *, dry_run=True)`: TMS Admin or System Manager; refuses when the region is off, has no key or
+    has a run going; the commit creates the Compliance Run and enqueues it.
+  - `region_summary(region)`: settings (never the key: only whether one is set, when and by whom), the last run,
+    and the carriers affected now (active with a USDOT or MC, out of date or never checked, blocked by FMCSA, due
+    in the next run).
+  - `update_region(region, values, *, dry_run=True)`: TMS Admin or System Manager; the preview lists each change and
+    its effect (for example how many more carriers become out of date with a shorter freshness window, board 170).
   - `events(carrier=None, since=None, limit, cursor)`: permission-filtered list for the tool and the screen.
 - **`services/compliance_check.py`:** after the snapshot, call `record_changes` with the state before and after
   (`compliance_map` is already computed for the preview).
