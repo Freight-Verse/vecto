@@ -328,5 +328,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   the breadcrumb adds a page's title when the sidebar names it differently. **Tests:** `complianceRegion.test.ts`,
   `notifications.test.ts`, `fmcsaCheck.test.ts`, `navigation.test.ts`, `test_ui_registry.py`,
   `test_compliance_monitor.py`.
-- **Not yet:** policies as data, registry correction (Q44), regions from the load's stops,
+- **Compliance policies (brief 0030 part 1, server):** `services/compliance_policy.py` (`RULES`, `fixed_rules`,
+  `policies_for`, `get_policy`, `update_policy`, `set_default_region`, `ensure_policy`, `validate_policy`); DocTypes
+  Compliance Policy and Compliance Policy Rule (Vecto Carrier); `carrier._compliance` takes each finding's action
+  from the carrier's region policy (the default region's when it has none) and the state is the worst one; state
+  `expiring` renamed `warning`; TMS Settings `default_compliance_region` replaces `insurance_warning_days`; install
+  `create_default_compliance_policies`, a policy for every new region; patch `v0_2.compliance_policies`; tools
+  `vecto.api.compliance_region.update_policy` and `.set_default`, the policy in `.get`. **Tests:**
+  `test_compliance_policy.py`, `test_carrier.py`, `test_mcp_contract.py`. UI is part 2 (vecto-UI-mockup#13).
+- **Not yet:** the policy section of the region screen (0030 part 2), registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

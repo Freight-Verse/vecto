@@ -69,11 +69,11 @@ describe("carrier columns", () => {
 describe("carrierSearchArgs", () => {
 	it("passes keys, Is Not as the other states (none left: an empty list), and the other filters", () => {
 		expect(carrierSearchArgs([{ field: "compliance", op: "Is Not", value: ["blocked"] }])).toEqual({
-			compliance: ["compliant", "expiring", "review"],
+			compliance: ["compliant", "warning", "review"],
 		})
 		expect(
 			carrierSearchArgs([
-				{ field: "compliance", op: "Is Not", value: ["compliant", "expiring", "review", "blocked"] },
+				{ field: "compliance", op: "Is Not", value: ["compliant", "warning", "review", "blocked"] },
 			]),
 		).toEqual({ compliance: [] })
 		expect(

@@ -35,16 +35,23 @@ from frappe.utils import (
 
 from vecto.exceptions import VectoError
 from vecto.integrations.compliance import registry
-from vecto.services import compliance_check
+from vecto.services import compliance_check, compliance_policy
 from vecto.services.load_query import _decode_cursor, _encode_cursor
 from vecto.services.preview import field_change, preview
 from vecto.services.status import error
 
 COMPARED = (*compliance_check.COMPARED, "bipd_on_file", "cargo_on_file")
 INSURANCE = ("bipd_on_file", "cargo_on_file")
-STATE_LABELS = {"compliant": "Compliant", "expiring": "Expiring", "review": "Review", "blocked": "Blocked"}
+# "expiring" is the old name of "warning" (brief 0030), kept for events recorded before it
+STATE_LABELS = {
+	"compliant": "Compliant",
+	"warning": "Warning",
+	"expiring": "Warning",
+	"review": "Review",
+	"blocked": "Blocked",
+}
 WORSE = ("review", "blocked")
-RANK = {"compliant": 0, "expiring": 1, "review": 2, "blocked": 3}
+RANK = {"compliant": 0, "warning": 1, "expiring": 1, "review": 2, "blocked": 3}
 OPEN_LOAD_CATEGORIES = ("Covered", "Dispatched", "In Transit")
 RUNNER_ROLES = ("TMS Admin", "System Manager")
 STALE_RUN_HOURS = 6  # a Running run older than this died with its job
@@ -660,6 +667,7 @@ def region_summary(region: str) -> dict:
 		},
 		"can_edit": editable,
 		"can_run": editable and registry.is_configured(doc),
+		"policy": compliance_policy.get_policy(region),
 	}
 
 

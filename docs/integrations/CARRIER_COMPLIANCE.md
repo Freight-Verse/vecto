@@ -7,12 +7,12 @@ See ADR-0005 for the decision. This file is the working spec.
 |---|---|
 | Compliance Region | Region code (e.g. `US`, `CA-ON`, `CA-AB`, `MX`), regulator name, provider adapter, enabled flag, credentials (Password fields), check freshness (hours) |
 | Carrier Regulatory ID (child of Carrier) | Region · ID type (USDOT, MC, MX, FF, NSC, CVOR, SICT permit…) · value · verified on |
-| Compliance Policy / Policy Rule | Per region: rule code, condition, threshold, action (block / warn / info) |
+| Compliance Policy / Compliance Policy Rule | One per region (brief 0030): for each rule code an action (Block, Review, Warn, Off) and, where it applies, days or a minimum amount. Do Not Use, out of service and not allowed to operate are fixed, not rows. Carriers with no region use the default region's policy (TMS Settings) |
 | Compliance Snapshot | Normalised result of one check: authority status, insurance on file and amounts, safety rating, out-of-service flag, expiries, source, raw payload, checked at |
 | Compliance Event | Change detected between two snapshots (e.g. authority revoked, insurance cancelled) → notification + chat inbox |
 
-Carrier keeps a computed **Compliance Status per region** (Compliant / Warning / Blocked / Unverified)
-from its latest snapshot and the region's policy.
+Carrier keeps a computed **Compliance Status per region** (Compliant / Warning / Review / Blocked) from its latest
+snapshot and the region's policy: the worst action among its findings. Block has no override.
 
 ## Where checks happen
 - **Onboarding:** enter a USDOT or MC number → registry lookup pre-fills the carrier (name, address, authority).
@@ -48,9 +48,10 @@ Sources (official, free):
   insurance history and carrier census datasets, for insurance details and bulk/changed-record sync.
 - **SAFER** company snapshot — human-readable link stored on the carrier for dispatchers.
 
-Default US policy (editable): operating authority active for the load type · not out of service ·
-insurance on file meets the configured minimum · safety rating not "Unsatisfactory" ·
-BOC-3 on file · warn if authority age < configurable days.
+Default US policy (editable, brief 0030): authority not Active, safety Unsatisfactory, insurance missing or expired,
+auto liability below $1,000,000, cargo insurance below $100,000, a required document missing or expired → Review;
+insurance or a document expiring within 30 days → Warn; authority younger than 90 days and BOC-3 on file → Off until
+the open data brings their data (#57). Out of service and not allowed to operate are Blocked by law.
 
 Optional commercial adapters later (fraud/identity, richer monitoring): Highway, RMIS, Carrier Assure.
 

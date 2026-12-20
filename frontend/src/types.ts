@@ -308,7 +308,7 @@ export type Space = {
 }
 
 // `vecto.api.carrier.*` (brief 0022): manual compliance, and the FMCSA check (brief 0027).
-export type ComplianceState = "compliant" | "expiring" | "review" | "blocked"
+export type ComplianceState = "compliant" | "warning" | "review" | "blocked"
 export type CarrierRow = {
 	name: string
 	carrier_name: string
@@ -330,7 +330,12 @@ export type CarrierRow = {
 	last_compliance_check: string | null
 	url: string
 }
-export type ComplianceReason = { code: string; message: string; field: string | null }
+export type ComplianceReason = {
+	code: string
+	message: string
+	field: string | null
+	action?: "Block" | "Review" | "Warn"
+}
 export type RegistryCheck = {
 	snapshot: string
 	checked_at: string

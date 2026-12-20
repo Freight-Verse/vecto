@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-20 · brief 0029 part 1 merged, part 2 in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-21 · brief 0029 done (#224, #225) · brief 0030 part 1 (compliance policies, server) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -18,6 +18,7 @@ three fixes, released on 2026-12-19.
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #223–#226 | Daily FMCSA re-checks and change alerts (0029), Settings › Carrier Compliance; brief 0030 |
 | #213–#215 | FMCSA check (0027): Compliance Region and Snapshot, lookup and check tools, FMCSA panel, check history, Look Up in New Carrier, Last FMCSA Check column |
 | #205–#211 | v0.1.1: setup wizard first, load number in the address (and its activity, #210), no accept from a Do Not Use carrier; released |
 | #198, #200 | Carrier, finance, tender and dispatch rules on direct saves; Desk tender dialogs preview first |
@@ -75,9 +76,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA, next slices of #54: daily re-checks and change alerts (#59, brief 0029): part 1 (server) is merged;
-   part 2 (boards 165-175: check history marks, notifications, Settings › Carrier Compliance) is in review. Then
-   policies as data (#55) and the insurance data (#57). Real FMCSA answers (Q42) wait for a key and a US network (Q45):
+1. FMCSA, next slices of #54: policies as data (#55, brief 0030): part 1 (server) is in review; part 2 (the
+   policy section of Settings › Carrier Compliance) waits for boards from vecto-UI-mockup#13. Then the insurance data
+   (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):
    FMCSA refuses the dev site's network.
 2. Next for ADR-0010: realtime and polling refresh.
 3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin

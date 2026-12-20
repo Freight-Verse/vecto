@@ -1,0 +1,64 @@
+{
+ "actions": [],
+ "creation": "2026-12-21 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "description": "One rule of a Compliance Policy (brief 0030): what a finding does to the carrier's state.",
+ "field_order": [
+  "rule",
+  "action",
+  "days",
+  "amount"
+ ],
+ "fields": [
+  {
+   "fieldname": "rule",
+   "fieldtype": "Select",
+   "label": "Rule",
+   "options": "AUTHORITY_NOT_ACTIVE\nSAFETY_UNSATISFACTORY\nINSURANCE_MISSING\nINSURANCE_EXPIRED\nINSURANCE_EXPIRING\nAUTO_LIABILITY_BELOW_MINIMUM\nCARGO_INSURANCE_BELOW_MINIMUM\nDOCUMENT_MISSING\nDOCUMENT_EXPIRED\nDOCUMENT_EXPIRING\nAUTHORITY_TOO_NEW\nBOC3_MISSING",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Action",
+   "options": "Block\nReview\nWarn\nOff",
+   "reqd": 1,
+   "default": "Review",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "days",
+   "fieldtype": "Int",
+   "label": "Days",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "For the expiring and authority-age rules."
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Minimum Amount",
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "For the minimum-insurance rules."
+  }
+ ],
+ "istable": 1,
+ "issingle": 0,
+ "links": [],
+ "modified": "2026-12-21 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Policy Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "idx",
+ "sort_order": "ASC",
+ "states": []
+}

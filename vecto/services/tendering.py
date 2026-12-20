@@ -102,7 +102,7 @@ def carrier_options(load_name: str) -> list[dict]:
 				"carrier": c.name,
 				"carrier_title": c.carrier_name,
 				"status": c.status,
-				# compliant, expiring, review (tender needs an override) or blocked (brief 0022)
+				# compliant, warning, review (tender needs an override) or blocked (brief 0022)
 				"compliance": state["state"],
 				"compliance_reasons": [r["message"] for r in state["reasons"]],
 				"blocked_reason": _blocked_reason(state),

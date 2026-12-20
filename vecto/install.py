@@ -65,6 +65,7 @@ def after_install():
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
 	create_default_compliance_regions()
+	create_default_compliance_policies()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -288,6 +289,21 @@ def create_default_compliance_regions():
 		frappe.get_doc({"doctype": "Compliance Region", **row}).insert(
 			ignore_permissions=True  # install hook and patch, run as Administrator
 		)
+
+
+def create_default_compliance_policies():
+	"""Every region gets its policy with the defaults (brief 0030), and US judges carriers with no region when
+	no default is set. Install and the v0.2 patch; a policy or default someone set is kept."""
+	if not frappe.db.exists("DocType", "Compliance Policy"):
+		return
+	from vecto.services import compliance_policy
+
+	for region in frappe.get_all("Compliance Region", pluck="name"):
+		compliance_policy.ensure_policy(region)
+	if not frappe.db.get_single_value("TMS Settings", "default_compliance_region") and frappe.db.exists(
+		"Compliance Region", "US"
+	):
+		frappe.db.set_single_value("TMS Settings", "default_compliance_region", "US")
 
 
 def set_default_weight_uom():

@@ -193,6 +193,11 @@ def _unchecked(state: dict, message: str) -> dict:
 	"""The registry couldn't decide: Review (overridable) unless the carrier is already Blocked."""
 	reasons = [
 		*state["reasons"],
-		{"code": "REGISTRY_UNCHECKED", "message": message, "field": "last_compliance_check"},
+		{
+			"code": "REGISTRY_UNCHECKED",
+			"message": message,
+			"field": "last_compliance_check",
+			"action": "Review",
+		},
 	]
 	return {**state, "state": "blocked" if state["state"] == "blocked" else "review", "reasons": reasons}

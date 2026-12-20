@@ -9,6 +9,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import now_datetime
 
+from vecto.services import compliance_policy
+
 
 class ComplianceRegion(Document):
 	def before_insert(self):
@@ -25,6 +27,9 @@ class ComplianceRegion(Document):
 			frappe.throw(
 				_("Enter the web key before enabling {0}.").format(self.region_name or self.region_code)
 			)
+
+	def after_insert(self):
+		compliance_policy.ensure_policy(self.name)  # every region has its policy (brief 0030)
 
 	def _stored_key(self) -> bool:
 		return not self.is_new() and bool(self.get_password("web_key", raise_exception=False))

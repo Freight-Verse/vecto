@@ -57,7 +57,7 @@ CARRIERS = [
 	("Shortcut Logistics", "Do Not Use", ["Dry Van"]),
 ]
 # Compliance per carrier (brief 0022), so every state shows: days until the cargo insurance expires (None: the carrier
-# has no compliance entered). Heartland and Great Plains are compliant, Coastline's cargo insurance is expiring,
+# has no compliance entered). Heartland and Great Plains are compliant, Coastline's cargo insurance is expiring (Warning),
 # Mesa is Inactive (review) and Shortcut is Do Not Use (blocked).
 CARRIER_CARGO_DAYS = [300, 240, 20, 180, None]
 # Registry checks (brief 0027), so the FMCSA panel has history without a key: Heartland passes, Shortcut is out of
