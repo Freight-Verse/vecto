@@ -202,7 +202,7 @@ class TestUpdatePolicy(PolicyTestCase):
 	def test_get_returns_the_policy_with_fixed_and_editable_rules(self):
 		frappe.set_user(user_with("Carrier Manager"))
 		policy = region_api.get(region="US")["region"]["policy"]
-		self.assertEqual(policy["currency"], "USD")
+		self.assertEqual(policy["currency"], compliance_policy.carrier_currency())
 		self.assertTrue(policy["is_default"])
 		self.assertEqual(
 			[f["rule"] for f in policy["fixed"]],
