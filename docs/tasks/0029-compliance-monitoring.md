@@ -24,34 +24,33 @@ dispatches with that carrier.
 - The carrier has no owner field. Loads have `dispatcher`.
 - From the dev site's network FMCSA refuses every call (Q45). Tests use recorded answers anyway.
 
-## Decisions (maintainer: please answer; each has a proposal)
+## Decisions
+Answered on 2026-12-20: 1, 3, 4 and 5 as proposed. 2, 6, 7 and 9 are proposals still to confirm; 8 waits for a
+board.
 1. **Which carriers are re-checked.**
-   - **Proposal:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
+   - **Decided:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
      check first, skipping checks younger than `freshness_hours`. A new region field, Daily Check Limit (default
      500), caps the calls per run; the rest wait for the next day.
-   - Alternative: only carriers used in the last 90 days (tenders or loads).
 2. **When it runs.** **Proposal:** once a day, on the `daily_long` scheduler event, as a background job. A region
    field, Re-check Daily (Check, default on), turns it off per region. One call at a time, with the region's timeout.
 3. **What counts as a change** (a Compliance Event).
-   - **Proposal:** a new DocType, Compliance Event (Vecto Carrier, UUIDv7, read-only to users): carrier, region,
+   - **Decided:** a new DocType, Compliance Event (Vecto Carrier, UUIDv7, read-only to users): carrier, region,
      snapshot, previous snapshot, the fields that changed (`[{field, from, to}]`, the same shape as
      `check_summary`), the state before and after, and a message. One event per Found check that changes any compared
      field, whoever ran the check (daily job, Check FMCSA or the gate), so the carrier's record is complete.
    - Change kinds are fixed codes in code (`STATE_CHANGED`, `OUT_OF_SERVICE`, `BACK_IN_SERVICE`,
      `AUTHORITY_CHANGED`, `ALLOWED_TO_OPERATE_CHANGED`, `SAFETY_RATING_CHANGED`, `INSURANCE_CHANGED`), like error
      codes; they aren't user vocabulary (ADR-0006).
-   - Alternative: no new DocType; derive changes from snapshots when shown (as `check_summary` does) and only notify.
 4. **Who is told, and when.**
-   - **Proposal:** a Notification Log entry when the state gets worse (to Review or Blocked) or recovers (back to
+   - **Decided:** a Notification Log entry when the state gets worse (to Review or Blocked) or recovers (back to
      Compliant), to:
      - every Carrier Manager;
      - the dispatcher of each open load assigned to the carrier (categories Covered, Dispatched, In Transit);
      - whoever sent an open tender to the carrier.
    - Field changes that don't change the state (a new safety rating that is still allowed) are recorded but not
      notified. No email in this brief.
-   - Alternative: notify on every event; or Carrier Managers only.
 5. **Auto-block** (#59's "optional auto-block per policy").
-   - **Proposal:** no extra step. The state is already computed from the new answer, so an out-of-service carrier
+   - **Decided:** no extra step. The state is already computed from the new answer, so an out-of-service carrier
      is Blocked for new tenders and dispatches at once (0028). The job never changes the carrier's status (Do Not
      Use) and never touches loads already dispatched: the notification asks a person to act. Policies as data stay
      in #55.
@@ -70,7 +69,7 @@ dispatches with that carrier.
    limit=20, cursor=None)` (`vecto_carrier_compliance_events`), for "what changed with my carriers this week?" in
    chat. No write tool: the job isn't started from chat.
 
-## Design (as proposed above)
+## Design
 - **DocType** Compliance Event (Vecto Carrier): `carrier` (Link), `region` (Link), `snapshot` and
   `previous_snapshot` (Link Compliance Snapshot), `kinds` (Small Text, codes), `changes` (JSON), `state_before`,
   `state_after` (Data), `message` (Small Text), `notified` (Check). Read for Dispatcher, Carrier Manager, TMS Admin;
