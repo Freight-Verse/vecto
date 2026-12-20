@@ -18,7 +18,8 @@
   "freshness_hours",
   "timeout_seconds",
   "column_break_2",
-  "cant_operate_state"
+  "cant_operate_state",
+  "require_fresh_check"
  ],
  "fields": [
   {
@@ -100,16 +101,23 @@
    "fieldtype": "Select",
    "label": "When FMCSA Says It Can't Operate",
    "options": "Review\nBlocked",
-   "default": "Review",
+   "default": "Blocked",
    "reqd": 1,
-   "description": "Out of service or not allowed to operate: Review lets a Carrier Manager tender with an override reason; Blocked refuses tenders and accepts, as for Do Not Use."
+   "description": "Out of service or not allowed to operate. Blocked (the default): nobody can tender, accept or dispatch the carrier, and there is no override. Review lets a Carrier Manager or TMS Admin go ahead with a reason; keep it for intrastate work only."
+  },
+  {
+   "fieldname": "require_fresh_check",
+   "fieldtype": "Check",
+   "label": "Require Fresh Check Before Tender",
+   "default": "1",
+   "description": "On: tendering, accepting or dispatching a carrier whose last check is older than Freshness, or never ran, checks the registry first and decides on the answer. Off: the preview only warns."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-19 12:00:00.000000",
+ "modified": "2026-12-20 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Region",

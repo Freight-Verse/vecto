@@ -13,6 +13,7 @@ from frappe import _
 from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 
 from vecto.services import carrier as carrier_service
+from vecto.services import compliance_gate
 from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
@@ -138,42 +139,10 @@ def _blocked_reason(state: dict) -> str | None:
 	return reason["message"]
 
 
-def _compliance_errors(carrier_title: str, state: dict, override_reason: str | None) -> list[dict]:
-	"""Why this user can't tender a carrier in this compliance state (brief 0022); empty when they can."""
-	if state["state"] == "blocked":
-		if state["blocked_by"]["code"] == "DO_NOT_USE":
-			message = _("{0} is marked Do Not Use and can't be tendered.").format(carrier_title)
-		else:
-			message = _("{0} can't be tendered: {1}").format(carrier_title, state["blocked_by"]["message"])
-		return [error("CARRIER_BLOCKED", message)]
-	if state["state"] != "review":
-		return []
-	if not override_reason:
-		return [
-			{
-				**error(
-					"COMPLIANCE_REVIEW",
-					_("{0} needs a compliance review: {1}").format(
-						carrier_title, " ".join(r["message"] for r in state["reasons"])
-					),
-					_("A Carrier Manager or TMS Admin can tender anyway with an override reason."),
-				),
-				"reasons": state["reasons"],
-			}
-		]
-	if not carrier_service.can_edit_compliance():
-		return [
-			error(
-				"OVERRIDE_NOT_PERMITTED",
-				_("Only a Carrier Manager or TMS Admin can tender a carrier that needs a compliance review."),
-			)
-		]
-	return []
-
-
 def check_compliance(tender) -> None:
 	"""Tender validate: the carrier rules of `create_tender` for every other way to save one (Desk, REST, MCP's
-	generic tools). Checked when the offer is made or changed, so an answer to an existing offer still saves."""
+	generic tools). Checked when the offer is made or changed, so an answer to an existing offer still saves.
+	Applied to the stored compliance state only: a save never calls the registry (brief 0028)."""
 	if not tender.is_new() and not any(
 		tender.has_value_changed(f) for f in ("load_order", "carrier", "compliance_override_reason")
 	):
@@ -182,7 +151,9 @@ def check_compliance(tender) -> None:
 	if not state:
 		return  # no such carrier: Frappe's link validation reports it
 	title = frappe.db.get_value("Carrier", tender.carrier, "carrier_name")
-	errors = _compliance_errors(title, state, (tender.compliance_override_reason or "").strip() or None)
+	errors = compliance_gate.compliance_errors(
+		title, state, "tender", (tender.compliance_override_reason or "").strip() or None
+	)
 	if errors:
 		frappe.throw(errors[0]["message"], title=errors[0]["code"])
 
@@ -197,21 +168,34 @@ def create_tender(
 	dry_run: bool = True,
 ) -> dict:
 	"""Offer the load to a carrier; the load moves to the Tendering category if it isn't there yet. A carrier whose
-	compliance needs review needs `override_reason` from Carrier Manager or TMS Admin (brief 0022)."""
+	compliance needs review needs `override_reason` from Carrier Manager or TMS Admin (brief 0022). The compliance
+	gate checks the registry first when the last check is out of date (brief 0028); the commit stores that check
+	even when another rule then refuses the tender, because it is a registry fact."""
 	if not frappe.has_permission("Tender", "create"):
 		# Editing a load doesn't include tendering it (Account Manager, brief 0018).
 		raise frappe.PermissionError(_("Not permitted to tender loads"))
 	load = _load(load_name)
-	result = _result(dry_run=bool(dry_run), load=load.name, tender=None, tender_number=None)
+	result = _result(
+		dry_run=bool(dry_run),
+		load=load.name,
+		tender=None,
+		tender_number=None,
+		compliance_check=None,
+		warnings=[],
+	)
 	category = category_of(load.status)
 	if not frappe.db.exists("Carrier", carrier):
 		result["errors"] = [error("CARRIER_NOT_FOUND", _("Carrier {0} not found").format(carrier))]
 		return result
 	carrier_doc = frappe.get_cached_doc("Carrier", carrier)
 	# The tender is checked on the carrier's compliance, whoever reads it: it decides what the load is offered to.
-	state = carrier_service.compliance_map([carrier])[carrier]
 	override_reason = (override_reason or "").strip() or None
-	refused = _compliance_errors(carrier_doc.carrier_name, state, override_reason)
+	checked = compliance_gate.gate(
+		carrier, load, action="tender", override_reason=override_reason, dry_run=dry_run
+	)
+	state = {"state": checked["state"], "reasons": checked["reasons"]}
+	refused = checked["errors"]
+	result.update(compliance_check=checked["checked"], warnings=checked["warnings"])
 	if state["state"] == "blocked":
 		result["errors"] = refused
 	elif category not in TENDERABLE_FROM:
@@ -289,10 +273,13 @@ def create_tender(
 
 def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run: bool = True) -> dict:
 	"""Record the carrier's answer. Accept assigns the carrier and buy rate and moves the load to Covered; reject
-	moves the load back to Planning when no other tender is open."""
+	moves the load back to Planning when no other tender is open. Accept runs the compliance gate (brief 0028): a
+	Review carrier passes only when the tender was sent with an override reason."""
 	tender = _tender(tender_name)
 	load = _load(tender.load_order)
-	result = _result(dry_run=bool(dry_run), tender=tender.name, load=load.name)
+	result = _result(
+		dry_run=bool(dry_run), tender=tender.name, load=load.name, compliance_check=None, warnings=[]
+	)
 	if answer not in ("accept", "reject"):
 		result["errors"] = [error("INVALID_ANSWER", _("Answer accept or reject."))]
 		return result
@@ -308,7 +295,15 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 			)
 		]
 	if not errors and answer == "accept":
-		errors = _blocked_since_sent(tender)
+		checked = compliance_gate.gate(
+			tender.carrier,
+			load,
+			action="accept",
+			overridden=bool((tender.compliance_override_reason or "").strip()),
+			dry_run=dry_run,
+		)
+		errors = checked["errors"]
+		result.update(compliance_check=checked["checked"], warnings=checked["warnings"])
 	if not errors and answer == "reject" and not (reason or "").strip():
 		errors = [error("REASON_REQUIRED", _("Add why the carrier rejected."))]
 	if errors:
@@ -440,21 +435,14 @@ def check_answer(tender) -> None:
 
 
 def _blocked_since_sent(tender) -> list[dict]:
-	"""An offer can't be accepted once its carrier is blocked (Do Not Use, or a registry check with the region set to
-	Blocked), even if that happened after it was sent. Rejecting or cancelling it still works."""
+	"""Tender validate, for every way an answer is saved: an offer can't be accepted once its carrier is blocked (Do
+	Not Use, or a registry check with the region set to Blocked), even if that happened after it was sent. The
+	stored state only, no registry call. Rejecting or cancelling it still works."""
 	state = carrier_service.compliance_map([tender.carrier]).get(tender.carrier)
 	if not state or state["state"] != "blocked":
 		return []
 	title = frappe.db.get_value("Carrier", tender.carrier, "carrier_name")
-	return [
-		error(
-			"CARRIER_BLOCKED",
-			_("{0} is marked Do Not Use, so this offer can't be accepted.").format(title)
-			if state["blocked_by"]["code"] == "DO_NOT_USE"
-			else _("{0} can't be accepted: {1}").format(title, state["blocked_by"]["message"]),
-			_("Cancel this tender and tender another carrier."),
-		)
-	]
+	return compliance_gate.compliance_errors(title, state, "accept", None)
 
 
 def _check_open(tender, status: str | None = None) -> list[dict]:

@@ -18,8 +18,9 @@ from vecto.services.load import resolve_load
 def carrier_options(load: str) -> list[dict]:
 	"""READ: carriers to tender a Load Order to, best first.
 
-	Use before vecto.api.tender.create to suggest carriers. Blocked carriers (status Do Not Use) are listed last
-	with the reason and can't be tendered. Compliance is the carrier's status until FMCSA checks exist.
+	Use before vecto.api.tender.create to suggest carriers. Blocked carriers (Do Not Use, or FMCSA says they can't
+	operate) are listed last with the reason and can't be tendered. Compliance is the stored state; create checks
+	FMCSA again when the last check is out of date.
 
 	Args:
 		load: Load Order ID or load number, e.g. L-00042.
@@ -59,9 +60,13 @@ def create(
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, load, tender, tender_number, preview, errors}. Codes: CARRIER_NOT_FOUND,
-		CARRIER_BLOCKED, COMPLIANCE_REVIEW (carries `reasons`), OVERRIDE_NOT_PERMITTED, TENDER_NOT_ALLOWED,
-		TENDER_EXISTS, INVALID_NUMBER, IDEMPOTENCY_KEY_REQUIRED.
+		{ok, dry_run, replayed, load, tender, tender_number, preview, compliance_check, warnings, errors}. When
+		the carrier's last FMCSA check is out of date and the region requires a fresh one, the tender asks FMCSA
+		first and decides on that answer: compliance_check is {at, reused, ran_now, result, message}, else null.
+		warnings may hold REGISTRY_OUT_OF_DATE (region doesn't require a fresh check). Codes: CARRIER_NOT_FOUND,
+		CARRIER_BLOCKED (no override), COMPLIANCE_REVIEW (carries `reasons`; REGISTRY_UNCHECKED when FMCSA
+		couldn't be checked), OVERRIDE_NOT_PERMITTED, TENDER_NOT_ALLOWED, TENDER_EXISTS, INVALID_NUMBER,
+		IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return tendering.create_tender(
 		resolve_load(load),
@@ -95,8 +100,10 @@ def respond(
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, tender, load, preview, errors}. Codes: INVALID_ANSWER, TENDER_CLOSED, TENDER_EXPIRED,
-		ALREADY_COVERED, CARRIER_BLOCKED (the carrier was marked Do Not Use; accept only), REASON_REQUIRED,
+		{ok, dry_run, replayed, tender, load, preview, compliance_check, warnings, errors}. accept runs the same
+		compliance check as create (FMCSA first when out of date). Codes: INVALID_ANSWER, TENDER_CLOSED,
+		TENDER_EXPIRED, ALREADY_COVERED, CARRIER_BLOCKED (accept only, no override), COMPLIANCE_REVIEW (accept
+		only: the carrier now needs a review and the tender was sent without an override reason), REASON_REQUIRED,
 		IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return tendering.respond(tender, answer, reason, dry_run=sbool(dry_run))

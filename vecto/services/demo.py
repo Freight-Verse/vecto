@@ -60,9 +60,10 @@ CARRIERS = [
 # has no compliance entered). Heartland and Great Plains are compliant, Coastline's cargo insurance is expiring,
 # Mesa is Inactive (review) and Shortcut is Do Not Use (blocked).
 CARRIER_CARGO_DAYS = [300, 240, 20, 180, None]
-# Registry checks (brief 0027), so the FMCSA panel has history without a key: Heartland passes, Mesa is out of service.
+# Registry checks (brief 0027), so the FMCSA panel has history without a key: Heartland passes, Shortcut is out of
+# service. Out of service is Blocked (DECISION_LOG 2026-12-19), so it goes on the carrier that is never tendered.
 # USDOT numbers from 99000101 are outside the range FMCSA has issued.
-CARRIER_CHECKS = {0: "pass", 3: "out_of_service"}
+CARRIER_CHECKS = {0: "pass", 4: "out_of_service"}
 CARRIER_HOMES = [("Omaha", "NE"), ("Wichita", "KS"), ("Savannah", "GA"), ("Tucson", "AZ"), ("Reno", "NV")]
 DRIVERS = [("Maria Lopez", 0, "Dry Van"), ("James Carter", 1, "Flatbed"), ("Aisha Brown", 2, "Reefer")]
 

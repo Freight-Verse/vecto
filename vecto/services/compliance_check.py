@@ -91,7 +91,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	too, but never change the carrier.
 
 	Returns {ok, dry_run, replayed, carrier, result (Found, Not Found, Error), reused, message, preview,
-	compliance: {state, reasons}, snapshot, last_check, errors}.
+	compliance: {state, reasons, blocked_by}, snapshot, last_check, errors}.
 	"""
 	result = {
 		"ok": False,
@@ -148,7 +148,11 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	]
 	result["preview"] = preview(changes=changes)
 	state = carrier_service.compliance_map([carrier], changes={carrier: values})[carrier]
-	result["compliance"] = {"state": state["state"], "reasons": state["reasons"]}
+	result["compliance"] = {
+		"state": state["state"],
+		"reasons": state["reasons"],
+		"blocked_by": state["blocked_by"],
+	}
 	result["message"] = _message(found, region, result["reused"])
 	if dry_run:
 		result["ok"] = True
@@ -170,6 +174,16 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	result["ok"] = True
 	result["last_check"] = check_summary(carrier)["last_check"]
 	return result
+
+
+def has_fresh_check(carrier: str, region) -> bool:
+	"""Whether the carrier has a Found check younger than the region's freshness window, for the USDOT or MC number
+	it has now: a corrected number isn't covered by the old number's check. Used by the compliance gate (0028)."""
+	try:
+		id_type, number = _identifier(frappe.get_doc("Carrier", carrier))
+	except VectoError:
+		return False  # no USDOT or MC number: nothing can be fresh
+	return bool(_fresh_snapshot(carrier, region, id_type, number))
 
 
 def _identifier(doc) -> tuple[str, str]:

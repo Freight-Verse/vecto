@@ -301,5 +301,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `vecto.carrier.list.last_check` and its filter in `modules/carriers.ts`. Server: `check_summary` history and
   `registry_url`, `search_carriers(last_check=)`, `record_check` for the demo set. **Tests:** `carrierForm.test.ts`,
   `fmcsaCheck.test.ts`, `modules/carriers.test.ts`, `test_compliance_check.py`, `test_demo.py`.
-- **Not yet:** policies as data, scheduled re-checks, per-load region gates,
+- **Compliance gate (brief 0028 part 1):** `services/compliance_gate.py` (`gate`, `compliance_errors`,
+  `regions_for_load`), called by `tendering.create_tender`, `tendering.respond` (accept) and
+  `load_lifecycle.transition` (into Dispatched); Compliance Region `require_fresh_check`; patch
+  `v0_2.block_cant_operate_carriers`; `vecto.api.load.transition(override_reason)`. **Tests:**
+  `test_compliance_gate.py`. The SPA doesn't show the gate's check or the dispatch override yet (part 2).
+- **Not yet:** policies as data, scheduled re-checks, registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

@@ -78,7 +78,10 @@ class RegistryTestCase(FrappeTestCase):
 		frappe.db.set_value(
 			"Compliance Region",
 			"US",
-			{k: before[k] for k in ("enabled", "freshness_hours", "cant_operate_state")},
+			{
+				k: before[k]
+				for k in ("enabled", "freshness_hours", "cant_operate_state", "require_fresh_check")
+			},
 		)
 
 	def tearDown(self):
@@ -324,7 +327,10 @@ class TestComplianceCheck(RegistryTestCase):
 
 	def test_an_offer_sent_before_a_blocking_check_cant_be_accepted(self):
 		load = make_load(po_number="_TRC-2", sell_rate=2000)
-		t = tendering.create_tender(load.name, self.oos, 1500, dry_run=False)["tender"]
+		# The gate checks FMCSA first (out of service, region on Review): the offer needs an override reason.
+		t = tendering.create_tender(
+			load.name, self.oos, 1500, override_reason="Cleared by phone", dry_run=False
+		)["tender"]
 		frappe.db.set_value("Compliance Region", "US", "cant_operate_state", "Blocked")
 		compliance_check.check_carrier(self.oos, dry_run=False)
 		refused = tendering.respond(t, "accept", dry_run=False)
@@ -499,12 +505,13 @@ class TestPatchAndTools(RegistryTestCase):
 		region = frappe.get_doc("Compliance Region", "US")
 		self.assertEqual(
 			(region.provider, region.regulator, region.enabled, region.cant_operate_state),
-			("FMCSA QCMobile", "FMCSA", 0, "Review"),
+			("FMCSA QCMobile", "FMCSA", 0, "Blocked"),
 		)
-		frappe.db.set_value("Compliance Region", "US", "cant_operate_state", "Blocked")
+		self.assertEqual(region.require_fresh_check, 1)
+		frappe.db.set_value("Compliance Region", "US", "cant_operate_state", "Review")
 		add_us_compliance_region.execute()
 		self.assertEqual(frappe.db.count("Compliance Region", {"region_code": "US"}), 1)
-		self.assertEqual(frappe.db.get_value("Compliance Region", "US", "cant_operate_state"), "Blocked")
+		self.assertEqual(frappe.db.get_value("Compliance Region", "US", "cant_operate_state"), "Review")
 
 	def test_check_tool_contract(self):
 		ok = make_carrier("_Test Carrier RC Tool", dot="99000001")

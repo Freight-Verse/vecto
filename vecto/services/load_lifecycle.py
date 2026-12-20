@@ -96,12 +96,18 @@ def transition(
 	source: str = "User",
 	modified: str | None = None,
 	undo_billing: bool = False,
+	override_reason: str | None = None,
 ) -> dict:
 	"""Validate and apply a status change.
 
+	A move into the Dispatched category runs the compliance gate for the assigned carrier (brief 0028), with the
+	registry check when the last one is out of date; `override_reason` lets a Carrier Manager or TMS Admin dispatch
+	a carrier that needs a compliance review, and goes in the Load Status Log.
+
 	Returns {ok, dry_run, replayed, load, from_status, to_status, from_category, to_category, status_log,
-	errors: [{code, message, hint}]}. Nothing is written when `ok` is false or `dry_run` is true.
-	A repeated call with the same `idempotency_key` and status returns the first result without writing.
+	compliance_check, warnings, errors: [{code, message, hint}]}. Nothing is written when `ok` is false or
+	`dry_run` is true. A repeated call with the same `idempotency_key` and status returns the first result without
+	writing (and without a registry call).
 	"""
 	_check_write(load_name)
 	if source not in SOURCES:
@@ -121,6 +127,8 @@ def transition(
 		"to_category": target.category if target else None,
 		"status_log": None,
 		"preview": None,
+		"compliance_check": None,
+		"warnings": [],
 		"errors": [],
 	}
 
@@ -157,6 +165,25 @@ def transition(
 	if errors:
 		result["errors"] = errors
 		return result
+	override_reason = (override_reason or "").strip() or None
+	notes = reason
+	if _dispatches(current, target) and load.assigned_carrier:
+		# Imported here: tendering imports this module, and the gate sits beside tendering.
+		from vecto.services import compliance_gate
+
+		checked = compliance_gate.gate(
+			load.assigned_carrier, load, action="dispatch", override_reason=override_reason, dry_run=dry_run
+		)
+		result.update(compliance_check=checked["checked"], warnings=checked["warnings"])
+		if checked["errors"]:
+			result["errors"] = checked["errors"]
+			return result
+		if checked["state"] == "review":
+			codes = ", ".join(r["code"] for r in checked["reasons"])
+			override = _("Dispatched despite a compliance review ({0}). Reason: {1}").format(
+				codes, override_reason
+			)
+			notes = "\n".join(filter(None, [reason, override]))
 	result["preview"] = _preview(load.name, load.status, to_status)
 	if dry_run:
 		result["ok"] = True
@@ -165,7 +192,7 @@ def transition(
 	frappe.db.savepoint("load_transition")
 	try:
 		load.flags.via_lifecycle = True
-		load.flags.status_change = {"notes": reason, "source": source, "idempotency_key": idempotency_key}
+		load.flags.status_change = {"notes": notes, "source": source, "idempotency_key": idempotency_key}
 		load.status = to_status
 		load.save()
 	except Exception:
@@ -177,6 +204,15 @@ def transition(
 	result["ok"] = True
 	result["status_log"] = _latest_log(load.name, to_status)
 	return result
+
+
+def _dispatches(current, target) -> bool:
+	"""A move into the Dispatched category; moves within it or past it don't re-check (brief 0028 decision 4)."""
+	return (
+		bool(target)
+		and target.category == "Dispatched"
+		and not (current and current.category == "Dispatched")
+	)
 
 
 def _preview(load_name: str, from_status: str | None, to_status: str) -> dict:
