@@ -1,6 +1,8 @@
 <template>
 	<!-- Change Status (canvas boards 35, 36, 38): pick an allowed status, preview, then confirm once.
-	     Allowed and blocked moves come from the server's category rules (ADR-0006); names and colours are data. -->
+	     Allowed and blocked moves come from the server's category rules (ADR-0006); names and colours are data.
+	     A move into Dispatched checks the carrier (brief 0028, boards 147, 148): the refusal shows above the list,
+	     with an override reason for a Carrier Manager when the carrier needs a review. -->
 	<Dialog v-model:open="open" size="2xl" bare>
 		<div class="flex max-h-[calc(100vh-48px)] flex-col text-shell" @keydown.esc="open = false">
 			<div class="flex items-start gap-2.5 border-b border-vecto-line px-4 pb-3 pt-3.5">
@@ -33,6 +35,12 @@
 					>
 						{{ flow.state.conflict }} {{ __("Nothing was changed. Pick the new status again.") }}
 					</div>
+					<ComplianceNotice
+						v-if="refusal"
+						part="vecto.load.status.compliance"
+						:notice="refusalNotice(refusal, { canOverride, field: true })"
+					/>
+					<ErrorState v-else-if="flow.state.error" :error="flow.state.error" />
 					<div class="grid grid-cols-[minmax(0,1fr)_220px] gap-3.5">
 						<div class="min-w-0">
 							<TextInput
@@ -132,6 +140,17 @@
 							{{ __("Add a reason. It is saved to the status log.") }}
 						</span>
 					</label>
+					<label v-if="askOverride" class="flex flex-col gap-0.75">
+						<span class="text-meta text-vecto-ink-muted">{{ __("Override Reason") }} *</span>
+						<Textarea
+							v-model="overrideReason"
+							:rows="2"
+							:placeholder="__('Why dispatch this carrier anyway?')"
+						/>
+						<span class="text-label text-vecto-ink-muted">
+							{{ __("Saved in the status log.") }}
+						</span>
+					</label>
 					<div
 						v-if="pick?.category === 'Cancelled'"
 						class="rounded-3 border border-vecto-line bg-vecto-surface px-2.5 py-2 text-vecto-ink-secondary"
@@ -167,6 +186,11 @@
 						<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
 						{{ __("Preview · nothing has changed yet") }}
 					</div>
+					<ComplianceNotice
+						v-if="checkNotice"
+						part="vecto.load.status.compliance"
+						:notice="checkNotice"
+					/>
 					<div class="overflow-clip rounded-4 border border-vecto-line">
 						<table class="w-full table-fixed border-collapse">
 							<thead>
@@ -193,7 +217,12 @@
 					>
 						{{ warning }}
 					</div>
-					<ErrorState v-if="flow.state.error" :error="flow.state.error" />
+					<ComplianceNotice
+						v-if="refusal"
+						part="vecto.load.status.compliance"
+						:notice="refusalNotice(refusal, { canOverride, field: false })"
+					/>
+					<ErrorState v-else-if="flow.state.error" :error="flow.state.error" />
 					<div class="text-label text-vecto-ink-muted">
 						{{
 							__(
@@ -222,9 +251,18 @@
 import { computed, ref, watch } from "vue"
 import { Button, Dialog, Textarea, TextInput } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
+import ComplianceNotice from "@/components/loads/ComplianceNotice.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
 import { statusTone, TONE_DOT } from "@/list/tones"
+import {
+	canOverrideCompliance,
+	gateError,
+	needsOverride,
+	refusalNotice,
+	resultNotice,
+} from "@/complianceGate"
 import { createStatusChange } from "@/statusChange"
+import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
 import type { LoadSummary, TransitionResult } from "@/types"
 
@@ -241,6 +279,9 @@ const query = ref("")
 const picked = ref<string | null>(null)
 const reason = ref("")
 const tried = ref(false)
+const overrideReason = ref("")
+const session = useSession()
+const canOverride = computed(() => canOverrideCompliance(session.boot?.roles))
 
 // Each time the dialog opens: a fresh flow, the preselected status (Cancel Load), empty reason.
 watch(
@@ -250,6 +291,7 @@ watch(
 		flow.value = createStatusChange(props.load.name)
 		query.value = ""
 		reason.value = ""
+		overrideReason.value = ""
 		tried.value = false
 		picked.value = props.initialStatus ?? null
 	},
@@ -257,6 +299,17 @@ watch(
 )
 
 const pick = computed(() => props.load.allowed_transitions.find((t) => t.status === picked.value) ?? null)
+// A refusal belongs to the status it was asked for: picking another one clears it.
+watch(picked, () => {
+	flow.value.state.error = null
+	overrideReason.value = ""
+})
+const refusal = computed(() => gateError(flow.value.state.error))
+const askOverride = computed(
+	() => canOverride.value && (needsOverride(flow.value.state.error) || !!overrideReason.value.trim()),
+)
+const checkNotice = computed(() => resultNotice(flow.value.state.preview))
+const override = () => overrideReason.value.trim() || undefined
 const reasonMissing = computed(() => tried.value && !!pick.value?.requires_reason && !reason.value.trim())
 
 const groups = computed(() => {
@@ -279,12 +332,22 @@ function dot(color: string | null) {
 function toPreview() {
 	tried.value = true
 	if (!pick.value || reasonMissing.value) return
-	flow.value.runPreview(pick.value.status, reason.value.trim() || undefined, props.load.modified)
+	flow.value.runPreview(
+		pick.value.status,
+		reason.value.trim() || undefined,
+		props.load.modified,
+		override(),
+	)
 }
 
 async function confirm() {
 	if (!pick.value) return
-	await flow.value.confirm(pick.value.status, reason.value.trim() || undefined, props.load.modified)
+	await flow.value.confirm(
+		pick.value.status,
+		reason.value.trim() || undefined,
+		props.load.modified,
+		override(),
+	)
 	if (flow.value.state.step === "done" && flow.value.state.result) {
 		open.value = false
 		emit("done", flow.value.state.result)

@@ -198,7 +198,8 @@
 			carrier: picked?.carrier,
 			offered_rate: offer,
 			expiry_hours: expiry,
-			...(needsOverride && { override_reason: overrideReason.trim() }),
+			// Sent whenever given: the gate may find a review only when it checks the registry (brief 0028).
+			...(overrideReason.trim() && { override_reason: overrideReason.trim() }),
 		}"
 		:title="__('Tender {0} to {1}', [load.load_number, picked?.carrier_title || ''])"
 		:subtitle="__('The carrier gets the offer; record their answer from the Tenders table.')"
@@ -206,53 +207,72 @@
 		:disabled="!offer || offer <= 0 || (needsOverride && (!canOverride || !overrideReason.trim()))"
 		:label="label"
 		:show="show"
+		:handles="GATE_CODES"
 		@done="done(__('Tendered {0} to {1}', [load.load_number, picked?.carrier_title || '']))"
 	>
-		<!-- A carrier whose compliance needs review (brief 0022): warn with the reasons; a Carrier Manager or TMS Admin
-		     may tender anyway with a reason, which is stored on the tender and shown in the load's activity. -->
-		<div
-			v-if="needsOverride"
-			role="alert"
-			class="flex flex-col gap-1.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
-		>
-			<div class="font-semibold">
-				{{ __("{0} needs a compliance review", [picked?.carrier_title || ""]) }}
-			</div>
-			<ul class="list-disc pl-4">
-				<li v-for="(why, i) in picked?.compliance_reasons ?? []" :key="i">{{ why }}</li>
-			</ul>
-			<span v-if="!canOverride">
-				{{ __("Only a Carrier Manager or TMS Admin can tender this carrier.") }}
-			</span>
-		</div>
-		<label v-if="needsOverride && canOverride" class="flex flex-col gap-0.75">
-			<span class="text-meta text-vecto-ink-muted">{{ __("Override Reason") }} *</span>
-			<Textarea
-				v-model="overrideReason"
-				:rows="2"
-				:placeholder="__('Why tender this carrier anyway?')"
+		<!-- The compliance gate (brief 0028, boards 140–146): a refusal, the registry check it ran, or a warning. -->
+		<template #notice="{ error, result, step }">
+			<ComplianceNotice
+				v-if="gateError(error)"
+				part="vecto.load.tender.compliance"
+				:notice="refusalNotice(gateError(error)!, { canOverride, field: true })"
 			/>
-		</label>
-		<div class="grid grid-cols-2 gap-3">
-			<label class="flex flex-col gap-0.75">
-				<span class="text-meta text-vecto-ink-muted"
-					>{{ __("Offer ({0})", [load.currency || ""]) }} *</span
-				>
-				<TextInput
-					type="number"
-					:model-value="offer ?? ''"
-					@update:model-value="(v: string) => (offer = v === '' ? null : Number(v))"
+			<ComplianceNotice
+				v-else-if="step === 'preview' && resultNotice(result)"
+				part="vecto.load.tender.compliance"
+				:notice="resultNotice(result)!"
+			/>
+		</template>
+		<template #default="{ error }">
+			<!-- A carrier whose compliance needs review (brief 0022): warn with the reasons; a Carrier Manager or TMS Admin
+		     may tender anyway with a reason, which is stored on the tender and shown in the load's activity. -->
+			<div
+				v-if="needsOverride && !gateError(error)"
+				role="alert"
+				class="flex flex-col gap-1.5 rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+			>
+				<div class="font-semibold">
+					{{ __("{0} needs a compliance review", [picked?.carrier_title || ""]) }}
+				</div>
+				<ul class="list-disc pl-4">
+					<li v-for="(why, i) in picked?.compliance_reasons ?? []" :key="i">{{ why }}</li>
+				</ul>
+				<span v-if="!canOverride">
+					{{ __("Only a Carrier Manager or TMS Admin can tender this carrier.") }}
+				</span>
+			</div>
+			<label
+				v-if="canOverride && (needsOverride || isReview(error) || !!overrideReason.trim())"
+				class="flex flex-col gap-0.75"
+			>
+				<span class="text-meta text-vecto-ink-muted">{{ __("Override Reason") }} *</span>
+				<Textarea
+					v-model="overrideReason"
+					:rows="2"
+					:placeholder="__('Why tender this carrier anyway?')"
 				/>
 			</label>
-			<label class="flex flex-col gap-0.75">
-				<span class="text-meta text-vecto-ink-muted">{{ __("Expires In (Hours)") }}</span>
-				<TextInput
-					type="number"
-					:model-value="expiry"
-					@update:model-value="(v: string) => (expiry = Number(v) || 2)"
-				/>
-			</label>
-		</div>
+			<div class="grid grid-cols-2 gap-3">
+				<label class="flex flex-col gap-0.75">
+					<span class="text-meta text-vecto-ink-muted"
+						>{{ __("Offer ({0})", [load.currency || ""]) }} *</span
+					>
+					<TextInput
+						type="number"
+						:model-value="offer ?? ''"
+						@update:model-value="(v: string) => (offer = v === '' ? null : Number(v))"
+					/>
+				</label>
+				<label class="flex flex-col gap-0.75">
+					<span class="text-meta text-vecto-ink-muted">{{ __("Expires In (Hours)") }}</span>
+					<TextInput
+						type="number"
+						:model-value="expiry"
+						@update:model-value="(v: string) => (expiry = Number(v) || 2)"
+					/>
+				</label>
+			</div>
+		</template>
 	</WritePreviewDialog>
 
 	<!-- Accept, reject or cancel a tender. -->
@@ -266,8 +286,22 @@
 		:disabled="answer.kind === 'reject' && !reason.trim()"
 		:label="label"
 		:show="show"
+		:handles="GATE_CODES"
 		@done="done(answerTitle)"
 	>
+		<!-- Accept runs the same gate (brief 0028); there is no override here: the tender's reason counts. -->
+		<template #notice="{ error, result, step }">
+			<ComplianceNotice
+				v-if="gateError(error)"
+				part="vecto.load.tender.answer.compliance"
+				:notice="refusalNotice(gateError(error)!)"
+			/>
+			<ComplianceNotice
+				v-else-if="step === 'preview' && resultNotice(result)"
+				part="vecto.load.tender.answer.compliance"
+				:notice="resultNotice(result)!"
+			/>
+		</template>
 		<!-- Only Reject asks for input; Accept and Cancel go straight to the preview. -->
 		<template v-if="answer.kind === 'reject'" #default>
 			<label class="flex flex-col gap-0.75">
@@ -294,7 +328,16 @@
 import { computed, reactive, ref, watch } from "vue"
 import { Button, Dropdown, Textarea, TextInput, toast } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
+import ComplianceNotice from "@/components/loads/ComplianceNotice.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import {
+	canOverrideCompliance,
+	GATE_CODES,
+	gateError,
+	needsOverride as isReview,
+	refusalNotice,
+	resultNotice,
+} from "@/complianceGate"
 import { RouterLink } from "vue-router"
 import ToneBadge from "@/components/ToneBadge.vue"
 import { get } from "@/api"
@@ -371,9 +414,7 @@ const offer = ref<number | null>(null)
 const expiry = ref(2)
 // Overriding a compliance review is for carrier managers (brief 0022); the server checks again.
 const session = useSession()
-const canOverride = computed(() =>
-	["Carrier Manager", "TMS Admin", "System Manager"].some((r) => (session.boot?.roles ?? []).includes(r)),
-)
+const canOverride = computed(() => canOverrideCompliance(session.boot?.roles))
 const overrideReason = ref("")
 const needsOverride = computed(() => picked.value?.compliance === "review")
 function startTender(o: CarrierOption) {

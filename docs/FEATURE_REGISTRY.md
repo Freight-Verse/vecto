@@ -305,6 +305,11 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `regions_for_load`), called by `tendering.create_tender`, `tendering.respond` (accept) and
   `load_lifecycle.transition` (into Dispatched); Compliance Region `require_fresh_check`; patch
   `v0_2.block_cant_operate_carriers`; `vecto.api.load.transition(override_reason)`. **Tests:**
-  `test_compliance_gate.py`. The SPA doesn't show the gate's check or the dispatch override yet (part 2).
+  `test_compliance_gate.py`.
+- **Compliance gate screens (brief 0028 part 2, boards 140–148):** `complianceGate.ts` and
+  `components/loads/ComplianceNotice.vue` (`vecto.load.tender.compliance`, `vecto.load.tender.answer.compliance`,
+  `vecto.load.status.compliance`) in the tender and accept dialogs (`LoadTenderTab.vue`, `WritePreviewDialog.vue`
+  `notice` slot) and Change Status (`ChangeStatusDialog.vue`, override reason). **Tests:** `complianceGate.test.ts`,
+  `statusChange.test.ts`, `loadForm.test.ts`.
 - **Not yet:** policies as data, scheduled re-checks, registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

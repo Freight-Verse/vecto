@@ -356,6 +356,130 @@ describe("ChangeStatusDialog", () => {
 		])
 		expect(w.emitted("done")).toHaveLength(1)
 	})
+
+	// The compliance gate on the move into Dispatched (brief 0028, boards 147, 148).
+	const covered = {
+		...load,
+		status: "Covered",
+		status_category: "Covered",
+		allowed_transitions: [
+			{
+				status: "Dispatched",
+				category: "Dispatched",
+				color: "Blue",
+				requires_reason: false,
+				billable: false,
+			},
+			{ status: "Tendered", category: "Tendering", color: "Yellow", requires_reason: false, billable: false },
+		],
+	} as unknown as LoadSummary
+	const review = new ApiError([
+		{
+			code: "COMPLIANCE_REVIEW",
+			message: "Ridgeline Freight needs a compliance review: Cargo insurance expired on 2026-12-19.",
+			hint: "A Carrier Manager or TMS Admin can dispatch anyway with an override reason.",
+			reasons: [{ code: "INSURANCE_EXPIRED", message: "Cargo insurance expired on 2026-12-19." }],
+		} as never,
+	])
+
+	async function previewDispatched(roles: string[], answer: (args: Record<string, unknown>) => unknown) {
+		setActivePinia(createPinia())
+		const { useSession } = await import("@/stores/session")
+		useSession().boot = { user: "u", full_name: "U", roles } as never
+		const calls: Record<string, unknown>[] = []
+		vi.spyOn(await import("@/api"), "post").mockImplementation((async (
+			_m: string,
+			args: Record<string, unknown>,
+		) => {
+			calls.push(args)
+			return answer(args)
+		}) as never)
+		const w = mount(ChangeStatusDialog, { props: { load: covered, open: false } })
+		await w.setProps({ open: true })
+		await w.findAll('[role="option"]').at(0)!.trigger("click")
+		const preview = async () => {
+			await w
+				.findAll("button")
+				.find((b) => b.text() === "Preview Change")!
+				.trigger("click")
+			await new Promise((r) => setTimeout(r))
+		}
+		await preview()
+		return { w, calls, preview }
+	}
+
+	it("shows a review refusal, and a Carrier Manager's reason goes with the next preview", async () => {
+		const { w, calls, preview } = await previewDispatched(["Carrier Manager"], (args) => {
+			if (!args.override_reason) throw review
+			return {
+				ok: true,
+				from_status: "Covered",
+				to_status: "Dispatched",
+				preview: { changes: [] },
+				compliance_check: null,
+				warnings: [],
+			}
+		})
+		const notice = w.find('[data-part="vecto.load.status.compliance"]')
+		expect(notice.text()).toContain("Needs a Compliance Review")
+		expect(notice.text()).toContain("Cargo insurance expired on 2026-12-19.")
+		expect(w.text()).not.toContain("COMPLIANCE_REVIEW") // no second, generic error box
+		const field = w.find('textarea, input[placeholder="Why dispatch this carrier anyway?"]')
+		await field.setValue("Renewal sent by email")
+		await preview()
+		expect(calls[1]).toMatchObject({ override_reason: "Renewal sent by email", dry_run: true })
+		expect(w.text()).toContain("Preview · nothing has changed yet")
+	})
+
+	it("a Dispatcher sees who can go ahead, and no reason field", async () => {
+		const { w } = await previewDispatched(["Dispatcher"], () => {
+			throw review
+		})
+		expect(w.text()).toContain("Only a Carrier Manager or TMS Admin can go ahead")
+		expect(w.find('input[placeholder="Why dispatch this carrier anyway?"]').exists()).toBe(false)
+	})
+
+	it("an out-of-service carrier is refused with no override, and other errors still show", async () => {
+		const blocked = new ApiError([
+			{
+				code: "CARRIER_BLOCKED",
+				message: "Ridgeline Freight can't be dispatched: Out of service, according to FMCSA on 2026-12-20.",
+				hint: "Assign another carrier.",
+			},
+		])
+		const { w } = await previewDispatched(["Carrier Manager"], () => {
+			throw blocked
+		})
+		const notice = w.find('[data-part="vecto.load.status.compliance"]')
+		expect(notice.attributes("role")).toBe("alert")
+		expect(notice.text()).toContain("can't be dispatched: Out of service")
+		expect(notice.text()).toContain("Assign another carrier.")
+		expect(w.find('input[placeholder="Why dispatch this carrier anyway?"]').exists()).toBe(false)
+
+		await w.findAll('[role="option"]').at(1)!.trigger("click") // another status clears the refusal
+		expect(w.find('[data-part="vecto.load.status.compliance"]').exists()).toBe(false)
+	})
+
+	it("says when it checked the registry just now", async () => {
+		const { w } = await previewDispatched(["Dispatcher"], () => ({
+			ok: true,
+			from_status: "Covered",
+			to_status: "Dispatched",
+			preview: { changes: [] },
+			compliance_check: {
+				at: "2026-12-20 09:58:00",
+				reused: false,
+				ran_now: true,
+				result: "Found",
+				message: "FMCSA check: authority Active, safety Satisfactory, allowed to operate.",
+			},
+			warnings: [],
+		}))
+		const notice = w.find('[data-part="vecto.load.status.compliance"]')
+		expect(notice.attributes("role")).toBe("status")
+		expect(notice.text()).toContain("Registry Checked Just Now")
+		expect(notice.text()).toContain("authority Active")
+	})
 })
 
 describe("LoadRail comments", () => {

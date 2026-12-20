@@ -23,6 +23,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   answer, or the carrier has no USDOT or MC, the carrier is in Review and a Carrier Manager or TMS Admin can still go
   ahead with a reason. Moving a load into Dispatched checks its carrier the same way; `vecto_load_transition` takes
   `override_reason`, kept in the status log.
+- The tender, accept and Change Status dialogs show the compliance gate: the FMCSA check it just ran, a warning that
+  the last check is old, or why the carrier can't be used and what to do next. Change Status asks a Carrier Manager or
+  TMS Admin for an override reason when the carrier needs a review. A refusal in Change Status no longer goes
+  unseen.
 
 ### Changed
 - A carrier FMCSA lists as out of service or not allowed to operate is now Blocked by default, with no override; the

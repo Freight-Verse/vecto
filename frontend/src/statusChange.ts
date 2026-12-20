@@ -30,7 +30,8 @@ export function createStatusChange(load: string, send: Send = post) {
 		} else state.error = err
 	}
 
-	async function runPreview(toStatus: string, reason?: string, modified?: string) {
+	// overrideReason: a Carrier Manager's reason to dispatch a carrier that needs a compliance review (brief 0028).
+	async function runPreview(toStatus: string, reason?: string, modified?: string, overrideReason?: string) {
 		if (state.busy) return
 		state.busy = true
 		state.error = null
@@ -41,6 +42,7 @@ export function createStatusChange(load: string, send: Send = post) {
 				to_status: toStatus,
 				reason,
 				modified,
+				override_reason: overrideReason,
 				dry_run: true,
 			})
 			state.key = newKey()
@@ -52,7 +54,7 @@ export function createStatusChange(load: string, send: Send = post) {
 		}
 	}
 
-	async function confirm(toStatus: string, reason?: string, modified?: string) {
+	async function confirm(toStatus: string, reason?: string, modified?: string, overrideReason?: string) {
 		if (state.busy || !state.key) return
 		state.busy = true
 		state.error = null
@@ -62,6 +64,7 @@ export function createStatusChange(load: string, send: Send = post) {
 				to_status: toStatus,
 				reason,
 				modified,
+				override_reason: overrideReason,
 				dry_run: false,
 				idempotency_key: state.key,
 			})

@@ -1,4 +1,7 @@
 // Shapes returned by vecto.api.load.* (see their docstrings).
+import type { VectoError } from "@/api"
+import type { ComplianceCheck } from "@/complianceGate"
+
 export type LoadItem = {
 	name: string
 	load_number: string
@@ -149,6 +152,9 @@ export type TransitionResult = {
 	from_category: string | null
 	to_category: string | null
 	preview: { changes: { field: string; from: unknown; to: unknown }[] } | null
+	// The compliance gate on a move into Dispatched (brief 0028)
+	compliance_check?: ComplianceCheck | null
+	warnings?: VectoError[]
 }
 
 export const STATUS_CATEGORIES = [
