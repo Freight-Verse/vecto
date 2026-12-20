@@ -20,8 +20,15 @@
 			</div>
 
 			<div class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3.5">
+				<!-- Above the inputs and the preview: e.g. the compliance gate's answer (ComplianceNotice). -->
+				<slot
+					name="notice"
+					:error="flow.state.error"
+					:result="flow.state.preview"
+					:step="flow.state.step"
+				/>
 				<template v-if="flow.state.step === 'input'">
-					<slot />
+					<slot :error="flow.state.error" />
 				</template>
 				<template v-else>
 					<div class="flex items-center gap-1.5 text-meta font-medium text-vecto-ink-secondary">
@@ -58,7 +65,7 @@
 						}}
 					</div>
 				</template>
-				<ErrorState v-if="flow.state.error" :error="flow.state.error" />
+				<ErrorState v-if="flow.state.error && !handled(flow.state.error)" :error="flow.state.error" />
 			</div>
 
 			<div class="flex items-center gap-2 border-t border-vecto-line bg-vecto-surface px-4 py-2.5">
@@ -94,6 +101,7 @@
 import { computed, ref, useSlots, watch } from "vue"
 import { Button, Dialog } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
+import type { ApiError } from "@/api"
 import { createWriteFlow, type WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 
@@ -107,6 +115,8 @@ const props = defineProps<{
 	// How preview changes read: labels per field, and a formatter for values (titles, money).
 	label: (field: string) => string
 	show: (field: string, value: unknown) => string
+	// Error codes the `notice` slot shows itself, so they aren't repeated in the error box.
+	handles?: string[]
 }>()
 const emit = defineEmits<{ done: [result: WriteResult] }>()
 const open = defineModel<boolean>("open", { default: false })
@@ -114,6 +124,9 @@ const open = defineModel<boolean>("open", { default: false })
 const TH =
 	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
 const TD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
+
+const handled = (error: ApiError) =>
+	!!props.handles?.length && (error.errors ?? []).every((e) => props.handles?.includes(e.code))
 
 const slots = useSlots()
 // Slots aren't reactive: check on each use, so a dialog reused for another write (Billing's two sides) sees its

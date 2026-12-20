@@ -23,6 +23,17 @@ describe("createStatusChange", () => {
 		expect(flow.state.step).toBe("done")
 	})
 
+	it("sends the compliance override reason with the preview and the commit", async () => {
+		const send = vi.fn().mockResolvedValue(preview)
+		const flow = createStatusChange("L-1", send)
+		await flow.runPreview("Dispatched", undefined, "m1", "Renewal sent")
+		await flow.confirm("Dispatched", undefined, "m1", "Renewal sent")
+		expect(send.mock.calls.map((c) => [c[1].dry_run, c[1].override_reason])).toEqual([
+			[true, "Renewal sent"],
+			[false, "Renewal sent"],
+		])
+	})
+
 	it("keeps the same key when a failed commit is retried", async () => {
 		const failure = new ApiError([{ code: "NETWORK", message: "offline" }])
 		const send = vi
