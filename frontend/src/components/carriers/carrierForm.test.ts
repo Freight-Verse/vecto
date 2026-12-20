@@ -85,6 +85,7 @@ const carrier = {
 } as unknown as CarrierDetail
 
 const found: RegistryCheckRow = {
+	event: null,
 	snapshot: "s2",
 	checked_at: "2026-12-19 07:00:00",
 	checked_by: "demo.dispatcher@example.com",

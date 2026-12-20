@@ -12,6 +12,12 @@ export default createRouter({
 		{ path: "/customers", name: "customers", component: SpacePage, props: { legacyPath: "/customers" } },
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{
+			path: "/settings/compliance",
+			name: "settings-compliance",
+			component: SpacePage,
+			props: { legacyPath: "/settings/compliance" },
+		},
+		{
 			path: "/s/:spaceId/p/:pageSlug",
 			name: "space-page",
 			component: SpacePage,

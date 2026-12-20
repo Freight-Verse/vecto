@@ -8,6 +8,7 @@ import { __ } from "@/translate"
 export type NavItem = {
 	id: string
 	label: string
+	title?: string // the page's title when it isn't the label: Settings → "Carrier Compliance", for the breadcrumb
 	to: string
 	paths: string[] // every URL of the page, for the active item and the breadcrumb
 	icon: IconName
@@ -31,6 +32,7 @@ export function navItems(space: Space | null): NavItem[] {
 				{
 					id: item.id,
 					label: __(item.label),
+					title: page.title && page.title !== item.label ? __(page.title) : undefined,
 					to,
 					paths: page.legacy_path ? [page.legacy_path, spacePath] : [spacePath],
 					icon: item.icon && item.icon in ICONS ? (item.icon as IconName) : FALLBACK_ICON,

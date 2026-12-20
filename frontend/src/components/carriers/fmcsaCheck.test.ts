@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { changesText, checkValue, lookupQuery, matchValues, phoneWithCountry } from "./fmcsaCheck"
+import { changesText, checkValue, eventLine, lookupQuery, matchValues, phoneWithCountry } from "./fmcsaCheck"
 import type { RegistryCheckRow } from "@/types"
 
 const row = (extra: Partial<RegistryCheckRow>): RegistryCheckRow => ({
@@ -12,6 +12,7 @@ const row = (extra: Partial<RegistryCheckRow>): RegistryCheckRow => ({
 	reused_until: null,
 	error_message: null,
 	changes: [],
+	event: null,
 	...extra,
 })
 
@@ -66,5 +67,31 @@ describe("fmcsaCheck", () => {
 		).toContain("403")
 		expect(checkValue("out_of_service", 1)).toBe("Yes")
 		expect(checkValue("authority_status", null)).toBe("—")
+	})
+})
+
+describe("eventLine", () => {
+	it("is null for a check that changed no compliance", () => {
+		expect(eventLine(row({}))).toBeNull()
+	})
+	it("reads the event's message and state change, in the new state's colour", () => {
+		const event = {
+			name: "e1",
+			carrier: "c1",
+			region: "US",
+			checked_at: "2026-12-20 00:30:00",
+			kinds: ["out_of_service"],
+			changes: [],
+			state_before: "compliant" as const,
+			state_after: "blocked" as const,
+			message: "FMCSA placed it out of service",
+			notified_count: 3,
+			snapshot: "s",
+		}
+		expect(eventLine(row({ event }))).toEqual({
+			message: "FMCSA placed it out of service",
+			states: "Compliant → Blocked",
+			tone: "danger",
+		})
 	})
 })

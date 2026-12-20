@@ -153,6 +153,7 @@ const crumbs = computed<Crumb[]>(() => {
 	const list: Crumb[] = item.section ? [{ label: __(item.section) }] : []
 	const ref_ = route.params.loadRef
 	if (ref_) list.push({ label: item.label, to: item.to }, { label: String(ref_) })
+	else if (item.title) list.push({ label: item.label, to: item.to }, { label: item.title })
 	else list.push({ label: item.label })
 	return list
 })

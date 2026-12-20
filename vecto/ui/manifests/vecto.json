@@ -121,6 +121,21 @@
      "ptype": "read"
     }
    ]
+  },
+  {
+   "id": "vecto.settings.compliance",
+   "version": "1.0.0",
+   "title": "Carrier Compliance",
+   "description": "Compliance regions: settings with a preview, the web key (write-only), the last daily re-check, Run Now and the carriers affected.",
+   "kind": "page",
+   "refresh": "none",
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Compliance Region",
+     "ptype": "read"
+    }
+   ]
   }
  ]
 }

@@ -84,7 +84,16 @@ class MonitorTestCase(RegistryTestCase):
 		return frappe.get_all(
 			"Notification Log",
 			filters={"document_name": document_name},
-			fields=["for_user", "subject", "email_content", "document_type", "type"],
+			fields=[
+				"for_user",
+				"subject",
+				"email_content",
+				"document_type",
+				"type",
+				"from_user",
+				"source_doctype",
+				"source_name",
+			],
 		)
 
 
@@ -221,6 +230,9 @@ class TestEventsAndAlerts(MonitorTestCase):
 		self.assertIn(tender_number, notes[self.sender].email_content)
 		self.assertEqual(notes[self.manager].document_type, "Carrier")
 		self.assertEqual(notes[self.manager].type, "Alert")  # no email
+		self.assertEqual(notes[self.manager].source_doctype, "Compliance Event")
+		self.assertTrue(frappe.db.exists("Compliance Event", notes[self.manager].source_name))
+		self.assertIsNone(notes[self.manager].from_user)  # the daily run: "Daily Check" in the bell
 		self.assertIn("is Blocked", notes[self.manager].subject)
 		self.assertIn(formatdate(getdate()), notes[self.manager].email_content)
 		self.assertEqual(frappe.db.get_value("Compliance Event", event.name, "notified_count"), len(notes))
