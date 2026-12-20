@@ -36,7 +36,7 @@ board.
 3. **What counts as a change** (a Compliance Event).
    - **Decided:** a new DocType, Compliance Event (Vecto Carrier, UUIDv7, read-only to users): carrier, region,
      snapshot, previous snapshot, the fields that changed (`[{field, from, to}]`, the same shape as
-     `check_summary`), the state before and after, and a message. One event per Found check that changes any compared
+     `check_summary`), and the state before and after. One event per Found check that changes any compared
      field, whoever ran the check (daily job, Check FMCSA or the gate), so the carrier's record is complete.
    - Change kinds are fixed codes in code (`STATE_CHANGED`, `OUT_OF_SERVICE`, `BACK_IN_SERVICE`,
      `AUTHORITY_CHANGED`, `ALLOWED_TO_OPERATE_CHANGED`, `SAFETY_RATING_CHANGED`, `INSURANCE_CHANGED`), like error
@@ -78,7 +78,8 @@ board.
   SPA's own dates (`list/format.ts`) don't follow System Settings yet; that is a separate change.
 - **DocType** Compliance Event (Vecto Carrier): `carrier` (Link), `region` (Link), `snapshot` and
   `previous_snapshot` (Link Compliance Snapshot), `kinds` (Small Text, codes), `changes` (JSON), `state_before`,
-  `state_after` (Data), `notified` (Check). No stored message: it is built on read (see Dates in messages). Read for Dispatcher, Carrier Manager, TMS Admin;
+  `state_after` (Data), `notified` (Check). No stored message: it is built on read (see Dates in messages).
+  Read for Dispatcher, Carrier Manager, TMS Admin;
   created only by the service. `track_changes` on (AGENTS.md §4), so a later change such as `notified` is in its
   history.
 - **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500).
