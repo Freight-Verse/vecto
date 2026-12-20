@@ -67,6 +67,15 @@ class FmcsaQcMobile:
 				continue
 			if response.status_code == 404:
 				return None
+			if response.status_code == 403 and "json" not in (response.headers.get("Content-Type") or ""):
+				# FMCSA's edge (Akamai, AWS) answers a web page, before reading the key, to many networks outside the US.
+				raise registry_error(
+					"REGISTRY_REJECTED",
+					_("FMCSA refused this server's network (403)."),
+					_(
+						"FMCSA blocks many networks outside the US. Run Vecto on a US network or route its calls through one."
+					),
+				)
 			if response.status_code >= 400:
 				raise registry_error(
 					"REGISTRY_REJECTED",

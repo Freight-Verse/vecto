@@ -30,8 +30,10 @@ def fixture(name: str) -> dict:
 		return json.load(f)
 
 
-def response(status: int = 200, body: dict | None = None) -> MagicMock:
-	r = MagicMock(status_code=status)
+def response(
+	status: int = 200, body: dict | None = None, content_type: str = "application/json"
+) -> MagicMock:
+	r = MagicMock(status_code=status, headers={"Content-Type": content_type})
 	r.json.return_value = body
 	return r
 
@@ -163,6 +165,18 @@ class TestFmcsaAdapter(FrappeTestCase):
 			):
 				fmcsa.FmcsaQcMobile(KEY).lookup("dot", "99000001")
 			self.assertEqual((spy.call_count, e.exception.code), (1, "REGISTRY_REJECTED"))
+			self.assertKeyAbsent(e.exception)
+
+	def test_a_blocked_network_is_not_blamed_on_the_key(self):
+		"""Outside the US, FMCSA's edge answers 403 with a web page; a 403 in JSON is FMCSA's own refusal."""
+		for content_type, says in (("text/html", "network"), ("application/json", "web key")):
+			with (
+				patch.object(fmcsa.requests, "get", return_value=response(403, content_type=content_type)),
+				self.assertRaises(VectoError) as e,
+			):
+				fmcsa.FmcsaQcMobile(KEY).lookup("dot", "99000001")
+			self.assertEqual(e.exception.code, "REGISTRY_REJECTED")
+			self.assertIn(says, (e.exception.message + " " + (e.exception.hint or "")).lower())
 			self.assertKeyAbsent(e.exception)
 
 	def test_an_unreadable_answer(self):
