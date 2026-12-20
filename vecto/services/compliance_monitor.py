@@ -320,9 +320,12 @@ def run_daily() -> list[str]:
 		filters={"enabled": 1, "recheck_daily": 1, "provider": ["!=", "Manual"]},
 		pluck="name",
 	):
-		if not registry.is_configured(frappe._dict(name=region, enabled=1)) or _running(region):
+		if not registry.is_configured(frappe._dict(name=region, enabled=1)):
 			continue
-		run = _start(region, "Daily")
+		run = _claim(region, "Daily")
+		if not run:
+			continue  # a Run Now is going
+		frappe.db.commit()  # nosemgrep: release the region's lock before the run's calls
 		execute_run(run)
 		runs.append(run)
 	return runs
@@ -365,7 +368,10 @@ def run_now(region: str, *, dry_run: bool = True) -> dict:
 	if dry_run:
 		result["ok"] = True
 		return result
-	run = _start(region, "Run Now")
+	run = _claim(region, "Run Now")
+	if not run:  # another run started since the check above
+		result["errors"] = [_run_refusal(region) or error("RUN_IN_PROGRESS", _("A run is already going."))]
+		return result
 	frappe.enqueue(
 		"vecto.services.compliance_monitor.execute_run",
 		queue="long",
@@ -408,6 +414,13 @@ def can_manage(user: str | None = None) -> bool:
 	return bool(set(RUNNER_ROLES) & set(frappe.get_roles(user)))
 
 
+def _claim(region: str, trigger: str) -> str | None:
+	"""Start a run unless one is going, under a lock on the region's row: two Run Nows, or Run Now and the daily job,
+	can't both pass the check. The lock is held until the caller's transaction ends. Returns the run or None."""
+	frappe.db.get_value("Compliance Region", region, "name", for_update=True)
+	return None if _running(region) else _start(region, trigger)
+
+
 def _start(region: str, trigger: str) -> str:
 	run = frappe.get_doc(
 		{
@@ -444,9 +457,24 @@ def _running(region: str) -> str | None:
 
 
 def _due_carriers(region) -> list[str]:
+	"""Due carriers, the least recently tried first: by the newest check of any result, so a carrier whose checks keep
+	ending Not Found or Error goes behind the others instead of taking the first places every day."""
+	from frappe.query_builder.functions import Max
+
 	carrier = frappe.qb.DocType("Carrier")
+	snapshot = frappe.qb.DocType("Compliance Snapshot")
+	tried = (
+		frappe.qb.from_(snapshot)
+		.select(snapshot.carrier, Max(snapshot.checked_at).as_("tried_at"))
+		.groupby(snapshot.carrier)
+	).as_("tried")
 	query = (
-		_due_query(region).select(carrier.name).orderby(carrier.last_compliance_check).orderby(carrier.name)
+		_due_query(region)
+		.left_join(tried)
+		.on(tried.carrier == carrier.name)
+		.select(carrier.name)
+		.orderby(tried.tried_at)
+		.orderby(carrier.name)
 	)
 	return query.limit(cint(region.daily_check_limit) or 1).run(pluck=True)
 

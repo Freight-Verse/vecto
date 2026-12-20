@@ -13,7 +13,6 @@ from frappe.utils import add_to_date, formatdate, getdate, now_datetime
 
 from vecto.api import carrier as carrier_api
 from vecto.api import compliance_region as region_api
-from vecto.integrations.compliance import fmcsa
 from vecto.patches.v0_2 import compliance_monitoring_defaults
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_check, compliance_monitor
@@ -58,6 +57,8 @@ class MonitorTestCase(RegistryTestCase):
 		dot = url.rsplit("/", 1)[-1]
 		name = self.answers.get(dot, "carrier_active.json")
 		body = fixture(name)
+		if name == "not_found.json":
+			return response(200, body)
 		body["content"]["carrier"]["dotNumber"] = int(dot)
 		return response(200, body)
 
@@ -124,6 +125,26 @@ class TestDailyRun(MonitorTestCase):
 		compliance_monitor.run_daily()
 		urls = [c.args[0].rsplit("/", 1)[-1] for c in self.get.call_args_list[calls + 2 :]]
 		self.assertEqual(urls, ["99100002"])  # the rest of the due ones; fresh, inactive and no number never
+
+	def test_a_carrier_never_found_doesnt_take_the_first_place_every_day(self):
+		lost = self.carrier("Lost", "99100031")
+		self.answers["99100031"] = "not_found.json"
+		compliance_check.check_carrier(lost, dry_run=False)  # tried an hour ago: Not Found, no last check
+		self.age(lost, hours=1)
+		waiting = self.carrier("Waiting", "99100032")
+		self.checked(waiting)  # last tried 30 hours ago
+		frappe.db.set_value("Compliance Region", "US", "daily_check_limit", 1)
+		calls = self.get.call_count
+		compliance_monitor.run_daily()
+		self.assertEqual(self.get.call_args_list[calls].args[0].rsplit("/", 1)[-1], "99100032")
+
+	def test_the_daily_job_skips_a_region_with_a_run_going(self):
+		self.carrier("Busy", "99100041")
+		going = compliance_monitor._start("US", "Run Now")
+		self.assertIsNone(compliance_monitor._claim("US", "Daily"))
+		self.assertEqual(compliance_monitor.run_daily(), [])
+		self.assertEqual(frappe.db.get_value("Compliance Run", going, "status"), "Running")
+		self.assertEqual(self.get.call_count, 0)
 
 	def test_off_regions_and_runs_without_a_key_make_no_call(self):
 		self.carrier("Off", "99100011")
@@ -441,6 +462,10 @@ class TestRegionScreen(MonitorTestCase):
 			region="US", changes=changes, modified=modified, dry_run=False, idempotency_key="mon-upd-1"
 		)
 		self.assertTrue(again["replayed"])
+		versions = frappe.get_all(
+			"Version", filters={"ref_doctype": "Compliance Region", "docname": "US"}, pluck="data"
+		)
+		self.assertFalse(any("_test-new-key-5678" in v for v in versions))
 		stale = region_api.update(region="US", changes={"daily_check_limit": 900}, modified=modified)
 		self.assertEqual(stale["errors"][0]["code"], "REGION_CHANGED")
 
@@ -485,3 +510,11 @@ class TestPatchAndDates(MonitorTestCase):
 		self.assertIn(formatdate(getdate()), message)
 		if formatdate(getdate()) != getdate().isoformat():
 			self.assertNotIn(getdate().isoformat(), message)
+
+	def test_the_audit_log_never_keeps_the_web_key(self):
+		from vecto.mcp import registry as tools
+
+		for changes in ({"web_key": "_test-new-key-9"}, '{"web_key": "_test-new-key-9", "enabled": 1}'):
+			text = tools.redact({"region": "US", "changes": changes})
+			self.assertNotIn("_test-new-key-9", text)
+			self.assertIn("US", text)
