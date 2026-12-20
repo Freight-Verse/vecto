@@ -42,16 +42,14 @@ from vecto.services.status import error
 
 COMPARED = (*compliance_check.COMPARED, "bipd_on_file", "cargo_on_file")
 INSURANCE = ("bipd_on_file", "cargo_on_file")
-# "expiring" is the old name of "warning" (brief 0030), kept for events recorded before it
 STATE_LABELS = {
 	"compliant": "Compliant",
 	"warning": "Warning",
-	"expiring": "Warning",
 	"review": "Review",
 	"blocked": "Blocked",
 }
 WORSE = ("review", "blocked")
-RANK = {"compliant": 0, "warning": 1, "expiring": 1, "review": 2, "blocked": 3}
+RANK = {"compliant": 0, "warning": 1, "review": 2, "blocked": 3}
 OPEN_LOAD_CATEGORIES = ("Covered", "Dispatched", "In Transit")
 RUNNER_ROLES = ("TMS Admin", "System Manager")
 STALE_RUN_HOURS = 6  # a Running run older than this died with its job

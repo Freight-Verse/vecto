@@ -217,6 +217,7 @@ import {
 	CARRIER_SORTS,
 	carrierColumns,
 	carrierSearchArgs,
+	upgradeCarrierFilter,
 } from "@/modules/carriers"
 import { useSession } from "@/stores/session"
 import type { CarrierRow } from "@/types"
@@ -269,6 +270,7 @@ const {
 	filterFields: CARRIER_FILTER_FIELDS,
 	groups: CARRIER_GROUPS,
 	searchArgs: carrierSearchArgs,
+	upgradeFilter: upgradeCarrierFilter,
 	csvName: "carriers",
 	onNew: () => canCreate.value && (newOpen.value = true),
 })

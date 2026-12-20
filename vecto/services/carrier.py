@@ -211,6 +211,7 @@ def _compliance(row, docs: list, types: list, today, rules: dict, region=None) -
 	labels = {"auto": _("Auto liability"), "cargo": _("Cargo insurance")}
 	minimum_rule = {"auto": "AUTO_LIABILITY_BELOW_MINIMUM", "cargo": "CARGO_INSURANCE_BELOW_MINIMUM"}
 	insurance_days = cint(rules["INSURANCE_EXPIRING"]["days"])
+	currency = compliance_policy.carrier_currency()  # amounts and minimums share it (validate_policy)
 	for kind, (amount_field, expiry_field) in INSURANCE.items():
 		expiry = row.get(expiry_field)
 		left = date_diff(expiry, today) if expiry else None
@@ -236,11 +237,11 @@ def _compliance(row, docs: list, types: list, today, rules: dict, region=None) -
 			reason(
 				minimum_rule[kind],
 				_("{0} is {1}, below the {2} minimum.").format(
-					labels[kind], fmt_money(amount), fmt_money(minimum)
+					labels[kind], fmt_money(amount, currency=currency), fmt_money(minimum, currency=currency)
 				)
 				if amount
 				else _("No {0} amount on file; the minimum is {1}.").format(
-					labels[kind].lower(), fmt_money(minimum)
+					labels[kind].lower(), fmt_money(minimum, currency=currency)
 				),
 				amount_field,
 			)

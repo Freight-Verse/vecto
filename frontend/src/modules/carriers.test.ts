@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { CARRIER_FILTER_FIELDS, COMPLIANCE, carrierColumns, carrierSearchArgs } from "./carriers"
+import {
+	CARRIER_FILTER_FIELDS,
+	COMPLIANCE,
+	carrierColumns,
+	carrierSearchArgs,
+	upgradeCarrierFilter,
+} from "./carriers"
 import { draftChanges, draftOf, emptyRow } from "@/recordDraft"
 import type { CarrierRow } from "@/types"
 
@@ -63,6 +69,21 @@ describe("carrier columns", () => {
 		expect(cols.equipment.value(row)).toBe("Reefer, Dry Van")
 		expect(cols.on_time.value(row)).toBeNull()
 		expect(COMPLIANCE.blocked.tone).toBe("danger")
+	})
+})
+
+describe("upgradeCarrierFilter", () => {
+	it("turns a saved Expiring filter into Warning and leaves others alone", () => {
+		expect(upgradeCarrierFilter({ field: "compliance", op: "Is", value: ["expiring", "review"] })).toEqual({
+			field: "compliance",
+			op: "Is",
+			value: ["warning", "review"],
+		})
+		expect(
+			upgradeCarrierFilter({ field: "compliance", op: "Is Not", value: ["expiring", "warning"] }).value,
+		).toEqual(["warning"])
+		const other = { field: "insurance", op: "Is" as const, value: "within_30" }
+		expect(upgradeCarrierFilter(other)).toBe(other)
 	})
 })
 

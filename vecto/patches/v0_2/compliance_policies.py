@@ -2,7 +2,8 @@
 # For license information, please see license.txt
 
 """Brief 0030: every Compliance Region gets its Compliance Policy, US becomes the default region, and the site's
-insurance warning days (TMS Settings, now removed) move into the two expiring rules. A policy or default someone
+insurance warning days (TMS Settings, now removed) move into the two expiring rules, and Compliance Events that say
+`expiring` say `warning`, the state's new name. A policy or default someone
 already set is kept. The stored warning days are deleted at the end, so running the patch again changes nothing."""
 
 import frappe
@@ -34,3 +35,7 @@ def execute():
 					row.days = days
 			doc.save(ignore_permissions=True)  # patch, runs as Administrator
 	frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": "insurance_warning_days"})
+	# The state Expiring is now Warning: events recorded before keep reading as a known state
+	event = frappe.qb.DocType("Compliance Event")
+	for field in ("state_before", "state_after"):
+		frappe.qb.update(event).set(event[field], "warning").where(event[field] == "expiring").run()

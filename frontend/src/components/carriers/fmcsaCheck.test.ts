@@ -93,5 +93,10 @@ describe("eventLine", () => {
 			states: "Compliant → Blocked",
 			tone: "danger",
 		})
+		// Recorded before brief 0030 renamed Expiring: reads as Warning, never breaks the history
+		const old = { ...event, state_before: "expiring", state_after: "compliant" } as unknown as typeof event
+		expect(eventLine(row({ event: old }))?.states).toBe("Warning → Compliant")
+		const odd = { ...event, state_after: "unknown" } as unknown as typeof event
+		expect(eventLine(row({ event: odd }))).toEqual({ message: event.message, states: "", tone: "neutral" })
 	})
 })

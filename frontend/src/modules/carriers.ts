@@ -162,6 +162,16 @@ export const CARRIER_FILTER_FIELDS: FilterField[] = [
 ]
 
 /** Search arguments for `vecto.api.carrier.search`; incomplete conditions are ignored. */
+// The state Expiring became Warning (brief 0030): a state saved or stored under the old name reads as the new one.
+export const currentState = (s: string): string => (s === "expiring" ? "warning" : s)
+
+/** A carrier-list filter saved before brief 0030 asks for Warning where it said Expiring. */
+export function upgradeCarrierFilter(c: Condition): Condition {
+	return c.field === "compliance" && Array.isArray(c.value)
+		? { ...c, value: [...new Set((c.value as string[]).map(currentState))] }
+		: c
+}
+
 export function carrierSearchArgs(conditions: Condition[]): Record<string, unknown> {
 	const args: Record<string, unknown> = {}
 	for (const c of conditions.filter(isComplete)) {

@@ -217,7 +217,56 @@ class TestUpdatePolicy(PolicyTestCase):
 		)
 
 
+class TestCurrency(PolicyTestCase):
+	def test_the_policy_uses_the_currency_of_carrier_amounts(self):
+		doc = frappe.get_doc("Compliance Policy", compliance_policy.policy_name("US"))
+		doc.currency = "EUR"
+		doc.save()
+		self.assertEqual(doc.currency, compliance_policy.carrier_currency())
+		name = make_carrier("_Test Policy C1")
+		frappe.db.set_value("Carrier", name, "auto_liability_amount", 750000)
+		message = state(name)["reasons"][0]["message"]
+		self.assertIn(
+			frappe.utils.fmt_money(1_000_000, currency=compliance_policy.carrier_currency()), message
+		)
+
+
 class TestPatch(PolicyTestCase):
+	def test_events_recorded_as_expiring_read_warning(self):
+		from vecto.tests.test_compliance_check import make_carrier as registry_carrier
+
+		carrier = registry_carrier("_Test Policy E1")
+		snapshot = frappe.get_doc(
+			{
+				"doctype": "Compliance Snapshot",
+				"carrier": carrier,
+				"region": "US",
+				"result": "Found",
+				"checked_at": frappe.utils.now_datetime(),
+			}
+		)
+		snapshot.flags.ignore_permissions = True
+		snapshot.flags.via_compliance_check = True
+		snapshot.insert()
+		event = frappe.get_doc(
+			{
+				"doctype": "Compliance Event",
+				"carrier": carrier,
+				"region": "US",
+				"snapshot": snapshot.name,
+				"checked_at": frappe.utils.now_datetime(),
+				"state_before": "expiring",
+				"state_after": "review",
+			}
+		)
+		event.flags.via_compliance_monitor = True
+		event.insert(ignore_permissions=True)
+		policy_patch.execute()
+		self.assertEqual(
+			frappe.db.get_value("Compliance Event", event.name, ["state_before", "state_after"]),
+			("warning", "review"),
+		)
+
 	def test_moves_the_warning_days_into_the_policy_once(self):
 		frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": "insurance_warning_days"})
 		frappe.db.sql(

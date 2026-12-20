@@ -28,7 +28,8 @@
    "options": "Currency",
    "reqd": 1,
    "in_list_view": 1,
-   "description": "Currency of the minimum amounts."
+   "description": "The site's default currency, in which carrier insurance amounts are entered; the minimums use it too.",
+   "read_only": 1
   },
   {
    "fieldname": "rules",
@@ -40,7 +41,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-21 10:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Policy",

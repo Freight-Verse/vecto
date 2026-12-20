@@ -138,7 +138,7 @@ def get_policy(region: str) -> dict:
 	return {
 		"name": name,
 		"region": region,
-		"currency": policy.currency if policy else _currency(),
+		"currency": carrier_currency(),
 		"modified": cstr(policy.modified) if policy else None,
 		"is_default": default_region() == region,
 		"fixed": fixed_rules(doc.cant_operate_state),
@@ -167,6 +167,9 @@ def can_edit(user: str | None = None) -> bool:
 
 # --- validation (the DocType's validate, so Desk edits follow the same rules) -----------------------------------
 def validate_policy(doc) -> None:
+	doc.currency = (
+		carrier_currency()
+	)  # not chosen: the minimums compare with carrier amounts in this currency
 	seen = set()
 	for row in doc.rules:
 		if row.rule in seen:
@@ -204,15 +207,17 @@ def ensure_policy(region: str) -> str:
 	name = policy_name(region)
 	if name:
 		return name
-	doc = frappe.get_doc({"doctype": "Compliance Policy", "region": region, "currency": _currency()})
+	doc = frappe.get_doc({"doctype": "Compliance Policy", "region": region, "currency": carrier_currency()})
 	doc.insert(
 		ignore_permissions=True
 	)  # configuration made by install, a region insert or a patch (ADR-0005)
 	return doc.name
 
 
-def _currency() -> str:
-	return frappe.db.get_single_value("TMS Settings", "default_currency") or "USD"
+def carrier_currency() -> str:
+	"""The currency of carrier insurance amounts: the site's default, as the Vecto app shows them. A policy's
+	minimums are in the same currency, so they compare like with like."""
+	return frappe.db.get_default("currency") or "USD"
 
 
 # --- editing ----------------------------------------------------------------------------------------------------
