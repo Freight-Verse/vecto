@@ -23,6 +23,7 @@ from frappe.utils import (
 	cint,
 	cstr,
 	date_diff,
+	formatdate,
 	get_datetime,
 	get_url_to_form,
 	getdate,
@@ -172,13 +173,13 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 		if row.out_of_service:
 			reason(
 				"OUT_OF_SERVICE",
-				_("Out of service, according to {0} on {1}.").format(source, checked),
+				_("Out of service, according to {0} on {1}.").format(source, formatdate(checked)),
 				"out_of_service",
 			)
 		if row.allowed_to_operate == "No":
 			reason(
 				"NOT_ALLOWED_TO_OPERATE",
-				_("Not allowed to operate, according to {0} on {1}.").format(source, checked),
+				_("Not allowed to operate, according to {0} on {1}.").format(source, formatdate(checked)),
 				"allowed_to_operate",
 			)
 
@@ -192,7 +193,11 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 			reason("INSURANCE_MISSING", _("{0} has no expiry date.").format(labels[kind]), expiry_field)
 		elif left < 0:
 			state = "expired"
-			reason("INSURANCE_EXPIRED", _("{0} expired on {1}.").format(labels[kind], expiry), expiry_field)
+			reason(
+				"INSURANCE_EXPIRED",
+				_("{0} expired on {1}.").format(labels[kind], formatdate(expiry)),
+				expiry_field,
+			)
 		elif left <= warn:
 			state = "expiring"
 			reason(
@@ -219,7 +224,9 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 				reason("DOCUMENT_MISSING", _("{0} isn't on file.").format(t.name), "documents")
 		elif t.has_expiry and latest and left < 0:
 			state = "expired"
-			reason("DOCUMENT_EXPIRED", _("{0} expired on {1}.").format(t.name, latest), "documents")
+			reason(
+				"DOCUMENT_EXPIRED", _("{0} expired on {1}.").format(t.name, formatdate(latest)), "documents"
+			)
 		elif t.has_expiry and latest and left <= warn:
 			state = "expiring"
 			reason("DOCUMENT_EXPIRING", _("{0} expires in {1} days.").format(t.name, left), "documents")

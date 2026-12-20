@@ -22,8 +22,17 @@ from its latest snapshot and the region's policy.
   not answering, or no USDOT or MC, is Review with `REGISTRY_UNCHECKED`. Every load uses the US region until
   locations have a country (#44). Refusals are `CARRIER_BLOCKED` or `COMPLIANCE_REVIEW` (the
   `CARRIER_NOT_COMPLIANT` family) with the failing rules in `reasons`.
-- **Monitoring:** scheduled re-check of active carriers (daily by default); changes create
-  Compliance Events and can auto-block per policy.
+- **Monitoring** (brief 0029, `services/compliance_monitor.py`): once a day (`daily_long`), and by hand with Run Now
+  (TMS Admin or System Manager), each enabled region with Re-check Daily re-checks its Active carriers with a USDOT or
+  MC whose last check is out of date, oldest first, up to its Daily Check Limit (500). A **Compliance Run** records
+  the progress and keeps one run per region. A refused network or key stops the run at once, three unanswered calls in
+  a row stop it, and TMS Admins are told once that day; a carrier whose check fails is tried again next time.
+- **Compliance Events:** every Found check that changes authority, safety, out of service, allowed to operate or
+  insurance on file, whoever ran it, records one. When the state gets worse (Review or Blocked) or is Compliant again,
+  every Carrier Manager, the dispatcher of each open load with the carrier and the sender of each open tender get a
+  bell notification (type Alert, no email), and the carrier's Activity gets one comment. Nothing changes the
+  carrier's status or a load: the gate refuses on the new answer. Messages give dates in the System Settings format,
+  built when read.
 - **Override:** Review can be overridden per load with a reason by a Carrier Manager or TMS Admin (audited on the
   tender or the status log). Blocked has no override (DECISION_LOG 2026-12-19).
 

@@ -91,7 +91,9 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	too, but never change the carrier.
 
 	Returns {ok, dry_run, replayed, carrier, result (Found, Not Found, Error), reused, message, preview,
-	compliance: {state, reasons, blocked_by}, snapshot, last_check, errors}.
+	compliance: {state, reasons, blocked_by}, snapshot, event (the Compliance Event a commit made, or None),
+	last_check, errors}. A commit whose Found answer changes a compared field records a Compliance Event and tells
+	the people involved (brief 0029, `compliance_monitor`).
 	"""
 	result = {
 		"ok": False,
@@ -104,6 +106,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 		"preview": None,
 		"compliance": None,
 		"snapshot": None,
+		"event": None,
 		"last_check": None,
 		"errors": [],
 	}
@@ -120,6 +123,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 		]
 		return result
 	doc = frappe.get_doc("Carrier", carrier)
+	state_before = carrier_service.compliance_map([carrier])[carrier]["state"]
 	try:
 		id_type, number = _identifier(doc)
 		region = registry.region_for(id_type)
@@ -169,7 +173,16 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 		# ignore_permissions: running a check needs Compliance Snapshot create, not Carrier write, so a Dispatcher
 		# can record what the registry says; only the registry fields above change (brief 0027, ADR-0005).
 		doc.save(ignore_permissions=True)
-	if not result["reused"]:
+	event = None
+	if result["result"] == "Found" and not snapshot:
+		from vecto.services import compliance_monitor  # compliance_monitor imports this module
+
+		event = compliance_monitor.record_changes(
+			carrier, result["snapshot"], state_before=state_before, state_after=state["state"]
+		)
+	result["event"] = event
+	# A daily run comments only on the checks that changed something, so Activity isn't one line a day (board 165)
+	if not result["reused"] and (event or not frappe.flags.compliance_run):
 		doc.add_comment("Comment", result["message"])
 	result["ok"] = True
 	result["last_check"] = check_summary(carrier)["last_check"]
@@ -297,6 +310,7 @@ def _same(old, new) -> bool:
 def _insert_snapshot(
 	doc, region, result: str, found: RegistryCarrier | None, checked_at, *, error_message: str | None = None
 ) -> str:
+	run = frappe.flags.compliance_run
 	snapshot = frappe.get_doc(
 		{
 			"doctype": "Compliance Snapshot",
@@ -305,7 +319,9 @@ def _insert_snapshot(
 			"result": result,
 			"error_message": error_message,
 			"checked_at": checked_at,  # when the registry answered: the carrier's last check is the same time
-			"checked_by": frappe.session.user,
+			# A daily run is nobody's check: shown as "Daily Check" (brief 0029 decision 7); Run Now is its starter's
+			"checked_by": None if (run or {}).get("trigger") == "Daily" else frappe.session.user,
+			"compliance_run": (run or {}).get("name"),
 			"dot_number": (found and found.dot_number) or doc.dot_number,
 			"mc_number": (found and found.mc_number) or doc.mc_number,
 		}
@@ -358,14 +374,25 @@ def check_summary(carrier: str) -> dict:
 	"""What the screens and tools show about registry checks. The caller checked read permission on the carrier.
 
 	Returns {last_check: {snapshot, checked_at, checked_by, checked_by_title, result, source, reused_until} | None,
-	history: [the last 10 checks, newest first: last_check's fields plus error_message and changes ([{field, from,
-	to}] against the Found check before it; null for the first Found check)], registry_configured, can_run_check,
+	history: [the last 10 checks, newest first: last_check's fields plus error_message, changes ([{field, from,
+	to}] against the Found check before it; null for the first Found check) and event ({name, kinds, state_before,
+	state_after, message, notified_count} when the check changed something, else null)], registry_configured,
+	can_run_check,
 	registry_url (the regulator's public page for the carrier's USDOT number, or null)}.
 	"""
 	rows = frappe.get_all(
 		"Compliance Snapshot",
 		filters={"carrier": carrier},
-		fields=["name", "checked_at", "checked_by", "result", "region", "error_message", *COMPARED],
+		fields=[
+			"name",
+			"checked_at",
+			"checked_by",
+			"compliance_run",
+			"result",
+			"region",
+			"error_message",
+			*COMPARED,
+		],
 		order_by="checked_at desc, creation desc",
 		limit=HISTORY + 20,  # older Found checks to compare the 10th with
 	)  # snapshots of a carrier the caller may read
@@ -385,6 +412,9 @@ def check_summary(carrier: str) -> dict:
 			as_list=True,
 		)
 	)
+	from vecto.services import compliance_monitor  # compliance_monitor imports this module
+
+	events = compliance_monitor.events_for_snapshots([r.name for r in rows[:HISTORY]])
 	history = []
 	for i, row in enumerate(rows[:HISTORY]):
 		meta = regions.get(row.region)
@@ -404,7 +434,9 @@ def check_summary(carrier: str) -> dict:
 				"snapshot": row.name,
 				"checked_at": row.checked_at,
 				"checked_by": row.checked_by,
-				"checked_by_title": names.get(row.checked_by) or row.checked_by,
+				"checked_by_title": names.get(row.checked_by)
+				or row.checked_by
+				or (_("Daily Check") if row.compliance_run else None),
 				"result": row.result,
 				"source": (meta.regulator or meta.region_name) if meta else row.region,
 				"reused_until": add_to_date(row.checked_at, hours=hours)
@@ -412,12 +444,13 @@ def check_summary(carrier: str) -> dict:
 				else None,
 				"error_message": row.error_message,
 				"changes": changes,
+				"event": events.get(row.name),
 			}
 		)
 	region = registry.region_for("dot")
 	dot = frappe.db.get_value("Carrier", carrier, "dot_number")
 	return {
-		"last_check": {k: v for k, v in history[0].items() if k not in ("error_message", "changes")}
+		"last_check": {k: v for k, v in history[0].items() if k not in ("error_message", "changes", "event")}
 		if history
 		else None,
 		"history": history,

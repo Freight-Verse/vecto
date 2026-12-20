@@ -27,6 +27,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   the last check is old, or why the carrier can't be used and what to do next. Change Status asks a Carrier Manager or
   TMS Admin for an override reason when the carrier needs a review. A refusal in Change Status no longer goes
   unseen.
+- Daily FMCSA re-checks and change alerts (server side): once a day Vecto re-checks active carriers whose last
+  FMCSA check is out of date, oldest first, up to a daily limit per region (500 by default). A TMS Admin or System
+  Manager can also run it now. Every check that finds a change (out of service, authority, allowed to operate, safety
+  rating, insurance on file) is recorded. When a carrier gets worse or is Compliant again, Carrier Managers, the
+  dispatchers of its open loads and the senders of its open tenders get a notification. If FMCSA can't be reached,
+  the run stops and TMS Admins are told once that day. New tools `vecto_carrier_compliance_events`,
+  `vecto_compliance_region_get`, `vecto_compliance_region_update` and `vecto_compliance_region_run_now`.
 
 ### Changed
 - A carrier FMCSA lists as out of service or not allowed to operate is now Blocked by default, with no override; the
@@ -35,6 +42,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   override reason.
 - A blocked carrier's tender and accept refusals give the reason (for example out of service), not only Do Not Use.
 - A carrier with check history can't be deleted; mark it Inactive instead.
+- Compliance messages ("Out of service, according to FMCSA on …", insurance and document expiry) give dates in the
+  site's System Settings date format instead of 2026-12-20.
 
 ## [0.1.1] - 2026-12-19
 Fixes for v0.1.0; no schema changes, so updating needs no data steps. Release notes:

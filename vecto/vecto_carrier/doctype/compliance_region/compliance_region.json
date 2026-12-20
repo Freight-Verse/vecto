@@ -14,12 +14,18 @@
   "provider",
   "enabled",
   "web_key",
+  "web_key_set_on",
+  "web_key_set_by",
   "check_section",
   "freshness_hours",
   "timeout_seconds",
   "column_break_2",
   "cant_operate_state",
-  "require_fresh_check"
+  "require_fresh_check",
+  "daily_section",
+  "recheck_daily",
+  "column_break_3",
+  "daily_check_limit"
  ],
  "fields": [
   {
@@ -73,6 +79,21 @@
    "description": "The provider's API key. It never leaves the server."
   },
   {
+   "fieldname": "web_key_set_on",
+   "fieldtype": "Datetime",
+   "label": "Web Key Set On",
+   "read_only": 1,
+   "depends_on": "eval:doc.provider!='Manual'"
+  },
+  {
+   "fieldname": "web_key_set_by",
+   "fieldtype": "Link",
+   "label": "Web Key Set By",
+   "options": "User",
+   "read_only": 1,
+   "depends_on": "eval:doc.provider!='Manual'"
+  },
+  {
    "fieldname": "check_section",
    "fieldtype": "Section Break",
    "label": "Checks"
@@ -111,13 +132,37 @@
    "label": "Require Fresh Check Before Tender",
    "default": "1",
    "description": "On: tendering, accepting or dispatching a carrier whose last check is older than Freshness, or never ran, checks the registry first and decides on the answer. Off: the preview only warns."
+  },
+  {
+   "fieldname": "daily_section",
+   "fieldtype": "Section Break",
+   "label": "Daily Re-check"
+  },
+  {
+   "fieldname": "recheck_daily",
+   "fieldtype": "Check",
+   "label": "Re-check Daily",
+   "default": "1",
+   "description": "Once a day, re-check active carriers whose last check is older than Freshness, oldest first."
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "daily_check_limit",
+   "fieldtype": "Int",
+   "label": "Daily Check Limit",
+   "default": "500",
+   "non_negative": 1,
+   "description": "Registry calls per run. The rest wait for the next day."
   }
  ],
  "index_web_pages_for_search": 0,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-20 12:00:00.000000",
+ "modified": "2026-12-20 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Region",
