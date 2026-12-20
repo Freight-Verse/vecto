@@ -70,9 +70,15 @@ board.
    chat. No write tool: the job isn't started from chat.
 
 ## Design
+- **Dates in messages** (decided 2026-12-20): every compliance message gives its date in the site's System Settings
+  date format (`frappe.utils.formatdate`), not ISO. It is formatted when the message is shown, not stored: the
+  Compliance Event keeps the changes, the date and the states, and builds its sentence on read, so a change to System
+  Settings applies to old events too. The existing messages from 0022 and 0028 ("Out of service, according to FMCSA
+  on …") change the same way in this brief, with their tests. Results keep the ISO `checked_at` for agents. The
+  SPA's own dates (`list/format.ts`) don't follow System Settings yet; that is a separate change.
 - **DocType** Compliance Event (Vecto Carrier): `carrier` (Link), `region` (Link), `snapshot` and
   `previous_snapshot` (Link Compliance Snapshot), `kinds` (Small Text, codes), `changes` (JSON), `state_before`,
-  `state_after` (Data), `message` (Small Text), `notified` (Check). Read for Dispatcher, Carrier Manager, TMS Admin;
+  `state_after` (Data), `notified` (Check). No stored message: it is built on read (see Dates in messages). Read for Dispatcher, Carrier Manager, TMS Admin;
   created only by the service. `track_changes` on (AGENTS.md §4), so a later change such as `notified` is in its
   history.
 - **Compliance Region:** `recheck_daily` (Check, default 1), `daily_check_limit` (Int, default 500).
