@@ -18,7 +18,7 @@ with the reason REGISTRY_UNCHECKED, so the override still lets freight move (bri
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, get_datetime, now_datetime
+from frappe.utils import cint, now_datetime
 
 from vecto.integrations.compliance import registry
 from vecto.services import carrier as carrier_service
@@ -60,7 +60,7 @@ def gate(
 	state = carrier_service.compliance_map([carrier])[carrier]
 	out = {"ok": False, "checked": None, "warnings": [], "errors": []}
 	region = _region(load)
-	if region and _out_of_date(carrier, region):
+	if region and not compliance_check.has_fresh_check(carrier, region):
 		if not cint(region.require_fresh_check):
 			out["warnings"].append(
 				error(
@@ -168,13 +168,6 @@ def _region(load):
 
 def _source(region) -> str:
 	return region.regulator or region.region_name
-
-
-def _out_of_date(carrier: str, region) -> bool:
-	"""No check yet, or the last one is older than the region's freshness window (0 hours: always out of date)."""
-	last = frappe.db.get_value("Carrier", carrier, "last_compliance_check")
-	hours = cint(region.freshness_hours)
-	return not last or hours <= 0 or get_datetime(last) < add_to_date(now_datetime(), hours=-hours)
 
 
 def _check(carrier: str, region, state: dict, *, dry_run: bool) -> tuple[dict, dict]:

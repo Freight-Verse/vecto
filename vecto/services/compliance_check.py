@@ -176,6 +176,16 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	return result
 
 
+def has_fresh_check(carrier: str, region) -> bool:
+	"""Whether the carrier has a Found check younger than the region's freshness window, for the USDOT or MC number
+	it has now: a corrected number isn't covered by the old number's check. Used by the compliance gate (0028)."""
+	try:
+		id_type, number = _identifier(frappe.get_doc("Carrier", carrier))
+	except VectoError:
+		return False  # no USDOT or MC number: nothing can be fresh
+	return bool(_fresh_snapshot(carrier, region, id_type, number))
+
+
 def _identifier(doc) -> tuple[str, str]:
 	"""The USDOT number, else the MC number."""
 	for id_type, field in (("dot", "dot_number"), ("mc", "mc_number")):

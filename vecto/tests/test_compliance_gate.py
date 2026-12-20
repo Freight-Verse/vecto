@@ -13,7 +13,7 @@ from frappe.utils import add_to_date, now_datetime
 from vecto.api import load as load_api
 from vecto.api import tender as tender_api
 from vecto.integrations.compliance import fmcsa
-from vecto.services import compliance_gate, load_lifecycle, tendering
+from vecto.services import compliance_check, compliance_gate, load_lifecycle, tendering
 from vecto.services.status import default_status
 from vecto.tests.test_compliance_check import RegistryTestCase, make_carrier
 from vecto.tests.test_load_lifecycle import make_load
@@ -67,13 +67,24 @@ class TestTenderGate(GateTestCase):
 		self.assertGreater(last, add_to_date(now_datetime(), hours=-1))
 
 	def test_a_fresh_check_asks_nobody(self):
-		self.checked_long_ago(self.ok)
-		frappe.db.set_value("Carrier", self.ok, "last_compliance_check", now_datetime())
+		compliance_check.check_carrier(self.ok, dry_run=False)
+		calls = self.get.call_count
 		load = make_load(po_number="_TCG-2", sell_rate=2000)
 		preview = tendering.create_tender(load.name, self.ok, 1500)
 		self.assertTrue(preview["ok"], preview["errors"])
 		self.assertIsNone(preview["compliance_check"])
-		self.assertEqual(self.get.call_count, 0)
+		self.assertEqual(self.get.call_count, calls)
+
+	def test_a_corrected_usdot_is_checked_again(self):
+		frappe.db.set_value("Compliance Region", "US", "cant_operate_state", "Blocked")
+		compliance_check.check_carrier(self.ok, dry_run=False)
+		frappe.db.set_value(
+			"Carrier", self.ok, "dot_number", "99000002"
+		)  # corrected to the out-of-service one
+		load = make_load(po_number="_TCG-12", sell_rate=2000)
+		refused = tendering.create_tender(load.name, self.ok, 1500)
+		self.assertTrue(refused["compliance_check"]["ran_now"])
+		self.assertEqual(refused["errors"][0]["code"], "CARRIER_BLOCKED")
 
 	def test_out_of_service_is_blocked_for_everyone(self):
 		frappe.db.set_value("Compliance Region", "US", "cant_operate_state", "Blocked")
