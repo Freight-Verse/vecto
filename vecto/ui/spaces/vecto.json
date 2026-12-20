@@ -36,6 +36,22 @@
      "page": "carriers"
     }
    ]
+  },
+  {
+   "section": "Admin",
+   "items": [
+    {
+     "id": "vecto.nav.settings",
+     "label": "Settings",
+     "icon": "gear",
+     "page": "settings-compliance",
+     "roles": [
+      "TMS Admin",
+      "System Manager",
+      "Carrier Manager"
+     ]
+    }
+   ]
   }
  ],
  "pages": [
@@ -122,6 +138,24 @@
     {
      "instance": "0b916197-cc9c-4b1a-bf9a-5dd13c47eb77",
      "component": "vecto.carrier.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-compliance",
+   "slug": "settings-compliance",
+   "title": "Carrier Compliance",
+   "legacy_path": "/settings/compliance",
+   "blocks": [
+    {
+     "instance": "5c0f3e1a-8d0b-4a8e-9a3f-2e7b6d4c9f10",
+     "component": "vecto.settings.compliance",
      "version": "^1.0",
      "layout": {
       "x": 0,

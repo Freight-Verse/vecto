@@ -51,6 +51,17 @@ describe("navItems and navGroups", () => {
 		expect(items[2].icon).toBe("loads") // an unknown icon name falls back
 		expect(navItems(null)).toEqual([])
 	})
+	it("keeps a page's title for the breadcrumb when the sidebar calls it something else", () => {
+		const space: Space = {
+			...SPACE,
+			navigation: [{ section: "Admin", items: [{ id: "n.s", label: "Settings", icon: "gear", page: "s" }] }],
+			pages: [
+				{ id: "s", slug: "s", title: "Carrier Compliance", legacy_path: "/settings/compliance", blocks: [] },
+			],
+		}
+		expect(navItems(space)[0].title).toBe("Carrier Compliance")
+		expect(navItems(SPACE)[0].title).toBeUndefined()
+	})
 })
 
 describe("navFor", () => {

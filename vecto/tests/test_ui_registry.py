@@ -152,16 +152,21 @@ class TestSpaces(FrappeTestCase):
 		with patch.object(ui_spaces.registry, "read_json", return_value=space):
 			ui_spaces.sync_standard_spaces()
 		items = [i["page"] for g in ui_api.space()["navigation"] for i in g["items"]]
-		self.assertEqual(items, ["home", "loads", "carriers"])
+		self.assertEqual(items, ["home", "loads", "carriers", "settings-compliance"])
 
 	def test_space_for_user_filters_navigation_and_marks_blocks(self):
 		ui_spaces.sync_standard_spaces()
 		got = ui_api.space()
 		self.assertEqual(
 			[i["page"] for g in got["navigation"] for i in g["items"]],
-			["home", "loads", "customers", "carriers"],
+			["home", "loads", "customers", "carriers", "settings-compliance"],
 		)
 		self.assertEqual({b["state"] for p in got["pages"] for b in p["blocks"]}, {"ok"})
+
+		frappe.set_user(user_with("Dispatcher"))  # Settings is for TMS Admin, System Manager, Carrier Manager
+		got = ui_api.space()
+		self.assertNotIn("settings-compliance", [i["page"] for g in got["navigation"] for i in g["items"]])
+		frappe.set_user("Administrator")
 
 		frappe.set_user(user_with("Desk User"))  # a Desk user with no TMS role: no data permissions
 		got = ui_api.space()
@@ -169,7 +174,13 @@ class TestSpaces(FrappeTestCase):
 		states = {p["id"]: p["blocks"][0]["state"] for p in got["pages"]}
 		self.assertEqual(
 			states,
-			{"home": "no_access", "loads": "no_access", "customers": "no_access", "carriers": "no_access"},
+			{
+				"home": "no_access",
+				"loads": "no_access",
+				"customers": "no_access",
+				"carriers": "no_access",
+				"settings-compliance": "no_access",
+			},
 		)
 
 	def test_missing_and_outdated_components_stay_as_placeholders(self):

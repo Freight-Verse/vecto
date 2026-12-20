@@ -318,6 +318,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `web_key_set_on`, `web_key_set_by`; Compliance Snapshot `compliance_run`; patch
   `v0_2.compliance_monitoring_defaults`; tools `vecto.api.carrier.compliance_events`, `vecto.api.compliance_region`
   (`get`, `update`, `run_now`). Compliance messages give dates in the System Settings format. **Tests:**
-  `test_compliance_monitor.py`. The screens (boards 165-175) are part 2.
+  `test_compliance_monitor.py`.
+- **Compliance screens (brief 0029 part 2, boards 165-175):** Settings › Carrier Compliance at `/settings/compliance`
+  (`pages/SettingsCompliance.vue`, component `vecto.settings.compliance`, Space page `settings-compliance` under
+  Admin › Settings for TMS Admin, System Manager and Carrier Manager; logic in `complianceRegion.ts`); Check History
+  event marks (`CarrierCheckHistory.vue`, `fmcsaCheck.eventLine`); bell notifications with a body, who checked and a
+  state-coloured dot (`NotificationsPanel.vue`, `notifications.ts`, `stores/notifications.ts`; alerts carry
+  `source_doctype` Compliance Event and no sender for daily runs); carrier and region notifications open in the SPA;
+  the breadcrumb adds a page's title when the sidebar names it differently. **Tests:** `complianceRegion.test.ts`,
+  `notifications.test.ts`, `fmcsaCheck.test.ts`, `navigation.test.ts`, `test_ui_registry.py`,
+  `test_compliance_monitor.py`.
 - **Not yet:** policies as data, registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

@@ -241,6 +241,7 @@ def notify(event) -> int:
 		subject = _("{0} needs a compliance review").format(carrier_title)
 	else:
 		subject = _("{0} is Compliant again").format(carrier_title)
+	daily = (frappe.flags.compliance_run or {}).get("trigger") == "Daily"
 	for user, reason in why.items():
 		make_notification_logs(
 			{
@@ -249,7 +250,11 @@ def notify(event) -> int:
 				"email_content": _html(f"{text} · {states}. {reason}"),
 				"document_type": "Carrier",
 				"document_name": event.carrier,
-				"from_user": frappe.session.user,
+				# The event: the bell reads its new state for the dot's colour (board 166)
+				"source_doctype": "Compliance Event",
+				"source_name": event.name,
+				# Who checked: nobody for the daily run, which the bell shows as "Daily Check" (board 166)
+				"from_user": None if daily else frappe.session.user,
 			},
 			[user],
 		)

@@ -34,6 +34,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   dispatchers of its open loads and the senders of its open tenders get a notification. If FMCSA can't be reached,
   the run stops and TMS Admins are told once that day. New tools `vecto_carrier_compliance_events`,
   `vecto_compliance_region_get`, `vecto_compliance_region_update` and `vecto_compliance_region_run_now`.
+- Compliance screens for the daily re-checks: Settings › Carrier Compliance in the Vecto app (TMS Admin, System
+  Manager, Carrier Manager) shows each region, its settings with a preview before saving, a write-only web key, the
+  last run (Finished, Running or Stopped, and why) with Run Now, and the carriers affected now. Carrier Managers see
+  it read-only. The carrier's Check History marks each check that changed compliance, with the state change. Bell
+  notifications show the change under the title, who checked (Daily Check or a person) and a dot in the new state's
+  colour; carrier and region notifications open in the Vecto app instead of Desk.
 
 ### Changed
 - A carrier FMCSA lists as out of service or not allowed to operate is now Blocked by default, with no override; the

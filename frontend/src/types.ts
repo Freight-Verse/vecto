@@ -344,6 +344,22 @@ export type RegistryCheckRow = RegistryCheck & {
 	error_message: string | null
 	// Against the Found check before it; null for the first Found check.
 	changes: { field: string; from: unknown; to: unknown }[] | null
+	// The Compliance Event this check made (brief 0029), else null.
+	event: ComplianceEvent | null
+}
+export type ComplianceEvent = {
+	name: string
+	carrier: string
+	region: string
+	checked_at: string
+	kinds: string[]
+	changes: { field: string; from: unknown; to: unknown }[]
+	state_before: ComplianceState
+	state_after: ComplianceState
+	// What changed, in one sentence; the date is in the System Settings format.
+	message: string
+	notified_count: number
+	snapshot: string
 }
 export type CarrierCompliance = {
 	state: ComplianceState

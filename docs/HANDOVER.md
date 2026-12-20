@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-19 · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-20 · brief 0029 part 1 merged, part 2 in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -75,9 +75,9 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA, next slices of #54: daily re-checks and change alerts (#59, brief 0029): part 1 (server) is in review;
-   part 2 builds boards 165-175 (check history marks, notifications, the region compliance screen). Then policies
-   as data (#55) and the insurance data (#57). Real FMCSA answers (Q42) wait for a key and a US network (Q45):
+1. FMCSA, next slices of #54: daily re-checks and change alerts (#59, brief 0029): part 1 (server) is merged;
+   part 2 (boards 165-175: check history marks, notifications, Settings › Carrier Compliance) is in review. Then
+   policies as data (#55) and the insurance data (#57). Real FMCSA answers (Q42) wait for a key and a US network (Q45):
    FMCSA refuses the dev site's network.
 2. Next for ADR-0010: realtime and polling refresh.
 3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin

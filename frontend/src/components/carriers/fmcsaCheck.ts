@@ -2,6 +2,7 @@
 // decides compliance; this only shows what a check found and what it changed.
 import { formatDay, formatStamp } from "@/list/format"
 import type { Tone } from "@/list/tones"
+import { COMPLIANCE } from "@/modules/carriers"
 import { __ } from "@/translate"
 import type { CarrierDetail, RegistryCheckRow } from "@/types"
 
@@ -102,6 +103,19 @@ export const RESULT: Record<RegistryCheckRow["result"], { label: string; tone: T
 	Found: { label: __("Found"), tone: "success" },
 	"Not Found": { label: __("Not Found"), tone: "warning" },
 	Error: { label: __("Failed"), tone: "danger" },
+}
+
+/** A check that changed the carrier's compliance (board 165): the message, the state change and its tone. */
+export function eventLine(row: RegistryCheckRow): { message: string; states: string; tone: Tone } | null {
+	const e = row.event
+	if (!e) return null
+	return {
+		message: e.message,
+		states: COMPLIANCE[e.state_before]
+			? `${COMPLIANCE[e.state_before].label} → ${COMPLIANCE[e.state_after].label}`
+			: COMPLIANCE[e.state_after].label,
+		tone: COMPLIANCE[e.state_after].tone,
+	}
 }
 
 /** The Changes column: what this check changed against the Found check before it. */

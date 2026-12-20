@@ -1,9 +1,10 @@
 <template>
-	<!-- Notifications (canvas board 49): `.pop` 320 px beside the sidebar. Frappe's Notification Log. -->
+	<!-- Notifications (canvas boards 49, 166): 360 px beside the sidebar. Frappe's Notification Log; a log with a
+	     body (compliance alerts) shows a bold title, the body and who checked. -->
 	<div
 		role="dialog"
 		:aria-label="__('Notifications')"
-		class="fixed top-2 z-40 w-80 rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
+		class="fixed top-2 z-40 w-notifications rounded-4 border border-vecto-line bg-vecto-overlay p-1 text-shell shadow-overlay"
 		:style="{ left: `${left}px` }"
 	>
 		<div class="flex items-center justify-between px-2 pb-1.5 pt-1">
@@ -32,20 +33,33 @@
 					:href="hrefOf(log) || undefined"
 					:type="hrefOf(log) ? undefined : 'button'"
 					class="flex w-full gap-2 rounded-2 px-2 py-1.75 text-left hover:bg-vecto-hover"
+					:aria-label="labelOf(log)"
+					:data-part="dotTone(log, store.states) ? 'vecto.notifications.compliance' : undefined"
 					@click="onClick($event, log)"
 					@auxclick="store.markRead(log)"
 				>
 					<span
 						class="mt-1.5 size-1.5 shrink-0 rounded-full"
-						:class="log.read ? 'bg-vecto-line-strong' : 'bg-vecto-info'"
+						:class="dotClass(log)"
 						aria-hidden="true"
 					/>
 					<span class="min-w-0 flex-1">
-						<span class="block" :class="log.read ? 'text-vecto-ink-secondary' : ''">
+						<span
+							class="block"
+							:class="[
+								log.read ? 'text-vecto-ink-secondary' : '',
+								bodyOf(log) ? 'font-semibold' : '',
+							]"
+						>
 							{{ plainText(log.subject) }}
 							<span v-if="!log.read" class="sr-only">(unread)</span>
 						</span>
-						<span class="block text-label text-vecto-ink-muted">{{ timeAgo(log.creation) }}</span>
+						<span v-if="bodyOf(log)" class="block text-vecto-ink-secondary">{{
+							bodyOf(log)
+						}}</span>
+						<span class="block text-label text-vecto-ink-muted">
+							{{ metaLine(log, store.users) }}
+						</span>
 					</span>
 				</component>
 			</li>
@@ -57,13 +71,29 @@
 import EmptyState from "@/components/EmptyState.vue"
 import { useRouter } from "vue-router"
 import { wantsNewTab } from "@/links"
-import { plainText, recordLink, timeAgo, type NotificationLog } from "@/notifications"
+import { TONE_DOT } from "@/list/tones"
+import { dotTone, metaLine, plainText, recordLink, type NotificationLog } from "@/notifications"
 import { useNotifications } from "@/stores/notifications"
 
 defineProps<{ left: number }>()
 const emit = defineEmits<{ open: [log: NotificationLog] }>()
 const store = useNotifications()
 const router = useRouter()
+
+const bodyOf = (log: NotificationLog) => plainText(log.email_content ?? null)
+
+// A compliance alert's dot is its new state's colour (board 166); others show unread or read.
+function dotClass(log: NotificationLog): string {
+	const tone = dotTone(log, store.states)
+	if (tone) return TONE_DOT[tone]
+	return log.read ? "bg-vecto-line-strong" : "bg-vecto-info"
+}
+
+// The whole row is the link: screen readers hear the title and the body.
+function labelOf(log: NotificationLog): string | undefined {
+	const body = bodyOf(log)
+	return body ? `${plainText(log.subject)}. ${body}` : undefined
+}
 
 function hrefOf(log: NotificationLog): string | null {
 	const link = recordLink(log)

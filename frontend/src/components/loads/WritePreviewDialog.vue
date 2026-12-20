@@ -35,7 +35,8 @@
 						<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
 						{{ __("Preview · nothing has changed yet") }}
 					</div>
-					<div class="overflow-clip rounded-4 border border-vecto-line">
+					<!-- A write with nothing to compare (Run Now) shows only its preview slot. -->
+					<div v-if="rows.length" class="overflow-clip rounded-4 border border-vecto-line">
 						<table class="w-full table-fixed border-collapse">
 							<thead>
 								<tr>
