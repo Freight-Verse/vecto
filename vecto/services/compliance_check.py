@@ -91,7 +91,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	too, but never change the carrier.
 
 	Returns {ok, dry_run, replayed, carrier, result (Found, Not Found, Error), reused, message, preview,
-	compliance: {state, reasons}, snapshot, last_check, errors}.
+	compliance: {state, reasons, blocked_by}, snapshot, last_check, errors}.
 	"""
 	result = {
 		"ok": False,
@@ -148,7 +148,11 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	]
 	result["preview"] = preview(changes=changes)
 	state = carrier_service.compliance_map([carrier], changes={carrier: values})[carrier]
-	result["compliance"] = {"state": state["state"], "reasons": state["reasons"]}
+	result["compliance"] = {
+		"state": state["state"],
+		"reasons": state["reasons"],
+		"blocked_by": state["blocked_by"],
+	}
 	result["message"] = _message(found, region, result["reused"])
 	if dry_run:
 		result["ok"] = True

@@ -17,7 +17,18 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   changed. New Carrier has Look Up by USDOT or MC number when the FMCSA key is set. The Carriers list has a Last FMCSA
   Check column and filter (Never, Older Than Freshness). The demo set includes two checked carriers.
 
+- Compliance gate for tender, accept and dispatch (server side): when the carrier's last FMCSA check is older than
+  the region's freshness window, or never ran, Vecto checks FMCSA first and decides on the answer. New Compliance
+  Region setting Require Fresh Check Before Tender, on by default; off, the preview only warns. If FMCSA doesn't
+  answer, or the carrier has no USDOT or MC, the carrier is in Review and a Carrier Manager or TMS Admin can still go
+  ahead with a reason. Moving a load into Dispatched checks its carrier the same way; `vecto_load_transition` takes
+  `override_reason`, kept in the status log.
+
 ### Changed
+- A carrier FMCSA lists as out of service or not allowed to operate is now Blocked by default, with no override; the
+  US region is changed to Blocked on existing sites.
+- Accepting a tender for a carrier that now needs a compliance review is refused unless the tender was sent with an
+  override reason.
 - A blocked carrier's tender and accept refusals give the reason (for example out of service), not only Do Not Use.
 - A carrier with check history can't be deleted; mark it Inactive instead.
 

@@ -382,6 +382,7 @@ def transition(
 	to_status: str,
 	reason: str | None = None,
 	modified: str | None = None,
+	override_reason: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -397,14 +398,20 @@ def transition(
 		reason: Why. Required when moving to a Cancelled-category status.
 		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is written
 			and LOAD_CHANGED is returned. Leave out to skip the check.
+		override_reason: Why a carrier whose compliance needs review is dispatched anyway (moves into the
+			Dispatched category only). Only a Carrier Manager or TMS Admin may give one; show the reasons from
+			COMPLIANCE_REVIEW to the user first. Saved in the status log.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
 		{ok, dry_run, replayed, load, from_status, to_status, from_category, to_category, status_log,
-		preview: {changes, money, notifications}, errors: [{code, message, hint}]}. Codes:
-		STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD, REASON_REQUIRED, LOAD_CHANGED,
-		STOPS_REQUIRED, IDEMPOTENCY_CONFLICT,
+		preview: {changes, money, notifications}, compliance_check, warnings, errors: [{code, message, hint}]}.
+		A move into Dispatched checks the assigned carrier's compliance, asking FMCSA first when the last check is
+		out of date; compliance_check is {at, reused, ran_now, result, message} when it did, else null. warnings
+		may hold REGISTRY_OUT_OF_DATE. Codes: STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD,
+		REASON_REQUIRED, LOAD_CHANGED, STOPS_REQUIRED, CARRIER_BLOCKED (no override), COMPLIANCE_REVIEW (carries
+		`reasons`, e.g. REGISTRY_UNCHECKED), OVERRIDE_NOT_PERMITTED, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return load_lifecycle.transition(
@@ -415,6 +422,7 @@ def transition(
 		idempotency_key=idempotency_key,
 		source=service_source(),
 		modified=modified,
+		override_reason=override_reason,
 	)
 
 

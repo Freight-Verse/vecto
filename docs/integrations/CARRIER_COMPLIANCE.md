@@ -16,12 +16,16 @@ from its latest snapshot and the region's policy.
 
 ## Where checks happen
 - **Onboarding:** enter a USDOT or MC number → registry lookup pre-fills the carrier (name, address, authority).
-- **Tender and dispatch gate:** the load's stops give its regions; the carrier must pass each region's
-  policy using a snapshot no older than the region's freshness window, else a fresh check runs.
-  Failure returns `CARRIER_NOT_COMPLIANT` with the failing rules as the hint.
+- **Tender and dispatch gate** (brief 0028, `services/compliance_gate.py`): tender, accept and the move into the
+  Dispatched category check the carrier. When the region's "Require Fresh Check Before Tender" is on and the last
+  check is older than its freshness window (or never ran), a fresh check runs first; off, the preview warns. FMCSA
+  not answering, or no USDOT or MC, is Review with `REGISTRY_UNCHECKED`. Every load uses the US region until
+  locations have a country (#44). Refusals are `CARRIER_BLOCKED` or `COMPLIANCE_REVIEW` (the
+  `CARRIER_NOT_COMPLIANT` family) with the failing rules in `reasons`.
 - **Monitoring:** scheduled re-check of active carriers (daily by default); changes create
   Compliance Events and can auto-block per policy.
-- **Manual override:** a Vecto Admin can override a block for one load with a reason (audited).
+- **Override:** Review can be overridden per load with a reason by a Carrier Manager or TMS Admin (audited on the
+  tender or the status log). Blocked has no override (DECISION_LOG 2026-12-19).
 
 ## Region 1 — United States (FMCSA)
 Sources (official, free):

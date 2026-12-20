@@ -75,7 +75,8 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA, next slices of #54: the per-load gate for tender and dispatch (#58, which closes #22) first, then daily
+1. FMCSA, next slices of #54: the compliance gate (#58, brief 0028): part 1 (server) is in review; part 2 shows the
+   gate's check and the dispatch override in the tender and status dialogs. Then daily
    re-checks (#59), policies as data (#55) and the insurance data (#57).
 2. Next for ADR-0010: realtime and polling refresh.
 3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin

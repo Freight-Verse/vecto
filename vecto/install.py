@@ -272,7 +272,8 @@ DEFAULT_COMPLIANCE_REGIONS = [
 		"enabled": 0,
 		"freshness_hours": 24,
 		"timeout_seconds": 10,
-		"cant_operate_state": "Review",
+		"cant_operate_state": "Blocked",  # out of service is ineligible by law (DECISION_LOG 2026-12-19)
+		"require_fresh_check": 1,
 	},
 ]
 

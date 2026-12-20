@@ -27,6 +27,7 @@ def region_for(id_type: str) -> frappe._dict | None:
 			"enabled",
 			"freshness_hours",
 			"timeout_seconds",
+			"require_fresh_check",
 		],
 		order_by="region_code asc",
 	):
