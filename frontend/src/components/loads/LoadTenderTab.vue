@@ -241,7 +241,10 @@
 					{{ __("Only a Carrier Manager or TMS Admin can tender this carrier.") }}
 				</span>
 			</div>
-			<label v-if="(needsOverride || isReview(error)) && canOverride" class="flex flex-col gap-0.75">
+			<label
+				v-if="canOverride && (needsOverride || isReview(error) || !!overrideReason.trim())"
+				class="flex flex-col gap-0.75"
+			>
 				<span class="text-meta text-vecto-ink-muted">{{ __("Override Reason") }} *</span>
 				<Textarea
 					v-model="overrideReason"
