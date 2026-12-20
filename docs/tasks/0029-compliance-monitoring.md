@@ -1,10 +1,11 @@
 # Task 0029: daily FMCSA re-checks and compliance change alerts
 Issue: #59 (part of epic #54) · Branch: `feat/0029-compliance-monitoring` · Phase: v0.2 ·
-Modules: Vecto Carrier (Compliance Region, Compliance Event), Vecto (`services/`, `vecto.api.carrier`, `tasks`), UI
-(`frontend/`)
+Modules: Vecto Carrier (Compliance Region, Compliance Event, Compliance Run), Vecto (`services/`, `vecto.api.carrier`,
+`vecto.api.compliance_region`, `tasks`), UI (`frontend/`)
 Depends on: 0027 (FMCSA check), 0028 (compliance gate), 0011 (notifications), ADR-0005 (regional compliance),
 [`CARRIER_COMPLIANCE.md`](../integrations/CARRIER_COMPLIANCE.md) "Monitoring".
-Canvas: no board yet for the carrier's change list or the alert (see UI).
+Canvas: boards 165–175 (vecto-UI-mockup #7; see decision 8).
+Parts: 1 server (DocTypes, patch, services, tools, message dates); 2 UI (boards 165–175), after part 1 is merged.
 
 ## Goal
 Vecto re-checks active carriers against FMCSA every day. When a carrier's standing changes (authority revoked, out of
@@ -25,7 +26,7 @@ dispatches with that carrier.
 - From the dev site's network FMCSA refuses every call (Q45). Tests use recorded answers anyway.
 
 ## Decisions
-Answered on 2026-12-20: 1, 3, 4, 5 and 6 as proposed; 2, 7 and 8 with the changes below. 9 is still to confirm. Canvas:
+Answered on 2026-12-20: 1, 3, 4, 5 and 6 as proposed; 2, 7, 8 and 9 with the changes below. Canvas:
 boards 165–175 (vecto-UI-mockup #7): 165–167 history and notifications, 168–175 the region screen (extends 100).
 1. **Which carriers are re-checked.**
    - **Decided:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
@@ -81,11 +82,11 @@ boards 165–175 (vecto-UI-mockup #7): 165–167 history and notifications, 168�
      DECISION_LOG 2026-12-19), not edited here.
    - Region cards come from the Compliance Region records; the boards' "Planned" Canada and Mexico cards aren't
      records and aren't shown until those regions exist (#44).
-9. **Tools.** **Proposal:** one read tool, `vecto.api.carrier.compliance_events(carrier=None, since=None,
+9. **Tools.** **Decided:** one read tool, `vecto.api.carrier.compliance_events(carrier=None, since=None,
    limit=20, cursor=None)` (`vecto_carrier_compliance_events`), for "what changed with my carriers this week?" in
    chat. The region screen adds `vecto.api.compliance_region.get`, `.update` (write: preview, then Confirm) and
    `.run_now` (write), all limited to TMS Admin and System Manager except `get`, which Carrier Managers can read
-   without the key.
+   without the key. Both writes take `dry_run` (default true) and an `idempotency_key` (ADR-0003).
 
 ## Design
 - **Dates in messages** (decided 2026-12-20): every compliance message gives its date in the site's System Settings
@@ -129,7 +130,8 @@ boards 165–175 (vecto-UI-mockup #7): 165–167 history and notifications, 168�
 - **`services/compliance_check.py`:** after the snapshot, call `record_changes` with the state before and after
   (`compliance_map` is already computed for the preview).
 - **Tool** `vecto.api.carrier.compliance_events` (read), catalog row and contract test.
-- **UI:** decision 8, after a board exists; may be part 2.
+- **UI (part 2):** decision 8, boards 165–175. Route `/settings/compliance` (board 168), for TMS Admin, System Manager
+  and Carrier Manager (read-only, board 175).
 
 ## Out of scope (do NOT build)
 - Policies as data (#55), insurance from open data (#57), other regions (#44).
@@ -148,13 +150,22 @@ boards 165–175 (vecto-UI-mockup #7): 165–167 history and notifications, 168�
 - [ ] FMCSA refusing the network: the run stops after the first failures and TMS Admins get one notification that
       day.
 - [ ] `vecto_carrier_compliance_events` lists only events of carriers the user can read.
+- [ ] Run Now by a TMS Admin or System Manager starts one run; a second Run Now while it is going is refused; a
+      Dispatcher or Carrier Manager can't start one; a region that is off or has no key can't be run.
+- [ ] A run left Running by a crashed job doesn't block the next run.
+- [ ] Region update: the preview lists the changes and their effect; the commit is idempotent; the key is never
+      returned, only whether it is set and when and by whom it was replaced; Carrier Managers can read, not update.
+- [ ] Compliance messages show dates in the System Settings date format, including the 0022 and 0028 messages.
+- [ ] The carrier's Activity gets one "Compliance changed … · N people notified" comment per notified event.
 
 ## Tests to write
 - The patch: an existing region gets both defaults; a second run changes nothing.
 - `vecto/tests/test_compliance_monitor.py`: each acceptance row with the recorded FMCSA answers
   (`vecto/tests/fixtures/fmcsa/`); no real network; time frozen.
 - `test_compliance_check.py`: an event is made only when a compared field changes.
-- Tool contract test for `compliance_events`.
+- `test_compliance_region.py`: region summary, update preview and commit, Run Now, permissions, the stale-run case.
+- Tool contract tests for `compliance_events`, `compliance_region.get`, `.update` and `.run_now`.
+- Part 2: Vitest for the history marks, the notifications and the region screen (boards 165–175).
 
 ## Notes for the implementer
 - QCMobile has no change feed, so this is polling (CARRIER_COMPLIANCE.md). Keep the limit and the one-at-a-time calls.
