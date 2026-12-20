@@ -25,14 +25,18 @@ dispatches with that carrier.
 - From the dev site's network FMCSA refuses every call (Q45). Tests use recorded answers anyway.
 
 ## Decisions
-Answered on 2026-12-20: 1, 3, 4 and 5 as proposed. 2, 6, 7 and 9 are proposals still to confirm; 8 waits for a
-board.
+Answered on 2026-12-20: 1, 3, 4, 5 and 6 as proposed; 2, 7 and 8 with the changes below. 9 is still to confirm. Canvas:
+boards 165–167 (vecto-UI-mockup, design/compliance-alerts) and 100 (Settings · Carrier Compliance).
 1. **Which carriers are re-checked.**
    - **Decided:** every carrier with status Active and a USDOT or MC, in a region that is enabled with a key. Oldest
      check first, skipping checks younger than `freshness_hours`. A new region field, Daily Check Limit (default
      500), caps the calls per run; the rest wait for the next day.
-2. **When it runs.** **Proposal:** once a day, on the `daily_long` scheduler event, as a background job. A region
+2. **When it runs.** **Decided:** once a day, on the `daily_long` scheduler event, as a background job. A region
    field, Re-check Daily (Check, default on), turns it off per region. One call at a time, with the region's timeout.
+   - **Run Now:** a TMS Admin or System Manager can also start the same run for one region by hand (the region
+     screen, decision 8). It is enqueued like the daily run, with the same limit and freshness skip, and only one run
+     per region at a time; a second Run Now while one is going says so. The region shows the last run: when, who
+     started it (Daily Check or the person), how many carriers were checked, changed and failed, or why it stopped.
 3. **What counts as a change** (a Compliance Event).
    - **Decided:** a new DocType, Compliance Event (Vecto Carrier, UUIDv7, read-only to users): carrier, region,
      snapshot, previous snapshot, the fields that changed (`[{field, from, to}]`, the same shape as
@@ -55,19 +59,29 @@ board.
      Use) and never touches loads already dispatched: the notification asks a person to act. Policies as data stay
      in #55.
 6. **Failures.**
-   - **Proposal:** a carrier whose check fails gets an Error snapshot, as today, and no event; it is tried again the
+   - **Decided:** a carrier whose check fails gets an Error snapshot, as today, and no event; it is tried again the
      next day. When the whole run can't reach FMCSA (the first calls end with `REGISTRY_REJECTED` or
      `REGISTRY_UNAVAILABLE`), the job stops for that region and notifies TMS Admins once that day: "The daily FMCSA
      check couldn't run: …".
-7. **Who the job runs as.** **Proposal:** Administrator, with `checked_by` empty and the source shown as "Daily
-   Check". Q14 (a Vecto Agent user) is for AI jobs; this job makes no AI calls.
-8. **UI.**
-   - **Proposal:** the carrier's compliance history marks the checks that made an event, with the change message;
-     the bell shows the notification, which opens the carrier. No new screen.
-   - Needs a board: the event row in the carrier's history and the notification text (ask Claude desktop for it).
+7. **Who runs it.** **Decided:** the daily run runs as Administrator, with `checked_by` empty and the source shown as
+   "Daily Check". Q14 (a Vecto Agent user) is for AI jobs; this job makes no AI calls. Run Now may be started only by
+   a TMS Admin or System Manager; its checks are recorded as run by that person.
+8. **UI.** **Decided:**
+   - Boards 165–167: the carrier's Check History marks the checks that made an event; the bell shows the
+     notifications (the panel becomes 360 px wide for every notification); the carrier's Activity gets one comment
+     per event, "Compliance changed: Blocked → Compliant · N people notified".
+   - **A region compliance screen in the SPA** (board 100), so TMS users never need Desk for it: the list of
+     regions, and for the selected region its settings (enabled, web key, freshness, timeout, can't-operate state,
+     require fresh check, re-check daily, daily limit), the carriers affected now, the last run and Run Now. Board
+     167's notification opens it. Edits go through a preview, then Confirm (ADR-0003). The web key is write-only: the
+     screen shows whether one is set, never the key. Board 100's "Your Rules" table is #55, not this brief.
+   - Needs a board for what board 100 doesn't show: the settings form and its preview, the web key field, the last
+     run and Run Now (ask Claude desktop).
 9. **Tools.** **Proposal:** one read tool, `vecto.api.carrier.compliance_events(carrier=None, since=None,
    limit=20, cursor=None)` (`vecto_carrier_compliance_events`), for "what changed with my carriers this week?" in
-   chat. No write tool: the job isn't started from chat.
+   chat. The region screen adds `vecto.api.compliance_region.get`, `.update` (write: preview, then Confirm) and
+   `.run_now` (write), all limited to TMS Admin and System Manager except `get`, which Carrier Managers can read
+   without the key.
 
 ## Design
 - **Dates in messages** (decided 2026-12-20): every compliance message gives its date in the site's System Settings
