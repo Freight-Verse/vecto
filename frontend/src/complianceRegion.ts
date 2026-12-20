@@ -246,5 +246,11 @@ export function cardLine(card: RegionCard): string {
 		.join(" · ")
 }
 
+/** The poll's answer applied under unsaved changes: the run and the counts only. The settings, the key and
+ * `modified` stay the ones the draft was made from (Codex on #225). */
+export function withProgress(mine: RegionSummary, got: RegionSummary): RegionSummary {
+	return { ...mine, last_run: got.last_run, running: got.running, affected: got.affected }
+}
+
 /** How often the screen asks again while a run is going (until realtime refresh, ADR-0010). */
 export const POLL_MS = 4000

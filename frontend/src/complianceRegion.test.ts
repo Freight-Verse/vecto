@@ -10,6 +10,7 @@ import {
 	runBlocker,
 	runPanel,
 	showSetting,
+	withProgress,
 	type ComplianceRun,
 	type RegionSummary,
 } from "./complianceRegion"
@@ -206,5 +207,24 @@ describe("region cards", () => {
 			recheck_daily: 1 as const,
 		}
 		expect(cardLine(card)).toBe("USDOT, MC · web key not set · re-checked daily")
+	})
+})
+
+describe("polling under unsaved changes", () => {
+	it("takes the run and the counts, keeping the settings and version the draft came from", () => {
+		const mine = summary()
+		const theirs = summary({
+			modified: "2026-12-20 15:30:00",
+			settings: { ...settings, freshness_hours: 6 },
+			last_run: run({ status: "Running", checked: 4 }),
+			running: true,
+			affected: { active_with_id: 212, out_of_date: 3, blocked_by_registry: 2, due_next_run: 3 },
+		})
+		const merged = withProgress(mine, theirs)
+		expect(merged.modified).toBe(mine.modified)
+		expect(merged.settings.freshness_hours).toBe(24)
+		expect(merged.last_run?.checked).toBe(4)
+		expect(merged.running).toBe(true)
+		expect(merged.affected.out_of_date).toBe(3)
 	})
 })

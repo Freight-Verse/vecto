@@ -423,8 +423,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { RouterLink } from "vue-router"
-import { Button, Switch, TextInput, toast } from "frappe-ui"
+import { RouterLink, onBeforeRouteLeave, useRouter } from "vue-router"
+import { Button, Switch, TextInput, dialog, toast } from "frappe-ui"
 import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -447,6 +447,7 @@ import {
 	runBlocker,
 	runPanel,
 	showSetting,
+	withProgress,
 	type Draft,
 	type RegionsOverview,
 } from "@/complianceRegion"
@@ -475,6 +476,7 @@ const NUMBER_ROWS: { field: NumberField; help: string; unit: (v: string) => stri
 ]
 
 const session = useSession()
+const router = useRouter()
 const overview = ref<RegionsOverview | null>(null)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
@@ -516,12 +518,21 @@ const affected = computed(() => {
 const effectsOf = (result: WriteResult | null) =>
 	((result?.preview as { notifications?: string[] } | null)?.notifications ?? []) as string[]
 
-async function load(region?: string, keepDraft = false) {
+// `progressOnly`: the poll while a run is going. With unsaved changes it takes only the run and the counts, so the
+// draft keeps the settings and `modified` it was made from: a save then can't undo someone else's change unseen, and
+// the server still refuses it with REGION_CHANGED.
+async function load(region?: string, progressOnly = false) {
 	loading.value = true
 	try {
-		overview.value = await get<RegionsOverview>(GET_METHOD, region ? { region } : {})
+		const got = await get<RegionsOverview>(GET_METHOD, region ? { region } : {})
 		error.value = null
-		if (!keepDraft && overview.value.region) draft.value = draftOf(overview.value.region.settings)
+		const mine = overview.value?.region
+		if (progressOnly && changeCount.value && mine && got.region?.name === mine.name) {
+			overview.value = { ...got, region: withProgress(mine, got.region) }
+			return
+		}
+		overview.value = got
+		if (got.region) draft.value = draftOf(got.region.settings)
 	} catch (e) {
 		error.value = e as ApiError
 	} finally {
@@ -529,11 +540,33 @@ async function load(region?: string, keepDraft = false) {
 	}
 }
 
+// Leaving with unsaved changes asks first, as the record forms do.
+function askDiscard(then: () => void) {
+	if (!changeCount.value) return then()
+	dialog.danger({
+		title: __("Discard unsaved changes?"),
+		message: __("Your changes to {0} haven't been saved. If you leave now they are lost.", [
+			regionTitle.value,
+		]),
+		confirmLabel: __("Discard Changes"),
+		cancelLabel: __("Keep Editing"),
+		onConfirm: () => {
+			discard()
+			then()
+		},
+	})
+}
+
 function choose(region: string) {
 	if (region === summary.value?.name) return
-	if (changeCount.value && !window.confirm(__("Discard your unsaved changes?"))) return
-	load(region)
+	askDiscard(() => load(region))
 }
+
+onBeforeRouteLeave((to) => {
+	if (!changeCount.value) return true
+	askDiscard(() => router.push(to.fullPath))
+	return false
+})
 
 function discard() {
 	if (summary.value) draft.value = draftOf(summary.value.settings)
@@ -568,7 +601,7 @@ watch(
 	},
 )
 
-// Leaving with unsaved changes asks first, as the record forms do.
+// Closing or reloading the tab with unsaved changes: the browser asks.
 function onBeforeUnload(event: BeforeUnloadEvent) {
 	if (changeCount.value) event.preventDefault()
 }
