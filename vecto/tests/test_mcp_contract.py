@@ -84,8 +84,11 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("for_load", "create_sales", "create_purchase"):
 			self.assertIn(f"vecto.api.invoice.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.carrier"))
-		for method in ("search", "get", "compliance", "create", "update"):
+		for method in ("search", "get", "compliance", "create", "update", "compliance_events"):
 			self.assertIn(f"vecto.api.carrier.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.compliance_region"))
+		for method in ("get", "update", "run_now"):
+			self.assertIn(f"vecto.api.compliance_region.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.ui"))
 		for method in ("registry", "space"):
 			self.assertIn(f"vecto.api.ui.{method}", found)

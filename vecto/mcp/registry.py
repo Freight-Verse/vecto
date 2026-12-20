@@ -38,7 +38,7 @@ MCP_PATH = "/api/v2/mcp"
 SOURCES = ("chat", "mcp", "api")
 # Load Status Log / service `source` values for each tool source.
 SERVICE_SOURCE = {"chat": "Assistant", "mcp": "MCP", "api": "API"}
-SECRET_KEY = re.compile(r"password|secret|token|api_key|authorization", re.IGNORECASE)
+SECRET_KEY = re.compile(r"password|secret|token|api_key|web_key|authorization", re.IGNORECASE)
 MAX_ARGS_BYTES = 10 * 1024
 MAX_SUMMARY_CHARS = 500
 
@@ -297,6 +297,13 @@ def redact(values: dict) -> str:
 	"""JSON of the args with secret-looking keys masked, truncated to 10 KB."""
 
 	def mask(value):
+		if isinstance(value, str) and value[:1] in ("{", "["):
+			# A dict or list sent as a JSON string (REST form data, some MCP clients): mask inside it too
+			try:
+				parsed = json.loads(value)
+			except ValueError:
+				return value
+			return json.dumps(mask(parsed), default=str) if isinstance(parsed, dict | list) else value
 		if isinstance(value, dict):
 			return {k: "***" if SECRET_KEY.search(str(k)) else mask(v) for k, v in value.items()}
 		if isinstance(value, list):

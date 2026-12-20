@@ -228,3 +228,34 @@ def compliance_check(
 		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return registry_check.check_carrier(carrier_id, dry_run=sbool(dry_run), force=sbool(force))
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def compliance_events(
+	carrier_id: str | None = None,
+	since: str | None = None,
+	limit: int = 20,
+	cursor: str | None = None,
+) -> dict:
+	"""READ: what changed in carriers' registry answers (FMCSA in the US), newest first.
+
+	Use for "what changed with my carriers this week?" or one carrier's changes. Each event is a check that found a
+	change against the carrier's check before it: out of service, back in service, authority, allowed to operate,
+	safety rating or insurance on file. Not for the carrier's current state: use vecto.api.carrier.compliance.
+
+	Args:
+		carrier_id: Only this carrier's events.
+		since: ISO 8601 date or time; only events checked at or after it.
+		limit: Events per page, 1 to 50. Defaults to 20.
+		cursor: next_cursor from the previous page.
+
+	Returns:
+		{items: [{name, carrier, carrier_title, region, checked_at, kinds (STATE_CHANGED, OUT_OF_SERVICE,
+		BACK_IN_SERVICE, AUTHORITY_CHANGED, ALLOWED_TO_OPERATE_CHANGED, SAFETY_RATING_CHANGED, INSURANCE_CHANGED),
+		changes: [{field, from, to}], state_before, state_after (compliant, expiring, review, blocked), message,
+		notified_count, snapshot}], next_cursor}. Only carriers you can read. Errors: INVALID_DATE, INVALID_CURSOR.
+	"""
+	from vecto.services import compliance_monitor
+
+	return compliance_monitor.events(carrier=carrier_id, since=since, limit=limit, cursor=cursor)

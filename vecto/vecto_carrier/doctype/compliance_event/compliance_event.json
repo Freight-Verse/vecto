@@ -1,0 +1,160 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-20 18:00:00.000000",
+ "description": "A change in a carrier's registry answer between two checks (brief 0029). Made only by a registry check.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "carrier",
+  "region",
+  "checked_at",
+  "kinds",
+  "column_break_1",
+  "state_before",
+  "state_after",
+  "notified",
+  "notified_count",
+  "checks_section",
+  "snapshot",
+  "previous_snapshot",
+  "changes"
+ ],
+ "fields": [
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Link",
+   "label": "Region",
+   "options": "Compliance Region",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "checked_at",
+   "fieldtype": "Datetime",
+   "label": "Checked At",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kinds",
+   "fieldtype": "Small Text",
+   "label": "Kinds",
+   "read_only": 1,
+   "description": "Change codes, one per line: STATE_CHANGED, OUT_OF_SERVICE, BACK_IN_SERVICE, AUTHORITY_CHANGED, ALLOWED_TO_OPERATE_CHANGED, SAFETY_RATING_CHANGED, INSURANCE_CHANGED."
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "state_before",
+   "fieldtype": "Data",
+   "label": "State Before",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "state_after",
+   "fieldtype": "Data",
+   "label": "State After",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notified",
+   "fieldtype": "Check",
+   "label": "Notified",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notified_count",
+   "fieldtype": "Int",
+   "label": "People Notified",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checks_section",
+   "fieldtype": "Section Break",
+   "label": "Checks"
+  },
+  {
+   "fieldname": "snapshot",
+   "fieldtype": "Link",
+   "label": "Snapshot",
+   "options": "Compliance Snapshot",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_snapshot",
+   "fieldtype": "Link",
+   "label": "Previous Snapshot",
+   "options": "Compliance Snapshot",
+   "read_only": 1
+  },
+  {
+   "fieldname": "changes",
+   "fieldtype": "JSON",
+   "label": "Changes",
+   "read_only": 1,
+   "description": "[{field, from, to}] against the previous Found check."
+  }
+ ],
+ "in_create": 1,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-20 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Event",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "search_fields": "carrier,state_after",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "carrier",
+ "track_changes": 1
+}

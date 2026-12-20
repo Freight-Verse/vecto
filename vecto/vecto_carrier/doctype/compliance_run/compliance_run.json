@@ -1,0 +1,158 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-20 18:00:00.000000",
+ "description": "One run of the daily registry re-check, or a Run Now (brief 0029). Made and updated only by the re-check.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "region",
+  "trigger",
+  "status",
+  "started_by",
+  "started_at",
+  "finished_at",
+  "column_break_1",
+  "due",
+  "checked",
+  "changed",
+  "failed",
+  "stop_section",
+  "stop_code",
+  "stop_message"
+ ],
+ "fields": [
+  {
+   "fieldname": "region",
+   "fieldtype": "Link",
+   "label": "Region",
+   "options": "Compliance Region",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "trigger",
+   "fieldtype": "Select",
+   "label": "Trigger",
+   "options": "Daily\nRun Now",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Running\nFinished\nStopped",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_by",
+   "fieldtype": "Link",
+   "label": "Started By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "fieldtype": "Datetime",
+   "label": "Finished At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "due",
+   "fieldtype": "Int",
+   "label": "Due",
+   "read_only": 1,
+   "description": "Carriers out of date or never checked when the run started, up to the limit."
+  },
+  {
+   "fieldname": "checked",
+   "fieldtype": "Int",
+   "label": "Checked",
+   "read_only": 1
+  },
+  {
+   "fieldname": "changed",
+   "fieldtype": "Int",
+   "label": "Changed",
+   "read_only": 1,
+   "description": "Checks that made a Compliance Event."
+  },
+  {
+   "fieldname": "failed",
+   "fieldtype": "Int",
+   "label": "Failed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stop_section",
+   "fieldtype": "Section Break",
+   "label": "Stopped"
+  },
+  {
+   "fieldname": "stop_code",
+   "fieldtype": "Data",
+   "label": "Stop Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "stop_message",
+   "fieldtype": "Small Text",
+   "label": "Stop Message",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-20 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Run",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "search_fields": "region,status",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "region",
+ "track_changes": 1
+}

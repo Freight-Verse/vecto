@@ -311,5 +311,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `vecto.load.status.compliance`) in the tender and accept dialogs (`LoadTenderTab.vue`, `WritePreviewDialog.vue`
   `notice` slot) and Change Status (`ChangeStatusDialog.vue`, override reason). **Tests:** `complianceGate.test.ts`,
   `statusChange.test.ts`, `loadForm.test.ts`.
-- **Not yet:** policies as data, scheduled re-checks, registry correction (Q44), regions from the load's stops,
+- **Daily re-checks and change alerts (brief 0029 part 1, server):** `services/compliance_monitor.py` (`run_daily`,
+  `run_now`, `execute_run`, `record_changes`, `notify`, `events`, `regions_overview`, `region_summary`,
+  `update_region`), called by `compliance_check.check_carrier` and `vecto.tasks.recheck_carriers` (`daily_long`);
+  DocTypes Compliance Event and Compliance Run; Compliance Region `recheck_daily`, `daily_check_limit`,
+  `web_key_set_on`, `web_key_set_by`; Compliance Snapshot `compliance_run`; patch
+  `v0_2.compliance_monitoring_defaults`; tools `vecto.api.carrier.compliance_events`, `vecto.api.compliance_region`
+  (`get`, `update`, `run_now`). Compliance messages give dates in the System Settings format. **Tests:**
+  `test_compliance_monitor.py`. The screens (boards 165-175) are part 2.
+- **Not yet:** policies as data, registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

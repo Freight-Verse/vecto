@@ -14,6 +14,7 @@
   "column_break_1",
   "checked_at",
   "checked_by",
+  "compliance_run",
   "dot_number",
   "mc_number",
   "registry_section",
@@ -80,6 +81,13 @@
    "fieldtype": "Link",
    "label": "Checked By",
    "options": "User"
+  },
+  {
+   "fieldname": "compliance_run",
+   "fieldtype": "Link",
+   "label": "Compliance Run",
+   "options": "Compliance Run",
+   "read_only": 1
   },
   {
    "fieldname": "dot_number",
@@ -167,7 +175,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-19 12:00:00.000000",
+ "modified": "2026-12-20 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Snapshot",

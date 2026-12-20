@@ -530,6 +530,7 @@ class TestPatchAndTools(RegistryTestCase):
 				"preview",
 				"compliance",
 				"snapshot",
+				"event",
 				"last_check",
 				"errors",
 			},

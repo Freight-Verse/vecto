@@ -12,3 +12,10 @@ def expire_pending_tenders():
 	from vecto.services.tendering import expire_pending
 
 	expire_pending()
+
+
+def recheck_carriers():
+	"""Daily: re-check active carriers against their region's registry and record what changed (brief 0029)."""
+	from vecto.services.compliance_monitor import run_daily
+
+	run_daily()
