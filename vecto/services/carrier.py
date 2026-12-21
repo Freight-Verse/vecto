@@ -4,12 +4,13 @@
 """Carriers (brief 0022): manual compliance, search, one carrier, create and edit.
 
 Compliance is entered by hand; a registry check (brief 0027, `compliance_check`) overwrites authority and safety and
-records whether the carrier may operate. States, worst first:
-- `blocked`: status Do Not Use, or the registry says the carrier can't operate and its Compliance Region is set to
-  Blocked; tendering and accepting are refused;
-- `review`: something needs attention (reason codes below); tendering warns, and Carrier Manager or TMS Admin may
-  override with a reason;
-- `expiring`: compliant, but insurance or a document expires within TMS Settings' warning days;
+records whether the carrier may operate. Each finding is a reason code; the carrier's Compliance Policy (brief 0030,
+`compliance_policy`: its region's, or the default region's when it has none) gives each an action, and the state is
+the worst one, worst first:
+- `blocked`: a Block reason: status Do Not Use, the registry says the carrier can't operate and its Compliance Region
+  is set to Blocked, or a policy rule set to Block; tendering and accepting are refused, with no override;
+- `review`: a Review reason; tendering warns, and Carrier Manager or TMS Admin may override with a reason;
+- `warning`: only Warn reasons, e.g. insurance or a document that expires within the rule's days;
 - `compliant`.
 Required documents are the active Carrier Document Types with `is_required`; code reads flags, never type names
 (ADR-0006).
@@ -23,6 +24,8 @@ from frappe.utils import (
 	cint,
 	cstr,
 	date_diff,
+	flt,
+	fmt_money,
 	formatdate,
 	get_datetime,
 	get_url_to_form,
@@ -32,15 +35,14 @@ from frappe.utils import (
 )
 
 from vecto.exceptions import VectoError
-from vecto.services import load_activity, record_edit
+from vecto.services import compliance_policy, load_activity, record_edit
 from vecto.services.record_edit import RecordSpec, Table
-from vecto.services.settings import int_setting
 from vecto.services.sorting import sort_key
 from vecto.services.titles import add_titles, like_text
 
 MAX_LIMIT = 50
 RECENT_DAYS = 90
-STATES = ("compliant", "expiring", "review", "blocked")
+STATES = ("compliant", "warning", "review", "blocked")
 # Carrier status is a fixed Select on Carrier (brief 0017); these two values have meaning in tendering.
 BLOCKED_STATUS, INACTIVE_STATUS = "Do Not Use", "Inactive"
 INSURANCE = {
@@ -73,8 +75,6 @@ COMPLIANCE_FIELDS = (
 
 # Set only by a registry check (`compliance_check.check_carrier`), never by hand or through the edit tools.
 REGISTRY_FIELDS = ("allowed_to_operate", "out_of_service", "last_compliance_check", "compliance_region")
-# The registry says the carrier may not haul; its Compliance Region decides whether that's review or blocked.
-CANT_OPERATE = ("OUT_OF_SERVICE", "NOT_ALLOWED_TO_OPERATE")
 
 
 def check_registry_fields(doc) -> None:
@@ -106,9 +106,16 @@ def compliance(carrier: str) -> dict:
 	return {**compliance_map([carrier])[carrier], **compliance_check.check_summary(carrier)}
 
 
-def compliance_map(carriers: list[str], changes: dict | None = None) -> dict:
-	"""Compliance for several carriers in four queries. The caller checked read permission on the carriers.
-	`changes` ({carrier: {field: value}}) gives the state a write would lead to, for its preview."""
+def compliance_map(
+	carriers: list[str],
+	changes: dict | None = None,
+	*,
+	policies: dict | None = None,
+	default_region: str | None = None,
+) -> dict:
+	"""Compliance for several carriers in a few queries. The caller checked read permission on the carriers.
+	`changes` ({carrier: {field: value}}) gives the state a write would lead to, for its preview; `policies`
+	({region: rules}) and `default_region` give the state a policy change would lead to (brief 0030)."""
 	if not carriers:
 		return {}
 	rows = frappe.get_all(
@@ -132,7 +139,10 @@ def compliance_map(carriers: list[str], changes: dict | None = None) -> dict:
 		order_by="document_type_name asc",
 	)
 	today = getdate(nowdate())
-	warn = int_setting("insurance_warning_days", 30)  # 0 is a valid setting: no warning window
+	default = default_region or compliance_policy.default_region()
+	judged_by = {r.name: r.compliance_region or default for r in rows}
+	rules = compliance_policy.policies_for(judged_by.values())
+	rules.update(policies or {})
 	regions = {
 		r.name: r
 		for r in frappe.get_all(
@@ -144,21 +154,33 @@ def compliance_map(carriers: list[str], changes: dict | None = None) -> dict:
 		)
 	}  # configuration: how a registry answer counts, read for every carrier the caller may read
 	return {
-		r.name: _compliance(r, docs.get(r.name, []), types, today, warn, regions.get(r.compliance_region))
+		r.name: _compliance(
+			r,
+			docs.get(r.name, []),
+			types,
+			today,
+			rules.get(judged_by[r.name]) or rules[None],
+			regions.get(r.compliance_region),
+		)
 		for r in rows
 	}
 
 
-def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> dict:
+def _compliance(row, docs: list, types: list, today, rules: dict, region=None) -> dict:
+	"""One carrier's state under `rules` (compliance_policy.policies_for). A rule set to Off reports nothing."""
 	reasons = []
+	cant = "Block" if region and region.cant_operate_state == "Blocked" else "Review"
 
-	def reason(code: str, message: str, field: str | None = None):
-		reasons.append({"code": code, "message": message, "field": field})
+	def reason(code: str, message: str, field: str | None = None, action: str | None = None):
+		action = action or rules[code]["action"]
+		if action != "Off":
+			reasons.append({"code": code, "message": message, "field": field, "action": action})
 
+	# Fixed rules (brief 0030 decision 3): not policy rows
 	if row.status == BLOCKED_STATUS:
-		reason("DO_NOT_USE", _("Marked Do Not Use."), "status")
+		reason("DO_NOT_USE", _("Marked Do Not Use."), "status", "Block")
 	elif row.status == INACTIVE_STATUS:
-		reason("CARRIER_INACTIVE", _("The carrier is Inactive."), "status")
+		reason("CARRIER_INACTIVE", _("The carrier is Inactive."), "status", "Review")
 	if row.authority_status != "Active":
 		reason(
 			"AUTHORITY_NOT_ACTIVE",
@@ -175,16 +197,21 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 				"OUT_OF_SERVICE",
 				_("Out of service, according to {0} on {1}.").format(source, formatdate(checked)),
 				"out_of_service",
+				cant,
 			)
 		if row.allowed_to_operate == "No":
 			reason(
 				"NOT_ALLOWED_TO_OPERATE",
 				_("Not allowed to operate, according to {0} on {1}.").format(source, formatdate(checked)),
 				"allowed_to_operate",
+				cant,
 			)
 
 	insurance = {}
 	labels = {"auto": _("Auto liability"), "cargo": _("Cargo insurance")}
+	minimum_rule = {"auto": "AUTO_LIABILITY_BELOW_MINIMUM", "cargo": "CARGO_INSURANCE_BELOW_MINIMUM"}
+	insurance_days = cint(rules["INSURANCE_EXPIRING"]["days"])
+	currency = compliance_policy.carrier_currency()  # amounts and minimums share it (validate_policy)
 	for kind, (amount_field, expiry_field) in INSURANCE.items():
 		expiry = row.get(expiry_field)
 		left = date_diff(expiry, today) if expiry else None
@@ -198,13 +225,26 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 				_("{0} expired on {1}.").format(labels[kind], formatdate(expiry)),
 				expiry_field,
 			)
-		elif left <= warn:
+		elif left <= insurance_days:
 			state = "expiring"
 			reason(
 				"INSURANCE_EXPIRING", _("{0} expires in {1} days.").format(labels[kind], left), expiry_field
 			)
 		else:
 			state = "ok"
+		amount, minimum = flt(row.get(amount_field)), flt(rules[minimum_rule[kind]]["amount"])
+		if minimum > 0 and amount < minimum:  # no minimum set: the rule reports nothing
+			reason(
+				minimum_rule[kind],
+				_("{0} is {1}, below the {2} minimum.").format(
+					labels[kind], fmt_money(amount, currency=currency), fmt_money(minimum, currency=currency)
+				)
+				if amount
+				else _("No {0} amount on file; the minimum is {1}.").format(
+					labels[kind].lower(), fmt_money(minimum, currency=currency)
+				),
+				amount_field,
+			)
 		insurance[kind] = {
 			"amount": row.get(amount_field),
 			"expiry": expiry,
@@ -213,6 +253,7 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 		}
 
 	documents = []
+	document_days = cint(rules["DOCUMENT_EXPIRING"]["days"])
 	for t in types:
 		mine = [d for d in docs if d.document_type == t.name and d.file]
 		expiries = [getdate(d.expiry_date) for d in mine if d.expiry_date] if t.has_expiry else []
@@ -227,7 +268,7 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 			reason(
 				"DOCUMENT_EXPIRED", _("{0} expired on {1}.").format(t.name, formatdate(latest)), "documents"
 			)
-		elif t.has_expiry and latest and left <= warn:
+		elif t.has_expiry and latest and left <= document_days:
 			state = "expiring"
 			reason("DOCUMENT_EXPIRING", _("{0} expires in {1} days.").format(t.name, left), "documents")
 		else:
@@ -243,30 +284,20 @@ def _compliance(row, docs: list, types: list, today, warn: int, region=None) -> 
 			}
 		)
 
-	codes = {r["code"] for r in reasons}
-	blocking = {"DO_NOT_USE"}
-	if region and region.cant_operate_state == "Blocked":
-		blocking.update(CANT_OPERATE)
-	blocked_by = next((r for r in reasons if r["code"] in blocking), None)
-	if blocked_by:
-		state = "blocked"
-	elif codes - {"INSURANCE_EXPIRING", "DOCUMENT_EXPIRING"}:
-		state = "review"
-	elif codes:
-		state = "expiring"
-	else:
-		state = "compliant"
+	actions = {r["action"] for r in reasons}
+	state = next(
+		(compliance_policy.ACTION_STATE[a] for a in ("Block", "Review", "Warn") if a in actions), "compliant"
+	)
 	return {
 		"state": state,
 		"reasons": reasons,
-		# Why tendering is refused: the first blocking reason (DO_NOT_USE first), or None
-		"blocked_by": blocked_by,
+		# Why tendering is refused: the first Block reason (DO_NOT_USE first), or None
+		"blocked_by": next((r for r in reasons if r["action"] == "Block"), None),
 		"insurance": insurance,
 		"documents": documents,
 	}
 
 
-# --- search and one carrier ----------------------------------------------------------------------------------
 def text_filters(query: str) -> list:
 	"""What a carrier is found by, as `or_filters`; shared by the list and Search Everything."""
 	like = f"%{like_text(query)}%"

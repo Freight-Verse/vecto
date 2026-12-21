@@ -42,7 +42,7 @@
 				"
 			>
 				<div class="mb-1 font-semibold">
-					{{ row.compliance === "expiring" ? __("Expiring soon") : __("Needs attention") }}
+					{{ row.compliance === "warning" ? __("Warning") : __("Needs attention") }}
 				</div>
 				<ul class="list-disc pl-4">
 					<li v-for="(reason, i) in row.compliance_reasons" :key="i">{{ reason }}</li>

@@ -1,0 +1,86 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-21 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "A Compliance Region's rules (brief 0030, ADR-0005): which findings block a carrier, need review or only warn. Edited in Settings › Carrier Compliance.",
+ "field_order": [
+  "region",
+  "currency",
+  "rules"
+ ],
+ "fields": [
+  {
+   "fieldname": "region",
+   "fieldtype": "Link",
+   "label": "Region",
+   "options": "Compliance Region",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "The site's default currency, in which carrier insurance amounts are entered; the minimums use it too.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rules",
+   "fieldtype": "Table",
+   "label": "Rules",
+   "options": "Compliance Policy Rule"
+  }
+ ],
+ "issingle": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Carrier",
+ "name": "Compliance Policy",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "search_fields": "region",
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "region",
+ "track_changes": 1
+}

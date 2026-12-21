@@ -59,7 +59,26 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def test_search_methods_lists_vecto_tools(self):
 		from frappe.api import discovery
 
-		discovery.build_cache()  # normally a background job; nothing runs jobs in tests
+		# Normally a background job; nothing runs jobs in tests. Only Vecto's methods: building it for every app
+		# imports all of Frappe and ERPNext, which took 100 s of a cold CI run. The search itself is Frappe's own.
+		# Afterwards the partial cache is dropped, so the site's next discovery call builds the full one.
+		keys = (
+			discovery.PYTHON_METHOD_CACHE_KEY,
+			discovery.PYTHON_SEARCH_CACHE_KEY,
+			discovery.DOCTYPE_METHOD_CACHE_KEY,
+			discovery.DOCTYPE_SEARCH_CACHE_KEY,
+		)
+		self.addCleanup(lambda: [frappe.cache.delete_value(k) for k in keys])
+		every = discovery._discover_whitelisted_method_paths
+		with (
+			patch.object(
+				discovery,
+				"_discover_whitelisted_method_paths",
+				lambda: [p for p in every() if p.startswith("vecto.")],
+			),
+			patch.object(discovery, "_discover_doctype_methods", list),
+		):
+			discovery.build_cache()
 		found = json.dumps(self.tool("search_methods", query="vecto.api.load"))
 		for method in (
 			"search",
@@ -87,7 +106,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("search", "get", "compliance", "create", "update", "compliance_events"):
 			self.assertIn(f"vecto.api.carrier.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.compliance_region"))
-		for method in ("get", "update", "run_now"):
+		for method in ("get", "update", "run_now", "update_policy", "set_default"):
 			self.assertIn(f"vecto.api.compliance_region.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.ui"))
 		for method in ("registry", "space"):

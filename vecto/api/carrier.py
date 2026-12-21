@@ -13,7 +13,7 @@ from vecto.mcp.registry import vecto_tool
 from vecto.services import carrier
 from vecto.services import compliance_check as registry_check
 
-ComplianceState = Literal["compliant", "expiring", "review", "blocked"]
+ComplianceState = Literal["compliant", "warning", "review", "blocked"]
 
 
 @frappe.whitelist(methods=["GET"])
@@ -36,7 +36,7 @@ def search(
 
 	Args:
 		query: Text matched against the carrier name, MC number and USDOT number.
-		compliance: One or more of compliant, expiring (insurance or a document expires soon), review (needs
+		compliance: One or more of compliant, warning (only findings the policy sets to Warn, e.g. insurance or a document that expires soon), review (needs
 			attention before tendering) and blocked (Do Not Use). An empty list "[]" matches nothing.
 		equipment_type: Equipment Type name, e.g. "Reefer".
 		home_base: City, exact match.
@@ -100,16 +100,20 @@ def compliance(carrier_id: str) -> dict:
 		carrier_id: Carrier record ID.
 
 	Returns:
-		{state, reasons: [{code, message, field}], insurance: {auto, cargo: {amount, expiry, days_left, state}},
+		{state, reasons: [{code, message, field, action (Block, Review, Warn)}], insurance: {auto, cargo: {amount,
+		expiry, days_left, state}},
 		documents: [{type, required, has_expiry, on_file, expiry, state}], blocked_by (the reason that blocks, or
 		null), last_check: {snapshot, checked_at, checked_by, checked_by_title, result (Found, Not Found, Error),
 		source, reused_until} or null, history (the last 10 checks, newest first, each with error_message and
 		changes [{field, from, to}] against the Found check before it), registry_configured, can_run_check,
-		registry_url (the regulator's public page for the carrier)}. state: compliant, expiring, review (tendering needs an override
-		reason from a Carrier Manager or TMS Admin) or blocked (Do Not Use, or the registry says it can't operate and
-		its region is set to Blocked; refused). Reason codes: DO_NOT_USE, CARRIER_INACTIVE, AUTHORITY_NOT_ACTIVE,
-		SAFETY_UNSATISFACTORY, OUT_OF_SERVICE, NOT_ALLOWED_TO_OPERATE, INSURANCE_MISSING, INSURANCE_EXPIRED,
-		INSURANCE_EXPIRING, DOCUMENT_MISSING, DOCUMENT_EXPIRED, DOCUMENT_EXPIRING.
+		registry_url (the regulator's public page for the carrier)}. The state is the worst
+		action among the reasons, from the region's Compliance Policy: compliant, warning, review (tendering needs an
+		override reason from a Carrier Manager or TMS Admin) or blocked (Do Not Use, the registry says it can't
+		operate and its region is set to Blocked, or a rule set to Block; refused, no override). Reason codes:
+		DO_NOT_USE, CARRIER_INACTIVE, AUTHORITY_NOT_ACTIVE, SAFETY_UNSATISFACTORY, OUT_OF_SERVICE,
+		NOT_ALLOWED_TO_OPERATE, INSURANCE_MISSING, INSURANCE_EXPIRED, INSURANCE_EXPIRING,
+		AUTO_LIABILITY_BELOW_MINIMUM, CARGO_INSURANCE_BELOW_MINIMUM, DOCUMENT_MISSING, DOCUMENT_EXPIRED,
+		DOCUMENT_EXPIRING.
 	"""
 	return carrier.compliance(carrier_id)
 
@@ -253,7 +257,7 @@ def compliance_events(
 	Returns:
 		{items: [{name, carrier, carrier_title, region, checked_at, kinds (STATE_CHANGED, OUT_OF_SERVICE,
 		BACK_IN_SERVICE, AUTHORITY_CHANGED, ALLOWED_TO_OPERATE_CHANGED, SAFETY_RATING_CHANGED, INSURANCE_CHANGED),
-		changes: [{field, from, to}], state_before, state_after (compliant, expiring, review, blocked), message,
+		changes: [{field, from, to}], state_before, state_after (compliant, warning, review, blocked), message,
 		notified_count, snapshot}], next_cursor}. Only carriers you can read. Errors: INVALID_DATE, INVALID_CURSOR.
 	"""
 	from vecto.services import compliance_monitor

@@ -157,6 +157,12 @@ jobs:
         working-directory: /home/runner/frappe-bench
         run: bench --site test_site migrate
 
+      # ERPNext's test company, presets and master data, made on import of erpnext.tests.utils; ERPNext's own CI
+      # runs the same step. Vecto's tests used to get it by accident, when a discovery test imported every module.
+      - name: ERPNext test data
+        working-directory: /home/runner/frappe-bench
+        run: bench --site test_site run-tests --lightmode --module erpnext.tests.bootstrap_test_data
+
       - name: Run tests
         working-directory: /home/runner/frappe-bench
         run: bench --site test_site run-tests --app vecto

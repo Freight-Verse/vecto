@@ -26,7 +26,7 @@ def carrier_options(load: str) -> list[dict]:
 		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
-		[{carrier, carrier_title, status, compliance (compliant, expiring, review, blocked), compliance_reasons
+		[{carrier, carrier_title, status, compliance (compliant, warning, review, blocked), compliance_reasons
 		(messages), blocked_reason, has_equipment,
 		lane_loads, last_offer, margin, margin_pct}]. last_offer is the carrier's latest offer on this lane; margin is
 		what the load would make at that offer (full carrier cost), in the load's currency.

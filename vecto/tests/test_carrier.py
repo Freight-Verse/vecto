@@ -11,6 +11,7 @@ from frappe.utils import add_days, nowdate
 
 from vecto.api import carrier as carrier_api
 from vecto.services import carrier
+from vecto.tests.test_compliance_policy import set_rule
 from vecto.tests.test_roles import user_with
 from vecto.tests.test_tendering import make_compliant
 
@@ -22,7 +23,8 @@ def codes(state):
 class TestCarrierCompliance(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		frappe.db.set_single_value("TMS Settings", "insurance_warning_days", 30)
+		set_rule("INSURANCE_EXPIRING", action="Warn", days=30)
+		set_rule("DOCUMENT_EXPIRING", action="Warn", days=30)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -42,6 +44,8 @@ class TestCarrierCompliance(FrappeTestCase):
 			codes(state),
 			[
 				"AUTHORITY_NOT_ACTIVE",
+				"AUTO_LIABILITY_BELOW_MINIMUM",
+				"CARGO_INSURANCE_BELOW_MINIMUM",
 				"DOCUMENT_MISSING",
 				"DOCUMENT_MISSING",
 				"INSURANCE_MISSING",
@@ -51,26 +55,16 @@ class TestCarrierCompliance(FrappeTestCase):
 		make_compliant(bare)
 		self.assertEqual(carrier.compliance(bare)["state"], "compliant")
 
-	def test_a_warning_window_that_was_never_saved_is_30_days(self):
-		"""A site that migrated to the field has no stored value, which Frappe reads as 0."""
-		name = self.make("_Test Carrier CC0b")
-		frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": "insurance_warning_days"})
-		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 30))
-		self.assertEqual(carrier.compliance(name)["state"], "expiring")
-		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 31))
-		self.assertEqual(carrier.compliance(name)["state"], "compliant")
-
 	def test_insurance_and_documents_expiring_expired_and_the_warning_days(self):
 		name = self.make("_Test Carrier CC1")
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 20))
 		state = carrier.compliance(name)
-		self.assertEqual((state["state"], codes(state)), ("expiring", ["INSURANCE_EXPIRING"]))
+		self.assertEqual((state["state"], codes(state)), ("warning", ["INSURANCE_EXPIRING"]))
+		self.assertEqual(state["reasons"][0]["action"], "Warn")
 		self.assertEqual(state["insurance"]["cargo"]["days_left"], 20)
-		frappe.db.set_single_value("TMS Settings", "insurance_warning_days", 10)
+		set_rule("INSURANCE_EXPIRING", days=10)  # the policy's days (brief 0030), not TMS Settings
 		self.assertEqual(carrier.compliance(name)["state"], "compliant")
-		frappe.db.set_single_value(
-			"TMS Settings", "insurance_warning_days", 0
-		)  # no window, not the default 30
+		set_rule("INSURANCE_EXPIRING", days=0)  # no window, not the default 30
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 1))
 		self.assertEqual(carrier.compliance(name)["state"], "compliant")
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), -1))

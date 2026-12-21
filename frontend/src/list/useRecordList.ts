@@ -31,6 +31,7 @@ export type RecordListConfig<Row extends { name: string }> = {
 	filterFields: FilterField[]
 	groups: { key: string; label: string; field: string; value: (r: Row) => string }[]
 	searchArgs: (conditions: Condition[]) => Record<string, unknown>
+	upgradeFilter?: (condition: Condition) => Condition // a saved filter from an older version, made current
 	csvName: string // e.g. "carriers"
 	pageSize?: number
 	onNew?: () => void // N opens it, when set
@@ -48,7 +49,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		columns: normalizeState(saved?.columns, baseColumns),
 		sort: Array.isArray(saved?.sort) ? saved.sort.filter((s) => s && typeof s.field === "string") : [],
 		filters: Array.isArray(saved?.filters)
-			? saved.filters.filter((c) => config.filterFields.some((f) => f.key === c?.field))
+			? saved.filters
+					.filter((c) => config.filterFields.some((f) => f.key === c?.field))
+					.map((c) => config.upgradeFilter?.(c) ?? c)
 			: [],
 		groupBy: config.groups.some((g) => g.key === saved?.groupBy) ? (saved?.groupBy as string) : null,
 	}))

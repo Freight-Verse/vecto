@@ -97,7 +97,7 @@ const FIELDS: RecordField[] = [
 
 const BOX: Record<ComplianceState, string> = {
 	compliant: "border-vecto-line bg-vecto-raised",
-	expiring: "border-vecto-line bg-vecto-raised",
+	warning: "border-vecto-line bg-vecto-raised",
 	review: "border-vecto-warning bg-vecto-warning-tint",
 	blocked: "border-vecto-danger bg-vecto-danger-tint",
 }
