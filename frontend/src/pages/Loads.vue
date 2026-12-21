@@ -416,7 +416,8 @@ useLive(
 	() => ({
 		doctypes: ["Load Order"],
 		modes: refreshModes,
-		busy: () => listBusy(selected.value.size, settingsOpen.value) || !!currentView()?.busy?.(),
+		busy: () =>
+			loading.value || listBusy(selected.value.size, settingsOpen.value) || !!currentView()?.busy?.(),
 	}),
 )
 

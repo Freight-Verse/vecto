@@ -127,7 +127,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		() => ({
 			doctypes: [config.doctype],
 			modes,
-			busy: () => listBusy(selected.value.size, settingsOpen.value),
+			// A read already going (first load, paging, R) finishes first; the change is read after it.
+			busy: () => loading.value || listBusy(selected.value.size, settingsOpen.value),
 		}),
 	)
 

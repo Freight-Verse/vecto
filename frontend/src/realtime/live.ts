@@ -61,6 +61,7 @@ export function useLive(run: () => void, options: () => LiveOptions | null) {
 	if (getCurrentScope()) onScopeDispose(() => live.value?.stop())
 	return {
 		stale: computed(() => live.value?.stale.value ?? false),
+		notify: () => live.value?.notify(),
 		flush: () => live.value?.flush(),
 	}
 }

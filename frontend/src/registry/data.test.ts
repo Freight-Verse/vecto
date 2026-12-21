@@ -160,6 +160,21 @@ describe("live reads (brief 0031)", () => {
 		expect(layer.inUse.value).toBe(false)
 	})
 
+	it("keeps a change that arrives during a read, and reads again once that read is done", async () => {
+		let answer: (v: unknown) => void = () => {}
+		mocked.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never)
+		const layer = createDataLayer()
+		const entry = layer.acquire("m", args("1"), { doctypes: ["Load Order"] })
+		fire("list_update", { doctype: "Load Order", name: "L1" }) // saved after the first read began
+		await vi.advanceTimersByTimeAsync(0)
+		expect(mocked).toHaveBeenCalledTimes(1)
+		mocked.mockResolvedValueOnce("new")
+		answer("old")
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(mocked).toHaveBeenCalledTimes(2)
+		expect(entry.state.data).toBe("new")
+	})
+
 	it("never reads again on its own when the block's component declares no refresh modes", async () => {
 		mocked.mockResolvedValue("x")
 		const layer = createDataLayer()

@@ -244,6 +244,15 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 	try {
 		const fetched = await get<LoadSummary>("vecto.api.load.get", { load: requested })
 		if (!current()) return
+		// The user started working while a background read was going: their work wins. Edits make the page outdated
+		// (only the activity updates); a dialog or a save preview holds the change until it closes.
+		if (quiet && (dirty.value || working())) {
+			if (dirty.value) {
+				outdated.value = true
+				refreshActivity()
+			} else live.notify()
+			return
+		}
 		load.value = fetched
 		outdated.value = false
 		resetDraft(load.value, keepEdits)
@@ -277,7 +286,8 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 // load). While the status dialog or a save preview is open it waits. A change whose `modified` is what the page shows
 // is its own save, already read.
 const outdated = ref(false)
-useLive(
+const working = () => dialogOpen.value || save.value.state.step !== "idle"
+const live = useLive(
 	() => {
 		if (dirty.value) {
 			outdated.value = true
@@ -287,7 +297,7 @@ useLive(
 	() =>
 		load.value && {
 			doc: { doctype: "Load Order", name: load.value.name },
-			busy: () => dialogOpen.value || save.value.state.step !== "idle",
+			busy: working,
 			filter: (change: Change) =>
 				!(change.event === "doc_update" && change.modified === load.value?.modified),
 		},

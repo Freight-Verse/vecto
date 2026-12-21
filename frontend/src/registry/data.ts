@@ -108,9 +108,10 @@ export function createDataLayer(): DataLayer {
 						() => {
 							// Nobody shows it any more: drop it rather than read it again.
 							if (!created.users) forget(created)
-							else if (!created.controller) run(created, true)
+							else run(created, true)
 						},
-						{ doctypes: live.doctypes, modes: live.modes },
+						// A change during a request may have come after it read: keep it and read again once it's done.
+						{ doctypes: live.doctypes, modes: live.modes, busy: () => !!created.controller },
 					)
 			}
 			entry.users += 1
