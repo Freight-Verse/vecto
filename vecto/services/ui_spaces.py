@@ -185,6 +185,7 @@ def _block(block: dict, page_blocks: list[dict], known: dict, user: str | None) 
 		"config": block.get("config") or {},
 		"bindings": block.get("bindings") or {},
 		"takes": [c["doctype"] for c in (component or {}).get("contexts") or []],
+		"refresh": registry.refresh_modes(component),
 		"state": state,
 		"message": message,
 		"title": title,

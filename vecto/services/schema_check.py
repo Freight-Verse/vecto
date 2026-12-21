@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 """A small JSON Schema validator for the subset the Vecto UI schemas use (brief 0023): type, required, properties,
-additionalProperties (false), items, enum, pattern, minimum, maximum, minItems. Vecto adds no dependency for this;
+additionalProperties (false), items, enum, pattern, minimum, maximum, minItems, uniqueItems, anyOf. Vecto adds no dependency for this;
 a schema using anything else is rejected, so the contract can't silently stop being checked."""
 
 import re
@@ -30,6 +30,8 @@ KNOWN = {
 	"minimum",
 	"maximum",
 	"minItems",
+	"uniqueItems",
+	"anyOf",
 }
 
 
@@ -38,6 +40,14 @@ def errors(value, schema: dict, path: str = "") -> list[str]:
 	unknown = set(schema) - KNOWN
 	if unknown:
 		return [f"{path or '/'}: schema uses unsupported keywords {sorted(unknown)}"]
+	if "anyOf" in schema:
+		found = [errors(value, option, path) for option in schema["anyOf"]]
+		if all(found):
+			# A schema the checker can't read stays an error, whichever option it was in.
+			unsupported = [e for f in found for e in f if "unsupported keywords" in e]
+			return unsupported or [
+				f"{path or '/'}: matches none of the allowed forms ({'; '.join(found[0])})"
+			]
 	kind = schema.get("type")
 	if kind:
 		expected = TYPES[kind]
@@ -66,6 +76,8 @@ def errors(value, schema: dict, path: str = "") -> list[str]:
 	if isinstance(value, list):
 		if "minItems" in schema and len(value) < schema["minItems"]:
 			out.append(f"{path or '/'}: needs at least {schema['minItems']} item(s)")
+		if schema.get("uniqueItems") and len({repr(v) for v in value}) < len(value):
+			out.append(f"{path or '/'}: has repeated items")
 		if "items" in schema:
 			for i, item in enumerate(value):
 				out += errors(item, schema["items"], f"{path}/{i}")

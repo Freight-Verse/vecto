@@ -453,6 +453,7 @@ import {
 } from "@/complianceRegion"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
+import { status as realtimeStatus, useLive } from "@/realtime"
 import type { WriteResult } from "@/writeFlow"
 
 const ROW =
@@ -591,13 +592,18 @@ function onStarted() {
 	load(summary.value?.name, true)
 }
 
-// While a run is going the screen asks again every few seconds, keeping what's being edited.
+// A run's progress arrives as the run's change events (brief 0031): the screen reads again, keeping what's being
+// edited. Without realtime, while a run is going it asks every few seconds instead.
+useLive(
+	() => load(summary.value?.name, true),
+	() => ({ doctypes: ["Compliance Run"] }),
+)
 let timer: ReturnType<typeof setInterval> | null = null
 watch(
-	() => summary.value?.running,
-	(going) => {
+	() => !!summary.value?.running && realtimeStatus.value !== "live",
+	(poll) => {
 		if (timer) clearInterval(timer)
-		timer = going ? setInterval(() => load(summary.value?.name, true), POLL_MS) : null
+		timer = poll ? setInterval(() => load(summary.value?.name, true), POLL_MS) : null
 	},
 )
 

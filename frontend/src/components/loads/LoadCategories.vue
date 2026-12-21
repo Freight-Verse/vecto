@@ -57,7 +57,9 @@ const CATEGORY_TONE: Record<(typeof STATUS_CATEGORIES)[number], Tone> = {
 }
 
 // The same request as the Today block: the page makes it once.
-const { data, error, refresh } = useBlockData<LoadOverview>("vecto.api.load.overview", () => ({}))
+const { data, error, refresh } = useBlockData<LoadOverview>("vecto.api.load.overview", () => ({}), {
+	doctypes: ["Load Order"],
+})
 const counts = computed<Record<string, number>>(() =>
 	Object.fromEntries((data.value?.by_category ?? []).map((c) => [c.category, c.count])),
 )

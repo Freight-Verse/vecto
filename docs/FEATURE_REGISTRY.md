@@ -220,7 +220,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   list, show every match (`?q=…&all=1`, saved filters set aside) or open its New dialog (`?new=1`). **Tests:**
   `test_global_search.py`, `test_mcp_contract.py`, `search.test.ts`, `searchPalette.test.ts`, `listRoute.test.ts`.
 - **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); one site is one workspace (no switching);
-  notifications refresh on load, focus and opening the panel (no live push); no per-item severity colours; chat panel
+  notifications refresh on load, focus, opening the panel and Frappe's live `notification` event (brief 0031); no per-item severity colours; chat panel
   is an empty state; built assets aren't committed (`yarn build` / `bench build`).
 
 ### F-018 Per-role and per-user layouts — Released
@@ -271,10 +271,18 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `registry/context.test.ts`, `registry/data.test.ts`, `components/space/bindings.test.ts`.
 - **Brief 0025:** Home is the first standard page with several blocks: `refreshAll()` in the data layer behind one page
   Refresh (`R`), and blocks stack below 1024 px. **Tests:** `registry/data.test.ts`, `components/loads/home.test.ts`.
-- **Limitations:** a route binding has no record yet (no Space page carries one in its URL); existing lists and the
-  Record Preview keep their own fetching; data is re-read on demand only.
-- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, realtime and
-  polling refresh, record layouts, AI customisation.
+- **Brief 0031 part 1:** realtime refresh. `frontend/src/realtime/` (one socket per tab, rooms, 2 s throttle, hidden-tab
+  and busy holds, polling fallback at TMS Settings' Refresh Interval); `useBlockData(..., { doctypes })`; manifest
+  `refresh` as a list of modes (`ui_registry.refresh_modes`, `schema_check` gains `anyOf`, `uniqueItems`). Home blocks,
+  the Loads (all views), Carriers and Customers lists, the Load Preview, the load page and its activity, the bell and
+  the compliance run screen update on their own; compliance run progress sends its events (`compliance_monitor._progress`).
+  **Tests:** `realtime/realtime.test.ts`, `registry/data.test.ts`, `test_ui_registry.py`, `test_spa_page.py`,
+  `test_compliance_monitor.py`.
+- **Limitations:** a route binding has no record yet (no Space page carries one in its URL); the Tender and Billing
+  tabs read their own data when opened. Part 2 (the "Changed by … · Reload" notice, held-update marks, the live
+  activity marks and the connection status) waits for vecto-UI-mockup#34.
+- **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, record layouts,
+  AI customisation.
 
 ### F-022 Carriers and compliance (brief 0022) — Partially Implemented
 - **Server:** Carrier compliance fields, **Carrier Document Type** master (defaults in `install.py`), **Carrier

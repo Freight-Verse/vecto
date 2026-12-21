@@ -62,7 +62,11 @@ const {
 	error,
 	loading,
 	refresh,
-} = useBlockData<LoadSummary>("vecto.api.load.get", () => (props.record ? { load: props.record.name } : null))
+} = useBlockData<LoadSummary>(
+	"vecto.api.load.get",
+	() => (props.record ? { load: props.record.name } : null),
+	{ doctypes: ["Load Order"] },
+)
 
 // The source re-read the same load (a refresh, a Kanban move): read it again here too.
 watch(

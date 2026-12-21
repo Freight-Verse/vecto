@@ -45,7 +45,7 @@
 				<span class="flex-1"
 					><b>{{ __("Couldn't load the report.") }}</b> {{ error.errors[0]?.message }}</span
 				>
-				<Button :label="__('Retry')" @click="load" />
+				<Button :label="__('Retry')" @click="load()" />
 			</div>
 			<table v-else class="w-full min-w-[900px] table-fixed border-separate border-spacing-0">
 				<thead>
@@ -209,10 +209,13 @@ const chartData = computed(() =>
 )
 
 let run = 0
-async function load() {
+// quiet: a change elsewhere (brief 0031); the rows stay on screen, and a failure leaves them as they were.
+async function load(quiet = false) {
 	const mine = ++run
-	loading.value = true
-	error.value = null
+	if (!quiet) {
+		loading.value = true
+		error.value = null
+	}
 	const args = { ...props.searchArgs, costed: true }
 	try {
 		const [sum, first] = await Promise.all([
@@ -236,7 +239,7 @@ async function load() {
 		rows.value = all
 		truncated.value = !!next
 	} catch (e) {
-		if (mine === run)
+		if (mine === run && !quiet)
 			error.value =
 				e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	} finally {
@@ -260,6 +263,10 @@ function exportCsv() {
 	downloadCsv(`margin-by-customer-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(columns, ordered))
 }
 
-watch(() => JSON.stringify(props.searchArgs), load, { immediate: true })
+watch(
+	() => JSON.stringify(props.searchArgs),
+	() => load(),
+	{ immediate: true },
+)
 defineExpose({ reload: load })
 </script>

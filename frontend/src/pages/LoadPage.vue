@@ -176,6 +176,7 @@ import { creditWarningText } from "@/modules/customers"
 import { __ } from "@/translate"
 import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
+import { useLive, type Change } from "@/realtime"
 
 const props = defineProps<{ loadRef: string; tab?: string }>()
 // Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
@@ -231,16 +232,20 @@ let left = false
 let latest = 0
 onBeforeUnmount(() => (left = true))
 
-async function fetchLoad(keepEdits = false) {
+// quiet: someone else changed the load (brief 0031). The page stays as it is while it reads, and a failure leaves it.
+async function fetchLoad(keepEdits = false, quiet = false) {
 	const requested = props.loadRef
 	const fetchId = ++latest
 	const current = () => !left && fetchId === latest
-	error.value = null
-	activity.value = null
+	if (!quiet) {
+		error.value = null
+		activity.value = null
+	}
 	try {
 		const fetched = await get<LoadSummary>("vecto.api.load.get", { load: requested })
 		if (!current()) return
 		load.value = fetched
+		outdated.value = false
 		resetDraft(load.value, keepEdits)
 		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
 			.then((events) => current() && (activity.value = events))
@@ -262,9 +267,31 @@ async function fetchLoad(keepEdits = false) {
 		}
 		if (changeStatus) openDialog()
 	} catch (e) {
-		if (current()) error.value = e as ApiError
+		if (current() && !quiet) error.value = e as ApiError
 	}
 }
+
+// --- changes by someone else (brief 0031 decisions 4 and 8) ------------------------------------------------------
+// The page watches its load. With no unsaved edits it reads the load and its activity again; with unsaved edits only
+// the activity, and the page is `outdated` (part 2 shows "Changed by … · Reload"; saving still refuses the stale
+// load). While the status dialog or a save preview is open it waits. A change whose `modified` is what the page shows
+// is its own save, already read.
+const outdated = ref(false)
+useLive(
+	() => {
+		if (dirty.value) {
+			outdated.value = true
+			refreshActivity()
+		} else fetchLoad(false, true)
+	},
+	() =>
+		load.value && {
+			doc: { doctype: "Load Order", name: load.value.name },
+			busy: () => dialogOpen.value || save.value.state.step !== "idle",
+			filter: (change: Change) =>
+				!(change.event === "doc_update" && change.modified === load.value?.modified),
+		},
+)
 
 // Cancel Load is a status change to a Cancelled-category status (ADR-0009), offered when one is allowed.
 const creditWarning = computed(() => {

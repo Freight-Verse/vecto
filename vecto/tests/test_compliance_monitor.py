@@ -411,6 +411,24 @@ class TestRunNow(MonitorTestCase):
 		self.assertEqual(summary["last_run"]["status"], "Finished")
 		self.assertEqual(summary["last_run"]["started_by"], frappe.session.user)
 
+	def test_progress_tells_open_screens(self):
+		"""Each progress write sends the run's list_update and doc_update (brief 0031), so the screen follows it."""
+		frappe.set_user(user_with("TMS Admin"))
+		done = region_api.run_now(region="US", dry_run=False, idempotency_key="mon-run-live")
+		run = done["run"]["name"]
+		with patch("frappe.publish_realtime") as publish:
+			compliance_monitor.execute_run(run)
+		sent = [
+			(c.args[0], (c.args[1] if len(c.args) > 1 else c.kwargs.get("message") or {}).get("name"))
+			for c in publish.call_args_list
+			if c.args and c.args[0] in ("list_update", "doc_update")
+		]
+		# Start and one carrier: two progress writes, each telling both rooms; then the save at the end.
+		self.assertGreaterEqual(sent.count(("doc_update", run)), 3)
+		self.assertGreaterEqual(sent.count(("list_update", run)), 3)
+		counts = frappe.db.get_value("Compliance Run", run, ["due", "checked"], as_dict=True)
+		self.assertEqual((counts.due, counts.checked), (1, 1))
+
 	def test_only_tms_admins_and_system_managers_may_run_it(self):
 		for role in ("Dispatcher", "Carrier Manager"):
 			frappe.set_user(user_with(role))

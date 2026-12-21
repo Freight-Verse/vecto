@@ -27,7 +27,8 @@ import { computed, defineAsyncComponent, onErrorCaptured, ref, shallowRef, watch
 import { Button } from "frappe-ui"
 import { useBlockContext, useReportBroken } from "@/registry/context"
 import { CORE_COMPONENTS } from "@/registry/core"
-import { provideDenied } from "@/registry/data"
+import { provideDenied, provideRefreshModes } from "@/registry/data"
+import { ALL_MODES } from "@/realtime"
 import { __ } from "@/translate"
 import type { BlockState, SpaceBlock } from "@/types"
 
@@ -40,6 +41,8 @@ const attempt = ref(0)
 const context = useBlockContext(() => props.block)
 const denied = ref(false)
 provideDenied(() => (denied.value = true))
+// What keeps the block current is what its component declares (brief 0031).
+provideRefreshModes(props.block.refresh ?? ALL_MODES)
 watch(
 	() => context.value?.record?.name,
 	() => {

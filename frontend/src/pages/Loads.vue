@@ -67,7 +67,7 @@
 					:aria-label="__('Refresh')"
 					:tooltip="__('Refresh (R)')"
 					:loading="loading"
-					@click="refresh"
+					@click="refresh()"
 				>
 					<template #icon><VIcon name="refresh" :stroke-width="1.8" /></template>
 				</Button>
@@ -234,6 +234,9 @@ import {
 import { downloadCsv, toCsv } from "@/list/csv"
 import { openInNewTab } from "@/links"
 import { usePublishRecord } from "@/registry/context"
+import { useRefreshModes } from "@/registry/data"
+import { useLive } from "@/realtime"
+import { listBusy } from "@/list/useRecordList"
 import { formatMoney } from "@/list/format"
 import { useListRoute } from "@/list/listRoute"
 import { usePageLayout } from "@/list/pageLayout"
@@ -299,14 +302,16 @@ const error = ref<ApiError | null>(null)
 const selected = ref(new Set<string>())
 const selectedRows = new Map<string, LoadRow>() // rows picked on any page, for Export Selected
 const settingsOpen = ref(false)
+const refreshModes = useRefreshModes() // what keeps the list current, as its block allows (brief 0031)
 const filterButton = ref<{ toggle: () => void } | null>(null)
 const group = computed(() => LOAD_GROUPS.find((g) => g.key === layout.state.value.groupBy))
 
 const columns = computed(() => layoutColumns(allColumns, layout.state.value.columns))
 const view = computed(() => layout.state.value.view)
-const reportView = ref<{ reload: () => void } | null>(null)
-const kanbanView = ref<{ reload: () => void } | null>(null)
-const calendarView = ref<{ reload: () => void } | null>(null)
+type LoadsView = { reload: (quiet?: boolean) => void; busy?: () => boolean }
+const reportView = ref<LoadsView | null>(null)
+const kanbanView = ref<LoadsView | null>(null)
+const calendarView = ref<LoadsView | null>(null)
 // What the list searches with; the Report uses the same, so switching views keeps search and filters.
 const searchArgs = computed(() => ({
 	query: appliedQuery.value,
@@ -326,11 +331,15 @@ const pageTotals = computed(() => {
 })
 
 let latest = 0 // an older answer arriving later never replaces a newer one
-async function fetchPage(target: number) {
+// quiet: someone else changed a load (brief 0031). The rows, selection and preview stay while it reads, and a network
+// failure leaves them as they were.
+async function fetchPage(target: number, quiet = false) {
 	if (target < 0 || target >= cursors.value.length) return
 	const mine = ++latest
-	loading.value = true
-	error.value = null
+	if (!quiet) {
+		loading.value = true
+		error.value = null
+	}
 	try {
 		const result = await get<SearchResult>("vecto.api.load.search", {
 			query: query.value,
@@ -342,15 +351,18 @@ async function fetchPage(target: number) {
 		})
 		if (mine !== latest) return
 		rows.value = result.items
+		// The open preview shows the refetched row.
+		const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
+		if (fresh) previewRow.value = fresh
 		total.value = result.total
 		hasMore.value = result.has_more
 		page.value = target
 		cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
 	} catch (e) {
-		if (mine !== latest) return
+		if (mine !== latest || (quiet && !(e instanceof ApiError))) return
 		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	} finally {
-		if (mine === latest) loading.value = false
+		if (mine === latest && !quiet) loading.value = false
 	}
 }
 
@@ -384,12 +396,29 @@ function applyFilters(conditions: Condition[]) {
 	setLayout({ filters: conditions })
 }
 
-function refresh() {
-	if (view.value === "report") reportView.value?.reload()
-	else if (view.value === "kanban") kanbanView.value?.reload()
-	else if (view.value === "calendar") calendarView.value?.reload()
-	else fetchPage(page.value)
+function currentView(): LoadsView | null {
+	if (view.value === "report") return reportView.value
+	if (view.value === "kanban") return kanbanView.value
+	if (view.value === "calendar") return calendarView.value
+	return null
 }
+
+function refresh(quiet = false) {
+	const other = currentView()
+	if (other) other.reload(quiet)
+	else fetchPage(page.value, quiet)
+}
+
+// A change to any load reads the current view again, unless the user is working on it (decision 3): loads picked, a
+// dialog or the column settings open, a card being dragged. Then it waits and catches up when they're done.
+useLive(
+	() => layout.ready.value && refresh(true),
+	() => ({
+		doctypes: ["Load Order"],
+		modes: refreshModes,
+		busy: () => listBusy(selected.value.size, settingsOpen.value) || !!currentView()?.busy?.(),
+	}),
+)
 
 function setView(next: string) {
 	if (!isView(next) || next === view.value || layout.locked("view")) return

@@ -21,7 +21,9 @@ import { useBlockData } from "@/registry/data"
 import { __ } from "@/translate"
 import type { LoadOverview } from "@/types"
 
-const { data, error, refresh } = useBlockData<LoadOverview>("vecto.api.load.overview", () => ({}))
+const { data, error, refresh } = useBlockData<LoadOverview>("vecto.api.load.overview", () => ({}), {
+	doctypes: ["Load Order"],
+})
 const figures = computed(() => [
 	{ label: __("Pickups"), value: data.value?.today.pickups },
 	{ label: __("Deliveries"), value: data.value?.today.deliveries },

@@ -23,6 +23,8 @@
   "attention_pickup_hours",
   "column_break_home",
   "attention_uninvoiced_days",
+  "refresh_section",
+  "refresh_interval",
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
@@ -156,6 +158,19 @@
    "description": "Home flags a delivered load without a customer invoice after this many days. 0: from the delivery day."
   },
   {
+   "fieldname": "refresh_section",
+   "fieldtype": "Section Break",
+   "label": "Screen Updates"
+  },
+  {
+   "fieldname": "refresh_interval",
+   "fieldtype": "Int",
+   "label": "Refresh Interval (Seconds)",
+   "default": "60",
+   "non_negative": 1,
+   "description": "When live updates are unavailable, open screens read their data again this often. Values below 15 count as 15."
+  },
+  {
    "fieldname": "automation_section",
    "fieldtype": "Section Break",
    "label": "Automation"
@@ -261,7 +276,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-21 10:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

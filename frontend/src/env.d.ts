@@ -21,6 +21,8 @@ export type Boot = {
 	number_format: string
 	company: string | null
 	member_count: number
+	socketio_port?: number | null // on a dev server only (brief 0031)
+	refresh_interval?: number // seconds between reads when realtime is down
 	lang: string
 	translations: Record<string, string>
 }

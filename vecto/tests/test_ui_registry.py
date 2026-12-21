@@ -69,6 +69,23 @@ class TestManifests(FrappeTestCase):
 		for component, doctype in gives.items():
 			self.assertEqual((found[component]["gives"], found[component]["contexts"]), ([doctype], []))
 
+	def test_components_declare_their_refresh_modes(self):
+		"""A list of modes (brief 0031); the older single string still validates and reads as a list."""
+		for good in (["realtime", "poll"], ["poll"], [], "realtime", "none"):
+			self.assertEqual(
+				ui_registry.validate_manifest(manifest(refresh=good), "acme", "m.json"), [], good
+			)
+		for bad in (["push"], "sometimes", ["poll", "poll"]):
+			self.assertTrue(ui_registry.validate_manifest(manifest(refresh=bad), "acme", "m.json"), bad)
+		self.assertEqual(ui_registry.refresh_modes({"refresh": ["realtime", "poll"]}), ["realtime", "poll"])
+		self.assertEqual(ui_registry.refresh_modes({"refresh": "poll"}), ["poll"])
+		self.assertEqual(ui_registry.refresh_modes({"refresh": "none"}), [])
+		self.assertEqual(ui_registry.refresh_modes({}), [])
+		ui_spaces.sync_standard_spaces()
+		blocks = [b for p in ui_api.space()["pages"] for b in p["blocks"]]
+		self.assertTrue(blocks)
+		self.assertTrue(all(b["refresh"] == ["realtime", "poll"] for b in blocks), blocks)
+
 	def test_duplicate_ids_are_refused(self):
 		# IDs carry their app's name, so a duplicate comes from one app registering an ID twice (two manifests).
 		with (
@@ -92,6 +109,9 @@ class TestManifests(FrappeTestCase):
 
 	def test_the_validator_refuses_schemas_it_cant_check(self):
 		self.assertIn("unsupported keywords", schema_check.errors({}, {"oneOf": []})[0])
+		self.assertIn(
+			"unsupported keywords", schema_check.errors(1, {"anyOf": [{"type": "string"}, {"not": {}}]})[0]
+		)
 		self.assertEqual(schema_check.errors(True, {"type": "integer"}), ["/: expected integer"])
 
 

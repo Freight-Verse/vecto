@@ -36,7 +36,13 @@
       }
      },
      "gives": {"type": "array", "items": {"type": "string"}, "description": "Record types it publishes as its selected record, for other blocks to bind to, e.g. Load Order."},
-     "refresh": {"type": "string", "enum": ["realtime", "poll", "none"]},
+     "refresh": {
+      "description": "How the component keeps its data current (ADR-0010 §6, brief 0031): the modes it supports. realtime: Frappe's change events; poll: reading again on an interval when realtime is unavailable. An empty list: only when asked. The single string is the older form (none is []).",
+      "anyOf": [
+       {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["realtime", "poll"]}},
+       {"type": "string", "enum": ["realtime", "poll", "none"]}
+      ]
+     },
      "chat": {"type": "boolean", "description": "Can render inside Vecto AI chat."},
      "capabilities": {
       "type": "array",

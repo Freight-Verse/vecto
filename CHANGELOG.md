@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Screens update on their own: when someone else changes a load, carrier or customer, Home, the Loads, Carriers and
+  Customers lists, the Load Preview and the load page show it within about 2 seconds, without a reload. A list keeps
+  the selection, scroll and open preview, and waits while rows are picked or a dialog is open. A load with unsaved
+  edits is never overwritten: only its activity updates, and saving still refuses the old version. The bell and a
+  compliance run's progress follow too. When live updates are unavailable, open screens read again every Refresh
+  Interval (TMS Settings, 60 seconds).
 - FMCSA carrier check (US), server side: look up a carrier by USDOT or MC number, and check a carrier against
   FMCSA with a preview first. Each check is kept as a Compliance Snapshot. FMCSA's authority and safety rating
   replace what was entered by hand. A carrier FMCSA lists as out of service or not allowed to operate goes to Review,

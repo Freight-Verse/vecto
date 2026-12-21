@@ -103,6 +103,7 @@ import SearchPalette from "@/components/shell/SearchPalette.vue"
 import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
 import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
 import { recordLink, type NotificationLog } from "@/notifications"
+import { onEvent, startLive } from "@/realtime"
 import { useNotifications } from "@/stores/notifications"
 import { navFor, navItems, profileRole } from "@/navigation"
 import { useSpace } from "@/stores/space"
@@ -175,6 +176,17 @@ function refreshUnread() {
 	if (session.boot?.user) notifications.refreshCount(session.boot.user)
 }
 
+// The bell follows Frappe's `notification` event, sent to the user a Notification Log is for, and polls when realtime
+// is down (brief 0031); window focus still refreshes it too. An open list reads its notifications again as well.
+const bell = startLive(
+	() => {
+		refreshUnread()
+		if (openMenu.value === "notifications") notifications.load()
+	},
+	{ modes: ["poll"] },
+)
+const stopBell = onEvent("notification", () => bell.notify())
+
 function toggleNav() {
 	if (narrow.value) navOpen.value = !navOpen.value
 	else layout.set("nav.collapsed", !layout.nav.collapsed)
@@ -242,5 +254,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	window.removeEventListener("keydown", onKey)
 	window.removeEventListener("focus", refreshUnread)
+	bell.stop()
+	stopBell()
 })
 </script>
