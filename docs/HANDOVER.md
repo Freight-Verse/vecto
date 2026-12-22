@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0033 part 1 merged (#239), part 2 (UI) in review · brief 0034 (transition rules, #6) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0033 part 1 merged (#239), part 2 (UI) in review · brief 0034 (transition rules, #6) merged, decisions open · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -81,7 +81,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
 
 ## Recommended next steps
 1. Margin bands and counter offers (#203, brief 0033): part 1 is merged (#239); part 2 (the UI, boards 202–203) is in
-   review. Transition rules (#6, brief 0034): the brief is in review (#240) with open decisions.
+   review. Transition rules (#6, brief 0034): the brief is merged (#240); its decisions are open before part 1 starts.
    "What's missing" (#204, brief 0032) is done (#236, #237), with POD Received and Record Actual Time.
 2. FMCSA, next slices of #54: policies as data (#55, brief 0030) is merged; the Expiring→Warning rename (#231) shipped
    with it. Next the insurance data (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):
