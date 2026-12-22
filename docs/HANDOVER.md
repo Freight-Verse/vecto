@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0032 part 2 (the Missing list, #204) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0033 (margin bands and counters, #203) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -80,14 +80,14 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. "What's missing" on each load (#204, brief 0032): part 1 is merged (#236); part 2 (the Missing list on the load
-   page and preview, boards 199–201) is in review.
+1. Margin bands and counter offers (#203, brief 0033): the brief is in review with open decisions; part 2 needs boards.
+   "What's missing" (#204, brief 0032) is done (#236, #237), with POD Received and Record Actual Time.
 2. FMCSA, next slices of #54: policies as data (#55, brief 0030) is merged; the Expiring→Warning rename (#231) shipped
    with it. Next the insurance data (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):
    FMCSA refuses the dev site's network.
 3. Realtime refresh (brief 0031, #228) is merged. To try it locally, open the SPA at `http://localhost:<web port>/vecto`:
    the realtime server checks the session by calling the web port, and Node can't resolve `localhost.v16`.
-4. Other v0.2 candidates. Proposals: rating (#16, #81), margin
-   bands and counter offers (#203), import (#74).
+4. Other v0.2 candidates. Proposals: rating (#16, #81), import (#74). FMCSA insurance data (#57) waits: the open-data
+   catalog didn't answer from the dev network either.
 
 After v0.1.1: transition rules (#6), the Vecto AI chat (#10–#14), FMCSA (#54).
