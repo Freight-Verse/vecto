@@ -103,7 +103,26 @@ def compliance(carrier: str) -> dict:
 	from vecto.services import compliance_check  # compliance_check imports this module
 
 	_check_read(carrier)
-	return {**compliance_map([carrier])[carrier], **compliance_check.check_summary(carrier)}
+	return {
+		**_with_set_by(carrier, compliance_map([carrier])[carrier]),
+		**compliance_check.check_summary(carrier),
+	}
+
+
+def _with_set_by(carrier: str, state: dict) -> dict:
+	"""One carrier's reasons with the region whose policy set each one and who last set that rule (board 191).
+	Only for one carrier's screen and tool: lists don't need it."""
+	region = (
+		frappe.db.get_value("Carrier", carrier, "compliance_region") or compliance_policy.default_region()
+	)
+	set_by = compliance_policy.rule_set_by(region) if region else {}
+	for r in state["reasons"]:
+		if r["code"] in compliance_policy.RULES:
+			r["region"] = region
+			who = set_by.get(r["code"])
+			r["set_by_title"] = who["by_title"] if who else None
+			r["set_on"] = who["on"] if who else None
+	return state
 
 
 def compliance_map(
@@ -174,7 +193,10 @@ def _compliance(row, docs: list, types: list, today, rules: dict, region=None) -
 	def reason(code: str, message: str, field: str | None = None, action: str | None = None):
 		action = action or rules[code]["action"]
 		if action != "Off":
-			reasons.append({"code": code, "message": message, "field": field, "action": action})
+			entry = {"code": code, "message": message, "field": field, "action": action}
+			if code in compliance_policy.RULES:  # set by the policy: the screen names the rule (board 191)
+				entry["rule"] = _(compliance_policy.RULES[code].label)
+			reasons.append(entry)
 
 	# Fixed rules (brief 0030 decision 3): not policy rows
 	if row.status == BLOCKED_STATUS:
@@ -408,7 +430,7 @@ def get_carrier(name: str) -> dict:
 	_check_read(name)
 	doc = frappe.get_doc("Carrier", name)
 	row = frappe._dict(doc.as_dict())
-	state = compliance_map([name])[name]
+	state = _with_set_by(name, compliance_map([name])[name])
 	equipment = add_titles(
 		[e.as_dict() for e in doc.equipment_types], {"equipment_type": ("Equipment Type", "equipment_name")}
 	)

@@ -337,6 +337,12 @@ export type ComplianceReason = {
 	message: string
 	field: string | null
 	action?: "Block" | "Review" | "Warn"
+	/** The policy rule that set it (brief 0030), e.g. "Auto Liability Below Minimum"; fixed rules have none. */
+	rule?: string
+	/** The region whose policy set it, and who last set that rule and when (board 191); one carrier only. */
+	region?: string
+	set_by_title?: string | null
+	set_on?: string | null
 }
 export type RegistryCheck = {
 	snapshot: string
@@ -347,7 +353,11 @@ export type RegistryCheck = {
 	source: string
 	reused_until: string | null
 }
-export type RegistryCheckRow = RegistryCheck & {
+// A history row is a registry check or (brief 0030) a policy change that moved the carrier: result "Policy",
+// snapshot null, and the event says which rules changed.
+export type RegistryCheckRow = Omit<RegistryCheck, "snapshot" | "result"> & {
+	snapshot: string | null
+	result: RegistryCheck["result"] | "Policy"
 	error_message: string | null
 	// Against the Found check before it; null for the first Found check.
 	changes: { field: string; from: unknown; to: unknown }[] | null
@@ -366,7 +376,10 @@ export type ComplianceEvent = {
 	// What changed, in one sentence; the date is in the System Settings format.
 	message: string
 	notified_count: number
-	snapshot: string
+	snapshot: string | null
+	compliance_policy?: string | null
+	/** "Policy change: Auto Liability Below Minimum, Off → Warn at $1,000,000"; null for a registry check. */
+	policy_change?: string | null
 }
 export type CarrierCompliance = {
 	state: ComplianceState

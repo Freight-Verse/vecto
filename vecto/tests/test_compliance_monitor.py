@@ -318,6 +318,8 @@ class TestEventsAndAlerts(MonitorTestCase):
 				"message",
 				"notified_count",
 				"snapshot",
+				"compliance_policy",
+				"policy_change",
 			},
 		)
 		later = add_to_date(now_datetime(), days=1).isoformat()

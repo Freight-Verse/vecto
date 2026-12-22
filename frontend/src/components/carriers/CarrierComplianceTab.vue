@@ -12,8 +12,17 @@
 			<ToneBadge :label="state.label" :tone="state.tone" />
 		</div>
 		<ul v-if="carrier.compliance_detail.reasons.length" class="mt-2 list-disc pl-5">
-			<li v-for="r in carrier.compliance_detail.reasons" :key="r.code + r.message">{{ r.message }}</li>
+			<li v-for="r in carrier.compliance_detail.reasons" :key="r.code + r.message">
+				{{ r.message }}
+				<!-- Which policy rule set it, and its action (board 191). -->
+				<span v-if="r.rule && r.action" class="block text-meta text-vecto-ink-muted">
+					{{ ruleLine(r) }}
+				</span>
+			</li>
 		</ul>
+		<p v-if="forDispatch" class="mt-1.5 text-meta">
+			<b class="font-semibold">{{ __("For dispatch:") }}</b> {{ forDispatch }}
+		</p>
 		<p v-else class="mt-1 text-vecto-ink-secondary">{{ __("Nothing needs attention.") }}</p>
 	</section>
 
@@ -60,7 +69,7 @@ import { TONE_DOT, type Tone } from "@/list/tones"
 import { COMPLIANCE } from "@/modules/carriers"
 import type { RecordDraft } from "@/recordDraft"
 import { __ } from "@/translate"
-import type { CarrierDetail, ComplianceState } from "@/types"
+import type { CarrierDetail, ComplianceReason, ComplianceState } from "@/types"
 import CarrierCheckHistory from "./CarrierCheckHistory.vue"
 import CarrierFmcsaPanel from "./CarrierFmcsaPanel.vue"
 import { sourceNote } from "./fmcsaCheck"
@@ -74,6 +83,13 @@ const props = defineProps<{
 const draft = defineModel<RecordDraft | null>("draft", { required: true })
 const emit = defineEmits<{ checked: [] }>()
 const fromRegistry = computed(() => sourceNote(props.carrier))
+// What the state means for a tender (board 191), as Settings › Compliance Policy explains each action.
+const DISPATCH: Partial<Record<ComplianceState, string>> = {
+	warning: __("Can be tendered and accept offers. The tender preview shows the warning."),
+	review: __("Only a Carrier Manager or TMS Admin can tender it, with a reason."),
+	blocked: __("Can't be tendered or accept offers. No override."),
+}
+const forDispatch = computed(() => DISPATCH[props.carrier.compliance_detail.state] ?? "")
 
 const FIELDS: RecordField[] = [
 	{
@@ -149,4 +165,13 @@ const checks = computed(() => {
 			})),
 	]
 })
+
+// "Region US · Compliance Policy: Auto Liability Below Minimum, Warn. Set by Anupam V. on 18 Dec 2026." (board 191)
+function ruleLine(r: ComplianceReason): string {
+	let line = __("Compliance Policy: {0}, {1}.", [r.rule ?? "", __(r.action ?? "")])
+	if (r.region) line = `${__("Region {0}", [r.region])} · ${line}`
+	if (r.set_by_title && r.set_on)
+		line += ` ${__("Set by {0} on {1}.", [r.set_by_title, formatDay(r.set_on)])}`
+	return line
+}
 </script>

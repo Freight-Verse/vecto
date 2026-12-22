@@ -1,5 +1,6 @@
 <template>
-	<!-- Check History (brief 0027, canvas board 27): the last 10 registry checks, newest first. A check that changed
+	<!-- Check History (brief 0027, canvas board 27): the last 10 registry checks and policy changes (board 191),
+	     newest first. A check that changed
 	     the carrier's compliance (brief 0029, board 165) is marked with a bar in the new state's colour, the change
 	     message, the state change and the changed fields under it. -->
 	<section
@@ -28,7 +29,7 @@
 			<tbody>
 				<tr
 					v-for="h in rows"
-					:key="h.row.snapshot"
+					:key="h.row.snapshot ?? h.row.event?.name"
 					:data-event="h.event ? h.row.event?.name : undefined"
 					:class="h.event ? 'align-top' : undefined"
 				>
@@ -41,7 +42,7 @@
 					<td :class="[TD, h.event ? 'py-1.75' : undefined]">
 						<span class="inline-flex items-center gap-1.5" :class="RESULT_TEXT[h.row.result]">
 							<span
-								v-if="h.row.result !== 'Found'"
+								v-if="h.row.result !== 'Found' && h.row.result !== 'Policy'"
 								class="size-1.5 shrink-0 rounded-full"
 								:class="TONE_DOT[RESULT[h.row.result].tone]"
 								aria-hidden="true"
@@ -113,6 +114,7 @@ const RESULT_TEXT: Record<RegistryCheckRow["result"], string> = {
 	Found: "text-vecto-ink-secondary",
 	"Not Found": "text-vecto-warning-ink",
 	Error: "text-vecto-danger-ink",
+	Policy: "text-vecto-ink-secondary",
 }
 
 function changeTone(row: RegistryCheckRow): string | undefined {

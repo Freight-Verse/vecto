@@ -103,6 +103,7 @@ export const RESULT: Record<RegistryCheckRow["result"], { label: string; tone: T
 	Found: { label: __("Found"), tone: "success" },
 	"Not Found": { label: __("Not Found"), tone: "warning" },
 	Error: { label: __("Failed"), tone: "danger" },
+	Policy: { label: __("Policy"), tone: "neutral" },
 }
 
 /** A check that changed the carrier's compliance (board 165): the message, the state change and its tone. */
@@ -121,6 +122,7 @@ export function eventLine(row: RegistryCheckRow): { message: string; states: str
 
 /** The Changes column: what this check changed against the Found check before it. */
 export function changesText(row: RegistryCheckRow): string {
+	if (row.result === "Policy") return row.event?.policy_change ?? __("Policy change")
 	if (row.result === "Error") return row.error_message || __("FMCSA didn't answer.")
 	if (row.result === "Not Found") return __("No carrier with this number")
 	if (row.changes === null) return __("First check")

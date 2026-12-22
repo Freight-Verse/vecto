@@ -50,15 +50,29 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   it read-only. The carrier's Check History marks each check that changed compliance, with the state change. Bell
   notifications show the change under the title, who checked (Daily Check or a person) and a dot in the new state's
   colour; carrier and region notifications open in the Vecto app instead of Desk.
+- Compliance Policy screen: Settings › Carrier Compliance has a Compliance Policy tab per region. It shows the rules
+  no one can change, then each rule with its limit, its action (Block, Review, Warn or Off) and how many carriers it
+  reports today, next to the carrier states now and what each action does. Picking Block warns at once that it has no
+  override. Save Policy shows the changes and which carriers change state before anything is saved. The Default
+  Region is picked by the title. Carrier Managers see the policy read-only. A carrier's Compliance tab names the
+  region and policy rule behind each reason, who set that rule and when, and what the state means for dispatch. A
+  policy change that moves a carrier to another state shows in its Check History, with who saved it and which rules
+  changed.
 
 ### Changed
+- Insurance Missing and Insurance Expired can only Block or Review, not Warn or Off; existing sites that set them to
+  Warn or Off go back to Review.
+- When a policy change makes carriers Blocked, the dispatchers of their open loads get one notification. The carriers
+  stay on those loads; new tenders to them are refused. The preview names those loads. Changing the default region
+  names them too but tells no one.
+- Write buttons name what they do: Save Settings, Save Check, Save Policy, Set Default Region, instead of Confirm.
 - Compliance rules are now data: each Compliance Region has a Compliance Policy that sets, for every finding
   (authority not Active, Unsatisfactory safety, insurance missing, expired or expiring, documents missing, expired or
   expiring), whether it blocks the carrier, needs a review, only warns or is off, with the days for the expiring
   rules. New rules: a minimum auto liability ($1,000,000) and cargo insurance ($100,000) amount, Review by default. A
   rule set to Block has no override. Carriers with no USDOT or MC follow the default region's policy (US). Do Not Use,
   out of service and not allowed to operate stay Blocked by law. New tools `vecto_compliance_region_update_policy`
-  and `vecto_compliance_region_set_default`. The policy screen comes next.
+  and `vecto_compliance_region_set_default`.
 - The carrier state Expiring is now Warning (`warning` in tool results and filters). TMS Settings' Insurance Warning
   (Days) moves into the policy; existing sites keep their value.
 - A carrier FMCSA lists as out of service or not allowed to operate is now Blocked by default, with no override; the

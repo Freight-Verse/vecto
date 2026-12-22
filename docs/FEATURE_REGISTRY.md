@@ -349,6 +349,17 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `expiring` renamed `warning`; TMS Settings `default_compliance_region` replaces `insurance_warning_days`; install
   `create_default_compliance_policies`, a policy for every new region; patch `v0_2.compliance_policies`; tools
   `vecto.api.compliance_region.update_policy` and `.set_default`, the policy in `.get`. **Tests:**
-  `test_compliance_policy.py`, `test_carrier.py`, `test_mcp_contract.py`. UI is part 2 (vecto-UI-mockup#13).
-- **Not yet:** the policy section of the region screen (0030 part 2), registry correction (Q44), regions from the load's stops,
+  `test_compliance_policy.py`, `test_carrier.py`, `test_mcp_contract.py`.
+- **Compliance policy screen (brief 0030 part 2, boards 186–191):** the Compliance Policy tab of Settings › Carrier
+  Compliance (`components/compliance/PolicySection.vue`, `PolicyEffect.vue`, `compliancePolicy.ts`), the Default
+  Region picker and badge (`pages/SettingsCompliance.vue`), the policy rule and "For dispatch" line on the carrier's
+  Compliance tab (`CarrierComplianceTab.vue`). Server: `get_policy` gives each rule's allowed actions, help and
+  carrier count, the carrier states and who saved it; Insurance Missing and Expired take Block or Review only (patch
+  `v0_2.insurance_rules_block_or_review`); `update_policy` and `set_default_region` return `blocked_loads` and notify
+  the dispatchers of open loads whose carrier becomes Blocked (`_notify_dispatchers`; a policy save only); a policy
+  save records a `POLICY_CHANGED` Compliance Event per moved carrier (`_record_events`), shown in Check History;
+  reasons carry the rule label, and on one carrier the region and who set the rule (`rule_set_by`, Version log).
+  **Tests:** `compliancePolicy.test.ts`, `carrierForm.test.ts`, `complianceRegion.test.ts`,
+  `test_compliance_policy.py`.
+- **Not yet:** registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

@@ -246,7 +246,8 @@ def compliance_events(
 
 	Use for "what changed with my carriers this week?" or one carrier's changes. Each event is a check that found a
 	change against the carrier's check before it: out of service, back in service, authority, allowed to operate,
-	safety rating or insurance on file. Not for the carrier's current state: use vecto.api.carrier.compliance.
+	safety rating or insurance on file; or (kind POLICY_CHANGED) a compliance policy change that moved the carrier's
+	state. Not for the carrier's current state: use vecto.api.carrier.compliance.
 
 	Args:
 		carrier_id: Only this carrier's events.
@@ -256,9 +257,11 @@ def compliance_events(
 
 	Returns:
 		{items: [{name, carrier, carrier_title, region, checked_at, kinds (STATE_CHANGED, OUT_OF_SERVICE,
-		BACK_IN_SERVICE, AUTHORITY_CHANGED, ALLOWED_TO_OPERATE_CHANGED, SAFETY_RATING_CHANGED, INSURANCE_CHANGED),
-		changes: [{field, from, to}], state_before, state_after (compliant, warning, review, blocked), message,
-		notified_count, snapshot}], next_cursor}. Only carriers you can read. Errors: INVALID_DATE, INVALID_CURSOR.
+		BACK_IN_SERVICE, AUTHORITY_CHANGED, ALLOWED_TO_OPERATE_CHANGED, SAFETY_RATING_CHANGED, INSURANCE_CHANGED,
+		POLICY_CHANGED), changes: [{field, from, to}] (for a policy change, field is RULE.action, RULE.days or
+		RULE.amount), state_before, state_after (compliant, warning, review, blocked), message, notified_count,
+		snapshot (null for a policy change), compliance_policy, policy_change (the policy change in words, else
+		null)}], next_cursor}. Only carriers you can read. Errors: INVALID_DATE, INVALID_CURSOR.
 	"""
 	from vecto.services import compliance_monitor
 
