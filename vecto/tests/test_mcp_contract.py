@@ -95,6 +95,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"overview",
 			"attention",
 			"missing",
+			"mark_pod_received",
+			"record_stop_time",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
@@ -134,8 +136,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 		)
 		self.assertEqual(item["load"], self.load.name)
 		for missing in item["items"]:
-			self.assertEqual(set(missing), {"code", "severity", "message", "fix"})
-			self.assertEqual(set(missing["fix"]), {"tab", "action", "carrier"})
+			self.assertEqual(set(missing), {"code", "severity", "message", "detail", "fix"})
+			self.assertEqual(set(missing["fix"]), {"tab", "action", "carrier", "stop"})
 		many = self.call("vecto.api.load.missing", load_ids=[self.load.name])
 		self.assertEqual([i["load"] for i in many["items"]], [self.load.name])
 		for bad in ({}, {"load_ids": [self.load.name] * 51}):
@@ -272,6 +274,34 @@ class TestVectoToolsOverMcp(McpTestCase):
 			idempotency_key="mcp-update-2",
 		)
 		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
+
+	def test_mark_pod_received_preview_then_commit_once(self):
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Delivered"))
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		preview = self.call("vecto.api.load.mark_pod_received", load=self.load.load_number)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(set(preview), {"ok", "dry_run", "replayed", "load", "modified", "preview", "errors"})
+		args = {"load": self.load.name, "dry_run": False, "idempotency_key": "mcp-pod"}
+		first = self.call("vecto.api.load.mark_pod_received", **args)
+		again = self.call("vecto.api.load.mark_pod_received", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "pod_received"), 1)
+
+	def test_record_stop_time_preview_then_commit_once(self):
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("In Transit"))
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		stop = self.call("vecto.api.load.get", load=self.load.name)["stops"][0]["name"]
+		args = {"load": self.load.load_number, "stop": stop, "actual": "2026-01-05 08:00:00"}
+		preview = self.call("vecto.api.load.record_stop_time", **args)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(preview["preview"]["changes"][0]["to"], "2026-01-05 08:00:00")
+		args.update(dry_run=False, idempotency_key="mcp-stop-time")
+		first = self.call("vecto.api.load.record_stop_time", **args)
+		again = self.call("vecto.api.load.record_stop_time", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertTrue(frappe.db.get_value("Load Stop Detail", stop, "actual_datetime"))
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

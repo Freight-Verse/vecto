@@ -326,12 +326,13 @@ def missing(load_id: str | None = None, load_ids: list[str] | str | None = None)
 		load_ids: Up to 50 Load Order IDs or load numbers.
 
 	Returns:
-		{items: [{load, load_number, url, category, next_category, count, items: [{code, severity, message, fix: {tab,
-		action, carrier}}]}]}. code: NO_SHIPPER, NO_PICKUP, NO_DELIVERY, STOP_NOT_TIMED, NO_EQUIPMENT, NO_SELL_RATE,
-		NO_CARRIER, NO_OPEN_TENDER, CARRIER_NOT_ELIGIBLE, INSURANCE_ENDS_BEFORE_DELIVERY, NOT_DISPATCHED, NO_BUY_RATE,
+		{items: [{load, load_number, url, category, next_category, count, items: [{code, severity, message, detail,
+		fix: {tab, action, carrier, stop}}]}]}. detail is a short second line: the carrier, or what the item is needed
+		for. code: NO_SHIPPER, NO_PICKUP, NO_DELIVERY, STOP_NOT_TIMED, NO_EQUIPMENT, NO_SELL_RATE, NO_CARRIER, NO_OPEN_TENDER, CARRIER_NOT_ELIGIBLE, INSURANCE_ENDS_BEFORE_DELIVERY, NOT_DISPATCHED, NO_BUY_RATE,
 		APPOINTMENT_NOT_CONFIRMED, NO_PICKUP_TIME, NO_DELIVERY_TIME, NO_POD, NO_CUSTOMER_INVOICE, NO_CARRIER_BILL.
 		severity: danger or warning. fix.tab: details, tender or billing; fix.action: tender, dispatch, carrier,
-		invoice, bill or null; fix.carrier is set for carrier items. Loads you can't read are left out of a list.
+		invoice, bill, pod, stop_time or null; fix.carrier is set for carrier items, fix.stop (the Load Stop Detail
+		ID) for stop_time. Loads you can't read are left out of a list.
 		Errors: LOAD_NOT_FOUND (load_id), INVALID_LIMIT (no load or more than 50).
 	"""
 	if load_id:
@@ -371,7 +372,7 @@ def get(load: str) -> dict:
 		instructions}]. Stop times are in the facility's time zone (IANA time_zone, e.g. America/Chicago). total_sell,
 		total_buy, margin, margin_pct, currency, blocked_transitions [{category, reason}], tenders [{name, tender_number, carrier (+_title), offered_rate,
 		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
-		allowed_transitions}. Pass `modified` to update.
+		allowed_transitions, missing {next_category, items, count} (as vecto.api.load.missing)}. Pass `modified` to update.
 		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
 	"""
 	return load_query.get_load(resolve_load(load))
@@ -629,4 +630,69 @@ def assign_dispatch(
 		trailer_number=trailer_number,
 		modified=modified,
 		dry_run=sbool(dry_run),
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def mark_pod_received(
+	load: str,
+	received: bool | str = True,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: record that a Load Order's proof of delivery (POD) has been received, or clear it.
+
+	Use when the user says the POD is in, or to fix the "No proof of delivery" item from vecto.api.load.missing.
+	Only for a load that is Delivered or in Billing. Call with dry_run=true first; then dry_run=false with an
+	idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		received: True to mark the POD received, false to clear it. Defaults to true.
+		modified: The `modified` value from vecto.api.load.get; a newer load returns LOAD_CHANGED.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, load, modified, preview, errors}. Codes: POD_NOT_DELIVERED, LOAD_CHANGED, NO_CHANGE,
+		IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return load_edit.mark_pod_received(
+		resolve_load(load), received=sbool(received), modified=modified, dry_run=sbool(dry_run)
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def record_stop_time(
+	load: str,
+	stop: str,
+	actual: str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: record when a stop actually happened (arrival at pickup or delivery).
+
+	Use when the user gives an actual pickup or delivery time, or to fix "no actual pickup/delivery time" from
+	vecto.api.load.missing (its fix.stop names the stop). Only from In Transit on. Call with dry_run=true first;
+	then dry_run=false with an idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		stop: The stop's ID (`stops[].name` from vecto.api.load.get).
+		actual: Local time at the stop's facility, ISO 8601 (YYYY-MM-DD HH:MM:SS); a UTC offset names the moment.
+		modified: The `modified` value from vecto.api.load.get; a newer load returns LOAD_CHANGED.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, load, modified, preview, errors}; preview times are local to the facility. Codes:
+		STOP_TIME_NOT_YET, STOP_NOT_FOUND, INVALID_TIME, TIME_IN_FUTURE, AMBIGUOUS_TIME, NONEXISTENT_TIME, LOAD_CHANGED,
+		NO_CHANGE, IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return load_edit.record_stop_time(
+		resolve_load(load), stop=stop, actual=actual, modified=modified, dry_run=sbool(dry_run)
 	)

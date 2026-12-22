@@ -3,6 +3,7 @@
 	<div class="relative flex h-full min-h-0 flex-col bg-vecto-paper text-shell">
 		<Teleport defer to="#page-crumb-extra">
 			<StatusBadge v-if="load" :status="load.status" />
+			<MissingSummary v-if="load?.missing" :missing="load.missing" @fix="goFix" />
 			<span v-if="dirty" class="ml-1 flex items-center gap-1.25 text-label text-vecto-ink-muted">
 				<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
 				{{ __("Unsaved changes") }}
@@ -144,6 +145,55 @@
 			@confirm="confirmSave"
 		/>
 
+		<!-- What's missing (brief 0032): a stop's actual time, entered in the facility's local time. -->
+		<WritePreviewDialog
+			v-if="load && timedStop"
+			v-model:open="stopTime.open"
+			method="vecto.api.load.record_stop_time"
+			:args="stopTimeArgs"
+			:title="
+				__('Record Actual Time for Stop {0} ({1})', [timedStop.sequence, __(timedStop.stop_type)])
+			"
+			:subtitle="
+				__('{0} · local time ({1})', [
+					timedStop.location_title || timedStop.location,
+					timedStop.time_zone_abbr || timedStop.time_zone || '',
+				])
+			"
+			:confirm-label="__('Record Actual Time')"
+			:disabled="!stopTime.actual"
+			:label="stopTimeLabel"
+			:show="stopTimeShow"
+			@done="onStopTimeDone"
+		>
+			<label class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Actual Time") }}</span>
+				<DateTimePicker
+					:model-value="stopTime.actual"
+					:placeholder="__('When it happened')"
+					@update:model-value="(v: string) => (stopTime.actual = v || '')"
+				/>
+			</label>
+		</WritePreviewDialog>
+
+		<!-- What's missing (brief 0032): the POD fix, preview then Confirm. -->
+		<WritePreviewDialog
+			v-if="load"
+			v-model:open="podOpen"
+			method="vecto.api.load.mark_pod_received"
+			:args="podArgs"
+			:title="__('Mark POD Received for {0}', [load.load_number])"
+			:subtitle="
+				__(
+					'Records that the proof of delivery is in. Documents will set this when a POD is attached.',
+				)
+			"
+			:confirm-label="__('Mark POD Received')"
+			:label="podLabel"
+			:show="podShow"
+			@done="onPodDone"
+		/>
+
 		<ChangeStatusDialog
 			v-if="load"
 			v-model:open="dialogOpen"
@@ -155,7 +205,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import {
 	onBeforeRouteLeave,
 	onBeforeRouteUpdate,
@@ -163,7 +213,17 @@ import {
 	useRouter,
 	type RouteLocationNormalized,
 } from "vue-router"
-import { Button, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
+import {
+	Button,
+	DateTimePicker,
+	dialog,
+	Dropdown,
+	TabList,
+	TabPanel,
+	Tabs,
+	TabTrigger,
+	toast,
+} from "frappe-ui"
 import SavePreviewDialog from "@/components/form/SavePreviewDialog.vue"
 import RecordChangedNotice from "@/components/record/RecordChangedNotice.vue"
 import ErrorState from "@/components/ErrorState.vue"
@@ -173,6 +233,9 @@ import LoadDetails from "@/components/loads/LoadDetails.vue"
 import LoadRail from "@/components/loads/LoadRail.vue"
 import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
+import MissingSummary from "@/components/loads/MissingSummary.vue"
+import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
@@ -294,6 +357,16 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 			})
 		}
 		if (changeStatus) openDialog()
+		// The Load Preview's Missing list lands here with ?fix=<action> (brief 0032): go to it once.
+		const fix = route.query.fix as MissingAction | undefined
+		if (fix && !changeStatus) {
+			router.replace({ query: { ...route.query, fix: undefined, stop: undefined } })
+			const stop = route.query.stop
+			const item = load.value.missing?.items.find(
+				(i) => i.fix.action === fix && (!stop || i.fix.stop === stop),
+			)
+			if (item) goFix(item)
+		}
 	} catch (e) {
 		if (current() && !quiet) error.value = e as ApiError
 	}
@@ -306,7 +379,7 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 // already read. New activity by others is marked until seen (board 193).
 const session = useSession()
 const liveActivity = useLiveActivity(activity, () => session.boot?.user ?? "")
-const working = () => dialogOpen.value || save.value.state.step !== "idle"
+const working = () => dialogOpen.value || podOpen.value || stopTime.open || save.value.state.step !== "idle"
 const live = useLive(
 	() => {
 		if (dirty.value) refreshActivity()
@@ -356,6 +429,67 @@ function openDialog(status?: string) {
 function onStatusDone(result: TransitionResult) {
 	toast.success(__("{0} moved to {1}", [load.value?.load_number || "", __(result.to_status)]))
 	fetchLoad(true) // a status change keeps unsaved edits (they're lost only if the load is now locked)
+}
+
+// --- what's missing (brief 0032, board 200) ------------------------------------------------------------------
+// Each fix opens its tab and puts the focus on the first control of the section that fixes it. A carrier fix opens
+// the carrier (leaving with unsaved edits asks first); proof of delivery opens Mark POD Received, preview first.
+async function goFix(item: MissingItem) {
+	const l = load.value
+	if (!l) return
+	if (item.fix.action === "carrier" && item.fix.carrier) {
+		router.push({ name: "carrier", params: { carrierId: item.fix.carrier } })
+		return
+	}
+	if (item.fix.action === "pod") {
+		podOpen.value = true
+		return
+	}
+	if (item.fix.action === "stop_time" && item.fix.stop) {
+		stopTime.stop = item.fix.stop
+		stopTime.actual = ""
+		stopTime.open = true
+		return
+	}
+	tab.value = item.fix.tab
+	const id = fixSection(item.fix)
+	if (!id) return
+	// The tab's panel shows a few frames after the switch; until then its controls can't take the focus.
+	let section: HTMLElement | null = null
+	for (let frame = 0; frame < 30 && !section; frame++) {
+		await new Promise((resolve) => requestAnimationFrame(resolve))
+		const found = document.querySelector<HTMLElement>(`[aria-labelledby="${id}"]`)
+		if (found && !found.closest("[hidden]")) section = found
+	}
+	if (!section) return
+	section.scrollIntoView({ block: "nearest" })
+	section.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus()
+}
+
+// Record Actual Time: the stop's local date and time, preview, then Confirm.
+const stopTime = reactive({ open: false, stop: "", actual: "" })
+const timedStop = computed(() => load.value?.stops.find((s) => s.name === stopTime.stop))
+const stopTimeArgs = computed(() => ({
+	load: load.value?.name,
+	modified: load.value?.modified,
+	stop: stopTime.stop,
+	actual: stopTime.actual,
+}))
+const stopTimeLabel = () => __("Actual Time")
+const stopTimeShow = (_field: string, value: unknown) =>
+	value ? formatWindow(String(value), null, timedStop.value?.time_zone_abbr) : "—"
+function onStopTimeDone() {
+	toast.success(__("{0}: actual time recorded", [load.value?.load_number || ""]))
+	fetchLoad(true)
+}
+
+const podOpen = ref(false)
+const podArgs = computed(() => ({ load: load.value?.name, modified: load.value?.modified, received: true }))
+const podLabel = () => __("POD Received")
+const podShow = (_field: string, value: unknown) => (value ? __("Yes") : __("No"))
+function onPodDone() {
+	toast.success(__("{0}: POD received", [load.value?.load_number || ""]))
+	fetchLoad(true)
 }
 
 function openDesk() {

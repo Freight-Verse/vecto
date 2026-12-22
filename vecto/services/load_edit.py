@@ -10,7 +10,15 @@ previews and applies.
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, formatdate, get_datetime, get_system_timezone, get_url_to_form, getdate
+from frappe.utils import (
+	cstr,
+	formatdate,
+	get_datetime,
+	get_system_timezone,
+	get_url_to_form,
+	getdate,
+	now_datetime,
+)
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
@@ -292,6 +300,141 @@ def assign_dispatch(
 	doc.save()
 	result.update(ok=True, modified=cstr(doc.modified))
 	return result
+
+
+POD_FROM = ("Delivered", "Billing")  # status categories where a POD can be received
+
+
+def mark_pod_received(
+	load_name: str, *, received: bool = True, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""Preview (dry run) or set the load's POD Received flag (brief 0032), once it is Delivered or in Billing.
+	Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
+	doc, result = _write_start(load_name, modified, dry_run)
+	if result["errors"]:
+		return result
+	if category_of(doc.status) not in POD_FROM:
+		result["errors"] = [
+			_error(
+				"POD_NOT_DELIVERED",
+				_("{0} is {1}: a POD is received once the load is delivered.").format(
+					doc.load_number, doc.status
+				),
+			)
+		]
+		return result
+	value = 1 if received else 0
+	diff = (
+		[]
+		if doc.pod_received == value
+		else [field_change("Load Order", doc.name, "pod_received", doc.pod_received, value)]
+	)
+	result["preview"] = preview(changes=diff)
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	if dry_run:
+		result["ok"] = True
+		return result
+	doc.pod_received = value
+	doc.save()
+	result.update(ok=True, modified=cstr(doc.modified))
+	return result
+
+
+STOP_TIME_FROM = (
+	"In Transit",
+	"Delivered",
+	"Billing",
+)  # status categories where a stop's actual time records
+
+
+def record_stop_time(
+	load_name: str, *, stop: str, actual: str, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""Preview (dry run) or record when a stop actually happened (brief 0032), from In Transit on. `actual` is local
+	time at the stop's facility. Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
+	doc, result = _write_start(load_name, modified, dry_run)
+	if result["errors"]:
+		return result
+	row = next((s for s in doc.stops if s.name == stop), None)
+	if category_of(doc.status) not in STOP_TIME_FROM:
+		code, message = (
+			"STOP_TIME_NOT_YET",
+			_("{0} is {1}: actual times record once the load is in transit.").format(
+				doc.load_number, doc.status
+			),
+		)
+	elif not row:
+		code, message = "STOP_NOT_FOUND", _("{0} has no stop {1}.").format(doc.load_number, stop)
+	else:
+		code = message = None
+	if code:
+		result["errors"] = [_error(code, message)]
+		return result
+	zone = location_zones([row.location])[row.location]
+	try:
+		value = to_system(actual, zone)
+	except LocalTimeError as e:
+		result["errors"] = [_local_time_error(e.code, row.idx, "actual_datetime", actual, zone)]
+		return result
+	except ValueError:
+		value = None
+	if not value:
+		result["errors"] = [
+			_error("INVALID_TIME", _("Give the actual time as YYYY-MM-DD HH:MM."), field="actual")
+		]
+		return result
+	if value > now_datetime():
+		result["errors"] = [
+			_error("TIME_IN_FUTURE", _("An actual time can't be in the future."), field="actual")
+		]
+		return result
+	before = iso(to_local(row.actual_datetime, zone)) if row.actual_datetime else None
+	after = iso(to_local(value, zone))
+	diff = (
+		[]
+		if before == after
+		else [field_change("Load Stop Detail", row.name, "actual_datetime", before, after)]
+	)
+	result["preview"] = preview(changes=diff)
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	if dry_run:
+		result["ok"] = True
+		return result
+	row.actual_datetime = value
+	doc.save()
+	result.update(ok=True, modified=cstr(doc.modified))
+	return result
+
+
+def _write_start(load_name: str, modified: str | None, dry_run: bool):
+	"""The load and an empty write result; LOAD_CHANGED when the caller's `modified` is out of date."""
+	if not frappe.db.exists("Load Order", load_name):
+		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
+	if not frappe.has_permission("Load Order", "write", load_name):
+		raise frappe.PermissionError(_("Not permitted to edit Load Order {0}").format(load_name))
+	doc = frappe.get_doc("Load Order", load_name)
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"load": doc.name,
+		"modified": cstr(doc.modified),
+		"preview": None,
+		"errors": [],
+	}
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"LOAD_CHANGED",
+				_("{0} was changed by someone else after you opened it.").format(doc.load_number),
+				_("Reload the load, then try again."),
+			)
+		]
+	return doc, result
 
 
 def _check(doc, changes: dict, modified: str | None) -> list[dict]:

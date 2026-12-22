@@ -9,7 +9,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 - What's missing on a load (server side): for each load, what it still lacks for its next step, by status category
   (for example no delivery stop, insurance that ends before delivery, not dispatched after the pickup time, no proof of
   delivery, no carrier bill), each with where to fix it. It only informs: nothing stops a status change. New tool
-  `vecto_load_missing` for one load or up to 50. The list on the load page comes next.
+  `vecto_load_missing` for one load or up to 50.
+- The load page header shows what's missing: "Nothing Missing", or a count in the worst severity's colour that opens
+  the list, danger first, each item with a button that names its fix (Dispatch, Open Carrier, Create Invoice, Create
+  Carrier Bill, Mark POD Received…) and takes you there. The Load Preview shows the same list, compact.
+- Loads have a POD Received flag. "No proof of delivery" checks it, and Mark POD Received sets it (preview first; tool
+  `vecto_load_mark_pod_received`). Loads that already had a POD attachment are marked received on migrate.
+- Record Actual Time: a missing actual pickup or delivery time is entered from the Missing list, in the facility's
+  local time, preview first (tool `vecto_load_record_stop_time`).
 - Screens update on their own: when someone else changes a load, carrier or customer, Home, the Loads, Carriers and
   Customers lists, the Load Preview and the load page show it within about 2 seconds, without a reload. A list keeps
   the selection, scroll and open preview, and waits while rows are picked or a dialog is open. A load with unsaved

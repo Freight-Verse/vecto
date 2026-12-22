@@ -471,6 +471,7 @@ def get_load(name: str) -> dict:
 			if doc.assigned_driver and frappe.has_permission("TMS Driver", "read", doc.assigned_driver)
 			else None,
 			"trailer_number": doc.trailer_number,
+			"pod_received": doc.pod_received,
 			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
 			"can_tender": can_write
 			and bool(frappe.has_permission("Tender", "create"))
@@ -540,9 +541,20 @@ def get_load(name: str) -> dict:
 			"blocked_transitions": load_lifecycle.blocked_transitions(name)
 			if frappe.has_permission("Load Order", "write", name)
 			else [],
+			"missing": _missing(name),
 		}
 	)
 	return out
+
+
+def _missing(name: str) -> dict | None:
+	"""What the load lacks for its next step (brief 0032), so the page and preview refresh it with the load."""
+	from vecto.services.load_missing import (
+		missing_many,
+	)  # load_missing reads tendering, which reads this module
+
+	found = missing_many([name]).get(name)
+	return found and {k: found[k] for k in ("next_category", "items", "count")}
 
 
 def _customer_credit(shipper: str | None) -> dict | None:
