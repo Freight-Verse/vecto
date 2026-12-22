@@ -90,6 +90,14 @@ def clear_cache() -> None:
 	frappe.cache.delete_value(CACHE_KEY)
 
 
+def refresh_modes(component: dict | None) -> list[str]:
+	"""The refresh modes a component supports, as a list (brief 0031); the older single string still counts."""
+	value = (component or {}).get("refresh")
+	if isinstance(value, list):
+		return value
+	return [] if value in (None, "none") else [value]
+
+
 def allowed(component: dict, user: str | None = None) -> bool:
 	"""The component's capability hints hold for the user. A hint only hides; the server checks every request."""
 	return all(

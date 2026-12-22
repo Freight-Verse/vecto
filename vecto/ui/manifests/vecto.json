@@ -8,7 +8,7 @@
    "title": "Loads by Status Category",
    "description": "Load counts per status category; each opens the Loads list filtered to it.",
    "kind": "widget",
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -23,7 +23,7 @@
    "title": "Needs Attention",
    "description": "Loads and carriers with a problem, most urgent first, each with a link to where it is fixed.",
    "kind": "widget",
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -38,7 +38,7 @@
    "title": "Today",
    "description": "Today's pickups and deliveries, and loads at risk.",
    "kind": "widget",
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -56,7 +56,7 @@
    "gives": [
     "Load Order"
    ],
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -77,7 +77,7 @@
      "required": true
     }
    ],
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -95,7 +95,7 @@
    "gives": [
     "Shipper"
    ],
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -113,7 +113,7 @@
    "gives": [
     "Carrier"
    ],
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {
@@ -128,7 +128,7 @@
    "title": "Carrier Compliance",
    "description": "Compliance regions: settings with a preview, the web key (write-only), the last daily re-check, Run Now and the carriers affected.",
    "kind": "page",
-   "refresh": "none",
+   "refresh": ["realtime", "poll"],
    "chat": false,
    "capabilities": [
     {

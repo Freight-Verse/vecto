@@ -13,6 +13,8 @@ from vecto.services import compliance_check, customer
 from vecto.services.access import can_use_vecto
 
 no_cache = 1
+DEFAULT_REFRESH_INTERVAL = 60
+MIN_REFRESH_INTERVAL = 15
 
 
 def get_context(context):
@@ -79,7 +81,17 @@ def get_boot() -> dict:
 			"User",
 			{"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
 		),
+		# Realtime refresh (brief 0031): on a dev server the realtime server has its own port, as Desk does; in
+		# production it is behind the same origin. The interval is for polling when realtime is unavailable.
+		"socketio_port": frappe.conf.socketio_port if frappe._dev_server else None,
+		"refresh_interval": refresh_interval(),
 	}
+
+
+def refresh_interval() -> int:
+	"""Seconds between reads when realtime is down: TMS Settings, 60 when empty, never below 15."""
+	value = frappe.db.get_single_value("TMS Settings", "refresh_interval")
+	return max(MIN_REFRESH_INTERVAL, value or DEFAULT_REFRESH_INTERVAL)
 
 
 def _options(doctype: str, fieldname: str) -> list[str]:

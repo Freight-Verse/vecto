@@ -1,6 +1,7 @@
 // Shapes returned by vecto.api.load.* (see their docstrings).
 import type { VectoError } from "@/api"
 import type { ComplianceCheck } from "@/complianceGate"
+import type { RefreshMode } from "@/realtime/live"
 
 export type LoadItem = {
 	name: string
@@ -283,6 +284,7 @@ export type SpaceBlock = {
 	config: Record<string, unknown>
 	bindings: { record?: BlockBinding }
 	takes: string[] // record types it accepts
+	refresh?: RefreshMode[] // the modes its component supports (brief 0031)
 	state: BlockState
 	message: string | null // why, for needs_context
 	title: string | null

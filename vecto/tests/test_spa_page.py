@@ -86,6 +86,21 @@ class TestSpaPage(FrappeTestCase):
 		)
 		self.assertEqual(boot["member_count"], expected)
 
+	def test_boot_has_realtime_settings(self):
+		"""Brief 0031: the poll interval from TMS Settings (60 when empty, never below 15), and the realtime port only
+		on a dev server."""
+		settings = frappe.get_single("TMS Settings")
+		before = settings.refresh_interval
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "refresh_interval", before)
+		for value, expected in ((0, 60), (5, 15), (90, 90)):
+			frappe.db.set_single_value("TMS Settings", "refresh_interval", value)
+			boot = page.get_context(frappe._dict()).boot["vecto_boot"]
+			self.assertEqual(boot["refresh_interval"], expected)
+		with patch.object(frappe, "_dev_server", 0):
+			self.assertIsNone(page.get_context(frappe._dict()).boot["vecto_boot"]["socketio_port"])
+		with patch.object(frappe, "_dev_server", 1), patch.dict(frappe.conf, {"socketio_port": 9005}):
+			self.assertEqual(page.get_context(frappe._dict()).boot["vecto_boot"]["socketio_port"], 9005)
+
 
 def website_user() -> str:
 	email = "_test_spa_website@example.com"

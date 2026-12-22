@@ -23,7 +23,7 @@
 			<span class="flex-1"
 				><b>{{ __("Couldn't load the board.") }}</b> {{ error.errors[0]?.message }}</span
 			>
-			<Button :label="__('Retry')" @click="load" />
+			<Button :label="__('Retry')" @click="load()" />
 		</div>
 		<div v-else class="flex min-h-0 flex-1 gap-2 overflow-auto p-2.5">
 			<section
@@ -160,10 +160,13 @@ const lane = (r: LoadRow) => `${r.origin_title || "—"} → ${r.destination_tit
 const dot = (color: string | null) => TONE_DOT[statusTone(color)]
 
 let run = 0
-async function load() {
+// quiet: a change elsewhere (brief 0031); the cards stay until each column's new cards arrive.
+async function load(quiet = false) {
 	const mine = ++run
-	error.value = null
-	for (const col of columns.value) cards[col.name] = { rows: [], cursor: null, loading: true }
+	if (!quiet) {
+		error.value = null
+		for (const col of columns.value) cards[col.name] = { rows: [], cursor: null, loading: true }
+	}
 	try {
 		const summary = await get<{ groups: { key: string; count: number; by_currency: CurrencyPart[] }[] }>(
 			"vecto.api.load.summary",
@@ -173,7 +176,7 @@ async function load() {
 		counts.value = Object.fromEntries(summary.groups.map((g) => [g.key, g]))
 		await Promise.all(columns.value.map((col) => loadColumn(col.name, false, mine)))
 	} catch (e) {
-		if (mine === run)
+		if (mine === run && !quiet)
 			error.value =
 				e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	}
@@ -300,6 +303,11 @@ function cardMenu(row: LoadRow) {
 	]
 }
 
-watch(() => JSON.stringify(props.searchArgs) + columns.value.length, load, { immediate: true })
-defineExpose({ reload: load })
+watch(
+	() => JSON.stringify(props.searchArgs) + columns.value.length,
+	() => load(),
+	{ immediate: true },
+)
+// A card being dragged holds a refresh until it is dropped.
+defineExpose({ reload: load, busy: () => !!dragging.value })
 </script>

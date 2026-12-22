@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flushPromises, mount } from "@vue/test-utils"
 import { defineComponent, h, ref } from "vue"
 
@@ -7,6 +7,9 @@ vi.mock("@/api", async (orig) => ({ ...(await orig<typeof import("@/api")>()), g
 
 import { ApiError, get } from "@/api"
 import { createDataLayer, provideDataLayer, provideDenied, useBlockData, type DataLayer } from "./data"
+import { connect, resetRealtime, type SocketLike } from "@/realtime/socket"
+import { resetSubscriptions } from "@/realtime/subscriptions"
+import { resetPoll } from "@/realtime/poll"
 
 const mocked = vi.mocked(get)
 const args = (load: string) => ({ load })
@@ -92,6 +95,94 @@ describe("the data layer", () => {
 		await flushPromises()
 		expect(entry.state.data).toBeNull()
 		expect(entry.state.error?.errors[0].code).toBe("PermissionError")
+	})
+})
+
+describe("live reads (brief 0031)", () => {
+	type Handler = (data: unknown) => void
+	let fire: (event: string, data: unknown) => void
+	beforeEach(() => {
+		mocked.mockReset()
+		vi.useFakeTimers()
+		const handlers = new Map<string, Handler[]>()
+		fire = (event, data) => handlers.get(event)?.forEach((h) => h(data))
+		connect(
+			() =>
+				({
+					on: (event: string, h: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), h]),
+					emit: () => {},
+					disconnect: () => {},
+				}) as unknown as SocketLike,
+		)
+		fire("connect", undefined)
+	})
+	afterEach(() => {
+		resetRealtime()
+		resetSubscriptions()
+		resetPoll()
+		vi.useRealTimers()
+	})
+
+	it("reads again quietly when a record of its DocTypes changes, keeping the data on screen meanwhile", async () => {
+		mocked.mockResolvedValueOnce("before")
+		const layer = createDataLayer()
+		const entry = layer.acquire("m", args("1"), { doctypes: ["Load Order"] })
+		await vi.runAllTimersAsync()
+		let answer: (v: unknown) => void = () => {}
+		mocked.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never)
+		fire("list_update", { doctype: "Carrier", name: "C1" })
+		fire("list_update", { doctype: "Load Order", name: "L1" })
+		fire("list_update", { doctype: "Load Order", name: "L2" })
+		await vi.advanceTimersByTimeAsync(0)
+		expect(mocked).toHaveBeenCalledTimes(2)
+		expect(entry.state).toMatchObject({ data: "before", loading: false })
+		answer("after")
+		await vi.advanceTimersByTimeAsync(0)
+		expect(entry.state.data).toBe("after")
+	})
+
+	it("keeps the data when a quiet read fails on the network, and drops a read nobody shows", async () => {
+		mocked.mockResolvedValueOnce("kept")
+		const layer = createDataLayer()
+		const entry = layer.acquire("m", args("1"), { doctypes: ["Load Order"] })
+		await vi.runAllTimersAsync()
+		mocked.mockRejectedValue(new TypeError("Failed to fetch"))
+		fire("list_update", { doctype: "Load Order", name: "L1" })
+		await vi.advanceTimersByTimeAsync(0)
+		expect(entry.state).toMatchObject({ data: "kept", error: null, loading: false })
+
+		layer.release(entry)
+		mocked.mockClear()
+		await vi.advanceTimersByTimeAsync(2000)
+		fire("list_update", { doctype: "Load Order", name: "L1" })
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(mocked).not.toHaveBeenCalled()
+		expect(layer.inUse.value).toBe(false)
+	})
+
+	it("keeps a change that arrives during a read, and reads again once that read is done", async () => {
+		let answer: (v: unknown) => void = () => {}
+		mocked.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)) as never)
+		const layer = createDataLayer()
+		const entry = layer.acquire("m", args("1"), { doctypes: ["Load Order"] })
+		fire("list_update", { doctype: "Load Order", name: "L1" }) // saved after the first read began
+		await vi.advanceTimersByTimeAsync(0)
+		expect(mocked).toHaveBeenCalledTimes(1)
+		mocked.mockResolvedValueOnce("new")
+		answer("old")
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(mocked).toHaveBeenCalledTimes(2)
+		expect(entry.state.data).toBe("new")
+	})
+
+	it("never reads again on its own when the block's component declares no refresh modes", async () => {
+		mocked.mockResolvedValue("x")
+		const layer = createDataLayer()
+		layer.acquire("m", args("1"), { doctypes: ["Load Order"], modes: [] })
+		await vi.runAllTimersAsync()
+		fire("list_update", { doctype: "Load Order", name: "L1" })
+		await vi.advanceTimersByTimeAsync(5000)
+		expect(mocked).toHaveBeenCalledTimes(1)
 	})
 })
 

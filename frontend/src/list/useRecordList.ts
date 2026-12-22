@@ -15,6 +15,8 @@ import type { Condition, FilterField } from "@/list/filters"
 import { useListRoute } from "@/list/listRoute"
 import { usePageLayout } from "@/list/pageLayout"
 import { usePublishRecord } from "@/registry/context"
+import { useRefreshModes } from "@/registry/data"
+import { useLive } from "@/realtime"
 import { useLayout } from "@/stores/layout"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 
@@ -78,11 +80,15 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const filtered = computed(() => !!query.value || layout.state.value.filters.length > 0)
 
 	let latest = 0 // an older answer arriving later never replaces a newer one
-	async function fetchPage(target: number) {
+	// quiet: someone else changed a record (brief 0031). The rows stay on screen while it reads and if the network
+	// fails; the selection and the open preview stay too.
+	async function fetchPage(target: number, quiet = false) {
 		if (target < 0 || target >= cursors.value.length) return
 		const mine = ++latest
-		loading.value = true
-		error.value = null
+		if (!quiet) {
+			loading.value = true
+			error.value = null
+		}
 		// Group By keeps a group's rows together: its field sorts first.
 		const sort = [
 			...(group.value ? [{ field: group.value.field, dir: "asc" }] : []),
@@ -106,12 +112,25 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			page.value = target
 			cursors.value = [...cursors.value.slice(0, target + 1), result.next_cursor]
 		} catch (e) {
-			if (mine !== latest) return
+			if (mine !== latest || (quiet && !(e instanceof ApiError))) return
 			error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 		} finally {
-			if (mine === latest) loading.value = false
+			if (mine === latest && !quiet) loading.value = false
 		}
 	}
+
+	// Changes to the list's records read the page again, unless the user is working on it (decision 3): rows picked, a
+	// dialog or the column settings open. Then the list waits, and catches up when they're done.
+	const modes = useRefreshModes()
+	const live = useLive(
+		() => layout.ready.value && fetchPage(page.value, true),
+		() => ({
+			doctypes: [config.doctype],
+			modes,
+			// A read already going (first load, paging, R) finishes first; the change is read after it.
+			busy: () => loading.value || listBusy(selected.value.size, settingsOpen.value),
+		}),
+	)
 
 	function reload() {
 		router.replace({ query: query.value ? { q: query.value } : {} })
@@ -240,6 +259,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 
 	return {
 		pageSize,
+		stale: live.stale,
 		baseColumns,
 		layout,
 		query,
@@ -270,4 +290,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		exportSelected,
 		preview,
 	}
+}
+
+/** The user is in the middle of something a list refresh would disturb (brief 0031 decision 3). */
+export function listBusy(selectedCount: number, panelOpen: boolean): boolean {
+	return selectedCount > 0 || panelOpen || !!document.querySelector('[role="dialog"]')
 }

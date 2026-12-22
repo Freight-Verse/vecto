@@ -93,17 +93,21 @@ const activity = computed(() =>
 	})),
 )
 
-// Refetch when another load is shown, or when this one's status changed (e.g. moved on the Kanban).
+// Refetch when another load is shown, or when this one changed (moved on the Kanban, or saved by someone else: the
+// list's row is refetched, brief 0031). The same load reads quietly: the preview stays while it does.
 watch(
-	() => [props.row.name, props.row.status] as const,
-	async ([name]) => {
-		loading.value = true
-		summary.value = null
+	() => [props.row.name, props.row.status, props.row.modified] as const,
+	async ([name], before) => {
+		const same = before?.[0] === name && !!summary.value
+		if (!same) {
+			loading.value = true
+			summary.value = null
+		}
 		try {
 			const result = await get<LoadSummary>("vecto.api.load.get", { load: name })
 			if (props.row.name === name) summary.value = result
 		} catch {
-			summary.value = null
+			if (!same) summary.value = null
 		} finally {
 			loading.value = false
 		}

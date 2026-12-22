@@ -24,8 +24,12 @@ export default defineConfig({
 // `yarn dev` proxies Frappe routes to the bench web server for the site in the Host header.
 function proxyOptions() {
 	const file = path.resolve(__dirname, "../../../sites/common_site_config.json")
-	const port = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).webserver_port || 8000 : 8000
+	const config = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
+	const port = config.webserver_port || 8000
+	const socketio = config.socketio_port || 9000
 	return {
+		// Realtime (brief 0031): `yarn dev` has no boot data, so the client asks this origin.
+		"^/socket.io": { target: `http://127.0.0.1:${socketio}`, ws: true },
 		"^/(app|login|api|assets|files|private)": {
 			target: `http://127.0.0.1:${port}`,
 			ws: true,

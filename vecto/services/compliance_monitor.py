@@ -523,7 +523,7 @@ def execute_run(run: str) -> None:
 	region = frappe.get_doc("Compliance Region", doc.region)
 	due = _due_carriers(region)
 	counts = {"due": len(due), "checked": 0, "changed": 0, "failed": 0}
-	frappe.db.set_value("Compliance Run", run, counts, update_modified=False)
+	_progress(doc, counts)
 	frappe.db.commit()  # nosemgrep: progress is read by the screen while the run goes on
 	frappe.flags.compliance_run = {"name": run, "trigger": doc.trigger}
 	failures, stop = 0, None
@@ -540,7 +540,7 @@ def execute_run(run: str) -> None:
 				failures = failures + 1 if code in (*compliance_check.REGISTRY_ERRORS, *STOP_AT_ONCE) else 0
 				if code in STOP_AT_ONCE or failures >= STOP_AFTER:
 					stop = result["errors"][0]
-			frappe.db.set_value("Compliance Run", run, counts, update_modified=False)
+			_progress(doc, counts)
 			frappe.db.commit()  # nosemgrep: one carrier at a time (see above)
 			if stop:
 				break
@@ -556,6 +556,12 @@ def execute_run(run: str) -> None:
 	else:
 		_finish(run, "Finished")
 	frappe.db.commit()  # nosemgrep: the run's end, from a background job
+
+
+def _progress(doc, counts: dict) -> None:
+	"""Write the run's counts and tell open screens after the commit (brief 0031): notify sends the run's
+	list_update and doc_update, which a plain set_value doesn't."""
+	doc.db_set(counts, update_modified=False, notify=True)
 
 
 def _finish(run: str, status: str, code: str | None = None, text: str | None = None) -> None:

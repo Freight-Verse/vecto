@@ -70,9 +70,12 @@ import { useBlockData } from "@/registry/data"
 import { __ } from "@/translate"
 import type { AttentionItem, LoadAttention } from "@/types"
 
-const { data, error, refresh } = useBlockData<LoadAttention>("vecto.api.load.attention", () => ({
-	limit: 10,
-}))
+// Attention reads loads, their tenders and invoices; a change to any of them can add or clear an item.
+const { data, error, refresh } = useBlockData<LoadAttention>(
+	"vecto.api.load.attention",
+	() => ({ limit: 10 }),
+	{ doctypes: ["Load Order", "Tender", "Sales Invoice"] },
+)
 
 const loadTab = (tab: string) => (item: AttentionItem) => ({
 	name: "load",

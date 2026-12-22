@@ -135,11 +135,14 @@ const shownNote = computed(() =>
 )
 
 let run = 0
-async function load() {
+// quiet: a change elsewhere (brief 0031); the events stay on screen, and a failure leaves them as they were.
+async function load(quiet = false) {
 	if (!range.value) return
 	const mine = ++run
-	loading.value = true
-	error.value = null
+	if (!quiet) {
+		loading.value = true
+		error.value = null
+	}
 	try {
 		const out = await get<{ events: StopEvent[]; truncated: boolean }>("vecto.api.load.stop_events", {
 			...props.searchArgs,
@@ -151,7 +154,7 @@ async function load() {
 		raw.value = out.events
 		truncated.value = out.truncated
 	} catch (e) {
-		if (mine === run)
+		if (mine === run && !quiet)
 			error.value =
 				e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	} finally {

@@ -38,7 +38,7 @@ vecto_ui_manifests = ["ui/manifest.json"]
    "description": "Hours of service left for the load's driver.",
    "kind": "widget",
    "contexts": [{"doctype": "Load Order", "required": true}],
-   "refresh": "poll",
+   "refresh": ["realtime", "poll"],
    "chat": true,
    "capabilities": [{"doctype": "TMS Driver", "ptype": "read"}]
   }
@@ -123,6 +123,12 @@ Context only names a record and never grants access: the component reads it thro
   A `PermissionError` turns the block into "No Access"; show other errors yourself.
 - A page with several blocks has a Refresh button (`R`) that reads everything its blocks show through `useBlockData`
   again. Don't add your own.
+- **Staying current (brief 0031).** Pass the DocTypes the result shows: `useBlockData(method, () => args, { doctypes:
+  ["Load Order"] })`. A saved change to one of them reads it again, quietly (the data stays on screen meanwhile), at
+  most every 2 s and not while the tab is hidden; when realtime is down, it reads again every Refresh Interval (TMS
+  Settings). Which of these apply is the manifest's `refresh`: a list of `realtime` and `poll`; `[]` means only when
+  asked. The older single string (`"poll"`, `"none"`) still validates. Reads outside the data layer use `useLive` from
+  `src/realtime/`.
 - Below 1024 px the blocks of a page stack at full width, in the order the Space lists them.
 
 ## What users see when something is wrong
