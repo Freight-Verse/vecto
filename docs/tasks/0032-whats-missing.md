@@ -51,7 +51,9 @@ Answered on 2026-12-22.
 | Draft, Planning | `STOP_NOT_TIMED` | a Pickup or Delivery stop with no scheduled time and no window | warning | details |
 | Draft, Planning | `NO_EQUIPMENT` | no equipment type | warning | details |
 | Draft, Planning, Tendering | `NO_SELL_RATE` | sell rate empty or 0 | warning | details |
+| Draft, Planning, Tendering | `NO_CARRIER` | no carrier assigned (shown on the load only in Tendering; Draft and Planning use it for Needs Attention) | warning | tender · Tender |
 | Tendering | `NO_OPEN_TENDER` | no tender waiting for an answer | warning | tender · Tender |
+| Covered | `NOT_DISPATCHED` | the load is Covered and its first pickup time has passed | danger | tender · Dispatch |
 | Covered | `CARRIER_NOT_ELIGIBLE` | the carrier is Blocked or needs a review | danger | tender · the carrier |
 | Covered, Dispatched, In Transit | `INSURANCE_ENDS_BEFORE_DELIVERY` | the carrier's auto liability or cargo insurance ends before the last delivery | danger | tender · the carrier |
 | Covered | `NO_BUY_RATE` | buy rate empty or 0 | warning | tender |
@@ -75,9 +77,15 @@ DocType; otherwise they're left out, not reported as missing.
     the user can't read are left out. `missing` calls it.
   - Each check is a small function from the load row (plus its stops, carrier compliance and invoices, read in
     bulk) to an item or nothing; a table `CHECKS = {category: [check, …]}` holds the default set. No status names.
-- **Needs Attention** (`load_overview.py`): NO_CARRIER, NOT_DISPATCHED and NOT_INVOICED keep their timing (the
-  settings above) but ask `load_missing` whether the load lacks a carrier, a dispatch or an invoice, so each rule is
-  written once. CARRIER_COMPLIANCE stays per carrier. No new Home items in this brief.
+- **Shared predicates.** `load_missing` exposes the facts Needs Attention needs as plain functions over the rows it
+  reads in bulk, separate from which items a load shows: `lacks_carrier(load)`, `pickup_overdue(load, now)` and
+  `lacks_customer_invoice(loads)` (the set of loads with no Sales Invoice that isn't cancelled). The `NO_CARRIER`,
+  `NOT_DISPATCHED` and `NO_CUSTOMER_INVOICE` checks in the table use them.
+- **Needs Attention** (`load_overview.py`): keeps its own timing and wording: NO_CARRIER when `lacks_carrier` and the
+  pickup is within `attention_pickup_hours`, NOT_DISPATCHED when Covered and `pickup_overdue`, NOT_INVOICED when
+  `lacks_customer_invoice` and delivered more than `attention_uninvoiced_days` ago. Each predicate is written once, in
+  `load_missing`. CARRIER_COMPLIANCE stays per carrier. No new Home items in this brief; its existing tests
+  (`test_covered_but_not_dispatched` and the others) stay green unchanged.
 - **Tool** `vecto.api.load.missing` → `vecto_load_missing`, READ: `load_id` (one) or `load_ids` (up to 50); returns
   `{items: [missing result + url]}`. Read-only, idempotent. Errors: LOAD_NOT_FOUND, INVALID_LIMIT. For "what's
   missing on my loads delivering today?" the agent lists the loads with the existing list tool, then calls this.
@@ -111,7 +119,10 @@ the list open, and the Load Preview's version, in light and dark.
 - [ ] A user who can't read the load gets LOAD_NOT_FOUND from the tool; `missing_many` leaves the load out.
 - [ ] A user who can't read Sales Invoices sees no invoice items rather than a false "missing".
 - [ ] `missing_many` over 50 loads runs a fixed number of queries.
-- [ ] Needs Attention gives the same items as before for the existing tests.
+- [ ] Needs Attention gives the same items as before for the existing tests, with its carrier, dispatch and invoice
+      facts read from `load_missing`'s predicates.
+- [ ] A Covered load whose pickup time has passed lists NOT_DISPATCHED, even with its driver, truck, appointments and
+      insurance complete.
 - [ ] Part 2: the boards' summary and list on the load page and preview, links that open the right tab or action,
       light and dark.
 
