@@ -128,7 +128,9 @@ Context only names a record and never grants access: the component reads it thro
   most every 2 s and not while the tab is hidden; when realtime is down, it reads again every Refresh Interval (TMS
   Settings). Which of these apply is the manifest's `refresh`: a list of `realtime` and `poll`; `[]` means only when
   asked. The older single string (`"poll"`, `"none"`) still validates. Reads outside the data layer use `useLive` from
-  `src/realtime/`.
+  `src/realtime/`; its `held` counts the records that changed while the read waited, for a "N updated · Refresh" mark
+  (board 194). A record page shows someone else's change over unsaved edits with `RecordChangedNotice` and
+  `useLiveActivity` (board 192).
 - Below 1024 px the blocks of a page stack at full width, in the order the Space lists them.
 
 ## What users see when something is wrong

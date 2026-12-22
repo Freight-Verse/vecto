@@ -22,6 +22,10 @@
 			<SelectionBar
 				v-if="selected.size && view === 'list'"
 				:count="selected.size"
+				:held="live.held.value"
+				:pending="live.stale.value"
+				:noun="[__('load'), __('loads')]"
+				@refresh="live.flush()"
 				@export="exportSelected"
 				@clear="clearSelection"
 			/>
@@ -410,8 +414,9 @@ function refresh(quiet = false) {
 }
 
 // A change to any load reads the current view again, unless the user is working on it (decision 3): loads picked, a
-// dialog or the column settings open, a card being dragged. Then it waits and catches up when they're done.
-useLive(
+// dialog or the column settings open, a card being dragged. Then it waits and catches up when they're done; with loads
+// picked the selection bar says how many changed and Refresh reads them now, keeping the selection (board 194).
+const live = useLive(
 	() => layout.ready.value && refresh(true),
 	() => ({
 		doctypes: ["Load Order"],

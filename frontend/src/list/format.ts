@@ -102,6 +102,11 @@ export function formatShortTime(value: string | null | undefined, now: Date = ne
 	return date.toDateString() === now.toDateString() ? TIME.format(date) : DAY_MONTH.format(date)
 }
 
+/** A clock time, "12:58". */
+export function formatClock(date: Date): string {
+	return TIME.format(date)
+}
+
 /** A record time: "14 Dec 2026, 08:47". */
 export function formatStamp(value: string | null | undefined): string {
 	const date = value ? parse(value) : null

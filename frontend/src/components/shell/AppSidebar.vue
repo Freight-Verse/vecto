@@ -120,6 +120,7 @@
 
 		<div class="flex-grow" />
 		<div class="border-t border-vecto-line pt-1.5">
+			<ConnectionStatus :collapsed="collapsed" />
 			<Tooltip :text="__('Profile and Settings')" side="right">
 				<button
 					type="button"
@@ -159,6 +160,7 @@ import { computed } from "vue"
 import { useRoute } from "vue-router"
 import { Tooltip } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
+import ConnectionStatus from "@/components/shell/ConnectionStatus.vue"
 import VIcon from "@/components/VIcon.vue"
 import { initials, navFor, navGroups, navItems, profileRole, type NavItem } from "@/navigation"
 import { useSpace } from "@/stores/space"

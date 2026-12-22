@@ -260,6 +260,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	return {
 		pageSize,
 		stale: live.stale,
+		/** Records changed while the list waits (board 194), and reading them now; the selection stays. */
+		held: live.held,
+		refreshHeld: live.flush,
 		baseColumns,
 		layout,
 		query,

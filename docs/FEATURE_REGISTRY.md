@@ -278,9 +278,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   the compliance run screen update on their own; compliance run progress sends its events (`compliance_monitor._progress`).
   **Tests:** `realtime/realtime.test.ts`, `registry/data.test.ts`, `test_ui_registry.py`, `test_spa_page.py`,
   `test_compliance_monitor.py`.
+- **Brief 0031 part 2:** what the user sees (boards 192–195). The load page names someone else's change over unsaved
+  edits, with See Changes and Reload, which asks before discarding (`components/record/RecordChangedNotice.vue`,
+  `src/record/liveActivity.ts`); its activity marks entries by others New until seen, with an "N New" pill
+  (`LoadRail.vue`); the Loads, Carriers and Customers lists say "N loads updated" with Refresh while rows are selected
+  (`SelectionBar.vue`, `useLive().held`); the sidebar footer shows "Offline · updating every N s" while realtime is down
+  (`components/shell/ConnectionStatus.vue`). **Tests:** `record/liveActivity.test.ts`, `components/realtimeUi.test.ts`,
+  `components/loads/loadForm.test.ts`, `realtime/realtime.test.ts`.
 - **Limitations:** a route binding has no record yet (no Space page carries one in its URL); the Tender and Billing
-  tabs read their own data when opened. Part 2 (the "Changed by … · Reload" notice, held-update marks, the live
-  activity marks and the connection status) waits for vecto-UI-mockup#34.
+  tabs read their own data when opened. Other record pages (carrier, customer) don't show the changed notice yet.
 - **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, record layouts,
   AI customisation.
 

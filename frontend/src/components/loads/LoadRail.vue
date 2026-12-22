@@ -47,7 +47,21 @@
 			class="flex-1 rounded-4 border border-vecto-line bg-vecto-raised px-3.5 py-3"
 			aria-labelledby="rail-activity"
 		>
-			<h2 id="rail-activity" class="mb-1.5 font-semibold">{{ __("Activity") }}</h2>
+			<!-- Live activity (board 193, brief 0031): entries by others arrive at the top, marked New until seen. -->
+			<div class="mb-1.5 flex items-center gap-2">
+				<h2 id="rail-activity" class="font-semibold">{{ __("Activity") }}</h2>
+				<Tooltip v-if="fresh?.length" :text="newTip">
+					<button
+						type="button"
+						class="h-5 rounded-full bg-vecto-info-tint px-1.5 text-meta font-medium text-vecto-info-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+						@click="seeNew"
+					>
+						{{ __("{0} New", [fresh.length]) }}
+					</button>
+				</Tooltip>
+				<span class="flex-1" />
+				<span v-if="fresh?.length" class="text-label text-vecto-ink-muted">{{ __("Live") }}</span>
+			</div>
 			<!-- Add a Comment: Enter posts it once (one idempotency key per comment). -->
 			<form class="mb-1.5" @submit.prevent="postComment">
 				<TextInput
@@ -64,33 +78,67 @@
 			<p v-else-if="!activity.length" class="text-meta text-vecto-ink-muted">
 				{{ __("No activity yet.") }}
 			</p>
-			<ol v-else>
+			<TransitionGroup
+				v-else
+				tag="ol"
+				enter-active-class="motion-safe:transition motion-safe:duration-300"
+				enter-from-class="motion-safe:-translate-y-1 motion-safe:opacity-0"
+			>
 				<li
 					v-for="(event, i) in activity"
-					:key="i"
-					class="grid grid-cols-[46px_1fr] gap-2 py-1 text-meta"
+					:id="i === 0 ? 'activity-newest' : undefined"
+					:key="eventKey(event)"
+					class="-mx-1.5 grid grid-cols-[46px_1fr_auto] gap-2 rounded-1 px-1.5 py-1 text-meta"
+					:class="isNew?.(event) && 'bg-vecto-surface shadow-[inset_2px_0_0_var(--v-info)]'"
 					:title="event.at"
 				>
 					<span class="text-vecto-ink-muted">{{ formatShortTime(event.at) }}</span>
 					<span class="min-w-0">{{ describe(event) }}</span>
+					<span
+						v-if="isNew?.(event)"
+						class="self-start rounded-full bg-vecto-info-tint px-1.5 text-label font-medium text-vecto-info-ink"
+						>{{ __("New") }}</span
+					>
 				</li>
-			</ol>
+			</TransitionGroup>
 		</section>
 	</aside>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { TextInput } from "frappe-ui"
+import { TextInput, Tooltip } from "frappe-ui"
 import { useRouter } from "vue-router"
 import { wantsNewTab } from "@/links"
 import { ApiError, post } from "@/api"
 import { __ } from "@/translate"
 import { formatMoney, formatPercent, formatShortTime } from "@/list/format"
+import { eventKey } from "@/record/liveActivity"
 import type { ActivityEvent, LoadSummary } from "@/types"
 
-const props = defineProps<{ load: LoadSummary; activity: ActivityEvent[] | null; overlay?: boolean }>()
-const emit = defineEmits<{ "open-tenders": []; commented: [] }>()
+const props = defineProps<{
+	load: LoadSummary
+	activity: ActivityEvent[] | null
+	overlay?: boolean
+	/** Entries by others that arrived while the page was open and aren't seen yet (board 193). */
+	fresh?: ActivityEvent[]
+	isNew?: (event: ActivityEvent) => boolean
+}>()
+const emit = defineEmits<{ "open-tenders": []; commented: []; seen: [] }>()
+
+const newTip = computed(() => {
+	const newest = props.fresh?.[0]
+	if (!newest) return ""
+	return __("Newest by {0}, {1} · Show and mark seen", [
+		newest.by_title || newest.by || "",
+		formatShortTime(newest.at),
+	])
+})
+
+function seeNew() {
+	document.getElementById("activity-newest")?.scrollIntoView({ block: "nearest" })
+	emit("seen")
+}
 
 const comment = ref("")
 const posting = ref(false)

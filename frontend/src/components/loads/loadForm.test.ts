@@ -37,6 +37,13 @@ vi.mock("frappe-ui", async () => {
 	)
 	return {
 		Dialog,
+		Tooltip: dc({
+			props: { text: String },
+			setup:
+				(p, { slots }) =>
+				() =>
+					slots.default?.(),
+		}),
 		Textarea: input,
 		TextInput: input,
 		Select: input,
@@ -185,6 +192,27 @@ describe("LoadRail", () => {
 		expect(items[3]).toContain("Ann set the status to Planning (MCP)")
 		expect(w.text()).toContain("$450")
 		expect(w.text()).toContain("19.6%")
+	})
+
+	it("marks live entries New until seen, with a pill naming the newest author (board 193)", async () => {
+		const fresh: ActivityEvent = {
+			at: "2026-12-14 12:52:00",
+			kind: "comment",
+			by: "d",
+			by_title: "Dana Whitfield",
+			text: "Driver confirmed",
+		}
+		const old: ActivityEvent = { ...fresh, at: "2026-12-14 09:00:00", text: "Older" }
+		const w = mount(LoadRail, {
+			props: { load: LOAD, activity: [fresh, old], fresh: [fresh], isNew: (e: ActivityEvent) => e === fresh },
+		})
+		const items = w.findAll("ol li")
+		expect(items[0].text()).toContain("New")
+		expect(items[1].text()).not.toContain("New")
+		const pill = w.findAll("button").find((b) => b.text() === "1 New")!
+		expect(w.text()).toContain("Live")
+		await pill.trigger("click")
+		expect(w.emitted("seen")).toHaveLength(1)
 	})
 
 	it("emits open-tenders from Related and shows the empty activity state", async () => {
