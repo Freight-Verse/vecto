@@ -98,6 +98,7 @@ def _stops(names: list[str]) -> dict:
 		frappe.qb.from_(stop)
 		.select(
 			stop.parent,
+			stop.name,
 			stop.sequence,
 			stop.stop_type,
 			stop.location,
@@ -200,7 +201,14 @@ def lacks_customer_invoice(names: list[str]) -> set | None:
 
 # --- the checks -----------------------------------------------------------------------------------------------
 def _item(
-	code: str, severity: str, message: str, tab: str, action: str | None = None, carrier=None, detail=None
+	code: str,
+	severity: str,
+	message: str,
+	tab: str,
+	action: str | None = None,
+	carrier=None,
+	detail=None,
+	stop=None,
 ) -> dict:
 	"""`detail` is the line under the message; `_result` fills in "Needed for <next category>" when it's None."""
 	return {
@@ -208,7 +216,7 @@ def _item(
 		"severity": severity,
 		"message": message,
 		"detail": detail,
-		"fix": {"tab": tab, "action": action, "carrier": carrier},
+		"fix": {"tab": tab, "action": action, "carrier": carrier, "stop": stop},
 	}
 
 
@@ -350,7 +358,12 @@ def _in_transit(row, f: _Facts, stops: list) -> list:
 	items = _carrier(row, f, stops, eligibility=False)
 	return items + [
 		_item(
-			"NO_PICKUP_TIME", "warning", _("{0} has no actual pickup time").format(_stop_word(s)), "details"
+			"NO_PICKUP_TIME",
+			"warning",
+			_("{0} has no actual pickup time").format(_stop_word(s)),
+			"details",
+			"stop_time",
+			stop=s.name,
 		)
 		for s in stops
 		if s.stop_type == "Pickup" and not s.actual_datetime
@@ -373,6 +386,8 @@ def _delivered(row, f: _Facts, stops: list) -> list:
 			"warning",
 			_("{0} has no actual delivery time").format(_stop_word(s)),
 			"details",
+			"stop_time",
+			stop=s.name,
 		)
 		for s in stops
 		if s.stop_type == "Delivery" and not s.actual_datetime

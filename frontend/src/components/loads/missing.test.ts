@@ -49,14 +49,14 @@ const COVERED: Missing = {
 			severity: "danger",
 			message: "Ridgeline Freight's cargo insurance ends on 01-05-2027, before delivery",
 			detail: "Ridgeline Freight · delivery 01-06-2027",
-			fix: { tab: "tender", action: "carrier", carrier: "c-1" },
+			fix: { tab: "tender", action: "carrier", carrier: "c-1", stop: null },
 		},
 		{
 			code: "NO_BUY_RATE",
 			severity: "warning",
 			message: "No buy rate",
 			detail: "Needed for Dispatched",
-			fix: { tab: "tender", action: null, carrier: null },
+			fix: { tab: "tender", action: null, carrier: null, stop: null },
 		},
 	],
 }
@@ -72,7 +72,9 @@ describe("loadMissing", () => {
 	it("names each fix and says where it goes", () => {
 		const fix = (action: string | null, tab = "tender") => ({ tab, action, carrier: "c-1" }) as never
 		expect(
-			["tender", "dispatch", "carrier", "invoice", "bill", "pod", null].map((a) => fixLabel(fix(a))),
+			["tender", "dispatch", "carrier", "invoice", "bill", "pod", "stop_time", null].map((a) =>
+				fixLabel(fix(a)),
+			),
 		).toEqual([
 			"Tender",
 			"Dispatch",
@@ -80,6 +82,7 @@ describe("loadMissing", () => {
 			"Create Invoice",
 			"Create Carrier Bill",
 			"Mark POD Received",
+			"Record Actual Time",
 			"Open Tender and Dispatch",
 		])
 		expect(fixLabel(fix(null, "details"))).toBe("Open Details")
@@ -93,6 +96,11 @@ describe("loadMissing", () => {
 			name: "load",
 			params: { loadRef: "L-1", tab: "billing" },
 			query: { fix: "invoice" },
+		})
+		expect(fixRoute({ tab: "details", action: "stop_time", carrier: null, stop: "s-2" }, "L-1")).toEqual({
+			name: "load",
+			params: { loadRef: "L-1", tab: undefined },
+			query: { fix: "stop_time", stop: "s-2" },
 		})
 		expect(fixRoute(fix(null, "details"), "L-1")).toEqual({
 			name: "load",

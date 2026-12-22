@@ -4,8 +4,13 @@ import { __ } from "@/translate"
 
 export type MissingSeverity = "danger" | "warning"
 export type MissingTab = "details" | "tender" | "billing"
-export type MissingAction = "tender" | "dispatch" | "carrier" | "invoice" | "bill" | "pod"
-export type MissingFix = { tab: MissingTab; action: MissingAction | null; carrier: string | null }
+export type MissingAction = "tender" | "dispatch" | "carrier" | "invoice" | "bill" | "pod" | "stop_time"
+export type MissingFix = {
+	tab: MissingTab
+	action: MissingAction | null
+	carrier: string | null
+	stop: string | null // the Load Stop Detail, for stop_time
+}
 export type MissingItem = {
 	code: string
 	severity: MissingSeverity
@@ -51,6 +56,8 @@ export function fixLabel(fix: MissingFix): string {
 			return __("Create Carrier Bill")
 		case "pod":
 			return __("Mark POD Received")
+		case "stop_time":
+			return __("Record Actual Time")
 		default:
 			return TAB_LABELS[fix.tab]
 	}
@@ -64,6 +71,7 @@ const SECTIONS: Record<MissingAction, string> = {
 	invoice: "billing-customer",
 	bill: "billing-carrier",
 	pod: "",
+	stop_time: "",
 }
 
 export function fixSection(fix: MissingFix): string | null {
@@ -77,6 +85,6 @@ export function fixRoute(fix: MissingFix, loadRef: string) {
 	return {
 		name: "load",
 		params: { loadRef, tab: fix.tab === "details" ? undefined : fix.tab },
-		...(fix.action && { query: { fix: fix.action } }),
+		...(fix.action && { query: { fix: fix.action, ...(fix.stop && { stop: fix.stop }) } }),
 	}
 }

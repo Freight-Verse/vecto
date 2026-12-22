@@ -7,12 +7,13 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, add_to_date, now_datetime, nowdate
+from frappe.utils import add_days, add_to_date, get_system_timezone, now_datetime, nowdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_missing
 from vecto.services.load import resolve_loads
 from vecto.services.status import default_status
+from vecto.services.time_zones import to_local, to_system
 from vecto.tests.test_load_lifecycle import ensure, make_load
 from vecto.tests.test_roles import user_with
 from vecto.tests.test_tendering import carrier
@@ -54,7 +55,9 @@ class TestLoadMissing(FrappeTestCase):
 			[i["code"] for i in result["items"]],
 			["NO_SHIPPER", "NO_DELIVERY", "STOP_NOT_TIMED", "NO_EQUIPMENT", "NO_SELL_RATE"],
 		)
-		self.assertEqual(result["items"][0]["fix"], {"tab": "details", "action": None, "carrier": None})
+		self.assertEqual(
+			result["items"][0]["fix"], {"tab": "details", "action": None, "carrier": None, "stop": None}
+		)
 		self.assertEqual(result["items"][0]["detail"], "Needed for Tendering")
 		self.assertIn("Stop 1 (Pickup) has no time or window", [i["message"] for i in result["items"]])
 		# Fixed one by one, the items go away
@@ -81,7 +84,7 @@ class TestLoadMissing(FrappeTestCase):
 		)
 		(item,) = load_missing.missing(doc.name)["items"]
 		self.assertEqual((item["code"], item["severity"]), ("INSURANCE_ENDS_BEFORE_DELIVERY", "danger"))
-		self.assertEqual(item["fix"], {"tab": "tender", "action": "carrier", "carrier": name})
+		self.assertEqual(item["fix"], {"tab": "tender", "action": "carrier", "carrier": name, "stop": None})
 		self.assertTrue(item["detail"].startswith("_Test Carrier LM Ins · delivery "))
 		self.assertIn("_Test Carrier LM Ins's cargo insurance ends on", item["message"])
 		# Ending after delivery is fine
@@ -244,3 +247,58 @@ class TestMarkPodReceived(FrappeTestCase):
 
 		result = mark_pod_received(self.doc.name, modified="2020-01-01 00:00:00")
 		self.assertEqual(result["errors"][0]["code"], "LOAD_CHANGED")
+
+
+class TestRecordStopTime(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.doc = make_load()
+		self.stop = self.doc.stops[0]
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("In Transit"))
+		self.zone = (
+			frappe.db.get_value("TMS Location", self.stop.location, "time_zone") or get_system_timezone()
+		)
+
+	def test_the_missing_item_names_its_stop_and_recording_fixes_it(self):
+		from vecto.services.load_edit import record_stop_time
+
+		(item,) = [i for i in load_missing.missing(self.doc.name)["items"] if i["code"] == "NO_PICKUP_TIME"]
+		self.assertEqual(
+			item["fix"], {"tab": "details", "action": "stop_time", "carrier": None, "stop": self.stop.name}
+		)
+		local = to_local(add_to_date(now_datetime(), hours=-1), self.zone).strftime("%Y-%m-%d %H:%M:00")
+		result = record_stop_time(self.doc.name, stop=self.stop.name, actual=local)
+		self.assertTrue(result["ok"], result["errors"])
+		(change,) = result["preview"]["changes"]
+		self.assertEqual((change["field"], change["from"], change["to"]), ("actual_datetime", None, local))
+		self.assertIsNone(frappe.db.get_value("Load Stop Detail", self.stop.name, "actual_datetime"))
+		self.assertTrue(
+			record_stop_time(self.doc.name, stop=self.stop.name, actual=local, dry_run=False)["ok"]
+		)
+		self.assertEqual(
+			str(frappe.db.get_value("Load Stop Detail", self.stop.name, "actual_datetime")),
+			str(to_system(local, self.zone)),
+		)
+		self.assertNotIn("NO_PICKUP_TIME", [i["code"] for i in load_missing.missing(self.doc.name)["items"]])
+		self.assertEqual(
+			record_stop_time(self.doc.name, stop=self.stop.name, actual=local)["errors"][0]["code"],
+			"NO_CHANGE",
+		)
+
+	def test_refusals(self):
+		from vecto.services.load_edit import record_stop_time
+
+		def code(**kw):
+			args = {"stop": self.stop.name, "actual": "2026-01-05 08:00:00", **kw}
+			return record_stop_time(self.doc.name, **args)["errors"][0]["code"]
+
+		self.assertEqual(code(actual=str(add_days(now_datetime(), 2))), "TIME_IN_FUTURE")
+		self.assertEqual(code(actual="soon"), "INVALID_TIME")
+		self.assertEqual(code(stop="_nope"), "STOP_NOT_FOUND")
+		self.assertEqual(code(modified="2020-01-01 00:00:00"), "LOAD_CHANGED")
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("Dispatched"))
+		self.assertEqual(code(), "STOP_TIME_NOT_YET")
+		frappe.set_user(user_with("Tracking Rep"))
+		with self.assertRaises(frappe.PermissionError):
+			code()

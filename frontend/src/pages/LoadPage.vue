@@ -145,6 +145,37 @@
 			@confirm="confirmSave"
 		/>
 
+		<!-- What's missing (brief 0032): a stop's actual time, entered in the facility's local time. -->
+		<WritePreviewDialog
+			v-if="load && timedStop"
+			v-model:open="stopTime.open"
+			method="vecto.api.load.record_stop_time"
+			:args="stopTimeArgs"
+			:title="
+				__('Record Actual Time for Stop {0} ({1})', [timedStop.sequence, __(timedStop.stop_type)])
+			"
+			:subtitle="
+				__('{0} · local time ({1})', [
+					timedStop.location_title || timedStop.location,
+					timedStop.time_zone_abbr || timedStop.time_zone || '',
+				])
+			"
+			:confirm-label="__('Record Actual Time')"
+			:disabled="!stopTime.actual"
+			:label="stopTimeLabel"
+			:show="stopTimeShow"
+			@done="onStopTimeDone"
+		>
+			<label class="flex flex-col gap-0.75">
+				<span class="text-meta text-vecto-ink-muted">{{ __("Actual Time") }}</span>
+				<DateTimePicker
+					:model-value="stopTime.actual"
+					:placeholder="__('When it happened')"
+					@update:model-value="(v: string) => (stopTime.actual = v || '')"
+				/>
+			</label>
+		</WritePreviewDialog>
+
 		<!-- What's missing (brief 0032): the POD fix, preview then Confirm. -->
 		<WritePreviewDialog
 			v-if="load"
@@ -174,7 +205,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import {
 	onBeforeRouteLeave,
 	onBeforeRouteUpdate,
@@ -182,7 +213,17 @@ import {
 	useRouter,
 	type RouteLocationNormalized,
 } from "vue-router"
-import { Button, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
+import {
+	Button,
+	DateTimePicker,
+	dialog,
+	Dropdown,
+	TabList,
+	TabPanel,
+	Tabs,
+	TabTrigger,
+	toast,
+} from "frappe-ui"
 import SavePreviewDialog from "@/components/form/SavePreviewDialog.vue"
 import RecordChangedNotice from "@/components/record/RecordChangedNotice.vue"
 import ErrorState from "@/components/ErrorState.vue"
@@ -319,8 +360,11 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 		// The Load Preview's Missing list lands here with ?fix=<action> (brief 0032): go to it once.
 		const fix = route.query.fix as MissingAction | undefined
 		if (fix && !changeStatus) {
-			router.replace({ query: { ...route.query, fix: undefined } })
-			const item = load.value.missing?.items.find((i) => i.fix.action === fix)
+			router.replace({ query: { ...route.query, fix: undefined, stop: undefined } })
+			const stop = route.query.stop
+			const item = load.value.missing?.items.find(
+				(i) => i.fix.action === fix && (!stop || i.fix.stop === stop),
+			)
 			if (item) goFix(item)
 		}
 	} catch (e) {
@@ -335,7 +379,7 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 // already read. New activity by others is marked until seen (board 193).
 const session = useSession()
 const liveActivity = useLiveActivity(activity, () => session.boot?.user ?? "")
-const working = () => dialogOpen.value || podOpen.value || save.value.state.step !== "idle"
+const working = () => dialogOpen.value || podOpen.value || stopTime.open || save.value.state.step !== "idle"
 const live = useLive(
 	() => {
 		if (dirty.value) refreshActivity()
@@ -401,6 +445,12 @@ async function goFix(item: MissingItem) {
 		podOpen.value = true
 		return
 	}
+	if (item.fix.action === "stop_time" && item.fix.stop) {
+		stopTime.stop = item.fix.stop
+		stopTime.actual = ""
+		stopTime.open = true
+		return
+	}
 	tab.value = item.fix.tab
 	const id = fixSection(item.fix)
 	if (!id) return
@@ -414,6 +464,23 @@ async function goFix(item: MissingItem) {
 	if (!section) return
 	section.scrollIntoView({ block: "nearest" })
 	section.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus()
+}
+
+// Record Actual Time: the stop's local date and time, preview, then Confirm.
+const stopTime = reactive({ open: false, stop: "", actual: "" })
+const timedStop = computed(() => load.value?.stops.find((s) => s.name === stopTime.stop))
+const stopTimeArgs = computed(() => ({
+	load: load.value?.name,
+	modified: load.value?.modified,
+	stop: stopTime.stop,
+	actual: stopTime.actual,
+}))
+const stopTimeLabel = () => __("Actual Time")
+const stopTimeShow = (_field: string, value: unknown) =>
+	value ? formatWindow(String(value), null, timedStop.value?.time_zone_abbr) : "—"
+function onStopTimeDone() {
+	toast.success(__("{0}: actual time recorded", [load.value?.load_number || ""]))
+	fetchLoad(true)
 }
 
 const podOpen = ref(false)
