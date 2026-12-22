@@ -426,9 +426,16 @@ class TestCounters(FrappeTestCase):
 		# The load page lists the history and the band at the tender's rate
 		(tender,) = load_query.get_load(self.load.name)["tenders"]
 		self.assertEqual([c["side"] for c in tender["counters"]], ["Us", "Carrier", "Us"])
+		self.assertEqual([c["is_offer"] for c in tender["counters"]], [True, False, False])
 		self.assertEqual((tender["margin"], tender["margin_band"]), (300, "fair"))
 		self.assertTrue(tendering.respond(self.tender, "accept", dry_run=False)["ok"])
 		self.assertEqual(float(frappe.db.get_value("Load Order", self.load.name, "buy_rate")), 1950)
+
+	def test_a_tender_without_an_offer_starts_its_history_with_the_counter(self):
+		frappe.db.set_value("Tender", self.tender, "offered_rate", 0)  # no offer is 0 in the column
+		self.assertTrue(tendering.counter(self.tender, 2000, "Carrier", dry_run=False)["ok"])
+		(tender,) = load_query.get_load(self.load.name)["tenders"]
+		self.assertEqual([(c["side"], c["is_offer"]) for c in tender["counters"]], [("Carrier", False)])
 
 	def test_a_low_margin_is_allowed_with_a_warning(self):
 		result = tendering.counter(self.tender, 2050, "Carrier", dry_run=False)

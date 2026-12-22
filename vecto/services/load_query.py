@@ -582,9 +582,10 @@ def _tenders(load) -> list[dict]:
 	rows = frappe.get_list(
 		"Tender",
 		filters={"load_order": load.name},
-		fields=["name", "tender_number", "carrier", "offered_rate", "status", "expiry_datetime"],
+		fields=["name", "tender_number", "carrier", "offered_rate", "status", "expiry_datetime", "creation"],
 		order_by="creation desc",
 	)
+	created = {r.name: r.pop("creation") for r in rows}
 	counters: dict = {}
 	if rows:
 		# The rows of tenders read above with the user's permissions.
@@ -592,12 +593,16 @@ def _tenders(load) -> list[dict]:
 			frappe.get_all(
 				"Tender Counter Detail",
 				filters={"parenttype": "Tender", "parent": ["in", [r.name for r in rows]]},
-				fields=["parent", "rate", "side", "countered_at", "countered_by", "notes"],
+				fields=["parent", "idx", "rate", "side", "countered_at", "countered_by", "notes"],
 				order_by="idx asc",
 			),
 			{"countered_by": ("User", "full_name")},
 		):
-			counters.setdefault(c.pop("parent"), []).append(c)
+			parent = c.pop("parent")
+			# `tendering.counter` records the original offer as row 1, at the tender's creation, only when the tender
+			# had a rate; a tender made without one starts with a counter.
+			c["is_offer"] = c.pop("idx") == 1 and c.countered_at == created[parent]
+			counters.setdefault(parent, []).append(c)
 	bounds = margin_bands.limits()
 	for row in rows:
 		amount = pct = None

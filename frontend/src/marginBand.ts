@@ -10,6 +10,7 @@ export type TenderCounter = {
 	countered_by: string | null
 	countered_by_title?: string | null
 	notes: string | null
+	is_offer?: boolean // the tender's original offer, recorded with its first counter
 }
 
 export const BANDS: Record<MarginBand, { label: string; classes: string }> = {
@@ -28,22 +29,21 @@ export function marginText(
 	return pct == null ? money(margin) : `${money(margin)} · ${Number(pct).toFixed(1)}%`
 }
 
-/** The history newest first (board 202): "We countered $2,000 · Rhea K. · 10:42 · “note”". The first row the server
- * keeps is the original offer. */
+/** The history newest first (board 202): "We countered $2,000 · Rhea K. · 10:42 · “note”". The original offer, when
+ * the tender had one, is the row the server marks `is_offer`. */
 export function counterLines(
 	counters: TenderCounter[],
 	money: (v: number) => string,
 	time: (v: string) => string,
 ): string[] {
 	return counters
-		.map((c, i) => {
-			const what =
-				i === 0
-					? __("Offered {0}", [money(c.rate)])
-					: c.side === "Us"
-						? __("We countered {0}", [money(c.rate)])
-						: __("Carrier countered {0}", [money(c.rate)])
-			const by = c.side === "Us" && i > 0 ? c.countered_by_title || c.countered_by : null
+		.map((c) => {
+			const what = c.is_offer
+				? __("Offered {0}", [money(c.rate)])
+				: c.side === "Us"
+					? __("We countered {0}", [money(c.rate)])
+					: __("Carrier countered {0}", [money(c.rate)])
+			const by = c.side === "Us" && !c.is_offer ? c.countered_by_title || c.countered_by : null
 			return [what, by, c.countered_at ? time(c.countered_at) : null, c.notes ? `“${c.notes}”` : null]
 				.filter(Boolean)
 				.join(" · ")

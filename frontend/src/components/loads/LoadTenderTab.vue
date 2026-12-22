@@ -128,8 +128,9 @@
 						</span>
 					</td>
 				</tr>
-				<!-- The counter history, newest first (board 202); the first entry the server keeps is the offer. -->
-				<tr v-if="(tender.counters?.length ?? 0) > 1">
+				<!-- The counter history, newest first (board 202), from the first counter on; it ends with the original offer when
+				     the tender had one. -->
+				<tr v-if="tender.counters?.length">
 					<td class="border-b border-vecto-line" />
 					<td colspan="6" class="border-b border-vecto-line px-2 pb-2">
 						<div class="mb-0.5 text-label text-vecto-ink-muted">

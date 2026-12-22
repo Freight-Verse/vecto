@@ -30,7 +30,7 @@ describe("counterLines", () => {
 	it("words the history newest first, with the original offer last", () => {
 		const lines = counterLines(
 			[
-				row(1950, "Us", "09:50"),
+				row(1950, "Us", "09:50", { is_offer: true }),
 				row(2100, "Carrier", "10:15", { notes: "Fuel up" }),
 				row(2000, "Us", "10:42", { countered_by_title: "Rhea K." }),
 			],
@@ -41,6 +41,12 @@ describe("counterLines", () => {
 			"We countered $2,000 · Rhea K. · 10:42",
 			"Carrier countered $2,100 · 10:15 · “Fuel up”",
 			"Offered $1,950 · 09:50",
+		])
+	})
+
+	it("labels a first counter by its side when the tender had no offer", () => {
+		expect(counterLines([row(1800, "Carrier", "11:00", { notes: "Asked by phone" })], money, time)).toEqual([
+			"Carrier countered $1,800 · 11:00 · “Asked by phone”",
 		])
 	})
 })
