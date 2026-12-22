@@ -326,12 +326,12 @@ def missing(load_id: str | None = None, load_ids: list[str] | str | None = None)
 		load_ids: Up to 50 Load Order IDs or load numbers.
 
 	Returns:
-		{items: [{load, load_number, url, category, next_category, count, items: [{code, severity, message, fix: {tab,
-		action, carrier}}]}]}. code: NO_SHIPPER, NO_PICKUP, NO_DELIVERY, STOP_NOT_TIMED, NO_EQUIPMENT, NO_SELL_RATE,
-		NO_CARRIER, NO_OPEN_TENDER, CARRIER_NOT_ELIGIBLE, INSURANCE_ENDS_BEFORE_DELIVERY, NOT_DISPATCHED, NO_BUY_RATE,
+		{items: [{load, load_number, url, category, next_category, count, items: [{code, severity, message, detail,
+		fix: {tab, action, carrier}}]}]}. detail is a short second line: the carrier, or what the item is needed
+		for. code: NO_SHIPPER, NO_PICKUP, NO_DELIVERY, STOP_NOT_TIMED, NO_EQUIPMENT, NO_SELL_RATE, NO_CARRIER, NO_OPEN_TENDER, CARRIER_NOT_ELIGIBLE, INSURANCE_ENDS_BEFORE_DELIVERY, NOT_DISPATCHED, NO_BUY_RATE,
 		APPOINTMENT_NOT_CONFIRMED, NO_PICKUP_TIME, NO_DELIVERY_TIME, NO_POD, NO_CUSTOMER_INVOICE, NO_CARRIER_BILL.
 		severity: danger or warning. fix.tab: details, tender or billing; fix.action: tender, dispatch, carrier,
-		invoice, bill or null; fix.carrier is set for carrier items. Loads you can't read are left out of a list.
+		invoice, bill, pod or null; fix.carrier is set for carrier items. Loads you can't read are left out of a list.
 		Errors: LOAD_NOT_FOUND (load_id), INVALID_LIMIT (no load or more than 50).
 	"""
 	if load_id:
@@ -371,7 +371,7 @@ def get(load: str) -> dict:
 		instructions}]. Stop times are in the facility's time zone (IANA time_zone, e.g. America/Chicago). total_sell,
 		total_buy, margin, margin_pct, currency, blocked_transitions [{category, reason}], tenders [{name, tender_number, carrier (+_title), offered_rate,
 		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
-		allowed_transitions}. Pass `modified` to update.
+		allowed_transitions, missing {next_category, items, count} (as vecto.api.load.missing)}. Pass `modified` to update.
 		appointment_category is one of Not Needed, Needed, Requested, Confirmed; the status name is configurable.
 	"""
 	return load_query.get_load(resolve_load(load))

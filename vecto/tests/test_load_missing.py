@@ -55,6 +55,7 @@ class TestLoadMissing(FrappeTestCase):
 			["NO_SHIPPER", "NO_DELIVERY", "STOP_NOT_TIMED", "NO_EQUIPMENT", "NO_SELL_RATE"],
 		)
 		self.assertEqual(result["items"][0]["fix"], {"tab": "details", "action": None, "carrier": None})
+		self.assertEqual(result["items"][0]["detail"], "Needed for Tendering")
 		self.assertIn("Stop 1 (Pickup) has no time or window", [i["message"] for i in result["items"]])
 		# Fixed one by one, the items go away
 		frappe.db.set_value("Load Order", doc.name, "equipment_type", equipment)
@@ -81,6 +82,7 @@ class TestLoadMissing(FrappeTestCase):
 		(item,) = load_missing.missing(doc.name)["items"]
 		self.assertEqual((item["code"], item["severity"]), ("INSURANCE_ENDS_BEFORE_DELIVERY", "danger"))
 		self.assertEqual(item["fix"], {"tab": "tender", "action": "carrier", "carrier": name})
+		self.assertTrue(item["detail"].startswith("_Test Carrier LM Ins · delivery "))
 		self.assertIn("_Test Carrier LM Ins's cargo insurance ends on", item["message"])
 		# Ending after delivery is fine
 		frappe.db.set_value("Carrier", name, "cargo_insurance_expiry", add_days(nowdate(), 20))
@@ -135,6 +137,11 @@ class TestLoadMissing(FrappeTestCase):
 		)
 		codes = self.codes(doc)
 		self.assertEqual(codes[0], "NO_POD")
+		self.assertEqual(load_missing.missing(doc.name)["items"][0]["fix"]["action"], "pod")
+		# The load page reads it with the load
+		from vecto.services.load_query import get_load
+
+		self.assertEqual(get_load(doc.name)["missing"]["items"][0]["code"], "NO_POD")
 		self.assertIn("NO_DELIVERY_TIME", codes)
 
 	def test_closed_and_cancelled_loads_lack_nothing(self):

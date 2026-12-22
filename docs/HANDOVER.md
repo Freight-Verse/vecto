@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0032 part 1 (what's missing, #204) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-22 · briefs 0030 (#227, #233) and 0031 (#230, #232) merged · brief 0032 part 2 (the Missing list, #204) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -80,8 +80,8 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. "What's missing" on each load (#204, brief 0032): part 1 (service, tool, Needs Attention) is in review; part 2 (the
-   Missing list on the load page and preview) waits for its boards in vecto-UI-mockup.
+1. "What's missing" on each load (#204, brief 0032): part 1 is merged (#236); part 2 (the Missing list on the load
+   page and preview, boards 199–201) is in review.
 2. FMCSA, next slices of #54: policies as data (#55, brief 0030) is merged; the Expiring→Warning rename (#231) shipped
    with it. Next the insurance data (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):
    FMCSA refuses the dev site's network.

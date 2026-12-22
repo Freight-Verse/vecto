@@ -3,6 +3,7 @@
 	<div class="relative flex h-full min-h-0 flex-col bg-vecto-paper text-shell">
 		<Teleport defer to="#page-crumb-extra">
 			<StatusBadge v-if="load" :status="load.status" />
+			<MissingSummary v-if="load?.missing" :missing="load.missing" @fix="goFix" />
 			<span v-if="dirty" class="ml-1 flex items-center gap-1.25 text-label text-vecto-ink-muted">
 				<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
 				{{ __("Unsaved changes") }}
@@ -173,6 +174,8 @@ import LoadDetails from "@/components/loads/LoadDetails.vue"
 import LoadRail from "@/components/loads/LoadRail.vue"
 import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
+import MissingSummary from "@/components/loads/MissingSummary.vue"
+import { fixSection, podHref, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
@@ -294,6 +297,13 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 			})
 		}
 		if (changeStatus) openDialog()
+		// The Load Preview's Missing list lands here with ?fix=<action> (brief 0032): go to it once.
+		const fix = route.query.fix as MissingAction | undefined
+		if (fix && !changeStatus) {
+			router.replace({ query: { ...route.query, fix: undefined } })
+			const item = load.value.missing?.items.find((i) => i.fix.action === fix)
+			if (item) goFix(item)
+		}
 	} catch (e) {
 		if (current() && !quiet) error.value = e as ApiError
 	}
@@ -356,6 +366,35 @@ function openDialog(status?: string) {
 function onStatusDone(result: TransitionResult) {
 	toast.success(__("{0} moved to {1}", [load.value?.load_number || "", __(result.to_status)]))
 	fetchLoad(true) // a status change keeps unsaved edits (they're lost only if the load is now locked)
+}
+
+// --- what's missing (brief 0032, board 200) ------------------------------------------------------------------
+// Each fix opens its tab and puts the focus on the first control of the section that fixes it. A carrier fix opens
+// the carrier (leaving with unsaved edits asks first); proof of delivery has no field here yet, so it opens Desk.
+async function goFix(item: MissingItem) {
+	const l = load.value
+	if (!l) return
+	if (item.fix.action === "carrier" && item.fix.carrier) {
+		router.push({ name: "carrier", params: { carrierId: item.fix.carrier } })
+		return
+	}
+	if (item.fix.action === "pod") {
+		window.location.href = podHref(l.name)
+		return
+	}
+	tab.value = item.fix.tab
+	const id = fixSection(item.fix)
+	if (!id) return
+	// The tab's panel shows a few frames after the switch; until then its controls can't take the focus.
+	let section: HTMLElement | null = null
+	for (let frame = 0; frame < 30 && !section; frame++) {
+		await new Promise((resolve) => requestAnimationFrame(resolve))
+		const found = document.querySelector<HTMLElement>(`[aria-labelledby="${id}"]`)
+		if (found && !found.closest("[hidden]")) section = found
+	}
+	if (!section) return
+	section.scrollIntoView({ block: "nearest" })
+	section.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus()
 }
 
 function openDesk() {

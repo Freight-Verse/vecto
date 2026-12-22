@@ -147,8 +147,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** search cursor is offset-based (opaque, can change); shipper, carrier and location columns
   aren't sortable (their IDs are UUIDs, not names). Search gained list filters, sort and `total` in brief 0012.
   `update` (brief 0013) edits until Covered (ADR-0009); Origin and Destination follow the stops. What's missing
-  (brief 0032) has a fixed default set of checks and informs only; the Missing list on the load page and preview is
-  part 2 (waits for boards); Needs Attention reads its carrier, dispatch and invoice facts from `load_missing`.
+  (brief 0032) has a fixed default set of checks and informs only; `get` returns it, and the load page header and Load
+  Preview show it (part 2, boards 199–201: `MissingSummary.vue`, `MissingList.vue`, `loadMissing.ts`, tests
+  `missing.test.ts`). Proof of delivery has no field in the SPA yet, so its fix opens Desk. Needs Attention reads its
+  carrier, dispatch and invoice facts from `load_missing`.
 
 ### F-013 Write-tool framework — Released
 - **Code:** `vecto/services/idempotency.py`, Vecto Idempotency Key, write contract in the registry,

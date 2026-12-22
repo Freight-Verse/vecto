@@ -199,11 +199,15 @@ def lacks_customer_invoice(names: list[str]) -> set | None:
 
 
 # --- the checks -----------------------------------------------------------------------------------------------
-def _item(code: str, severity: str, message: str, tab: str, action: str | None = None, carrier=None) -> dict:
+def _item(
+	code: str, severity: str, message: str, tab: str, action: str | None = None, carrier=None, detail=None
+) -> dict:
+	"""`detail` is the line under the message; `_result` fills in "Needed for <next category>" when it's None."""
 	return {
 		"code": code,
 		"severity": severity,
 		"message": message,
+		"detail": detail,
 		"fix": {"tab": tab, "action": action, "carrier": carrier},
 	}
 
@@ -268,7 +272,15 @@ def _carrier(row, f: _Facts, stops: list, eligibility: bool) -> list:
 		text = _("{0} is Blocked") if state == "blocked" else _("{0} needs a compliance review")
 		message = text.format(c["title"]) + (f": {reason['message']}" if reason else "")
 		items.append(
-			_item("CARRIER_NOT_ELIGIBLE", "danger", message, "tender", "carrier", row.assigned_carrier)
+			_item(
+				"CARRIER_NOT_ELIGIBLE",
+				"danger",
+				message,
+				"tender",
+				"carrier",
+				row.assigned_carrier,
+				c["title"],
+			)
 		)
 	delivery = _delivery_day(row, stops)
 	today = getdate(f.now)
@@ -287,6 +299,7 @@ def _carrier(row, f: _Facts, stops: list, eligibility: bool) -> list:
 						"tender",
 						"carrier",
 						row.assigned_carrier,
+						_("{0} · delivery {1}").format(c["title"], formatdate(delivery)),
 					)
 				)
 	return items
@@ -365,7 +378,7 @@ def _delivered(row, f: _Facts, stops: list) -> list:
 		if s.stop_type == "Delivery" and not s.actual_datetime
 	]
 	if not row.pod_signature:
-		items.append(_item("NO_POD", "danger", _("No proof of delivery"), "details"))
+		items.append(_item("NO_POD", "danger", _("No proof of delivery"), "details", "pod"))
 	return items + _billing(row, f)
 
 
@@ -386,6 +399,9 @@ def _result(row, f: _Facts) -> dict:
 	check = CHECKS.get(row.category)
 	items = check(row, f, f.stops.get(row.name, [])) if check else []
 	items.sort(key=lambda i: SEVERITIES.index(i["severity"]))  # stable: the table's order within a severity
+	needed = _("Needed for {0}").format(_(NEXT[row.category])) if row.category in NEXT else None
+	for i in items:
+		i["detail"] = i["detail"] or needed
 	return {
 		"load": row.name,
 		"load_number": row.load_number,

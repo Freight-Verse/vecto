@@ -42,6 +42,18 @@
 		<div class="flex min-h-0 flex-1 flex-col gap-3.5 overflow-auto p-3.5">
 			<LoadGlance :load="row" :currency="currency" />
 
+			<!-- What's missing (board 201): the load page's list, compact, with the count beside the heading. -->
+			<section v-if="summary?.missing" aria-labelledby="pv-missing">
+				<div class="mb-1 flex items-center gap-1.5">
+					<h3 id="pv-missing" class="font-semibold">{{ missingTitle(summary.missing) }}</h3>
+					<ToneBadge
+						:label="summary.missing.count ? String(summary.missing.count) : __('None')"
+						:tone="missingTone"
+					/>
+				</div>
+				<MissingList compact :missing="summary.missing" @fix="goFix" />
+			</section>
+
 			<div>
 				<div class="mb-1 font-semibold">{{ __("Activity") }}</div>
 				<div v-if="loading" class="space-y-2" aria-busy="true">
@@ -65,6 +77,10 @@ import { computed, ref, watch } from "vue"
 import { Button } from "frappe-ui"
 import StatusBadge from "@/components/StatusBadge.vue"
 import LoadGlance from "@/components/loads/LoadGlance.vue"
+import MissingList from "@/components/loads/MissingList.vue"
+import ToneBadge from "@/components/ToneBadge.vue"
+import { fixRoute, missingTitle, podHref, worst, type MissingItem } from "@/loadMissing"
+import { useRouter } from "vue-router"
 import { get } from "@/api"
 import { timeAgo } from "@/notifications"
 import type { LoadRow, LoadSummary } from "@/types"
@@ -81,6 +97,14 @@ function formRoute(changeStatus = false) {
 }
 
 const summary = ref<LoadSummary | null>(null)
+const router = useRouter()
+const missingTone = computed(() => worst(summary.value?.missing) ?? "success")
+
+// A fix opens the load page on the tab that fixes it (?fix starts the action there), or the carrier.
+function goFix(item: MissingItem) {
+	if (item.fix.action === "pod" && summary.value) window.location.href = podHref(summary.value.name)
+	else router.push(fixRoute(item.fix, props.row.load_number || props.row.name))
+}
 const loading = ref(false)
 
 const activity = computed(() =>

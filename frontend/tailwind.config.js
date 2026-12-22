@@ -46,6 +46,7 @@ export default {
 				"filter-builder": "620px",
 				"form-rail": "300px", // Load Form right rail (board 11)
 				notifications: "360px", // the bell panel (board 166)
+				missing: "420px", // the Missing list (board 200)
 			},
 			// Canvas type: Inter 13/18 with no extra tracking (Frappe UI's text-sm adds 0.02em and weight 420).
 			fontSize: {

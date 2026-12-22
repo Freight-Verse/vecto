@@ -1,4 +1,5 @@
 // Shapes returned by vecto.api.load.* (see their docstrings).
+import type { Missing } from "@/loadMissing"
 import type { VectoError } from "@/api"
 import type { ComplianceCheck } from "@/complianceGate"
 import type { RefreshMode } from "@/realtime/live"
@@ -132,6 +133,7 @@ export type LoadSummary = LoadItem & {
 	recent_status_log: { timestamp: string; status: string; source: string | null; updated_by: string }[]
 	allowed_transitions: Transition[]
 	blocked_transitions: { category: string; reason: string }[]
+	missing: Missing | null // brief 0032; null when the user can't read the load's facts
 }
 
 // vecto.api.load.activity, newest first.

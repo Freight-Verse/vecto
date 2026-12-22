@@ -134,7 +134,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		)
 		self.assertEqual(item["load"], self.load.name)
 		for missing in item["items"]:
-			self.assertEqual(set(missing), {"code", "severity", "message", "fix"})
+			self.assertEqual(set(missing), {"code", "severity", "message", "detail", "fix"})
 			self.assertEqual(set(missing["fix"]), {"tab", "action", "carrier"})
 		many = self.call("vecto.api.load.missing", load_ids=[self.load.name])
 		self.assertEqual([i["load"] for i in many["items"]], [self.load.name])

@@ -540,9 +540,20 @@ def get_load(name: str) -> dict:
 			"blocked_transitions": load_lifecycle.blocked_transitions(name)
 			if frappe.has_permission("Load Order", "write", name)
 			else [],
+			"missing": _missing(name),
 		}
 	)
 	return out
+
+
+def _missing(name: str) -> dict | None:
+	"""What the load lacks for its next step (brief 0032), so the page and preview refresh it with the load."""
+	from vecto.services.load_missing import (
+		missing_many,
+	)  # load_missing reads tendering, which reads this module
+
+	found = missing_many([name]).get(name)
+	return found and {k: found[k] for k in ("next_category", "items", "count")}
 
 
 def _customer_credit(shipper: str | None) -> dict | None:
