@@ -36,6 +36,7 @@ export default {
 				rail: "52px",
 				row: "30px",
 				crumb: "26px",
+				"nav-head": "26px", // a sidebar group heading that folds its group (board 196)
 				profile: "38px",
 				avatar: "22px",
 				select: "34px",

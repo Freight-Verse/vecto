@@ -84,15 +84,31 @@
 			<template v-for="group in groups" :key="group.section ?? 'top'">
 				<template v-if="group.section">
 					<div v-if="collapsed" class="mx-1.5 my-2 h-px bg-vecto-line" role="separator" />
-					<div
-						v-else
-						class="px-2.25 pb-0.75 pt-2.5 text-label font-medium leading-shell text-vecto-ink-muted"
-					>
-						{{ __(group.section) }}
-					</div>
+					<!-- Board 196: the heading folds its group, and a folded group says how many items it hides. -->
+					<Tooltip v-else :text="foldLabel(group.section)" side="right">
+						<button
+							type="button"
+							:aria-expanded="!isFolded(group.section)"
+							:aria-label="foldLabel(group.section)"
+							class="mt-1.5 flex h-nav-head w-full shrink-0 items-center gap-1.5 rounded-3 px-2.25 text-left text-label font-medium text-vecto-ink-muted hover:bg-vecto-hover hover:text-vecto-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal max-lg:min-h-10"
+							@click="layout.setFolded(group.section, !isFolded(group.section))"
+						>
+							<span class="flex-1">{{ __(group.section) }}</span>
+							<span v-if="isFolded(group.section)" class="tabular-nums">{{
+								group.items.length
+							}}</span>
+							<VIcon
+								name="chevronDown"
+								:size="12"
+								:stroke-width="2"
+								class="transition-transform duration-100 motion-reduce:transition-none"
+								:class="isFolded(group.section) ? '-rotate-90' : ''"
+							/>
+						</button>
+					</Tooltip>
 				</template>
 				<Tooltip
-					v-for="item in group.items"
+					v-for="item in shownItems(group, layout.nav.folded, collapsed, activeId)"
 					:key="item.to"
 					:text="item.label"
 					side="right"
@@ -111,7 +127,7 @@
 							class="absolute -left-2 bottom-1.75 top-1.75 w-0.75 rounded-marker bg-vecto-signal"
 							aria-hidden="true"
 						/>
-						<VIcon :name="item.icon" />
+						<VIcon :name="item.icon" :stroke-width="1.8" />
 						<span v-if="!collapsed">{{ item.label }}</span>
 					</RouterLink>
 				</Tooltip>
@@ -162,7 +178,9 @@ import { Tooltip } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import ConnectionStatus from "@/components/shell/ConnectionStatus.vue"
 import VIcon from "@/components/VIcon.vue"
-import { initials, navFor, navGroups, navItems, profileRole, type NavItem } from "@/navigation"
+import { initials, navFor, navGroups, navItems, profileRole, shownItems, type NavItem } from "@/navigation"
+import { useLayout } from "@/stores/layout"
+import { __ } from "@/translate"
 import { useSpace } from "@/stores/space"
 import lockupLight from "../../../../docs/brand/vecto/vecto-lockup-light.svg"
 import lockupDark from "../../../../docs/brand/vecto/vecto-lockup-dark.svg"
@@ -197,7 +215,13 @@ const role = computed(() => profileRole(props.roles))
 const lockup = computed(() => (props.theme === "dark" ? lockupDark : lockupLight))
 const mark = computed(() => (props.theme === "dark" ? markDark : markLight))
 
+const layout = useLayout()
+const activeId = computed(() => navFor(route.path, items.value)?.id)
+
 function isActive(item: NavItem) {
-	return navFor(route.path, items.value)?.id === item.id
+	return activeId.value === item.id
 }
+const isFolded = (section: string) => layout.nav.folded.includes(section)
+const foldLabel = (section: string) =>
+	isFolded(section) ? __("Show {0}", [__(section)]) : __("Hide {0}", [__(section)])
 </script>

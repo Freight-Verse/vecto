@@ -4,7 +4,8 @@
 export const LAYOUT_VERSION = 1
 
 export type ShellLayout = {
-	nav: { collapsed: boolean }
+	// folded: the sidebar groups (section names) the user folded (board 196)
+	nav: { collapsed: boolean; folded: string[] }
 	chat: { open: boolean; fullScreen: boolean; width: number }
 }
 
@@ -25,7 +26,7 @@ export type ResolvedLayout = {
 }
 
 export const DEFAULT_SHELL: ShellLayout = {
-	nav: { collapsed: false },
+	nav: { collapsed: false, folded: [] },
 	chat: { open: false, fullScreen: false, width: PANEL_WIDTH.default },
 }
 
@@ -35,7 +36,10 @@ export function toShell(layout: Record<string, unknown>): ShellLayout {
 	const chat = (layout.chat ?? {}) as Record<string, unknown>
 	const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback)
 	return {
-		nav: { collapsed: bool(nav.collapsed, DEFAULT_SHELL.nav.collapsed) },
+		nav: {
+			collapsed: bool(nav.collapsed, DEFAULT_SHELL.nav.collapsed),
+			folded: Array.isArray(nav.folded) ? nav.folded.filter((s): s is string => typeof s === "string") : [],
+		},
 		chat: {
 			open: bool(chat.open, DEFAULT_SHELL.chat.open),
 			fullScreen: bool(chat.fullScreen, DEFAULT_SHELL.chat.fullScreen),

@@ -43,7 +43,7 @@
     {
      "id": "vecto.nav.settings",
      "label": "Settings",
-     "icon": "gear",
+     "icon": "settings",
      "page": "settings-compliance",
      "roles": [
       "TMS Admin",

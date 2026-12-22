@@ -146,6 +146,27 @@ describe("AppSidebar", () => {
 		expect(w.findAll("nav a").every((a) => a.text() === "")).toBe(true)
 		expect(w.find('nav [role="separator"]').exists()).toBe(true)
 		expect(w.text()).not.toContain("Operations")
+		expect(w.find("nav button[aria-expanded]").exists()).toBe(false) // the rail never folds
+	})
+
+	it("folds a group by its heading, keeps the page you're on, and saves the choice (board 196)", async () => {
+		const router = makeRouter("/loads")
+		await router.isReady()
+		const w = mount(AppSidebar, {
+			props: { ...sidebarProps, collapsed: false, roles: ["Dispatcher"] },
+			global: { ...global, plugins: [router] },
+		})
+		const head = w.get('nav button[aria-expanded="true"]')
+		expect(head.attributes("aria-label")).toBe("Hide Operations")
+		await head.trigger("click")
+		expect(useLayout().nav.folded).toEqual(["Operations"])
+		expect(useLayout().body.nav.folded).toEqual(["Operations"])
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads"]) // Loads is open
+		const folded = w.get('nav button[aria-expanded="false"]')
+		expect(folded.attributes("aria-label")).toBe("Show Operations")
+		expect(folded.text()).toContain("2") // how many items the group has
+		await folded.trigger("click")
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads", "Customers"])
 	})
 })
 

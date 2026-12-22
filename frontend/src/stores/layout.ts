@@ -31,7 +31,11 @@ export const useLayout = defineStore("layout", {
 	}),
 	getters: {
 		locked: (state) => (path: string) => isLocked(state.lockedPaths, path),
-		body: (state) => ({ version: LAYOUT_VERSION, nav: { ...state.nav }, chat: { ...state.chat } }),
+		body: (state) => ({
+			version: LAYOUT_VERSION,
+			nav: { ...state.nav, folded: [...state.nav.folded] },
+			chat: { ...state.chat },
+		}),
 	},
 	actions: {
 		apply(resolved: ResolvedLayout) {
@@ -60,7 +64,13 @@ export const useLayout = defineStore("layout", {
 		set(path: "nav.collapsed" | "chat.open" | "chat.fullScreen", value: boolean) {
 			if (this.locked(path)) return
 			const [region, key] = path.split(".") as ["nav" | "chat", string]
-			;(this[region] as Record<string, boolean>)[key] = value
+			;(this[region] as unknown as Record<string, boolean>)[key] = value
+		},
+		/** Fold or open a sidebar group (board 196), unless the role locked it. */
+		setFolded(section: string, folded: boolean) {
+			if (this.locked("nav.folded")) return
+			const rest = this.nav.folded.filter((s) => s !== section)
+			this.nav.folded = folded ? [...rest, section] : rest
 		},
 		setPanelWidth(width: number) {
 			if (!this.locked("chat.width")) this.chat.width = clampPanelWidth(width)

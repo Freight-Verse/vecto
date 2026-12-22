@@ -58,6 +58,18 @@ export function navGroups(items: NavItem[]): NavGroup[] {
 	return groups.sort((a, b) => Number(a.section !== null) - Number(b.section !== null))
 }
 
+/** The items a group shows (board 196): all of them unless the group is folded; a folded group still shows the
+ *  page you are on. The collapsed rail never folds. */
+export function shownItems(
+	group: NavGroup,
+	folded: string[],
+	collapsed: boolean,
+	active?: string,
+): NavItem[] {
+	if (collapsed || !group.section || !folded.includes(group.section)) return group.items
+	return group.items.filter((item) => item.id === active)
+}
+
 /** The item a route path belongs to, for the active item and the breadcrumb; nested record paths included. */
 export function navFor(path: string, items: NavItem[]): NavItem | undefined {
 	const matches = (p: string, exact?: boolean) =>
