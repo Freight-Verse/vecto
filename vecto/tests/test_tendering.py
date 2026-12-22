@@ -483,6 +483,7 @@ class TestCounters(FrappeTestCase):
 			(preview["margin"]["after"]["margin_pct"], preview["margin"]["after"]["band"]), (10.0, "low")
 		)
 		self.assertEqual([w["code"] for w in preview["warnings"]], ["LOW_MARGIN"])
+		self.assertIsNone(load_query.get_load(edge.name)["margin_band"])  # no carrier cost yet
 		tendering.counter(t, 900.4, "Carrier", dry_run=False)
 		tendering.respond(t, "accept", dry_run=False)
 		self.assertEqual(load_query.get_load(edge.name)["margin_band"], "low")

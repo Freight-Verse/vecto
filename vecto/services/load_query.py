@@ -531,7 +531,8 @@ def get_load(name: str) -> dict:
 			"total_buy": doc.total_buy,
 			"margin": doc.margin,
 			"margin_pct": doc.margin_pct,
-			"margin_band": margin_bands.band(doc.margin, doc.total_sell),
+			# Without a carrier cost the margin is the whole sell; no band until there is one (board 202).
+			"margin_band": margin_bands.band(doc.margin, doc.total_sell) if flt(doc.total_buy) else None,
 			"currency": doc.currency,
 			"tenders": _tenders(doc),
 			"trips": _trips(name),

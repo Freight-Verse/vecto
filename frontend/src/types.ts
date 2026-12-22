@@ -1,5 +1,6 @@
 // Shapes returned by vecto.api.load.* (see their docstrings).
 import type { Missing } from "@/loadMissing"
+import type { MarginBand, TenderCounter } from "@/marginBand"
 import type { VectoError } from "@/api"
 import type { ComplianceCheck } from "@/complianceGate"
 import type { RefreshMode } from "@/realtime/live"
@@ -76,6 +77,11 @@ export type LoadTender = {
 	offered_rate: number | null
 	status: string
 	expiry_datetime: string | null
+	// brief 0033: the load's margin at this tender's rate, its band, and its counters, oldest first
+	margin?: number | null
+	margin_pct?: number | null
+	margin_band?: MarginBand | null
+	counters?: TenderCounter[]
 }
 
 // vecto.api.load.overview and vecto.api.load.attention: Home (brief 0025).
@@ -135,6 +141,7 @@ export type LoadSummary = LoadItem & {
 	blocked_transitions: { category: string; reason: string }[]
 	missing: Missing | null // brief 0032; null when the user can't read the load's facts
 	pod_received: 0 | 1
+	margin_band: MarginBand | null // brief 0033; null without a carrier cost or a sell rate
 }
 
 // vecto.api.load.activity, newest first.
