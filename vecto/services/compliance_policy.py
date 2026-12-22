@@ -12,15 +12,17 @@ findings block a carrier, which need a review and which only warn.
 - **The carrier's state** is the worst action among its findings: Block → blocked, Review → review, Warn → warning.
   Block has no override, whatever rule caused it.
 - **Carriers with no region** are judged by the default region's policy (TMS Settings).
-- A policy change notifies no one: the preview gives its effect on the carriers, and `track_changes` keeps who
-  changed what.
+- A policy change tells only the dispatchers of open loads whose carrier it blocks (DECISION_LOG 2026-12-22): the
+  carrier stays on those loads and new tenders are refused. The preview gives its effect on the carriers, and
+  `track_changes` keeps who changed what.
 """
 
 from dataclasses import dataclass
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_datetime
+from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
+from frappe.utils import cint, cstr, flt, get_datetime, get_fullname
 
 from vecto.exceptions import VectoError
 from vecto.services.preview import field_change, preview
@@ -32,6 +34,12 @@ STATE_RANK = {"compliant": 0, "warning": 1, "review": 2, "blocked": 3}
 EDITOR_ROLES = ("TMS Admin", "System Manager")
 MAX_DAYS = 3650
 EFFECT_NAMES = 5  # carriers named per state change in the preview
+OPEN_LOAD_CATEGORIES = (
+	"Covered",
+	"Dispatched",
+	"In Transit",
+)  # a carrier is on the load (as compliance_monitor)
+BLOCKED_LOADS_SHOWN = 10  # open loads named in the preview
 
 
 @dataclass(frozen=True)
@@ -42,27 +50,73 @@ class Rule:
 	days: int | None = None
 	amount: float | None = None
 	needs_data: bool = False  # its data doesn't exist yet (#57): only Off is allowed
+	actions: tuple = ACTIONS  # the actions the rule may take
+	help: str = ""  # one line for the screen
 
 
+# Labels and help in Title Case as the screen shows them (boards 186-191)
 RULES: dict[str, Rule] = {
-	"AUTHORITY_NOT_ACTIVE": Rule("Operating authority isn't Active", None, "Review"),
-	"SAFETY_UNSATISFACTORY": Rule("Safety rating is Unsatisfactory", None, "Review"),
-	"INSURANCE_MISSING": Rule("Insurance has no expiry date", None, "Review"),
-	"INSURANCE_EXPIRED": Rule("Insurance has expired", None, "Review"),
-	"INSURANCE_EXPIRING": Rule("Insurance expires soon", "days", "Warn", days=30),
+	"AUTHORITY_NOT_ACTIVE": Rule(
+		"Operating Authority Not Active", None, "Review", help="From the FMCSA check."
+	),
+	"SAFETY_UNSATISFACTORY": Rule(
+		"Safety Rating Unsatisfactory", None, "Review", help="From the FMCSA check."
+	),
+	# No insurance can't be a warning (DECISION_LOG 2026-12-22): Block or Review only
+	"INSURANCE_MISSING": Rule(
+		"Insurance Missing",
+		None,
+		"Review",
+		actions=("Block", "Review"),
+		help="No auto liability or cargo policy on file. Block or Review only.",
+	),
+	"INSURANCE_EXPIRED": Rule(
+		"Insurance Expired",
+		None,
+		"Review",
+		actions=("Block", "Review"),
+		help="Any policy past its end date. Block or Review only.",
+	),
+	"INSURANCE_EXPIRING": Rule(
+		"Insurance Expiring", "days", "Warn", days=30, help="A policy ends within the limit."
+	),
 	"AUTO_LIABILITY_BELOW_MINIMUM": Rule(
-		"Auto liability below the minimum", "amount", "Review", amount=1_000_000
+		"Auto Liability Below Minimum",
+		"amount",
+		"Review",
+		amount=1_000_000,
+		help="Checks the carrier's own policy in Insurance and Documents.",
 	),
 	"CARGO_INSURANCE_BELOW_MINIMUM": Rule(
-		"Cargo insurance below the minimum", "amount", "Review", amount=100_000
+		"Cargo Insurance Below Minimum",
+		"amount",
+		"Review",
+		amount=100_000,
+		help="Checks the carrier's own policy in Insurance and Documents.",
 	),
-	"DOCUMENT_MISSING": Rule("A required document isn't on file", None, "Review"),
-	"DOCUMENT_EXPIRED": Rule("A document has expired", None, "Review"),
-	"DOCUMENT_EXPIRING": Rule("A document expires soon", "days", "Warn", days=30),
+	"DOCUMENT_MISSING": Rule(
+		"Required Document Missing",
+		None,
+		"Review",
+		help="Required documents are set in Carrier Document Types.",
+	),
+	"DOCUMENT_EXPIRED": Rule(
+		"Document Expired", None, "Review", help="A required document past its end date."
+	),
+	"DOCUMENT_EXPIRING": Rule(
+		"Document Expiring", "days", "Warn", days=30, help="A required document ends within the limit."
+	),
 	"AUTHORITY_TOO_NEW": Rule(
-		"Authority is newer than the minimum age", "days", "Off", days=90, needs_data=True
+		"Authority Newer Than Limit",
+		"days",
+		"Off",
+		days=90,
+		needs_data=True,
+		help="Off until FMCSA open data is connected.",
 	),
-	"BOC3_MISSING": Rule("No BOC-3 (process agent) on file", None, "Off", needs_data=True),
+	"BOC3_MISSING": Rule(
+		"No BOC-3 on File", None, "Off", needs_data=True, help="Off until FMCSA open data is connected."
+	),
 }
 
 
@@ -70,14 +124,14 @@ def fixed_rules(cant_operate_state: str | None) -> list[dict]:
 	"""The rules no policy changes, for the screen (shown locked)."""
 	cant = "Block" if cant_operate_state == "Blocked" else "Review"
 	return [
-		{"rule": "DO_NOT_USE", "label": _("Marked Do Not Use"), "action": "Block"},
-		{"rule": "OUT_OF_SERVICE", "label": _("Out of service, by the registry"), "action": cant},
+		{"rule": "DO_NOT_USE", "label": _("Do Not Use"), "action": "Block"},
+		{"rule": "OUT_OF_SERVICE", "label": _("Out of Service"), "action": cant},
 		{
 			"rule": "NOT_ALLOWED_TO_OPERATE",
-			"label": _("Not allowed to operate, by the registry"),
+			"label": _("Not Allowed to Operate"),
 			"action": cant,
 		},
-		{"rule": "CARRIER_INACTIVE", "label": _("Carrier is Inactive"), "action": "Review"},
+		{"rule": "CARRIER_INACTIVE", "label": _("Carrier Inactive"), "action": "Review"},
 	]
 
 
@@ -135,30 +189,60 @@ def get_policy(region: str) -> dict:
 	name = policy_name(region)
 	policy = frappe.get_doc("Compliance Policy", name) if name else None
 	rules = policies_for([region])[region]
+	now = _carriers_now(region)
 	return {
 		"name": name,
 		"region": region,
 		"currency": carrier_currency(),
 		"modified": cstr(policy.modified) if policy else None,
+		"modified_by": policy.modified_by if policy else None,
+		"modified_by_title": get_fullname(policy.modified_by) if policy else None,
 		"is_default": default_region() == region,
 		"fixed": fixed_rules(doc.cant_operate_state),
-		"rules": [_rule_view(code, rules[code]) for code in RULES],
+		"fixed_carriers": now["fixed"],
+		"rules": [_rule_view(code, rules[code], now["by_rule"].get(code, 0)) for code in RULES],
+		"states": now["states"],
+		"carriers": now["total"],
 		"can_edit": can_edit(),
 	}
 
 
-def _rule_view(code: str, row: dict) -> dict:
+def _rule_view(code: str, row: dict, carriers: int = 0) -> dict:
 	rule = RULES[code]
 	return {
 		"rule": code,
 		"label": _(rule.label),
+		"help": _(rule.help),
 		"action": row["action"],
+		"actions": list(rule.actions),
 		"threshold": rule.threshold,
 		"days": row["days"] if rule.threshold == "days" else None,
 		"amount": row["amount"] if rule.threshold == "amount" else None,
 		"needs_data": rule.needs_data,
 		"note": _("Needs FMCSA open data (#57).") if rule.needs_data else None,
+		"carriers": carriers,
 	}
+
+
+FIXED_CODES = ("DO_NOT_USE", "OUT_OF_SERVICE", "NOT_ALLOWED_TO_OPERATE")
+
+
+def _carriers_now(region: str) -> dict:
+	"""What the policy does today, for the screen (board 186): how many carriers each rule reports, how many the
+	always-blocked rules report, and how many carriers are in each state, over the carriers the policy judges."""
+	from vecto.services import carrier as carrier_service
+
+	names = [r.name for r in _judged(region)]
+	states = dict.fromkeys(STATE_RANK, 0)
+	by_rule: dict[str, int] = {}
+	fixed = 0
+	for c in carrier_service.compliance_map(names).values():
+		states[c["state"]] = states.get(c["state"], 0) + 1
+		codes = {r["code"] for r in c["reasons"]}
+		for code in codes & set(RULES):
+			by_rule[code] = by_rule.get(code, 0) + 1
+		fixed += bool(codes & set(FIXED_CODES))
+	return {"states": states, "by_rule": by_rule, "fixed": fixed, "total": len(names)}
 
 
 def can_edit(user: str | None = None) -> bool:
@@ -189,6 +273,11 @@ def _check_row(code: str, action, days, amount) -> None:
 		)
 	if action not in ACTIONS:
 		raise VectoError("INVALID_VALUE", _("Action must be one of {0}.").format(", ".join(ACTIONS)))
+	if action not in rule.actions:
+		raise VectoError(
+			"INVALID_VALUE",
+			_("{0} can only be {1}.").format(_(rule.label), _(" or ").join(_(a) for a in rule.actions)),
+		)
 	if rule.needs_data and action != "Off":
 		raise VectoError(
 			"RULE_NEEDS_DATA",
@@ -226,8 +315,10 @@ def update_policy(region: str, rules, *, modified: str | None = None, dry_run: b
 	days?, amount?}. The preview lists each change and how many carriers change state, with a few names.
 
 	Returns {ok, dry_run, replayed, policy (get_policy after a commit), modified, preview: {changes, notifications
-	(the effect, in words)}, effect: [{from, to, count, carriers: [{name, title}]}], errors}."""
-	result = _result(dry_run, policy=None, modified=None, effect=[])
+	(the effect, in words)}, effect: [{from, to, count, carriers: [{name, title}]}], blocked_loads: {count, loads:
+	[{name, load_number, carrier_title}]} (open loads whose carrier becomes Blocked; their dispatchers are told on
+	commit), errors}."""
+	result = _result(dry_run, policy=None, modified=None, effect=[], blocked_loads=_loads_view([]))
 	refusal = _refusal(region)
 	if refusal:
 		result["errors"] = [refusal]
@@ -265,12 +356,16 @@ def update_policy(region: str, rules, *, modified: str | None = None, dry_run: b
 	if not changes:
 		result["errors"] = [error("NO_CHANGE", _("Nothing to change."))]
 		return result
-	effect = _effect(region, {region: proposed})
+	moves = _moves(region, {region: proposed})
+	effect = _effect(moves)
+	loads = _blocked_loads(moves)
 	notes = _effect_words(effect)
 	if any(proposed[c]["action"] == "Block" != current[c]["action"] for c in RULES):
 		notes.append(_("Block has no override: no one can tender or dispatch a carrier this rule blocks."))
-	notes.append(_("No one is notified; tenders and dispatches follow the new rules at once."))
-	result.update(preview=preview(changes=changes, notifications=notes), effect=effect)
+	notes.append(_loads_words(loads))
+	result.update(
+		preview=preview(changes=changes, notifications=notes), effect=effect, blocked_loads=_loads_view(loads)
+	)
 	if dry_run:
 		result["ok"] = True
 		return result
@@ -279,13 +374,14 @@ def update_policy(region: str, rules, *, modified: str | None = None, dry_run: b
 		row = by_code.get(code) or doc.append("rules", {"rule": code})
 		row.update(value)
 	doc.save()  # write permission checked in _refusal
+	_notify_dispatchers(loads)
 	result.update(ok=True, policy=get_policy(region), modified=cstr(doc.modified))
 	return result
 
 
 def set_default_region(region: str, *, dry_run: bool = True) -> dict:
 	"""Make `region` the one whose policy judges carriers with no USDOT or MC (TMS Admin or System Manager)."""
-	result = _result(dry_run, effect=[])
+	result = _result(dry_run, effect=[], blocked_loads=_loads_view([]))
 	refusal = _refusal(region)
 	if refusal:
 		result["errors"] = [refusal]
@@ -294,12 +390,15 @@ def set_default_region(region: str, *, dry_run: bool = True) -> dict:
 	if current == region:
 		result["errors"] = [error("NO_CHANGE", _("{0} is already the default region.").format(region))]
 		return result
-	effect = _effect(region, {}, default=region)
+	moves = _moves(region, {}, default=region)
+	effect = _effect(moves)
+	loads = _blocked_loads(moves)
 	notes = [
 		_("Carriers with no USDOT or MC are judged by {0}'s policy.").format(
 			frappe.db.get_value("Compliance Region", region, "region_name") or region
 		),
 		*_effect_words(effect),
+		_loads_words(loads),
 	]
 	result.update(
 		preview=preview(
@@ -309,12 +408,14 @@ def set_default_region(region: str, *, dry_run: bool = True) -> dict:
 			notifications=notes,
 		),
 		effect=effect,
+		blocked_loads=_loads_view(loads),
 	)
 	if dry_run:
 		result["ok"] = True
 		return result
 	ensure_policy(region)
 	frappe.db.set_single_value("TMS Settings", "default_compliance_region", region)
+	_notify_dispatchers(loads)
 	result["ok"] = True
 	return result
 
@@ -379,28 +480,31 @@ def _differs(field: str, a, b) -> bool:
 
 
 # --- the effect of a change -------------------------------------------------------------------------------------
-def _effect(region: str, policies: dict, default: str | None = None) -> list[dict]:
-	"""How the carriers judged by `region` (or, when `default` is given, the carriers with no region) move between
-	states under the proposed policies: [{from, to, count, carriers: [{name, title}]}], worst outcome first."""
-	from vecto.services import carrier as carrier_service
-
+def _judged(region: str, default: str | None = None) -> list:
+	"""The carriers `region`'s policy judges: its own and, for the default region, those with no region. With
+	`default`, only the carriers with no region (what changing the default region moves)."""
 	is_default = default_region() == region
 	carrier = frappe.qb.DocType("Carrier")
 	query = frappe.qb.from_(carrier).select(carrier.name, carrier.carrier_name)
+	no_region = carrier.compliance_region.isnull() | (carrier.compliance_region == "")
 	if default:
-		query = query.where(carrier.compliance_region.isnull() | (carrier.compliance_region == ""))
+		query = query.where(no_region)
 	elif is_default:
-		query = query.where(
-			(carrier.compliance_region == region)
-			| carrier.compliance_region.isnull()
-			| (carrier.compliance_region == "")
-		)
+		query = query.where((carrier.compliance_region == region) | no_region)
 	else:
 		query = query.where(carrier.compliance_region == region)
-	# Counts and a few names for every carrier the policy judges: a policy editor sees what their change does.
-	rows = query.orderby(carrier.carrier_name).run(as_dict=True)
+	return query.orderby(carrier.carrier_name).run(as_dict=True)
+
+
+def _moves(region: str, policies: dict, default: str | None = None) -> dict:
+	"""{(from, to): [{name, title}]}: every carrier `region`'s policy judges that changes state under the proposed
+	policies (or, with `default`, the carriers with no region under that region's policy)."""
+	from vecto.services import carrier as carrier_service
+
+	# Counts and names for every carrier the policy judges: a policy editor sees what their change does.
+	rows = _judged(region, default)
 	if not rows:
-		return []
+		return {}
 	names = [r.name for r in rows]
 	before = carrier_service.compliance_map(names)
 	after = carrier_service.compliance_map(names, policies=policies, default_region=default)
@@ -409,10 +513,85 @@ def _effect(region: str, policies: dict, default: str | None = None) -> list[dic
 		old, new = before[r.name]["state"], after[r.name]["state"]
 		if old != new:
 			moves.setdefault((old, new), []).append({"name": r.name, "title": r.carrier_name})
+	return moves
+
+
+def _effect(moves: dict) -> list[dict]:
+	"""The state moves, worst outcome first, with up to EFFECT_NAMES carriers named each."""
 	return [
 		{"from": old, "to": new, "count": len(items), "carriers": items[:EFFECT_NAMES]}
 		for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0))
 	]
+
+
+def _blocked_loads(moves: dict) -> list:
+	"""Open loads (a carrier on them: Covered, Dispatched or In Transit) whose carrier becomes Blocked. The carrier
+	stays on them; new tenders are refused. Read for the editor: who is told isn't limited by what they may read."""
+	carriers = {
+		c["name"]: c["title"] for (old, new), items in moves.items() if new == "blocked" for c in items
+	}
+	if not carriers:
+		return []
+	statuses = frappe.get_all("Load Status", filters={"category": ["in", OPEN_LOAD_CATEGORIES]}, pluck="name")
+	loads = frappe.get_all(
+		"Load Order",
+		filters={"assigned_carrier": ["in", list(carriers)], "status": ["in", statuses or [""]]},
+		fields=["name", "load_number", "assigned_carrier", "dispatcher"],
+		order_by="load_number asc",
+	)
+	for load in loads:
+		load["carrier_title"] = carriers[load.assigned_carrier] or load.assigned_carrier
+	return loads
+
+
+def _loads_view(loads: list) -> dict:
+	return {
+		"count": len(loads),
+		"loads": [
+			{"name": d.name, "load_number": d.load_number, "carrier_title": d.carrier_title}
+			for d in loads[:BLOCKED_LOADS_SHOWN]
+		],
+	}
+
+
+def _loads_words(loads: list) -> str:
+	if not loads:
+		return _("No carrier that becomes Blocked has an open load, so no one is notified.")
+	numbers = ", ".join(d.load_number for d in loads[:BLOCKED_LOADS_SHOWN])
+	if len(loads) > BLOCKED_LOADS_SHOWN:
+		numbers = _("{0} and {1} more").format(numbers, len(loads) - BLOCKED_LOADS_SHOWN)
+	return _(
+		"Carriers that become Blocked have {0} open loads ({1}): they stay on them, new tenders to them are "
+		"refused, and the dispatchers of those loads get one notification."
+	).format(len(loads), numbers)
+
+
+def _notify_dispatchers(loads: list) -> None:
+	"""One notification per dispatcher, naming their loads whose carrier a policy change blocked."""
+	from vecto.services.compliance_monitor import _html  # the bell's escaping (compliance_monitor imports us)
+
+	by_dispatcher: dict[str, list] = {}
+	for load in loads:
+		if load.dispatcher and load.dispatcher != "Guest":
+			by_dispatcher.setdefault(load.dispatcher, []).append(load)
+	for user, mine in by_dispatcher.items():
+		numbers = ", ".join(d.load_number for d in mine)
+		carriers = ", ".join(dict.fromkeys(d.carrier_title for d in mine))
+		make_notification_logs(
+			{
+				"type": "Alert",
+				"subject": _html(_("Carrier Blocked on your loads: {0}").format(numbers)),
+				"email_content": _html(
+					_(
+						"A compliance policy change blocked {0}. It stays on {1}; new tenders to it are refused."
+					).format(carriers, numbers)
+				),
+				"document_type": "Load Order",
+				"document_name": mine[0].name,
+				"from_user": frappe.session.user,
+			},
+			[user],
+		)
 
 
 STATE_LABELS = {"compliant": "Compliant", "warning": "Warning", "review": "Review", "blocked": "Blocked"}

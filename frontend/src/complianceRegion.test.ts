@@ -37,6 +37,7 @@ const summary = (extra: Partial<RegionSummary> = {}): RegionSummary => ({
 	affected: { active_with_id: 212, out_of_date: 7, blocked_by_registry: 2, due_next_run: 7 },
 	can_edit: true,
 	can_run: true,
+	policy: null,
 	...extra,
 })
 const run = (extra: Partial<ComplianceRun> = {}): ComplianceRun => ({
@@ -80,7 +81,7 @@ describe("the settings draft", () => {
 		expect(digits("1,2a0")).toBe("120")
 	})
 	it("counts unsaved changes in the footer", () => {
-		expect(footNote(0)).toBe("Changes go through a preview, then Confirm.")
+		expect(footNote(0)).toBe("Changes go through a preview first.")
 		expect(footNote(1)).toBe("1 unsaved change · Save shows a preview first")
 		expect(footNote(3)).toBe("3 unsaved changes · Save shows a preview first")
 	})
@@ -205,6 +206,7 @@ describe("region cards", () => {
 			enabled: 1 as const,
 			web_key_set: false,
 			recheck_daily: 1 as const,
+			is_default: true,
 		}
 		expect(cardLine(card)).toBe("USDOT, MC · web key not set · re-checked daily")
 	})

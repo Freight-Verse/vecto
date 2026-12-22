@@ -131,7 +131,32 @@ describe("CarrierComplianceTab", () => {
 			...STUBS,
 		})
 		expect(w.findAll("input").length).toBe(7)
-		expect(w.text()).not.toContain("Only a Carrier Manager")
+		expect(w.text()).not.toContain("can change compliance")
+	})
+
+	it("names the policy rule behind a reason and what the state means for dispatch (board 191)", () => {
+		const warned = {
+			...carrier,
+			compliance_detail: {
+				...carrier.compliance_detail,
+				state: "warning",
+				reasons: [
+					{
+						code: "AUTO_LIABILITY_BELOW_MINIMUM",
+						message: "Auto liability is $750,000, below the $1,000,000 minimum.",
+						field: "auto_liability_amount",
+						action: "Warn",
+						rule: "Auto Liability Below Minimum",
+					},
+				],
+			},
+		} as CarrierDetail
+		const w = mount(CarrierComplianceTab, {
+			props: { carrier: warned, editable: false, fieldErrors: {}, currency: "USD", draft: null },
+			...STUBS,
+		})
+		expect(w.text()).toContain("Compliance Policy: Auto Liability Below Minimum, Warn")
+		expect(w.text()).toContain("For dispatch: Can be tendered and accept offers.")
 	})
 })
 

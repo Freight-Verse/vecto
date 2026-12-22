@@ -174,7 +174,10 @@ def _compliance(row, docs: list, types: list, today, rules: dict, region=None) -
 	def reason(code: str, message: str, field: str | None = None, action: str | None = None):
 		action = action or rules[code]["action"]
 		if action != "Off":
-			reasons.append({"code": code, "message": message, "field": field, "action": action})
+			entry = {"code": code, "message": message, "field": field, "action": action}
+			if code in compliance_policy.RULES:  # set by the policy: the screen names the rule (board 191)
+				entry["rule"] = _(compliance_policy.RULES[code].label)
+			reasons.append(entry)
 
 	# Fixed rules (brief 0030 decision 3): not policy rows
 	if row.status == BLOCKED_STATUS:

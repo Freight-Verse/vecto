@@ -337,6 +337,8 @@ export type ComplianceReason = {
 	message: string
 	field: string | null
 	action?: "Block" | "Review" | "Warn"
+	/** The policy rule that set it (brief 0030), e.g. "Auto Liability Below Minimum"; fixed rules have none. */
+	rule?: string
 }
 export type RegistryCheck = {
 	snapshot: string

@@ -50,7 +50,7 @@ STATE_LABELS = {
 }
 WORSE = ("review", "blocked")
 RANK = {"compliant": 0, "warning": 1, "review": 2, "blocked": 3}
-OPEN_LOAD_CATEGORIES = ("Covered", "Dispatched", "In Transit")
+OPEN_LOAD_CATEGORIES = compliance_policy.OPEN_LOAD_CATEGORIES  # a carrier is on the load
 RUNNER_ROLES = ("TMS Admin", "System Manager")
 STALE_RUN_HOURS = 6  # a Running run older than this died with its job
 STOP_AFTER = 3  # registry failures in a row that stop a run
@@ -607,7 +607,7 @@ def _tell_admins(run: str) -> None:
 # --- the region screen ----------------------------------------------------------------------------------------
 def regions_overview(region: str | None = None) -> dict:
 	"""The Carrier Compliance screen (boards 168-175): every region as a card and the selected one in full.
-	Returns {regions: [{name, region_name, regulator, provider, enabled, web_key_set, recheck_daily}], region:
+	Returns {regions: [{name, region_name, regulator, provider, enabled, web_key_set, recheck_daily, is_default}], region:
 	region_summary of `region` (default: the first enabled one, else the first)}."""
 	if not frappe.has_permission("Compliance Region", "read"):
 		raise frappe.PermissionError(_("Not permitted to read Compliance Regions"))
@@ -616,7 +616,8 @@ def regions_overview(region: str | None = None) -> dict:
 		fields=["name", "region_name", "regulator", "provider", "enabled", "recheck_daily"],
 		order_by="creation asc",
 	)
-	cards = [{**r, "web_key_set": bool(registry._key(r.name))} for r in rows]
+	default = compliance_policy.default_region()
+	cards = [{**r, "web_key_set": bool(registry._key(r.name)), "is_default": r.name == default} for r in rows]
 	chosen = region or next((r.name for r in rows if r.enabled), rows[0].name if rows else None)
 	return {"regions": cards, "region": region_summary(chosen) if chosen else None}
 

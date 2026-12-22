@@ -86,7 +86,7 @@
 			:args="{ carrier_id: carrier.name, force: true }"
 			:title="__('Check FMCSA')"
 			:subtitle="__('{0} · USDOT {1}', [carrier.carrier_name, carrier.dot_number || '—'])"
-			:confirm-label="__('Confirm')"
+			:confirm-label="__('Save Check')"
 			:label="checkFieldLabel"
 			:show="checkValue"
 			@done="onDone"
@@ -99,11 +99,11 @@
 				>
 					<div class="text-vecto-ink-secondary">{{ result.message }}</div>
 					<div v-if="!(result.preview?.changes ?? []).length" class="text-vecto-ink-muted">
-						{{ __("Nothing on the carrier changes. Confirm records the check.") }}
+						{{ __("Nothing on the carrier changes. Save Check records the check.") }}
 					</div>
 					<div class="flex items-center gap-2">
 						<span class="text-meta text-vecto-ink-muted">{{
-							__("Compliance After Confirm")
+							__("Compliance After Saving")
 						}}</span>
 						<ToneBadge
 							:label="COMPLIANCE[(result as CheckResult).compliance.state].label"

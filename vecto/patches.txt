@@ -9,3 +9,4 @@ vecto.patches.v0_2.add_us_compliance_region
 vecto.patches.v0_2.block_cant_operate_carriers
 vecto.patches.v0_2.compliance_monitoring_defaults
 vecto.patches.v0_2.compliance_policies
+vecto.patches.v0_2.insurance_rules_block_or_review

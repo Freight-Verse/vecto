@@ -9,8 +9,11 @@ from frappe.utils import add_days, nowdate
 
 from vecto.api import compliance_region as region_api
 from vecto.patches.v0_2 import compliance_policies as policy_patch
+from vecto.patches.v0_2 import insurance_rules_block_or_review
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_gate, compliance_policy
+from vecto.services.status import default_status
+from vecto.tests.test_load_lifecycle import make_load
 from vecto.tests.test_roles import user_with
 
 
@@ -213,8 +216,93 @@ class TestUpdatePolicy(PolicyTestCase):
 		self.assertEqual((row["action"], row["needs_data"], row["threshold"]), ("Off", True, "days"))
 		self.assertEqual(
 			set(policy["rules"][0]),
-			{"rule", "label", "action", "threshold", "days", "amount", "needs_data", "note"},
+			{
+				"rule",
+				"label",
+				"help",
+				"action",
+				"actions",
+				"threshold",
+				"days",
+				"amount",
+				"needs_data",
+				"note",
+				"carriers",
+			},
 		)
+
+	def test_insurance_missing_or_expired_can_only_block_or_review(self):
+		frappe.set_user(user_with("TMS Admin"))
+		for code in ("INSURANCE_MISSING", "INSURANCE_EXPIRED"):
+			for action in ("Warn", "Off"):
+				result = compliance_policy.update_policy("US", [{"rule": code, "action": action}])
+				self.assertEqual(result["errors"][0]["code"], "INVALID_VALUE", (code, action))
+			self.assertTrue(compliance_policy.update_policy("US", [{"rule": code, "action": "Block"}])["ok"])
+		rules = {r["rule"]: r for r in compliance_policy.get_policy("US")["rules"]}
+		self.assertEqual(rules["INSURANCE_EXPIRED"]["actions"], ["Block", "Review"])
+		self.assertEqual(rules["INSURANCE_EXPIRING"]["actions"], ["Block", "Review", "Warn", "Off"])
+
+	def test_get_counts_the_carriers_each_rule_reports_and_each_state(self):
+		before = compliance_policy.get_policy("US")
+		expired = make_carrier("_Test Policy C1")
+		frappe.db.set_value("Carrier", expired, "cargo_insurance_expiry", add_days(nowdate(), -1))
+		dnu = make_carrier("_Test Policy C2")
+		frappe.db.set_value("Carrier", dnu, "status", "Do Not Use")
+		frappe.set_user(user_with("TMS Admin"))
+		after = compliance_policy.get_policy("US")
+		count = lambda p, code: next(r["carriers"] for r in p["rules"] if r["rule"] == code)  # noqa: E731
+		self.assertEqual(count(after, "INSURANCE_EXPIRED"), count(before, "INSURANCE_EXPIRED") + 1)
+		self.assertEqual(after["fixed_carriers"], before["fixed_carriers"] + 1)
+		self.assertEqual(after["states"]["review"], before["states"]["review"] + 1)
+		self.assertEqual(after["states"]["blocked"], before["states"]["blocked"] + 1)
+		self.assertEqual(after["carriers"], before["carriers"] + 2)
+		self.assertEqual(sum(after["states"].values()), after["carriers"])
+		self.assertEqual(after["modified_by_title"] is None, after["modified_by"] is None)
+
+
+class TestBlockedLoads(PolicyTestCase):
+	def test_open_loads_of_a_newly_blocked_carrier_and_one_notification_per_dispatcher(self):
+		carrier = make_carrier("_Test Policy B1")
+		frappe.db.set_value("Carrier", carrier, "cargo_insurance_expiry", add_days(nowdate(), -1))
+		dispatcher = user_with("Dispatcher")
+		numbers = []
+		for po in ("_TPOL-1", "_TPOL-2"):
+			load = make_load(po_number=po, sell_rate=2000)
+			frappe.db.set_value(
+				"Load Order",
+				load.name,
+				{
+					"assigned_carrier": carrier,
+					"dispatcher": dispatcher,
+					"status": default_status("Covered"),
+				},
+			)
+			numbers.append(frappe.db.get_value("Load Order", load.name, "load_number"))
+		frappe.set_user(user_with("TMS Admin"))
+		rules = [{"rule": "INSURANCE_EXPIRED", "action": "Block"}]
+		preview = compliance_policy.update_policy("US", rules)
+		self.assertTrue(preview["ok"], preview["errors"])
+		loads = preview["blocked_loads"]
+		self.assertGreaterEqual(loads["count"], 2)
+		self.assertTrue(set(numbers) <= {d["load_number"] for d in loads["loads"]})
+		self.assertIn("get one notification", " ".join(preview["preview"]["notifications"]))
+		alerts = lambda: frappe.get_all(  # noqa: E731
+			"Notification Log", filters={"for_user": dispatcher, "subject": ["like", "%Carrier Blocked%"]}
+		)
+		self.assertEqual(alerts(), [])  # a preview tells no one
+
+		done = region_api.update_policy(region="US", rules=rules, dry_run=False, idempotency_key="pol-blk")
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(len(alerts()), 1)  # one per dispatcher, naming both loads
+		region_api.update_policy(region="US", rules=rules, dry_run=False, idempotency_key="pol-blk")
+		self.assertEqual(len(alerts()), 1)  # a replay tells no one again
+		self.assertEqual(state(carrier)["state"], "blocked")
+
+	def test_no_open_loads_means_no_one_is_notified(self):
+		frappe.set_user(user_with("TMS Admin"))
+		result = compliance_policy.update_policy("US", [{"rule": "DOCUMENT_EXPIRING", "days": 40}])
+		self.assertEqual(result["blocked_loads"], {"count": 0, "loads": []})
+		self.assertIn("no one is notified", " ".join(result["preview"]["notifications"]))
 
 
 class TestCurrency(PolicyTestCase):
@@ -284,3 +372,14 @@ class TestPatch(PolicyTestCase):
 		set_rule("INSURANCE_EXPIRING", days=30)
 		policy_patch.execute()  # the stored value is gone: a second run changes nothing
 		self.assertEqual(compliance_policy.policies_for(["US"])["US"]["INSURANCE_EXPIRING"]["days"], 30)
+
+	def test_insurance_rules_set_to_warn_or_off_go_back_to_review_once(self):
+		set_rule("INSURANCE_MISSING", action="Warn")
+		set_rule("INSURANCE_EXPIRED", action="Off")
+		set_rule("INSURANCE_EXPIRING", action="Off")
+		insurance_rules_block_or_review.execute()
+		insurance_rules_block_or_review.execute()
+		rules = compliance_policy.policies_for(["US"])["US"]
+		self.assertEqual(rules["INSURANCE_MISSING"]["action"], "Review")
+		self.assertEqual(rules["INSURANCE_EXPIRED"]["action"], "Review")
+		self.assertEqual(rules["INSURANCE_EXPIRING"]["action"], "Off")  # other rules keep their choice

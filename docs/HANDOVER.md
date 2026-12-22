@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-22 · brief 0031 part 1 merged (#230), part 2 (what the user sees) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
+**Updated:** 2026-12-22 · brief 0031 merged (#230, #232) · brief 0030 part 2 (policy screen) in review · FMCSA check merged · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green.
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -18,7 +18,7 @@ three fixes, released on 2026-12-19.
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
-| #230 | Realtime refresh: screens update on their own, polling when realtime is down (0031 part 1) |
+| #230, #232 | Realtime refresh: screens update on their own; notices, New marks, held list updates, connection status (0031) |
 | #227–#229 | Compliance policies as data, server (0030 part 1); brief 0031 |
 | #223–#226 | Daily FMCSA re-checks and change alerts (0029), Settings › Carrier Compliance; brief 0030 |
 | #213–#215 | FMCSA check (0027): Compliance Region and Snapshot, lookup and check tools, FMCSA panel, check history, Look Up in New Carrier, Last FMCSA Check column |
@@ -78,12 +78,11 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. FMCSA, next slices of #54: policies as data (#55, brief 0030): part 1 is merged; part 2 (the policy section of
-   Settings › Carrier Compliance) can start: its boards (186–191) are merged in vecto-UI-mockup. Then the insurance data
+1. FMCSA, next slices of #54: policies as data (#55, brief 0030): part 1 is merged; part 2 (the Compliance Policy
+   tab of Settings › Carrier Compliance, boards 186–191) is in review. Then the Expiring→Warning check (#231) and the insurance data
    (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):
    FMCSA refuses the dev site's network.
-2. Realtime refresh (brief 0031, #228): part 1 merged; part 2 (notices, live activity marks, held updates, connection
-   status; boards 192–195) in review. To try it locally, open the SPA at `http://localhost:<web port>/vecto`:
+2. Realtime refresh (brief 0031, #228) is merged. To try it locally, open the SPA at `http://localhost:<web port>/vecto`:
    the realtime server checks the session by calling the web port, and Node can't resolve `localhost.v16`.
 3. Other v0.2 candidates. Proposals: rating (#16, #81), "What's missing" on each load (#204), margin
    bands and counter offers (#203), import (#74).

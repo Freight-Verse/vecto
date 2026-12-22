@@ -1,6 +1,7 @@
 // Settings · Carrier Compliance (brief 0029 part 2, canvas boards 168-175): the regions, one region's settings with
 // a preview before saving, the write-only web key, the last re-check run and Run Now. The server decides what may
 // change and what a change does; this keeps the draft and says what the run panel shows.
+import type { Policy } from "@/compliancePolicy"
 import type { Tone } from "@/list/tones"
 import { formatStamp } from "@/list/format"
 import { __ } from "@/translate"
@@ -17,6 +18,7 @@ export type RegionCard = {
 	enabled: 0 | 1
 	web_key_set: boolean
 	recheck_daily: 0 | 1
+	is_default: boolean
 }
 export type RegionSettings = {
 	enabled: number
@@ -55,6 +57,7 @@ export type RegionSummary = {
 	affected: { active_with_id: number; out_of_date: number; blocked_by_registry: number; due_next_run: number }
 	can_edit: boolean
 	can_run: boolean
+	policy: Policy | null
 }
 export type RegionsOverview = { regions: RegionCard[]; region: RegionSummary | null }
 
@@ -110,7 +113,7 @@ export function changesOf(saved: RegionSettings, draft: Draft): Record<string, u
 
 /** The footer: "3 unsaved changes · Save shows a preview first" (board 169). */
 export function footNote(count: number): string {
-	if (!count) return __("Changes go through a preview, then Confirm.")
+	if (!count) return __("Changes go through a preview first.")
 	return count === 1
 		? __("1 unsaved change · Save shows a preview first")
 		: __("{0} unsaved changes · Save shows a preview first", [count])
