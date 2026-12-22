@@ -59,14 +59,9 @@ export function navGroups(items: NavItem[]): NavGroup[] {
 }
 
 /** The items a group shows (board 196): all of them unless the group is folded; a folded group still shows the
- *  page you are on. The collapsed rail never folds. */
-export function shownItems(
-	group: NavGroup,
-	folded: string[],
-	collapsed: boolean,
-	active?: string,
-): NavItem[] {
-	if (collapsed || !group.section || !folded.includes(group.section)) return group.items
+ *  page you are on. The collapsed rail folds the same way. */
+export function shownItems(group: NavGroup, folded: string[], active?: string): NavItem[] {
+	if (!group.section || !folded.includes(group.section)) return group.items
 	return group.items.filter((item) => item.id === active)
 }
 

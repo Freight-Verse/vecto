@@ -83,7 +83,22 @@
 		<nav :aria-label="__('Main')" class="-ml-2 mt-2.5 flex min-h-0 flex-col gap-px overflow-y-auto pl-2">
 			<template v-for="group in groups" :key="group.section ?? 'top'">
 				<template v-if="group.section">
-					<div v-if="collapsed" class="mx-1.5 my-2 h-px bg-vecto-line" role="separator" />
+					<!-- The rail: the divider folds the group too (Anupam, 2026-12-22); folded, it shows a chevron. -->
+					<Tooltip v-if="collapsed" :text="foldTip(group.section, group.items.length)" side="right">
+						<button
+							type="button"
+							:aria-expanded="!isFolded(group.section)"
+							:aria-label="foldTip(group.section, group.items.length)"
+							class="my-0.5 flex h-4 w-full shrink-0 items-center gap-1 rounded-3 px-1.5 text-vecto-ink-muted hover:bg-vecto-hover hover:text-vecto-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal"
+							@click="layout.setFolded(group.section, !isFolded(group.section))"
+						>
+							<span class="h-px flex-1 bg-vecto-line" aria-hidden="true" />
+							<template v-if="isFolded(group.section)">
+								<VIcon name="chevronRight" :size="10" :stroke-width="2" />
+								<span class="h-px flex-1 bg-vecto-line" aria-hidden="true" />
+							</template>
+						</button>
+					</Tooltip>
 					<!-- Board 196: the heading folds its group, and a folded group says how many items it hides. -->
 					<Tooltip v-else :text="foldLabel(group.section)" side="right">
 						<button
@@ -108,7 +123,7 @@
 					</Tooltip>
 				</template>
 				<Tooltip
-					v-for="item in shownItems(group, layout.nav.folded, collapsed, activeId)"
+					v-for="item in shownItems(group, layout.nav.folded, activeId)"
 					:key="item.to"
 					:text="item.label"
 					side="right"
@@ -224,4 +239,7 @@ function isActive(item: NavItem) {
 const isFolded = (section: string) => layout.nav.folded.includes(section)
 const foldLabel = (section: string) =>
 	isFolded(section) ? __("Show {0}", [__(section)]) : __("Hide {0}", [__(section)])
+// The rail has no heading text: the tooltip names the group, and a folded one says how many items it holds.
+const foldTip = (section: string, count: number) =>
+	isFolded(section) ? __("Show {0} · {1}", [__(section), count]) : __("Hide {0}", [__(section)])
 </script>
