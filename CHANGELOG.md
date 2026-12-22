@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Margin bands: carrier options, tenders and the load's totals say whether a margin is Low, Fair or Good, by two
+  percent limits in TMS Settings (defaults 10 and 15). Counter offers: record the carrier's counter or ours on a pending
+  tender, with the margin before and after shown first; accepting takes the latest rate, and each tender keeps its
+  counter history. New tool `vecto_tender_counter`. The screens come next.
 - What's missing on a load (server side): for each load, what it still lacks for its next step, by status category
   (for example no delivery stop, insurance that ends before delivery, not dispatched after the pickup time, no proof of
   delivery, no carrier bill), each with where to fix it. It only informs: nothing stops a status change. New tool

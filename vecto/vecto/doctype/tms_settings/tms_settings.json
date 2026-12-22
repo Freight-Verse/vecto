@@ -23,6 +23,10 @@
   "attention_pickup_hours",
   "column_break_home",
   "attention_uninvoiced_days",
+  "margin_section",
+  "margin_low_below",
+  "column_break_margin",
+  "margin_good_from",
   "refresh_section",
   "refresh_interval",
   "automation_section",
@@ -158,6 +162,30 @@
    "description": "Home flags a delivered load without a customer invoice after this many days. 0: from the delivery day."
   },
   {
+   "fieldname": "margin_section",
+   "fieldtype": "Section Break",
+   "label": "Margin Bands",
+   "description": "Margin bands on carrier options, tenders and the load's totals (brief 0033)."
+  },
+  {
+   "fieldname": "margin_low_below",
+   "fieldtype": "Percent",
+   "label": "Low Margin Below",
+   "default": "10",
+   "description": "A margin below this percent of the sell rate is Low."
+  },
+  {
+   "fieldname": "column_break_margin",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "margin_good_from",
+   "fieldtype": "Percent",
+   "label": "Good Margin From",
+   "default": "15",
+   "description": "A margin at or above this percent is Good; between the two it is Fair."
+  },
+  {
    "fieldname": "refresh_section",
    "fieldtype": "Section Break",
    "label": "Screen Updates"
@@ -276,7 +304,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-21 12:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

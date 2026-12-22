@@ -23,10 +23,11 @@ from frappe.utils import (
 
 from vecto.exceptions import VectoError
 from vecto.services import billing, load_lifecycle
+from vecto.services import margin as margin_bands
 from vecto.services.guards import details_editable
 from vecto.services.load_edit import DISPATCH_LOCKED_FROM
 from vecto.services.status import STATUS_CATEGORIES, category_of, get_status
-from vecto.services.tendering import TENDERABLE_FROM
+from vecto.services.tendering import TENDERABLE_FROM, margin_at
 from vecto.services.time_zones import abbreviation, iso, location_zones, to_local
 from vecto.services.titles import add_titles, ids_matching, like_text
 
@@ -530,8 +531,9 @@ def get_load(name: str) -> dict:
 			"total_buy": doc.total_buy,
 			"margin": doc.margin,
 			"margin_pct": doc.margin_pct,
+			"margin_band": margin_bands.band(doc.margin, doc.total_sell),
 			"currency": doc.currency,
-			"tenders": _tenders(name),
+			"tenders": _tenders(doc),
 			"trips": _trips(name),
 			"recent_status_log": [
 				{"timestamp": r.timestamp, "status": r.status, "source": r.source, "updated_by": r.updated_by}
@@ -573,14 +575,39 @@ def _places(locations: set) -> dict:
 	return {r.name: ", ".join(p for p in (r.city, r.state) if p) or None for r in rows}
 
 
-def _tenders(load_name: str) -> list[dict]:
-	"""The load's tenders the user may read, newest first."""
+def _tenders(load) -> list[dict]:
+	"""The load's tenders the user may read, newest first, each with the load's margin and band at its rate and its
+	counter history, oldest first (brief 0033)."""
 	rows = frappe.get_list(
 		"Tender",
-		filters={"load_order": load_name},
+		filters={"load_order": load.name},
 		fields=["name", "tender_number", "carrier", "offered_rate", "status", "expiry_datetime"],
 		order_by="creation desc",
 	)
+	counters: dict = {}
+	if rows:
+		# The rows of tenders read above with the user's permissions.
+		for c in add_titles(
+			frappe.get_all(
+				"Tender Counter Detail",
+				filters={"parenttype": "Tender", "parent": ["in", [r.name for r in rows]]},
+				fields=["parent", "rate", "side", "countered_at", "countered_by", "notes"],
+				order_by="idx asc",
+			),
+			{"countered_by": ("User", "full_name")},
+		):
+			counters.setdefault(c.pop("parent"), []).append(c)
+	bounds = margin_bands.limits()
+	for row in rows:
+		amount = pct = None
+		if row.offered_rate:
+			_total, amount, pct = margin_at(load, row.offered_rate)
+		row.update(
+			margin=amount,
+			margin_pct=pct,
+			margin_band=margin_bands.band(amount, load.total_sell, bounds) if row.offered_rate else None,
+			counters=counters.get(row.name, []),
+		)
 	return add_titles(rows, {"carrier": ("Carrier", "carrier_name")})
 
 

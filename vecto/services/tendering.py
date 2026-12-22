@@ -14,6 +14,7 @@ from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_gate
+from vecto.services import margin as margin_bands
 from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
@@ -92,6 +93,7 @@ def carrier_options(load_name: str) -> list[dict]:
 			last_offer.setdefault(t.carrier, flt(t.offered_rate))
 
 	states = carrier_service.compliance_map(ids)  # carriers read through get_list above
+	bounds = margin_bands.limits()
 	out = []
 	for c in carriers:
 		state = states[c.name]
@@ -111,6 +113,7 @@ def carrier_options(load_name: str) -> list[dict]:
 				"last_offer": offer,
 				"margin": margin[0],
 				"margin_pct": margin[1],
+				"margin_band": margin_bands.band(margin[0], load.total_sell, bounds) if offer else None,
 			}
 		)
 	out.sort(
@@ -338,6 +341,106 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 	return result
 
 
+COUNTER_SIDES = ("Carrier", "Us")
+
+
+def counter(
+	tender_name: str,
+	rate,
+	side: str,
+	notes: str | None = None,
+	expiry=None,
+	*,
+	dry_run: bool = True,
+) -> dict:
+	"""Record a counter offer on a Pending tender (brief 0033): the carrier's or ours. The tender stays Pending and its
+	offered rate becomes the counter, so accepting it accepts the latest rate. The preview shows the load's margin and
+	band now and after; a Low band is a warning, never a refusal. Nothing is sent to the carrier."""
+	tender = _tender(tender_name)
+	load = _load(tender.load_order, "read")  # the counter changes the tender, not the load
+	result = _result(dry_run=bool(dry_run), tender=tender.name, load=load.name, margin=None, warnings=[])
+	errors = _check_open(tender)
+	if not errors and category_of(load.status) not in TENDERABLE_FROM:
+		errors = [
+			error(
+				"ALREADY_COVERED",
+				_("{0} is already {1}; its tenders can't change.").format(load.load_number, load.status),
+			)
+		]
+	rate = flt(rate)
+	if not errors and rate <= 0:
+		errors = [error("INVALID_RATE", _("Give the counter rate, above zero."))]
+	if not errors and side not in COUNTER_SIDES:
+		errors = [error("INVALID_SIDE", _("Side is Carrier or Us."))]
+	expiry_at = get_datetime(expiry) if expiry else None
+	if not errors and expiry_at and expiry_at <= now_datetime():
+		errors = [error("INVALID_EXPIRY", _("The new expiry must be in the future."))]
+	if not errors and rate == flt(tender.offered_rate):
+		errors = [error("NO_CHANGE", _("The tender is already at {0}.").format(rate))]
+	if errors:
+		result["errors"] = errors
+		return result
+
+	bounds = margin_bands.limits()
+
+	def at(offer):
+		if not offer:
+			return None
+		_total_buy, amount, pct = margin_at(load, offer)
+		return {
+			"rate": flt(offer),
+			"margin": amount,
+			"margin_pct": pct,
+			"band": margin_bands.band(amount, load.total_sell, bounds),
+		}
+
+	result["margin"] = {"now": at(tender.offered_rate), "after": at(rate)}
+	if result["margin"]["after"]["band"] == "low":
+		result["warnings"].append(
+			error(
+				"LOW_MARGIN",
+				_("Margin is Low (below {0}%). Recording the counter is allowed.").format(bounds[0]),
+			)
+		)
+	changes = [field_change("Tender", tender.name, "offered_rate", flt(tender.offered_rate) or None, rate)]
+	if expiry_at:
+		changes.append(
+			field_change("Tender", tender.name, "expiry_datetime", tender.expiry_datetime, expiry_at)
+		)
+	result["preview"] = preview(changes=changes)
+	if dry_run:
+		result["ok"] = True
+		return result
+
+	if not tender.counters and tender.offered_rate:
+		# The history starts with the original offer, so it reads as the whole negotiation.
+		tender.append(
+			"counters",
+			{
+				"rate": tender.offered_rate,
+				"side": "Us",
+				"countered_at": tender.creation,
+				"countered_by": tender.owner,
+			},
+		)
+	tender.append(
+		"counters",
+		{
+			"rate": rate,
+			"side": side,
+			"countered_at": now_datetime(),
+			"countered_by": frappe.session.user,
+			"notes": (notes or "").strip() or None,
+		},
+	)
+	tender.offered_rate = rate
+	if expiry_at:
+		tender.expiry_datetime = expiry_at
+	tender.save()
+	result["ok"] = True
+	return result
+
+
 def cancel_tender(tender_name: str, reason: str | None = None, *, dry_run: bool = True) -> dict:
 	tender = _tender(tender_name)
 	_load(tender.load_order)
@@ -408,6 +511,13 @@ def expire_pending() -> int:
 	for load in loads:
 		_back_to_planning(load)
 	return len(names)
+
+
+def resolve_tender(ref: str | None) -> str | None:
+	"""A Tender ID from its ID or its tender number (people and agents quote the number)."""
+	if not ref or frappe.db.exists("Tender", ref):
+		return ref
+	return frappe.db.get_value("Tender", {"tender_number": ref}, "name") or ref
 
 
 def _tender(name: str):
