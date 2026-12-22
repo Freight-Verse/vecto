@@ -531,7 +531,7 @@ def get_load(name: str) -> dict:
 			"total_buy": doc.total_buy,
 			"margin": doc.margin,
 			"margin_pct": doc.margin_pct,
-			"margin_band": margin_bands.band(doc.margin_pct, doc.total_sell),
+			"margin_band": margin_bands.band(doc.margin, doc.total_sell),
 			"currency": doc.currency,
 			"tenders": _tenders(doc),
 			"trips": _trips(name),
@@ -605,7 +605,7 @@ def _tenders(load) -> list[dict]:
 		row.update(
 			margin=amount,
 			margin_pct=pct,
-			margin_band=margin_bands.band(pct, load.total_sell, bounds) if row.offered_rate else None,
+			margin_band=margin_bands.band(amount, load.total_sell, bounds) if row.offered_rate else None,
 			counters=counters.get(row.name, []),
 		)
 	return add_titles(rows, {"carrier": ("Carrier", "carrier_name")})

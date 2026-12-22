@@ -26,12 +26,14 @@ def limits() -> tuple[float, float]:
 	)
 
 
-def band(margin_pct, sell, bounds: tuple[float, float] | None = None) -> str | None:
-	"""low, fair or good; None without a sell rate. Pass `bounds` (from `limits`) when banding many values."""
-	if flt(sell) <= 0 or margin_pct is None:
+def band(margin, sell, bounds: tuple[float, float] | None = None) -> str | None:
+	"""low, fair or good for a margin amount on a sell total; None without a sell total. The percent is worked out here
+	at full precision, never from a rounded one, so a preview and the load agree at the edges. Pass `bounds` (from
+	`limits`) when banding many values."""
+	if flt(sell) <= 0 or margin is None:
 		return None
 	low, good = bounds or limits()
-	pct = flt(margin_pct)
+	pct = flt(margin) / flt(sell) * 100
 	if pct < low:
 		return "low"
 	return "good" if pct >= good else "fair"

@@ -25,21 +25,25 @@ class TestMarginBands(FrappeTestCase):
 	def test_bands_at_and_around_the_limits(self):
 		self.set(10, 15)
 		self.assertEqual(
-			[margin.band(p, 1000) for p in (-5, 9.99, 10, 14.99, 15, 40)],
+			[margin.band(m, 1000) for m in (-50, 99.9, 100, 149.9, 150, 400)],
 			["low", "low", "fair", "fair", "good", "good"],
 		)
 
 	def test_no_sell_rate_or_no_margin_has_no_band(self):
-		self.assertIsNone(margin.band(20, 0))
+		self.assertIsNone(margin.band(200, 0))
 		self.assertIsNone(margin.band(None, 1000))
 
 	def test_changing_a_limit_changes_the_band_and_unset_uses_the_defaults(self):
 		self.set(20, 30)
-		self.assertEqual(margin.band(15, 1000), "low")
+		self.assertEqual(margin.band(150, 1000), "low")
 		self.set(None, None)
 		self.assertEqual(margin.limits(), (10.0, 15.0))
 		self.set(0, 0)  # a stored 0 is a real choice: everything not negative is Good
 		self.assertEqual((margin.band(0, 1000), margin.band(-1, 1000)), ("good", "low"))
+
+	def test_a_margin_just_under_the_limit_is_low_even_when_it_rounds_to_the_limit(self):
+		self.set(10, 15)
+		self.assertEqual(margin.band(99.6, 1000), "low")  # 9.96% shows as 10.0%
 
 	def test_low_above_good_is_refused(self):
 		doc = frappe.get_single("TMS Settings")

@@ -474,3 +474,15 @@ class TestCounters(FrappeTestCase):
 		self.assertTrue(first["ok"], first["errors"])
 		self.assertTrue(again.get("replayed"))
 		self.assertEqual(len(frappe.get_doc("Tender", self.tender).counters), 2)
+
+	def test_preview_and_accepted_load_agree_just_under_a_limit(self):
+		edge = make_load(po_number="_TTN-E", sell_rate=1000)
+		t = tendering.create_tender(edge.name, carrier("_Test Carrier TN Edge"), 800, dry_run=False)["tender"]
+		preview = tendering.counter(t, 900.4, "Carrier")  # 9.96%, shown as 10.0
+		self.assertEqual(
+			(preview["margin"]["after"]["margin_pct"], preview["margin"]["after"]["band"]), (10.0, "low")
+		)
+		self.assertEqual([w["code"] for w in preview["warnings"]], ["LOW_MARGIN"])
+		tendering.counter(t, 900.4, "Carrier", dry_run=False)
+		tendering.respond(t, "accept", dry_run=False)
+		self.assertEqual(load_query.get_load(edge.name)["margin_band"], "low")

@@ -113,7 +113,7 @@ def carrier_options(load_name: str) -> list[dict]:
 				"last_offer": offer,
 				"margin": margin[0],
 				"margin_pct": margin[1],
-				"margin_band": margin_bands.band(margin[1], load.total_sell, bounds) if offer else None,
+				"margin_band": margin_bands.band(margin[0], load.total_sell, bounds) if offer else None,
 			}
 		)
 	out.sort(
@@ -391,7 +391,7 @@ def counter(
 			"rate": flt(offer),
 			"margin": amount,
 			"margin_pct": pct,
-			"band": margin_bands.band(pct, load.total_sell, bounds),
+			"band": margin_bands.band(amount, load.total_sell, bounds),
 		}
 
 	result["margin"] = {"now": at(tender.offered_rate), "after": at(rate)}
