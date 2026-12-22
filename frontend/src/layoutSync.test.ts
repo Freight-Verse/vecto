@@ -4,9 +4,11 @@ import { clampPanelWidth, createLayoutSync, isLocked, toShell } from "./layoutSy
 describe("toShell", () => {
 	it("takes known keys and falls back to defaults", () => {
 		expect(toShell({ version: 1, nav: { collapsed: true }, chat: { open: "yes" }, extra: 1 })).toEqual({
-			nav: { collapsed: true },
+			nav: { collapsed: true, folded: [] },
 			chat: { open: false, fullScreen: false, width: 384 },
 		})
+		// Folded sidebar groups (board 196): names only
+		expect(toShell({ nav: { folded: ["Operations", 3, null] } }).nav.folded).toEqual(["Operations"])
 	})
 
 	it("keeps the panel width within 300–640 px", () => {

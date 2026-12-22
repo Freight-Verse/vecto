@@ -60,6 +60,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   changed.
 
 ### Changed
+- The sidebar uses Lucide icons, one per item (Loads a package, Carriers a truck, Customers a building), and each group
+  heading folds its group: a folded group shows how many items it holds and keeps the page you're on. In the collapsed
+  sidebar the group's divider folds it. The choice is saved for you.
 - Insurance Missing and Insurance Expired can only Block or Review, not Warn or Off; existing sites that set them to
   Warn or Off go back to Review.
 - When a policy change makes carriers Blocked, the dispatchers of their open loads get one notification. The carriers

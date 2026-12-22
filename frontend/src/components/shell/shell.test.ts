@@ -135,7 +135,7 @@ describe("AppSidebar", () => {
 		expect(w.text()).toContain("Dispatcher")
 	})
 
-	it("collapsed: icons with accessible names and tooltips, sections as dividers", async () => {
+	it("collapsed: icons with accessible names and tooltips, sections as dividers that fold", async () => {
 		const router = makeRouter("/")
 		await router.isReady()
 		const w = mount(AppSidebar, {
@@ -144,8 +144,33 @@ describe("AppSidebar", () => {
 		})
 		expect(w.findAll("nav a").map((a) => a.attributes("aria-label"))).toEqual(["Home", "Loads", "Customers"])
 		expect(w.findAll("nav a").every((a) => a.text() === "")).toBe(true)
-		expect(w.find('nav [role="separator"]').exists()).toBe(true)
 		expect(w.text()).not.toContain("Operations")
+		// The rail's divider folds the group too, keeping the page you're on (none here)
+		const divider = w.get('nav button[aria-expanded="true"]')
+		expect(divider.attributes("aria-label")).toBe("Hide Operations")
+		await divider.trigger("click")
+		expect(w.findAll("nav a").map((a) => a.attributes("aria-label"))).toEqual(["Home"])
+		expect(w.get('nav button[aria-expanded="false"]').attributes("aria-label")).toBe("Show Operations · 2")
+	})
+
+	it("folds a group by its heading, keeps the page you're on, and saves the choice (board 196)", async () => {
+		const router = makeRouter("/loads")
+		await router.isReady()
+		const w = mount(AppSidebar, {
+			props: { ...sidebarProps, collapsed: false, roles: ["Dispatcher"] },
+			global: { ...global, plugins: [router] },
+		})
+		const head = w.get('nav button[aria-expanded="true"]')
+		expect(head.attributes("aria-label")).toBe("Hide Operations")
+		await head.trigger("click")
+		expect(useLayout().nav.folded).toEqual(["Operations"])
+		expect(useLayout().body.nav.folded).toEqual(["Operations"])
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads"]) // Loads is open
+		const folded = w.get('nav button[aria-expanded="false"]')
+		expect(folded.attributes("aria-label")).toBe("Show Operations")
+		expect(folded.text()).toContain("2") // how many items the group has
+		await folded.trigger("click")
+		expect(w.findAll("nav a").map((a) => a.text())).toEqual(["Home", "Loads", "Customers"])
 	})
 })
 
