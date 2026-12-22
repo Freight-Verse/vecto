@@ -11,6 +11,7 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import tendering
 from vecto.services.load import resolve_load
+from vecto.services.tendering import resolve_tender
 
 
 @frappe.whitelist(methods=["GET"])
@@ -28,8 +29,9 @@ def carrier_options(load: str) -> list[dict]:
 	Returns:
 		[{carrier, carrier_title, status, compliance (compliant, warning, review, blocked), compliance_reasons
 		(messages), blocked_reason, has_equipment,
-		lane_loads, last_offer, margin, margin_pct}]. last_offer is the carrier's latest offer on this lane; margin is
-		what the load would make at that offer (full carrier cost), in the load's currency.
+		lane_loads, last_offer, margin, margin_pct, margin_band}]. last_offer is the carrier's latest offer on this lane;
+		margin is what the load would make at that offer (full carrier cost), in the load's currency. margin_band is
+		low, fair or good by the percent limits in TMS Settings, or null without an offer or a sell rate.
 	"""
 	return tendering.carrier_options(resolve_load(load))
 
@@ -107,6 +109,44 @@ def respond(
 		IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return tendering.respond(tender, answer, reason, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def counter(
+	tender: str,
+	rate: float | str,
+	side: Literal["Carrier", "Us"],
+	notes: str | None = None,
+	expiry: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: record a counter offer on a Pending tender, from the carrier or from us.
+
+	Use for "Counter Great Plains at $1,350 on L-13728" (side Us) or "they came back at $1,450" (side Carrier); find
+	the tender in vecto.api.load.get's tenders. The tender stays Pending and its offered rate becomes the counter, so
+	accepting it (vecto.api.tender.respond) accepts the latest rate. Nothing is sent to the carrier. Show the
+	preview's margin before and after first; a Low margin is a warning only.
+
+	Args:
+		tender: Tender ID or tender number.
+		rate: The counter rate, in the tender's currency.
+		side: Carrier (the carrier countered) or Us (we countered).
+		notes: Optional note kept with the counter.
+		expiry: Optional new expiry, ISO 8601 in system time; otherwise the tender's expiry stays.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, tender, load, preview, margin: {now, after}, warnings, errors}. now and after are
+		{rate, margin, margin_pct, band} (band low, fair, good or null). warnings may hold LOW_MARGIN. Codes:
+		TENDER_CLOSED, TENDER_EXPIRED, ALREADY_COVERED, INVALID_RATE, INVALID_SIDE, INVALID_EXPIRY, NO_CHANGE,
+		IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return tendering.counter(
+		resolve_tender(tender), rate, side, notes, expiry or None, dry_run=sbool(dry_run)
+	)
 
 
 @frappe.whitelist(methods=["POST"])

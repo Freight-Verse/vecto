@@ -100,7 +100,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
-		for method in ("carrier_options", "create", "respond", "cancel"):
+		for method in ("carrier_options", "create", "respond", "cancel", "counter"):
 			self.assertIn(f"vecto.api.tender.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.invoice"))
 		for method in ("for_load", "create_sales", "create_purchase"):
@@ -302,6 +302,34 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(first["ok"], first["errors"])
 		self.assertTrue(again["replayed"])
 		self.assertTrue(frappe.db.get_value("Load Stop Detail", stop, "actual_datetime"))
+
+	def test_tender_counter_preview_then_commit_once(self):
+		from vecto.services import tendering
+		from vecto.tests.test_tendering import carrier
+
+		frappe.db.set_value("Load Order", self.load.name, "sell_rate", 2300)
+		tender = tendering.create_tender(
+			self.load.name, carrier("_Test Carrier MCP Counter"), 1850, dry_run=False
+		)["tender"]
+		self.addCleanup(lambda: frappe.delete_doc("Tender", tender, force=True, ignore_permissions=True))
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		preview = self.call("vecto.api.tender.counter", tender=tender, rate=1950, side="Carrier")
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(set(preview["margin"]["after"]), {"rate", "margin", "margin_pct", "band"})
+		args = {
+			"tender": tender,
+			"rate": 1950,
+			"side": "Carrier",
+			"dry_run": False,
+			"idempotency_key": "mcp-counter",
+		}
+		first = self.call("vecto.api.tender.counter", **args)
+		again = self.call("vecto.api.tender.counter", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(float(frappe.db.get_value("Tender", tender, "offered_rate")), 1950)
+		bad = self.call("vecto.api.tender.counter", tender=tender, rate=0, side="Us")
+		self.assertEqual(set(bad["errors"][0]), {"code", "message", "hint"})
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

@@ -112,13 +112,16 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   0003; needs its own brief. Depends on F-005.
 
 ### F-007 Tendering — Released
-- **Code:** `vecto/services/tendering.py` (options, tender, respond, cancel, expiry, accept hook), `guards.carrier_from_tender`,
+- **Code:** `vecto/services/tendering.py` (options, tender, respond, counter, cancel, expiry, accept hook),
+  `vecto/services/margin.py` (margin bands, brief 0033), `guards.carrier_from_tender`,
   `tendering.check_compliance` (carrier rules on every Tender save),
   `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
   `frontend/src/components/loads/LoadTenderTab.vue`, `WritePreviewDialog.vue`, `src/writeFlow.ts`.
-- **Tests:** `test_tendering.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
+- **Tests:** `test_tendering.py`, `test_margin.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
 - **Limitations:** compliance is the carrier's status until FMCSA checks (#54); tender statuses are the Tender's own
-  fixed Select; no waterfall (tender several carriers in sequence) yet.
+  fixed Select; no waterfall (tender several carriers in sequence) yet. Margin bands and counters (brief 0033) are
+  server and tools only until part 2 (boards); band limits are site-wide (per customer or lane with rating, #16);
+  counters are recorded, never sent to the carrier.
 
 ### F-008 Trips — Implemented
 - **Code:** Trip, Trip Sheet Detail. **Tests:** total miles (`test_phase2.py`).

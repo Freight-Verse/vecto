@@ -5,6 +5,9 @@
 
 from frappe.model.document import Document
 
+from vecto.services import margin
+
 
 class TMSSettings(Document):
-	pass
+	def validate(self):
+		margin.validate_limits(self)

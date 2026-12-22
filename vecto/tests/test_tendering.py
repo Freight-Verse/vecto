@@ -11,7 +11,7 @@ from frappe.utils import add_to_date, now_datetime
 
 from vecto.api import load as load_api
 from vecto.api import tender as tender_api
-from vecto.services import guards, tendering
+from vecto.services import guards, load_query, tendering
 from vecto.services.load_edit import assign_dispatch
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.status import category_of
@@ -382,3 +382,95 @@ class TestDispatchAssignment(FrappeTestCase):
 	def test_api_preview(self):
 		result = load_api.assign_dispatch(self.load.name, trailer_number="X")
 		self.assertEqual(result["errors"][0]["code"], "NO_CARRIER")
+
+
+class TestCounters(FrappeTestCase):
+	"""Counter offers on a tender (brief 0033). Sell 2300, carrier fuel 50: an offer of X leaves 2250 - X."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.set_user, "Administrator")
+		stored = frappe.db.get_singles_dict("TMS Settings")
+		self.addCleanup(
+			lambda: [
+				frappe.db.set_single_value("TMS Settings", f, stored.get(f))
+				for f in ("margin_low_below", "margin_good_from")
+			]
+		)
+		frappe.db.set_single_value("TMS Settings", {"margin_low_below": 10, "margin_good_from": 15})
+		self.load = make_load(po_number="_TTN-C", sell_rate=2300, fsc_buy=50)
+		self.carrier = carrier("_Test Carrier TN Counter")
+		self.tender = tendering.create_tender(self.load.name, self.carrier, 1850, dry_run=False)["tender"]
+
+	def test_preview_shows_the_margin_and_band_before_and_after(self):
+		result = tendering.counter(self.tender, 2000, "Carrier")
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual(
+			result["margin"]["now"], {"rate": 1850, "margin": 400, "margin_pct": 17.4, "band": "good"}
+		)
+		self.assertEqual(result["margin"]["after"]["band"], "fair")
+		(change,) = result["preview"]["changes"]
+		self.assertEqual((change["field"], change["from"], change["to"]), ("offered_rate", 1850, 2000))
+		self.assertEqual(result["warnings"], [])
+		self.assertEqual(float(frappe.db.get_value("Tender", self.tender, "offered_rate")), 1850)
+
+	def test_commit_keeps_the_history_and_accept_takes_the_latest_rate(self):
+		self.assertTrue(tendering.counter(self.tender, 2000, "Carrier", "Fuel up", dry_run=False)["ok"])
+		self.assertTrue(tendering.counter(self.tender, 1950, "Us", dry_run=False)["ok"])
+		doc = frappe.get_doc("Tender", self.tender)
+		self.assertEqual(
+			[(float(c.rate), c.side) for c in doc.counters], [(1850, "Us"), (2000, "Carrier"), (1950, "Us")]
+		)
+		self.assertEqual((doc.counters[1].notes, doc.counters[2].countered_by), ("Fuel up", "Administrator"))
+		self.assertEqual((doc.status, float(doc.offered_rate)), ("Pending", 1950))
+		# The load page lists the history and the band at the tender's rate
+		(tender,) = load_query.get_load(self.load.name)["tenders"]
+		self.assertEqual([c["side"] for c in tender["counters"]], ["Us", "Carrier", "Us"])
+		self.assertEqual((tender["margin"], tender["margin_band"]), (300, "fair"))
+		self.assertTrue(tendering.respond(self.tender, "accept", dry_run=False)["ok"])
+		self.assertEqual(float(frappe.db.get_value("Load Order", self.load.name, "buy_rate")), 1950)
+
+	def test_a_low_margin_is_allowed_with_a_warning(self):
+		result = tendering.counter(self.tender, 2050, "Carrier", dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual([w["code"] for w in result["warnings"]], ["LOW_MARGIN"])
+		self.assertEqual(result["margin"]["after"]["band"], "low")
+
+	def test_a_new_expiry_moves_with_the_counter(self):
+		later = add_to_date(now_datetime(), hours=6)
+		self.assertTrue(tendering.counter(self.tender, 1900, "Us", expiry=later, dry_run=False)["ok"])
+		self.assertEqual(
+			str(frappe.db.get_value("Tender", self.tender, "expiry_datetime"))[:16], str(later)[:16]
+		)
+
+	def test_refusals(self):
+		code = lambda *a, **kw: tendering.counter(self.tender, *a, **kw)["errors"][0]["code"]  # noqa: E731
+		self.assertEqual(code(0, "Us"), "INVALID_RATE")
+		self.assertEqual(code(1900, "Broker"), "INVALID_SIDE")
+		self.assertEqual(code(1850, "Us"), "NO_CHANGE")
+		self.assertEqual(code(1900, "Us", expiry=add_to_date(now_datetime(), hours=-1)), "INVALID_EXPIRY")
+		frappe.db.set_value("Tender", self.tender, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		self.assertEqual(code(1900, "Us"), "TENDER_EXPIRED")
+		frappe.db.set_value("Tender", self.tender, "expiry_datetime", add_to_date(now_datetime(), hours=2))
+		tendering.respond(self.tender, "accept", dry_run=False)
+		self.assertEqual(code(1900, "Us"), "TENDER_CLOSED")
+
+	def test_permission_denied_without_write_on_tender(self):
+		from vecto.tests.test_roles import user_with  # test_roles imports this module
+
+		frappe.set_user(user_with("TMS Finance"))  # reads tenders, can't change them
+		with self.assertRaises(frappe.PermissionError):
+			tendering.counter(self.tender, 1900, "Us")
+
+	def test_carrier_options_carry_the_band(self):
+		options = {o["carrier"]: o for o in tendering.carrier_options(self.load.name)}
+		self.assertEqual(options[self.carrier]["margin_band"], "good")  # last offer 1850 on this lane
+
+	def test_api_takes_the_tender_number_and_commits_once(self):
+		number = frappe.db.get_value("Tender", self.tender, "tender_number")
+		args = {"tender": number, "rate": 1900, "side": "Us", "dry_run": False}
+		first = tender_api.counter(**args, idempotency_key="ttn-counter")
+		again = tender_api.counter(**args, idempotency_key="ttn-counter")
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again.get("replayed"))
+		self.assertEqual(len(frappe.get_doc("Tender", self.tender).counters), 2)

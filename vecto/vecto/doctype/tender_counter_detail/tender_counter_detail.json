@@ -1,0 +1,65 @@
+{
+ "name": "Tender Counter Detail",
+ "istable": 1,
+ "editable_grid": 0,
+ "field_order": [
+  "rate",
+  "side",
+  "countered_at",
+  "countered_by",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Rate",
+   "options": "currency",
+   "in_list_view": 1,
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "side",
+   "fieldtype": "Select",
+   "label": "Side",
+   "options": "Carrier\nUs",
+   "in_list_view": 1,
+   "reqd": 1,
+   "read_only": 1,
+   "description": "Who made this rate: the carrier's counter, or ours. The first row is the original offer."
+  },
+  {
+   "fieldname": "countered_at",
+   "fieldtype": "Datetime",
+   "label": "Countered At",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "countered_by",
+   "fieldtype": "Link",
+   "label": "Countered By",
+   "options": "User",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "creation": "2026-12-22 12:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "module": "Vecto",
+ "engine": "InnoDB",
+ "doctype": "DocType"
+}
