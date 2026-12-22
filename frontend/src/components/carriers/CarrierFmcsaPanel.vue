@@ -149,7 +149,9 @@ const configured = computed(() => props.carrier.compliance_detail.registry_confi
 const canCheck = computed(() => props.carrier.compliance_detail.can_run_check && configured.value)
 const tiles = computed(() => registryTiles(props.carrier))
 const last = computed(() => props.carrier.compliance_detail.last_check)
-const lastError = computed(() => props.carrier.compliance_detail.history[0]?.error_message ?? null)
+const lastError = computed(
+	() => props.carrier.compliance_detail.history.find((h) => h.snapshot)?.error_message ?? null,
+)
 const badge = computed(() => (last.value ? RESULT[last.value.result] : null))
 const numbers = computed(() =>
 	[

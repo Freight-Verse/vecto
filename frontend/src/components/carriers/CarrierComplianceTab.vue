@@ -16,7 +16,7 @@
 				{{ r.message }}
 				<!-- Which policy rule set it, and its action (board 191). -->
 				<span v-if="r.rule && r.action" class="block text-meta text-vecto-ink-muted">
-					{{ __("Compliance Policy: {0}, {1}", [r.rule, __(r.action)]) }}
+					{{ ruleLine(r) }}
 				</span>
 			</li>
 		</ul>
@@ -69,7 +69,7 @@ import { TONE_DOT, type Tone } from "@/list/tones"
 import { COMPLIANCE } from "@/modules/carriers"
 import type { RecordDraft } from "@/recordDraft"
 import { __ } from "@/translate"
-import type { CarrierDetail, ComplianceState } from "@/types"
+import type { CarrierDetail, ComplianceReason, ComplianceState } from "@/types"
 import CarrierCheckHistory from "./CarrierCheckHistory.vue"
 import CarrierFmcsaPanel from "./CarrierFmcsaPanel.vue"
 import { sourceNote } from "./fmcsaCheck"
@@ -165,4 +165,13 @@ const checks = computed(() => {
 			})),
 	]
 })
+
+// "Region US · Compliance Policy: Auto Liability Below Minimum, Warn. Set by Anupam V. on 18 Dec 2026." (board 191)
+function ruleLine(r: ComplianceReason): string {
+	let line = __("Compliance Policy: {0}, {1}.", [r.rule ?? "", __(r.action ?? "")])
+	if (r.region) line = `${__("Region {0}", [r.region])} · ${line}`
+	if (r.set_by_title && r.set_on)
+		line += ` ${__("Set by {0} on {1}.", [r.set_by_title, formatDay(r.set_on)])}`
+	return line
+}
 </script>

@@ -356,8 +356,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Compliance tab (`CarrierComplianceTab.vue`). Server: `get_policy` gives each rule's allowed actions, help and
   carrier count, the carrier states and who saved it; Insurance Missing and Expired take Block or Review only (patch
   `v0_2.insurance_rules_block_or_review`); `update_policy` and `set_default_region` return `blocked_loads` and notify
-  the dispatchers of open loads whose carrier becomes Blocked (`_notify_dispatchers`); reasons carry the rule label.
+  the dispatchers of open loads whose carrier becomes Blocked (`_notify_dispatchers`; a policy save only); a policy
+  save records a `POLICY_CHANGED` Compliance Event per moved carrier (`_record_events`), shown in Check History;
+  reasons carry the rule label, and on one carrier the region and who set the rule (`rule_set_by`, Version log).
   **Tests:** `compliancePolicy.test.ts`, `carrierForm.test.ts`, `complianceRegion.test.ts`,
   `test_compliance_policy.py`.
-- **Not yet:** a carrier's history of policy changes, registry correction (Q44), regions from the load's stops,
+- **Not yet:** registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.

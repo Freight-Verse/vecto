@@ -699,9 +699,13 @@ async function load(region?: string, progressOnly = false) {
 			overview.value = { ...got, region: withProgress(mine, got.region) }
 			return
 		}
+		// Same region: a draft with unsaved changes is kept, so saving one tab never drops the other tab's edits.
+		const same = !!mine && got.region?.name === mine.name
+		const keepSettings = same && Object.keys(changes.value).length > 0
+		const keepPolicy = same && policyChangeCount.value > 0
 		overview.value = got
-		if (got.region) draft.value = draftOf(got.region.settings)
-		if (got.region?.policy) policyDraft.value = policyDraftOf(got.region.policy)
+		if (got.region && !keepSettings) draft.value = draftOf(got.region.settings)
+		if (got.region?.policy && !keepPolicy) policyDraft.value = policyDraftOf(got.region.policy)
 	} catch (e) {
 		error.value = e as ApiError
 	} finally {
@@ -757,7 +761,7 @@ function onDefaultSet() {
 }
 
 function onSaved(result: WriteResult) {
-	const n = changeCount.value
+	const n = Object.keys(changes.value).length
 	toast.success(
 		n === 1
 			? __("{0} region saved · 1 change", [regionTitle.value])

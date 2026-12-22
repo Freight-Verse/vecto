@@ -135,6 +135,8 @@ def _kinds(changes: list[dict], before: str, after: str) -> list[str]:
 def message(event) -> str:
 	"""What changed, in one sentence, with the date in the System Settings format: built on read."""
 	kinds = cstr(event.kinds).split("\n")
+	if "POLICY_CHANGED" in kinds:  # a policy change: what the new state is for, as it read then
+		return cstr(event.reason) or _("A compliance policy change.")
 	changes = {c["field"]: c for c in _json(event.changes)}
 	source = _source(event.region)
 	on = formatdate(getdate(event.checked_at))
@@ -179,7 +181,24 @@ def event_view(event) -> dict:
 		"message": message(event),
 		"notified_count": cint(event.notified_count),
 		"snapshot": event.snapshot,
+		"compliance_policy": event.get("compliance_policy"),
+		# A policy change in words ("Policy change: Auto Liability Below Minimum, Off → Warn at $1,000,000"), else None
+		"policy_change": compliance_policy.change_words(_json(event.changes))
+		if event.get("compliance_policy")
+		else None,
 	}
+
+
+def policy_events(carrier: str, limit: int) -> list:
+	"""The carrier's policy-change events, newest first, for its Check History. The caller checked read permission
+	on the carrier."""
+	return frappe.get_all(
+		"Compliance Event",
+		filters={"carrier": carrier, "compliance_policy": ["is", "set"]},
+		fields=["*"],
+		order_by="checked_at desc, creation desc",
+		limit=limit,
+	)  # events of a carrier the caller may read
 
 
 def events_for_snapshots(snapshots: list[str]) -> dict:

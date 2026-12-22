@@ -231,6 +231,7 @@ import {
 	footNote,
 	isChanged,
 	newlyBlocks,
+	blockCount,
 	policyChanges,
 	policyDraftOf,
 	policySubtitle,
@@ -296,9 +297,12 @@ function blockText(r: PolicyRule) {
 	const base = __(
 		"Carriers that match can't be tendered or accept offers, and no one can override it on a load, not even a TMS Admin.",
 	)
-	return r.carriers === 1
+	// The count is the saved rule's; when the rule was Off or its limit changed, Save Policy's preview counts.
+	const n = blockCount(r, draft.value)
+	if (n === null) return `${base} ${__("Save Policy shows which carriers it blocks.")}`
+	return n === 1
 		? `${base} ${__("Today that's 1 carrier.")}`
-		: `${base} ${__("Today that's {0} carriers.", [r.carriers])}`
+		: `${base} ${__("Today that's {0} carriers.", [n])}`
 }
 
 function onSaved(result: WriteResult) {

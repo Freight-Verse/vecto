@@ -55,13 +55,16 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   reports today, next to the carrier states now and what each action does. Picking Block warns at once that it has no
   override. Save Policy shows the changes and which carriers change state before anything is saved. The Default
   Region is picked by the title. Carrier Managers see the policy read-only. A carrier's Compliance tab names the
-  policy rule behind each reason and says what the state means for dispatch.
+  region and policy rule behind each reason, who set that rule and when, and what the state means for dispatch. A
+  policy change that moves a carrier to another state shows in its Check History, with who saved it and which rules
+  changed.
 
 ### Changed
 - Insurance Missing and Insurance Expired can only Block or Review, not Warn or Off; existing sites that set them to
   Warn or Off go back to Review.
-- When a policy change or a new default region makes carriers Blocked, the dispatchers of their open loads get one
-  notification. The carriers stay on those loads; new tenders to them are refused. The preview names those loads.
+- When a policy change makes carriers Blocked, the dispatchers of their open loads get one notification. The carriers
+  stay on those loads; new tenders to them are refused. The preview names those loads. Changing the default region
+  names them too but tells no one.
 - Write buttons name what they do: Save Settings, Save Check, Save Policy, Set Default Region, instead of Confirm.
 - Compliance rules are now data: each Compliance Region has a Compliance Policy that sets, for every finding
   (authority not Active, Unsatisfactory safety, insurance missing, expired or expiring, documents missing, expired or

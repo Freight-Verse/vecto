@@ -147,6 +147,37 @@ describe("CarrierComplianceTab", () => {
 						field: "auto_liability_amount",
 						action: "Warn",
 						rule: "Auto Liability Below Minimum",
+						region: "US",
+						set_by_title: "Anupam V.",
+						set_on: "2026-12-18 14:05:00",
+					},
+				],
+				history: [
+					{
+						snapshot: null,
+						checked_at: "2026-12-18 14:05:00",
+						checked_by: "a@x",
+						checked_by_title: "Anupam V.",
+						result: "Policy",
+						source: "Compliance Policy",
+						reused_until: null,
+						error_message: null,
+						changes: [],
+						event: {
+							name: "ev1",
+							carrier: "c",
+							region: "US",
+							checked_at: "2026-12-18 14:05:00",
+							kinds: ["STATE_CHANGED", "POLICY_CHANGED"],
+							changes: [],
+							state_before: "compliant",
+							state_after: "warning",
+							message: "Auto liability is below the $1,000,000 minimum.",
+							notified_count: 0,
+							snapshot: null,
+							compliance_policy: "p1",
+							policy_change: "Policy change: Auto Liability Below Minimum, Off → Warn at $1,000,000",
+						},
 					},
 				],
 			},
@@ -155,7 +186,14 @@ describe("CarrierComplianceTab", () => {
 			props: { carrier: warned, editable: false, fieldErrors: {}, currency: "USD", draft: null },
 			...STUBS,
 		})
-		expect(w.text()).toContain("Compliance Policy: Auto Liability Below Minimum, Warn")
+		expect(w.text()).toContain(
+			"Region US · Compliance Policy: Auto Liability Below Minimum, Warn. Set by Anupam V. on",
+		)
+		// Check History shows the policy change that moved the carrier
+		const row = w.get('[data-event="ev1"]')
+		expect(row.text()).toContain("Policy")
+		expect(row.text()).toContain("Compliant → Warning")
+		expect(row.text()).toContain("Policy change: Auto Liability Below Minimum, Off → Warn at $1,000,000")
 		expect(w.text()).toContain("For dispatch: Can be tendered and accept offers.")
 	})
 })

@@ -18,7 +18,9 @@
   "checks_section",
   "snapshot",
   "previous_snapshot",
-  "changes"
+  "changes",
+  "compliance_policy",
+  "reason"
  ],
  "fields": [
   {
@@ -97,8 +99,8 @@
    "fieldtype": "Link",
    "label": "Snapshot",
    "options": "Compliance Snapshot",
-   "reqd": 1,
-   "read_only": 1
+   "read_only": 1,
+   "description": "The registry check that found the change; empty for a policy change."
   },
   {
    "fieldname": "previous_snapshot",
@@ -113,13 +115,28 @@
    "label": "Changes",
    "read_only": 1,
    "description": "[{field, from, to}] against the previous Found check."
+  },
+  {
+   "fieldname": "compliance_policy",
+   "fieldtype": "Link",
+   "label": "Compliance Policy",
+   "options": "Compliance Policy",
+   "read_only": 1,
+   "description": "Set when a policy change, not a registry check, changed the carrier's state."
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "read_only": 1,
+   "description": "For a policy change: what the carrier's new state is for, as it read when the policy was saved."
   }
  ],
  "in_create": 1,
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-20 18:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Event",

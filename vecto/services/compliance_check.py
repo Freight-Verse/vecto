@@ -376,7 +376,8 @@ def check_summary(carrier: str) -> dict:
 	Returns {last_check: {snapshot, checked_at, checked_by, checked_by_title, result, source, reused_until} | None,
 	history: [the last 10 checks, newest first: last_check's fields plus error_message, changes ([{field, from,
 	to}] against the Found check before it; null for the first Found check) and event ({name, kinds, state_before,
-	state_after, message, notified_count} when the check changed something, else null)], registry_configured,
+	state_after, message, notified_count} when the check changed something, else null); policy changes that moved
+	the carrier are rows too, with result "Policy", snapshot null and event.policy_change], registry_configured,
 	can_run_check,
 	registry_url (the regulator's public page for the carrier's USDOT number, or null)}.
 	"""
@@ -447,11 +448,42 @@ def check_summary(carrier: str) -> dict:
 				"event": events.get(row.name),
 			}
 		)
+	# Policy changes that moved the carrier (board 191): rows with result "Policy", by whoever saved the policy.
+	policy = compliance_monitor.policy_events(carrier, HISTORY)
+	savers = dict(
+		frappe.get_all(
+			"User",
+			filters={"name": ["in", list({e.owner for e in policy}) or [""]]},
+			fields=["name", "full_name"],
+			as_list=True,
+		)
+	)
+	checks = history
+	history = sorted(
+		checks
+		+ [
+			{
+				"snapshot": None,
+				"checked_at": e.checked_at,
+				"checked_by": e.owner,
+				"checked_by_title": savers.get(e.owner) or e.owner,
+				"result": "Policy",
+				"source": _("Compliance Policy"),
+				"reused_until": None,
+				"error_message": None,
+				"changes": [],
+				"event": compliance_monitor.event_view(e),
+			}
+			for e in policy
+		],
+		key=lambda h: get_datetime(h["checked_at"]),
+		reverse=True,
+	)[:HISTORY]
 	region = registry.region_for("dot")
 	dot = frappe.db.get_value("Carrier", carrier, "dot_number")
 	return {
-		"last_check": {k: v for k, v in history[0].items() if k not in ("error_message", "changes", "event")}
-		if history
+		"last_check": {k: v for k, v in checks[0].items() if k not in ("error_message", "changes", "event")}
+		if checks
 		else None,
 		"history": history,
 		"registry_configured": registry.is_configured(region),

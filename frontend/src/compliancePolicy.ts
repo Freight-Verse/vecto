@@ -65,6 +65,15 @@ export function policyDraftOf(policy: Policy): PolicyDraft {
 	return Object.fromEntries(policy.rules.map((r) => [r.rule, { action: r.action, limit: limitOf(r) }]))
 }
 
+/** How many carriers the rule would block, when the saved count says it: the saved rule reports carriers (not
+ *  Off) and its limit is unchanged. Otherwise null: only the save preview knows. */
+export function blockCount(rule: PolicyRule, draft: PolicyDraft): number | null {
+	const d = draft[rule.rule]
+	if (rule.action === "Off" || rule.needs_data || (d && rule.threshold && d.limit !== limitOf(rule)))
+		return null
+	return rule.carriers
+}
+
 /** What the draft changes, as `update_policy` takes it: one entry per changed rule. */
 export function policyChanges(policy: Policy, draft: PolicyDraft): Record<string, unknown>[] {
 	const out: Record<string, unknown>[] = []

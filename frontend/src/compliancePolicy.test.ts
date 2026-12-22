@@ -215,6 +215,14 @@ describe("the policy section (boards 186-189)", () => {
 		expect(
 			(w.emitted("update:draft")!.at(-1)![0] as ReturnType<typeof policyDraftOf>).INSURANCE_EXPIRING.limit,
 		).toBe("45")
+		// From Off, the saved rule reports no one: the count would be wrong, so the preview gives it.
+		const off = { ...draft, BOC3_MISSING: { action: "Block" as const, limit: "" } }
+		await w.setProps({
+			draft: { ...off, AUTO_LIABILITY_BELOW_MINIMUM: { action: "Block" as const, limit: "500000" } },
+		})
+		expect(
+			w.get('[data-rule="AUTO_LIABILITY_BELOW_MINIMUM"]').element.nextElementSibling?.textContent,
+		).toContain("Save Policy shows which carriers it blocks.")
 	})
 
 	it("is read-only for those who can't edit (board 189)", () => {

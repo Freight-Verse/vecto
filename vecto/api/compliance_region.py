@@ -150,7 +150,7 @@ def set_default(region: str, dry_run: bool | str = True, idempotency_key: str | 
 	System Manager only.
 
 	Call with dry_run=true first and show the preview: how many carriers with no region change state, and the open
-	loads of those that become Blocked (their dispatchers get one notification each). After the user confirms, call
+	loads of those that become Blocked (they stay on them; no one is notified). After the user confirms, call
 	again with dry_run=false and an idempotency_key.
 
 	Args:

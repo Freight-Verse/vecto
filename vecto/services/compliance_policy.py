@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
-from frappe.utils import cint, cstr, flt, get_datetime, get_fullname
+from frappe.utils import cint, cstr, flt, fmt_money, get_datetime, get_fullname, now_datetime
 
 from vecto.exceptions import VectoError
 from vecto.services.preview import field_change, preview
@@ -373,8 +373,10 @@ def update_policy(region: str, rules, *, modified: str | None = None, dry_run: b
 	for code, value in proposed.items():
 		row = by_code.get(code) or doc.append("rules", {"rule": code})
 		row.update(value)
-	doc.save()  # write permission checked in _refusal
+	# write permission checked in _refusal; the Version is kept even in tests: "Set by" reads it (board 191)
+	doc.save(ignore_version=False)
 	_notify_dispatchers(loads)
+	_record_events(region, doc.name, changes, moves, loads)
 	result.update(ok=True, policy=get_policy(region), modified=cstr(doc.modified))
 	return result
 
@@ -398,7 +400,7 @@ def set_default_region(region: str, *, dry_run: bool = True) -> dict:
 			frappe.db.get_value("Compliance Region", region, "region_name") or region
 		),
 		*_effect_words(effect),
-		_loads_words(loads),
+		_loads_words(loads, notify=False),
 	]
 	result.update(
 		preview=preview(
@@ -415,7 +417,6 @@ def set_default_region(region: str, *, dry_run: bool = True) -> dict:
 		return result
 	ensure_policy(region)
 	frappe.db.set_single_value("TMS Settings", "default_compliance_region", region)
-	_notify_dispatchers(loads)
 	result["ok"] = True
 	return result
 
@@ -512,14 +513,33 @@ def _moves(region: str, policies: dict, default: str | None = None) -> dict:
 	for r in rows:
 		old, new = before[r.name]["state"], after[r.name]["state"]
 		if old != new:
-			moves.setdefault((old, new), []).append({"name": r.name, "title": r.carrier_name})
+			moves.setdefault((old, new), []).append(
+				{
+					"name": r.name,
+					"title": r.carrier_name,
+					"reason": _state_reason(after[r.name]),
+					"codes": {x["code"] for x in before[r.name]["reasons"] + after[r.name]["reasons"]},
+				}
+			)
 	return moves
+
+
+def _state_reason(compliance: dict) -> str:
+	"""The reason behind a carrier's state, as the carrier's history shows it: the first reason that sets it."""
+	action = {v: k for k, v in ACTION_STATE.items()}.get(compliance["state"])
+	found = next((x for x in compliance["reasons"] if x["action"] == action), None)
+	return found["message"] if found else _("No rule reports the carrier any more.")
 
 
 def _effect(moves: dict) -> list[dict]:
 	"""The state moves, worst outcome first, with up to EFFECT_NAMES carriers named each."""
 	return [
-		{"from": old, "to": new, "count": len(items), "carriers": items[:EFFECT_NAMES]}
+		{
+			"from": old,
+			"to": new,
+			"count": len(items),
+			"carriers": [{"name": c["name"], "title": c["title"]} for c in items[:EFFECT_NAMES]],
+		}
 		for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0))
 	]
 
@@ -554,12 +574,20 @@ def _loads_view(loads: list) -> dict:
 	}
 
 
-def _loads_words(loads: list) -> str:
+def _loads_words(loads: list, notify: bool = True) -> str:
+	"""The open loads in words. Changing the default region tells no one (Anupam, 2026-12-22), so it says less."""
 	if not loads:
+		if not notify:
+			return _("No carrier that becomes Blocked has an open load.")
 		return _("No carrier that becomes Blocked has an open load, so no one is notified.")
 	numbers = ", ".join(d.load_number for d in loads[:BLOCKED_LOADS_SHOWN])
 	if len(loads) > BLOCKED_LOADS_SHOWN:
 		numbers = _("{0} and {1} more").format(numbers, len(loads) - BLOCKED_LOADS_SHOWN)
+	if not notify:
+		return _(
+			"Carriers that become Blocked have {0} open loads ({1}): they stay on them and new tenders to them "
+			"are refused. No one is notified."
+		).format(len(loads), numbers)
 	return _(
 		"Carriers that become Blocked have {0} open loads ({1}): they stay on them, new tenders to them are "
 		"refused, and the dispatchers of those loads get one notification."
@@ -592,6 +620,99 @@ def _notify_dispatchers(loads: list) -> None:
 			},
 			[user],
 		)
+
+
+def _record_events(region: str, policy: str, changes: list, moves: dict, loads: list) -> None:
+	"""A Compliance Event for each carrier whose state the policy change moved (Anupam, 2026-12-22): the carrier's
+	Check History shows the rule changes that concern it, who saved them and the state change."""
+	told: dict[str, set] = {}
+	for load in loads:
+		if load.dispatcher and load.dispatcher != "Guest":
+			told.setdefault(load.assigned_carrier, set()).add(load.dispatcher)
+	at = now_datetime()
+	for (old, new), items in moves.items():
+		for c in items:
+			mine = [x for x in changes if x["field"].split(".")[0] in c["codes"]] or changes
+			event = frappe.get_doc(
+				{
+					"doctype": "Compliance Event",
+					"carrier": c["name"],
+					"region": region,
+					"checked_at": at,
+					"compliance_policy": policy,
+					"changes": frappe.as_json([{k: x[k] for k in ("field", "from", "to")} for x in mine]),
+					"kinds": "STATE_CHANGED\nPOLICY_CHANGED",
+					"state_before": old,
+					"state_after": new,
+					"reason": c["reason"],
+					"notified": int(bool(told.get(c["name"]))),
+					"notified_count": len(told.get(c["name"], ())),
+				}
+			)
+			event.flags.via_compliance_monitor = True
+			# ignore_permissions: the event records a policy change the user was allowed to save (_refusal); nobody
+			# creates one by hand (brief 0029, ADR-0005).
+			event.insert(ignore_permissions=True)
+
+
+def change_words(changes: list) -> str:
+	"""A policy change in words, built on read: "Policy change: Auto Liability Below Minimum, Off → Warn at
+	$1,000,000" (board 191)."""
+	by_code: dict[str, dict] = {}
+	for c in changes:
+		code, _sep, field = cstr(c.get("field")).partition(".")
+		by_code.setdefault(code, {})[field] = (c.get("from"), c.get("to"))
+	parts = []
+	for code, fields in by_code.items():
+		label = _(RULES[code].label) if code in RULES else code
+		limit = next((f for f in ("days", "amount") if f in fields), None)
+		words = []
+		if "action" in fields:
+			old, new = fields["action"]
+			words.append(f"{_(old)} → {_(new)}")
+			if limit:
+				words.append(_("at {0}").format(_limit_words(limit, fields[limit][1])))
+		elif limit:
+			old, new = fields[limit]
+			words.append(f"{_limit_words(limit, old)} → {_limit_words(limit, new)}")
+		parts.append(f"{label}, {' '.join(words)}")
+	return _("Policy change: {0}").format(" · ".join(parts))
+
+
+def _limit_words(field: str, value) -> str:
+	if value in (None, "", 0):
+		return _("no minimum") if field == "amount" else _("no limit")
+	if field == "days":
+		return _("{0} days").format(cint(value))
+	return fmt_money(value, currency=carrier_currency())
+
+
+def rule_set_by(region: str) -> dict:
+	"""{rule: {by, by_title, on}}: who last changed each rule of the region's policy and when, from the policy's
+	Version log (board 191 "Set by … on …"). A rule never changed since the policy was made has no entry."""
+	name = policy_name(region)
+	if not name:
+		return {}
+	rows = {
+		r.name: r.rule
+		for r in frappe.get_all("Compliance Policy Rule", filters={"parent": name}, fields=["name", "rule"])
+	}
+	found: dict[str, dict] = {}
+	# The policy's own change log, read for whoever may read a carrier the rule judges: who set a rule is part of
+	# why the carrier is in its state (board 191).
+	for v in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": "Compliance Policy", "docname": name},
+		fields=["owner", "creation", "data"],
+		order_by="creation desc",
+		limit=200,
+	):
+		data = frappe.parse_json(v.data) or {}
+		for change in data.get("row_changed") or []:
+			code = rows.get(change[2]) if len(change) > 2 else None
+			if code and code not in found:
+				found[code] = {"by": v.owner, "by_title": get_fullname(v.owner), "on": v.creation}
+	return found
 
 
 STATE_LABELS = {"compliant": "Compliant", "warning": "Warning", "review": "Review", "blocked": "Blocked"}

@@ -298,6 +298,66 @@ class TestBlockedLoads(PolicyTestCase):
 		self.assertEqual(len(alerts()), 1)  # a replay tells no one again
 		self.assertEqual(state(carrier)["state"], "blocked")
 
+		# The carrier's history shows the policy change, once, and its reason says who set the rule (board 191)
+		detail = carrier_service.compliance(carrier)
+		rows = [h for h in detail["history"] if h["result"] == "Policy"]
+		self.assertEqual(len(rows), 1)
+		event = rows[0]["event"]
+		self.assertEqual((event["state_before"], event["state_after"]), ("review", "blocked"))
+		self.assertEqual(event["policy_change"], "Policy change: Insurance Expired, Review → Block")
+		self.assertIn("expired", event["message"].lower())
+		self.assertEqual(event["notified_count"], 1)
+		self.assertEqual(rows[0]["checked_by"], frappe.session.user)
+		reason = next(r for r in detail["reasons"] if r["code"] == "INSURANCE_EXPIRED")
+		self.assertEqual(reason["region"], "US")
+		self.assertEqual(reason["set_by_title"], frappe.utils.get_fullname(frappe.session.user))
+		self.assertTrue(reason["set_on"])
+
+	def test_a_new_default_region_names_the_loads_but_tells_no_one(self):
+		carrier = make_carrier("_Test Policy B2")
+		frappe.db.set_value("Carrier", carrier, "cargo_insurance_expiry", add_days(nowdate(), -1))
+		dispatcher = user_with("Dispatcher")
+		load = make_load(po_number="_TPOL-3", sell_rate=2000)
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{"assigned_carrier": carrier, "dispatcher": dispatcher, "status": default_status("Covered")},
+		)
+		other = frappe.get_doc(
+			{
+				"doctype": "Compliance Region",
+				"region_code": "ZY",
+				"region_name": "_Test Region B",
+				"provider": "Manual",
+			}
+		).insert()
+		set_rule("INSURANCE_EXPIRED", region=other.name, action="Block")
+		frappe.set_user(user_with("TMS Admin"))
+		done = compliance_policy.set_default_region(other.name, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertGreaterEqual(done["blocked_loads"]["count"], 1)
+		self.assertIn("No one is notified", " ".join(done["preview"]["notifications"]))
+		self.assertEqual(
+			frappe.get_all(
+				"Notification Log", filters={"for_user": dispatcher, "subject": ["like", "%Carrier Blocked%"]}
+			),
+			[],
+		)
+
+	def test_change_words(self):
+		self.assertEqual(
+			compliance_policy.change_words(
+				[
+					{"field": "AUTO_LIABILITY_BELOW_MINIMUM.action", "from": "Off", "to": "Warn"},
+					{"field": "AUTO_LIABILITY_BELOW_MINIMUM.amount", "from": 0, "to": 1000000},
+					{"field": "DOCUMENT_EXPIRING.days", "from": 30, "to": 45},
+				]
+			),
+			"Policy change: Auto Liability Below Minimum, Off → Warn at {0} · Document Expiring, 30 days → 45 days".format(
+				frappe.utils.fmt_money(1000000, currency=compliance_policy.carrier_currency())
+			),
+		)
+
 	def test_no_open_loads_means_no_one_is_notified(self):
 		frappe.set_user(user_with("TMS Admin"))
 		result = compliance_policy.update_policy("US", [{"rule": "DOCUMENT_EXPIRING", "days": 40}])
