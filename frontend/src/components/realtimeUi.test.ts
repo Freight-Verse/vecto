@@ -46,7 +46,10 @@ describe("held list updates (board 194)", () => {
 
 		await w.setProps({ held: 1 })
 		expect(w.get('[role="status"]').text()).toContain("1 load updated")
-		await w.setProps({ held: 0 })
+		await w.setProps({ held: 0, pending: true }) // polling: held, count unknown
+		expect(w.get('[role="status"]').text()).toContain("Refresh due")
+		expect(w.html()).toContain("Live updates are down, so what changed isn't known.")
+		await w.setProps({ pending: false })
 		expect(w.find('[role="status"]').exists()).toBe(false)
 	})
 })

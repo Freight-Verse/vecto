@@ -257,25 +257,27 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 		activity.value = null
 	}
 	try {
+		// The activity is read first: whatever it lists is in the load read after it, so the notice can't miss a change
+		// saved between the two reads (it may at worst name one the load already has).
+		const events = await get<ActivityEvent[]>("vecto.api.load.activity", { load: requested }).catch(
+			() => null,
+		)
+		if (!current()) return
 		const fetched = await get<LoadSummary>("vecto.api.load.get", { load: requested })
 		if (!current()) return
 		// The user started working while a background read was going: their work wins. Edits make the page outdated
 		// (only the activity updates); a dialog or a save preview holds the change until it closes.
 		if (quiet && (dirty.value || working())) {
-			if (dirty.value) refreshActivity()
-			else live.notify()
+			if (dirty.value && events)
+				activity.value = events // only the activity: the notice names the change
+			else if (!dirty.value) live.notify()
 			return
 		}
 		if (load.value?.name !== fetched.name) liveActivity.reset()
 		load.value = fetched
 		resetDraft(load.value, keepEdits)
-		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
-			.then((events) => {
-				if (!current()) return
-				activity.value = events
-				liveActivity.applied(events) // what the load on screen includes
-			})
-			.catch(() => current() && (activity.value = []))
+		activity.value = events ?? []
+		if (events) liveActivity.applied(events) // what the load on screen includes
 		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
 		const changeStatus =
 			route.query.action === "change-status" && load.value.allowed_transitions.length > 0

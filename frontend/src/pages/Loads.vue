@@ -23,6 +23,7 @@
 				v-if="selected.size && view === 'list'"
 				:count="selected.size"
 				:held="live.held.value"
+				:pending="live.stale.value"
 				:noun="[__('load'), __('loads')]"
 				@refresh="live.flush()"
 				@export="exportSelected"

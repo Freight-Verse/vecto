@@ -21,6 +21,7 @@
 				v-if="selected.size"
 				:count="selected.size"
 				:held="held"
+				:pending="stale"
 				:noun="[__('carrier'), __('carriers')]"
 				@refresh="refreshHeld"
 				@export="exportSelected"
@@ -264,6 +265,7 @@ const {
 	preview,
 	held,
 	refreshHeld,
+	stale,
 } = useRecordList<CarrierRow>({
 	doctype: "Carrier",
 	title: (r) => r.carrier_name,
