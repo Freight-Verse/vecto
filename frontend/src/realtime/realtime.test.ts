@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nextTick } from "vue"
-import { resetPoll, onPoll, setPollInterval } from "./poll"
+import { lastUpdate, pollSeconds, resetPoll, onPoll, setPollInterval } from "./poll"
 import { connect, OFFLINE_AFTER_MS, realtimeUrl, resetRealtime, status, type SocketLike } from "./socket"
 import { resetSubscriptions, watchDoc, watchDoctype, type Change } from "./subscriptions"
 import { createRefresher, REFRESH_GAP_MS } from "./throttle"
@@ -195,6 +195,23 @@ describe("polling", () => {
 		expect(tick).toHaveBeenCalledTimes(3)
 	})
 
+	it("says how often it polls and when screens last caught up, for the connection status", async () => {
+		const socket = fakeSocket()
+		setPollInterval(30)
+		expect(pollSeconds.value).toBe(30)
+		onPoll(() => {})
+		socket.fire("connect")
+		await nextTick()
+		expect(lastUpdate.value).toBeNull()
+		vi.setSystemTime(new Date(2026, 11, 22, 12, 58))
+		socket.fire("disconnect") // screens were current until now
+		expect(lastUpdate.value?.getMinutes()).toBe(58)
+		vi.advanceTimersByTime(OFFLINE_AFTER_MS)
+		await nextTick()
+		vi.advanceTimersByTime(30_000)
+		expect(lastUpdate.value?.getTime()).toBe(new Date(2026, 11, 22, 12, 58, 40).getTime())
+	})
+
 	it("never polls faster than every 15 s", async () => {
 		fakeSocket()
 		setPollInterval(1)
@@ -233,5 +250,23 @@ describe("a live read", () => {
 		socket.fire("list_update", { doctype: "Carrier", name: "C1" })
 		vi.advanceTimersByTime(OFFLINE_AFTER_MS + 120_000)
 		expect(none).not.toHaveBeenCalled()
+	})
+
+	it("counts the records that changed while it waited, and starts again after it runs", () => {
+		const socket = fakeSocket()
+		socket.fire("connect")
+		let busy = true
+		const run = vi.fn()
+		const live = startLive(run, { doctypes: ["Load Order"], modes: ["realtime"], busy: () => busy })
+		for (const name of ["L1", "L2", "L1", "L3"]) socket.fire("list_update", { doctype: "Load Order", name })
+		vi.advanceTimersByTime(10_000)
+		expect(run).not.toHaveBeenCalled()
+		expect(live.held.value).toBe(3) // "3 loads updated"
+		expect(live.stale.value).toBe(true)
+		live.flush() // Refresh
+		expect(run).toHaveBeenCalledTimes(1)
+		expect(live.held.value).toBe(0)
+		busy = false
+		live.stop()
 	})
 })

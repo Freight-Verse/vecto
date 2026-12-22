@@ -1,4 +1,4 @@
-import { watch } from "vue"
+import { ref, watch } from "vue"
 import { status } from "./socket"
 import { isHidden, onVisible } from "./throttle"
 
@@ -11,11 +11,16 @@ export const MIN_INTERVAL_S = 15
 
 const listeners = new Set<() => void>()
 let intervalMs = DEFAULT_INTERVAL_S * 1000
+/** Seconds between ticks while offline, for the connection status (board 195). */
+export const pollSeconds = ref(DEFAULT_INTERVAL_S)
+/** When screens last caught up: the last tick, or the moment the connection went down. */
+export const lastUpdate = ref<Date | null>(null)
 let timer: ReturnType<typeof setInterval> | null = null
 let wasLive = false
 let started = false
 
 function tick() {
+	lastUpdate.value = new Date()
 	for (const listener of [...listeners]) listener()
 }
 
@@ -33,7 +38,8 @@ function start() {
 	started = true
 	watch(
 		status,
-		(now) => {
+		(now, before) => {
+			if (before === "live") lastUpdate.value = new Date()
 			if (now === "live") {
 				if (wasLive) tick()
 				wasLive = true
@@ -49,7 +55,8 @@ function start() {
 }
 
 export function setPollInterval(seconds: number | null | undefined): void {
-	intervalMs = Math.max(MIN_INTERVAL_S, seconds || DEFAULT_INTERVAL_S) * 1000
+	pollSeconds.value = Math.max(MIN_INTERVAL_S, seconds || DEFAULT_INTERVAL_S)
+	intervalMs = pollSeconds.value * 1000
 	if (timer) {
 		clearInterval(timer)
 		timer = null
@@ -75,4 +82,6 @@ export function resetPoll(): void {
 	timer = null
 	wasLive = false
 	intervalMs = DEFAULT_INTERVAL_S * 1000
+	pollSeconds.value = DEFAULT_INTERVAL_S
+	lastUpdate.value = null
 }

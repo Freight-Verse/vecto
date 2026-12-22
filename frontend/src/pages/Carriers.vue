@@ -20,6 +20,9 @@
 			<SelectionBar
 				v-if="selected.size"
 				:count="selected.size"
+				:held="held"
+				:noun="[__('carrier'), __('carriers')]"
+				@refresh="refreshHeld"
 				@export="exportSelected"
 				@clear="clearSelection"
 			/>
@@ -259,6 +262,8 @@ const {
 	clearSelection,
 	exportSelected,
 	preview,
+	held,
+	refreshHeld,
 } = useRecordList<CarrierRow>({
 	doctype: "Carrier",
 	title: (r) => r.carrier_name,

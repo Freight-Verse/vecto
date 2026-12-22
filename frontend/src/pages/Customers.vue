@@ -26,6 +26,9 @@
 			<SelectionBar
 				v-if="selected.size"
 				:count="selected.size"
+				:held="held"
+				:noun="[__('customer'), __('customers')]"
+				@refresh="refreshHeld"
 				@export="exportSelected"
 				@clear="clearSelection"
 			/>
@@ -267,6 +270,8 @@ const {
 	clearSelection,
 	exportSelected,
 	preview,
+	held,
+	refreshHeld,
 } = useRecordList<CustomerRow>({
 	doctype: "Shipper",
 	title: (r) => r.shipper_name,

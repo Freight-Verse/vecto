@@ -12,6 +12,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   edits is never overwritten: only its activity updates, and saving still refuses the old version. The bell and a
   compliance run's progress follow too. When live updates are unavailable, open screens read again every Refresh
   Interval (TMS Settings, 60 seconds).
+- You see what others changed: on a load you're editing, a notice names who changed it, when and what; See Changes
+  shows it, and Reload asks before discarding your edits. New activity by others is marked New until you see it. A
+  list with rows selected says how many records changed and refreshes on Refresh, keeping the selection. When live
+  updates are down, the sidebar says "Offline · updating every 60 s".
 - FMCSA carrier check (US), server side: look up a carrier by USDOT or MC number, and check a carrier against
   FMCSA with a preview first. Each check is kept as a Compliance Snapshot. FMCSA's authority and safety rating
   replace what was entered by hand. A carrier FMCSA lists as out of service or not allowed to operate goes to Review,

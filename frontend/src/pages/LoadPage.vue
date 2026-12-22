@@ -67,6 +67,15 @@
 			</TabList>
 			<div class="flex min-h-0 flex-1 overflow-auto">
 				<div class="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3.5">
+					<RecordChangedNotice
+						v-if="changed"
+						:by="changed.by"
+						:time="changed.time"
+						:summary="changed.summary"
+						:edits="editCount"
+						@see="seeChanges"
+						@reload="askReload"
+					/>
 					<!-- Someone saved after this form was loaded (boards 34, 38): keep the user's edits. -->
 					<div
 						v-if="save.state.conflict"
@@ -116,7 +125,10 @@
 					v-if="!overlayRail || railOpen"
 					:load="load"
 					:activity="activity"
+					:is-new="liveActivity.isNew"
+					:fresh="liveActivity.fresh.value"
 					:overlay="overlayRail"
+					@seen="liveActivity.markSeen"
 					@open-tenders="tab = 'tender'"
 					@commented="refreshActivity"
 				/>
@@ -153,6 +165,7 @@ import {
 } from "vue-router"
 import { Button, dialog, Dropdown, TabList, TabPanel, Tabs, TabTrigger, toast } from "frappe-ui"
 import SavePreviewDialog from "@/components/form/SavePreviewDialog.vue"
+import RecordChangedNotice from "@/components/record/RecordChangedNotice.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import StatusBadge from "@/components/StatusBadge.vue"
 import ChangeStatusDialog from "@/components/loads/ChangeStatusDialog.vue"
@@ -177,6 +190,8 @@ import { __ } from "@/translate"
 import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 import { useLive, type Change } from "@/realtime"
+import { useLiveActivity } from "@/record/liveActivity"
+import { useSession } from "@/stores/session"
 
 const props = defineProps<{ loadRef: string; tab?: string }>()
 // Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
@@ -247,17 +262,19 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 		// The user started working while a background read was going: their work wins. Edits make the page outdated
 		// (only the activity updates); a dialog or a save preview holds the change until it closes.
 		if (quiet && (dirty.value || working())) {
-			if (dirty.value) {
-				outdated.value = true
-				refreshActivity()
-			} else live.notify()
+			if (dirty.value) refreshActivity()
+			else live.notify()
 			return
 		}
+		if (load.value?.name !== fetched.name) liveActivity.reset()
 		load.value = fetched
-		outdated.value = false
 		resetDraft(load.value, keepEdits)
 		get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
-			.then((events) => current() && (activity.value = events))
+			.then((events) => {
+				if (!current()) return
+				activity.value = events
+				liveActivity.applied(events) // what the load on screen includes
+			})
 			.catch(() => current() && (activity.value = []))
 		// Record Preview's Change Status lands here with ?action=change-status: open the dialog once.
 		const changeStatus =
@@ -282,17 +299,16 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 
 // --- changes by someone else (brief 0031 decisions 4 and 8) ------------------------------------------------------
 // The page watches its load. With no unsaved edits it reads the load and its activity again; with unsaved edits only
-// the activity, and the page is `outdated` (part 2 shows "Changed by … · Reload"; saving still refuses the stale
-// load). While the status dialog or a save preview is open it waits. A change whose `modified` is what the page shows
-// is its own save, already read.
-const outdated = ref(false)
+// the activity, and the notice says who changed what (board 192; saving still refuses the stale load). While the
+// status dialog or a save preview is open it waits. A change whose `modified` is what the page shows is its own save,
+// already read. New activity by others is marked until seen (board 193).
+const session = useSession()
+const liveActivity = useLiveActivity(activity, () => session.boot?.user ?? "")
 const working = () => dialogOpen.value || save.value.state.step !== "idle"
 const live = useLive(
 	() => {
-		if (dirty.value) {
-			outdated.value = true
-			refreshActivity()
-		} else fetchLoad(false, true)
+		if (dirty.value) refreshActivity()
+		else fetchLoad(false, true)
 	},
 	() =>
 		load.value && {
@@ -324,8 +340,9 @@ const moreActions = computed(() => [
 
 function refreshActivity() {
 	if (!load.value) return
+	const name = load.value.name
 	get<ActivityEvent[]>("vecto.api.load.activity", { load: load.value.name })
-		.then((events) => (activity.value = events))
+		.then((events) => load.value?.name === name && (activity.value = events))
 		.catch(() => {})
 }
 
@@ -463,6 +480,46 @@ const diffRows = computed(() => {
 		}
 	})
 })
+
+// The notice shows while the user has unsaved edits and the load on screen misses someone else's change. Once the
+// edits are gone (saved or undone) the page reads the load, as it would have without them.
+const changed = computed(() => (dirty.value ? liveActivity.notice(load.value?.status) : null))
+const editCount = computed(() => Object.keys(changes.value).length)
+watch(dirty, (now) => {
+	if (!now && liveActivity.missing.value.length) live.notify()
+})
+
+function seeChanges() {
+	const c = changed.value
+	if (c) toast.info(c.time ? __("{0}, {1}: {2}", [c.by, c.time, c.summary]) : `${c.by}: ${c.summary}`)
+}
+
+// Reload asks first (board 192a): it discards the user's edits.
+function askReload() {
+	const c = changed.value
+	if (!c || !load.value) return
+	const fields = Object.keys(changes.value).map((f) => LABELS[f] ?? f)
+	const number = load.value.load_number
+	dialog.danger({
+		title: __("Reload and discard your edits?"),
+		message:
+			fields.length === 1
+				? __(
+						"{0} changed this load at {1} ({2}). Reloading shows their version; your unsaved edit ({3}) is lost.",
+						[c.by, c.time, c.summary, fields[0]],
+					)
+				: __(
+						"{0} changed this load at {1} ({2}). Reloading shows their version; your {3} unsaved edits ({4}) are lost.",
+						[c.by, c.time, c.summary, fields.length, fields.join(", ")],
+					),
+		confirmLabel: __("Discard and Reload"),
+		cancelLabel: __("Keep Editing"),
+		onConfirm: async () => {
+			await fetchLoad(false)
+			toast.success(__("Reloaded · {0} shows {1}’s changes", [number, c.by]))
+		},
+	})
+}
 
 // --- leaving with unsaved changes (board 42) ----------------------------------------------------------------
 function guard(to: RouteLocationNormalized) {

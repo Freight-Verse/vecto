@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, shallowRef, watch, type Ref } from "vue"
+import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue"
 import { onPoll } from "./poll"
 import { watchDoc, watchDoctype, type Change } from "./subscriptions"
 import { createRefresher } from "./throttle"
@@ -19,14 +19,35 @@ export type LiveOptions = {
 	filter?: (change: Change) => boolean
 }
 
-export type Live = { stale: Ref<boolean>; notify(): void; flush(): void; stop(): void }
+export type Live = {
+	stale: Ref<boolean>
+	/** Records changed since the last run, while the read waits (board 194: "4 loads updated"). */
+	held: Ref<number>
+	notify(): void
+	flush(): void
+	stop(): void
+}
 
 export function startLive(run: () => void, options: LiveOptions): Live {
 	const modes = options.modes ?? ALL_MODES
-	const refresher = createRefresher(run, { busy: options.busy })
+	const changed = new Set<string>()
+	const held = ref(0)
+	const refresher = createRefresher(
+		() => {
+			changed.clear()
+			held.value = 0
+			run()
+		},
+		{ busy: options.busy },
+	)
 	const stops: (() => void)[] = [refresher.stop]
 	const onChange = (change: Change) => {
-		if (options.filter?.(change) !== false) refresher.notify()
+		if (options.filter?.(change) === false) return
+		if (change.name) {
+			changed.add(`${change.doctype}\u0000${change.name}`)
+			held.value = changed.size
+		}
+		refresher.notify()
 	}
 	if (modes.includes("realtime")) {
 		for (const doctype of options.doctypes ?? []) stops.push(watchDoctype(doctype, onChange))
@@ -35,6 +56,7 @@ export function startLive(run: () => void, options: LiveOptions): Live {
 	if (modes.includes("poll")) stops.push(onPoll(() => refresher.notify()))
 	return {
 		stale: refresher.stale,
+		held,
 		notify: refresher.notify,
 		flush: refresher.flush,
 		stop: () => stops.forEach((stop) => stop()),
@@ -61,6 +83,7 @@ export function useLive(run: () => void, options: () => LiveOptions | null) {
 	if (getCurrentScope()) onScopeDispose(() => live.value?.stop())
 	return {
 		stale: computed(() => live.value?.stale.value ?? false),
+		held: computed(() => live.value?.held.value ?? 0),
 		notify: () => live.value?.notify(),
 		flush: () => live.value?.flush(),
 	}
