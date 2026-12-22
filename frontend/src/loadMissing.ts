@@ -50,7 +50,7 @@ export function fixLabel(fix: MissingFix): string {
 		case "bill":
 			return __("Create Carrier Bill")
 		case "pod":
-			return __("Attach POD")
+			return __("Mark POD Received")
 		default:
 			return TAB_LABELS[fix.tab]
 	}
@@ -70,7 +70,8 @@ export function fixSection(fix: MissingFix): string | null {
 	return (fix.action && SECTIONS[fix.action]) || null
 }
 
-/** Where a fix goes from outside the load page (the Load Preview): a route, or for POD the Desk form. */
+/** Where a fix goes from outside the load page (the Load Preview): the load page (?fix starts it there) or the
+ * carrier. */
 export function fixRoute(fix: MissingFix, loadRef: string) {
 	if (fix.action === "carrier" && fix.carrier) return { name: "carrier", params: { carrierId: fix.carrier } }
 	return {
@@ -78,9 +79,4 @@ export function fixRoute(fix: MissingFix, loadRef: string) {
 		params: { loadRef, tab: fix.tab === "details" ? undefined : fix.tab },
 		...(fix.action && { query: { fix: fix.action } }),
 	}
-}
-
-// The SPA has no proof-of-delivery field yet (documents come with #35): the POD fix opens the load in Desk.
-export function podHref(loadName: string): string {
-	return `/app/load-order/${loadName}`
 }

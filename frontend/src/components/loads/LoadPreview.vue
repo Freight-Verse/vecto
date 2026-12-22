@@ -79,7 +79,7 @@ import StatusBadge from "@/components/StatusBadge.vue"
 import LoadGlance from "@/components/loads/LoadGlance.vue"
 import MissingList from "@/components/loads/MissingList.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
-import { fixRoute, missingTitle, podHref, worst, type MissingItem } from "@/loadMissing"
+import { fixRoute, missingTitle, worst, type MissingItem } from "@/loadMissing"
 import { useRouter } from "vue-router"
 import { get } from "@/api"
 import { timeAgo } from "@/notifications"
@@ -102,8 +102,7 @@ const missingTone = computed(() => worst(summary.value?.missing) ?? "success")
 
 // A fix opens the load page on the tab that fixes it (?fix starts the action there), or the carrier.
 function goFix(item: MissingItem) {
-	if (item.fix.action === "pod" && summary.value) window.location.href = podHref(summary.value.name)
-	else router.push(fixRoute(item.fix, props.row.load_number || props.row.name))
+	router.push(fixRoute(item.fix, props.row.load_number || props.row.name))
 }
 const loading = ref(false)
 

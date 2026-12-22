@@ -471,6 +471,7 @@ def get_load(name: str) -> dict:
 			if doc.assigned_driver and frappe.has_permission("TMS Driver", "read", doc.assigned_driver)
 			else None,
 			"trailer_number": doc.trailer_number,
+			"pod_received": doc.pod_received,
 			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
 			"can_tender": can_write
 			and bool(frappe.has_permission("Tender", "create"))

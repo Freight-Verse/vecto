@@ -134,6 +134,7 @@ export type LoadSummary = LoadItem & {
 	allowed_transitions: Transition[]
 	blocked_transitions: { category: string; reason: string }[]
 	missing: Missing | null // brief 0032; null when the user can't read the load's facts
+	pod_received: 0 | 1
 }
 
 // vecto.api.load.activity, newest first.

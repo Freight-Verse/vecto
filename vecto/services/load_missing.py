@@ -36,7 +36,7 @@ LOAD_FIELDS = [
 	"sell_rate",
 	"buy_rate",
 	"assigned_carrier",
-	"pod_signature",
+	"pod_received",
 	"pickup_date",
 	"delivery_date",
 ]
@@ -377,7 +377,7 @@ def _delivered(row, f: _Facts, stops: list) -> list:
 		for s in stops
 		if s.stop_type == "Delivery" and not s.actual_datetime
 	]
-	if not row.pod_signature:
+	if not row.pod_received:
 		items.append(_item("NO_POD", "danger", _("No proof of delivery"), "details", "pod"))
 	return items + _billing(row, f)
 

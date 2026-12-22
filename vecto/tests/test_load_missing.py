@@ -124,14 +124,14 @@ class TestLoadMissing(FrappeTestCase):
 				("Pickup", self.origin, {"actual_datetime": self.soon}),
 				("Delivery", self.dest, {"actual_datetime": self.soon}),
 			],
-			pod_signature="/files/_test_pod.png",
+			pod_received=1,
 		)
 		lacks = {"Sales Invoice": set(), "Purchase Invoice": {doc.name}}
 		with patch.object(load_missing, "_lacks", side_effect=lambda dt, names: lacks[dt] & set(names)):
 			self.assertEqual(self.codes(doc), ["NO_CARRIER_BILL"])
 			lacks["Purchase Invoice"] = set()
 			self.assertEqual(self.codes(doc), [])
-		frappe.db.set_value("Load Order", doc.name, "pod_signature", None)
+		frappe.db.set_value("Load Order", doc.name, "pod_received", 0)
 		frappe.db.set_value(
 			"Load Stop Detail", {"parent": doc.name, "stop_type": "Delivery"}, "actual_datetime", None
 		)
@@ -171,7 +171,7 @@ class TestLoadMissing(FrappeTestCase):
 
 	def test_no_invoice_items_for_users_who_cant_read_invoices(self):
 		doc = self.load(
-			"Delivered", [("Delivery", self.dest, {"actual_datetime": self.soon})], pod_signature="/x.png"
+			"Delivered", [("Delivery", self.dest, {"actual_datetime": self.soon})], pod_received=1
 		)
 		frappe.set_user(user_with("Dispatcher"))  # no Sales or Purchase Invoice access
 		self.assertEqual(self.codes(doc), [])
@@ -202,3 +202,45 @@ class TestLoadMissing(FrappeTestCase):
 			found = resolve_loads([a.load_number, b.name, "_nope"])
 		self.assertEqual(found, [a.name, b.name, "_nope"])
 		self.assertEqual(sql.call_count, 1)
+
+
+class TestMarkPodReceived(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.doc = make_load()
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("Delivered"))
+
+	def test_preview_then_mark_and_the_missing_item_goes(self):
+		from vecto.services.load_edit import mark_pod_received
+
+		self.assertIn("NO_POD", [i["code"] for i in load_missing.missing(self.doc.name)["items"]])
+		result = mark_pod_received(self.doc.name)
+		self.assertTrue(result["ok"])
+		(change,) = result["preview"]["changes"]
+		self.assertEqual((change["field"], change["from"], change["to"]), ("pod_received", 0, 1))
+		self.assertEqual(frappe.db.get_value("Load Order", self.doc.name, "pod_received"), 0)
+		self.assertTrue(mark_pod_received(self.doc.name, dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.doc.name, "pod_received"), 1)
+		self.assertNotIn("NO_POD", [i["code"] for i in load_missing.missing(self.doc.name)["items"]])
+		self.assertEqual(mark_pod_received(self.doc.name)["errors"][0]["code"], "NO_CHANGE")
+		# Cleared again by mistake fixes
+		self.assertTrue(mark_pod_received(self.doc.name, received=False, dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.doc.name, "pod_received"), 0)
+
+	def test_only_once_delivered_and_only_with_write_permission(self):
+		from vecto.services.load_edit import mark_pod_received
+
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("In Transit"))
+		self.assertEqual(mark_pod_received(self.doc.name)["errors"][0]["code"], "POD_NOT_DELIVERED")
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("Billing"))
+		self.assertTrue(mark_pod_received(self.doc.name)["ok"])
+		frappe.set_user(user_with("Tracking Rep"))  # reads loads, can't edit them
+		with self.assertRaises(frappe.PermissionError):
+			mark_pod_received(self.doc.name)
+
+	def test_a_stale_load_is_refused(self):
+		from vecto.services.load_edit import mark_pod_received
+
+		result = mark_pod_received(self.doc.name, modified="2020-01-01 00:00:00")
+		self.assertEqual(result["errors"][0]["code"], "LOAD_CHANGED")

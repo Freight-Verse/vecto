@@ -55,6 +55,7 @@
   "notes_section",
   "notes",
   "pod_signature",
+  "pod_received",
   "status_log_section",
   "status_log"
  ],
@@ -333,6 +334,14 @@
    "label": "POD Signature"
   },
   {
+   "default": "0",
+   "description": "Set from the load's Missing list (brief 0032); later by a POD in the load's documents (#35).",
+   "fieldname": "pod_received",
+   "fieldtype": "Check",
+   "label": "POD Received",
+   "read_only": 1
+  },
+  {
    "fieldname": "status_log_section",
    "fieldtype": "Section Break",
    "label": "Status Log"
@@ -449,7 +458,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-16 20:00:00.000000",
+ "modified": "2026-12-22 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

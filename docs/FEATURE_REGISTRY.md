@@ -149,7 +149,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `update` (brief 0013) edits until Covered (ADR-0009); Origin and Destination follow the stops. What's missing
   (brief 0032) has a fixed default set of checks and informs only; `get` returns it, and the load page header and Load
   Preview show it (part 2, boards 199–201: `MissingSummary.vue`, `MissingList.vue`, `loadMissing.ts`, tests
-  `missing.test.ts`). Proof of delivery has no field in the SPA yet, so its fix opens Desk. Needs Attention reads its
+  `missing.test.ts`). No proof of delivery reads the load's POD Received flag, set by Mark POD Received
+  (`load_edit.mark_pod_received`); POD documents (#35) will set it later. Needs Attention reads its
   carrier, dispatch and invoice facts from `load_missing`.
 
 ### F-013 Write-tool framework — Released

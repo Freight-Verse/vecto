@@ -145,6 +145,24 @@
 			@confirm="confirmSave"
 		/>
 
+		<!-- What's missing (brief 0032): the POD fix, preview then Confirm. -->
+		<WritePreviewDialog
+			v-if="load"
+			v-model:open="podOpen"
+			method="vecto.api.load.mark_pod_received"
+			:args="podArgs"
+			:title="__('Mark POD Received for {0}', [load.load_number])"
+			:subtitle="
+				__(
+					'Records that the proof of delivery is in. Documents will set this when a POD is attached.',
+				)
+			"
+			:confirm-label="__('Mark POD Received')"
+			:label="podLabel"
+			:show="podShow"
+			@done="onPodDone"
+		/>
+
 		<ChangeStatusDialog
 			v-if="load"
 			v-model:open="dialogOpen"
@@ -175,7 +193,8 @@ import LoadRail from "@/components/loads/LoadRail.vue"
 import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
 import MissingSummary from "@/components/loads/MissingSummary.vue"
-import { fixSection, podHref, type MissingAction, type MissingItem } from "@/loadMissing"
+import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
@@ -316,7 +335,7 @@ async function fetchLoad(keepEdits = false, quiet = false) {
 // already read. New activity by others is marked until seen (board 193).
 const session = useSession()
 const liveActivity = useLiveActivity(activity, () => session.boot?.user ?? "")
-const working = () => dialogOpen.value || save.value.state.step !== "idle"
+const working = () => dialogOpen.value || podOpen.value || save.value.state.step !== "idle"
 const live = useLive(
 	() => {
 		if (dirty.value) refreshActivity()
@@ -370,7 +389,7 @@ function onStatusDone(result: TransitionResult) {
 
 // --- what's missing (brief 0032, board 200) ------------------------------------------------------------------
 // Each fix opens its tab and puts the focus on the first control of the section that fixes it. A carrier fix opens
-// the carrier (leaving with unsaved edits asks first); proof of delivery has no field here yet, so it opens Desk.
+// the carrier (leaving with unsaved edits asks first); proof of delivery opens Mark POD Received, preview first.
 async function goFix(item: MissingItem) {
 	const l = load.value
 	if (!l) return
@@ -379,7 +398,7 @@ async function goFix(item: MissingItem) {
 		return
 	}
 	if (item.fix.action === "pod") {
-		window.location.href = podHref(l.name)
+		podOpen.value = true
 		return
 	}
 	tab.value = item.fix.tab
@@ -395,6 +414,15 @@ async function goFix(item: MissingItem) {
 	if (!section) return
 	section.scrollIntoView({ block: "nearest" })
 	section.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus()
+}
+
+const podOpen = ref(false)
+const podArgs = computed(() => ({ load: load.value?.name, modified: load.value?.modified, received: true }))
+const podLabel = () => __("POD Received")
+const podShow = (_field: string, value: unknown) => (value ? __("Yes") : __("No"))
+function onPodDone() {
+	toast.success(__("{0}: POD received", [load.value?.load_number || ""]))
+	fetchLoad(true)
 }
 
 function openDesk() {

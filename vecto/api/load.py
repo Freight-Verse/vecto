@@ -630,3 +630,34 @@ def assign_dispatch(
 		modified=modified,
 		dry_run=sbool(dry_run),
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def mark_pod_received(
+	load: str,
+	received: bool | str = True,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: record that a Load Order's proof of delivery (POD) has been received, or clear it.
+
+	Use when the user says the POD is in, or to fix the "No proof of delivery" item from vecto.api.load.missing.
+	Only for a load that is Delivered or in Billing. Call with dry_run=true first; then dry_run=false with an
+	idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		received: True to mark the POD received, false to clear it. Defaults to true.
+		modified: The `modified` value from vecto.api.load.get; a newer load returns LOAD_CHANGED.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, load, modified, preview, errors}. Codes: POD_NOT_DELIVERED, LOAD_CHANGED, NO_CHANGE,
+		IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return load_edit.mark_pod_received(
+		resolve_load(load), received=sbool(received), modified=modified, dry_run=sbool(dry_run)
+	)

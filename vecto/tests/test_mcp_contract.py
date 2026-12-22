@@ -95,6 +95,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"overview",
 			"attention",
 			"missing",
+			"mark_pod_received",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
@@ -272,6 +273,19 @@ class TestVectoToolsOverMcp(McpTestCase):
 			idempotency_key="mcp-update-2",
 		)
 		self.assertEqual([e["code"] for e in stale["errors"]], ["LOAD_CHANGED"])
+
+	def test_mark_pod_received_preview_then_commit_once(self):
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Delivered"))
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		preview = self.call("vecto.api.load.mark_pod_received", load=self.load.load_number)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		self.assertEqual(set(preview), {"ok", "dry_run", "replayed", "load", "modified", "preview", "errors"})
+		args = {"load": self.load.name, "dry_run": False, "idempotency_key": "mcp-pod"}
+		first = self.call("vecto.api.load.mark_pod_received", **args)
+		again = self.call("vecto.api.load.mark_pod_received", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "pod_received"), 1)
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

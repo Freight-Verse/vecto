@@ -79,7 +79,7 @@ describe("loadMissing", () => {
 			"Open Carrier",
 			"Create Invoice",
 			"Create Carrier Bill",
-			"Attach POD",
+			"Mark POD Received",
 			"Open Tender and Dispatch",
 		])
 		expect(fixLabel(fix(null, "details"))).toBe("Open Details")

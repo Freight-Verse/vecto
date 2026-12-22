@@ -294,6 +294,66 @@ def assign_dispatch(
 	return result
 
 
+POD_FROM = ("Delivered", "Billing")  # status categories where a POD can be received
+
+
+def mark_pod_received(
+	load_name: str, *, received: bool = True, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""Preview (dry run) or set the load's POD Received flag (brief 0032), once it is Delivered or in Billing.
+	Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
+	if not frappe.db.exists("Load Order", load_name):
+		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
+	if not frappe.has_permission("Load Order", "write", load_name):
+		raise frappe.PermissionError(_("Not permitted to edit Load Order {0}").format(load_name))
+	doc = frappe.get_doc("Load Order", load_name)
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"load": doc.name,
+		"modified": cstr(doc.modified),
+		"preview": None,
+		"errors": [],
+	}
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"LOAD_CHANGED",
+				_("{0} was changed by someone else after you opened it.").format(doc.load_number),
+				_("Reload the load, then try again."),
+			)
+		]
+		return result
+	if category_of(doc.status) not in POD_FROM:
+		result["errors"] = [
+			_error(
+				"POD_NOT_DELIVERED",
+				_("{0} is {1}: a POD is received once the load is delivered.").format(
+					doc.load_number, doc.status
+				),
+			)
+		]
+		return result
+	value = 1 if received else 0
+	diff = (
+		[]
+		if doc.pod_received == value
+		else [field_change("Load Order", doc.name, "pod_received", doc.pod_received, value)]
+	)
+	result["preview"] = preview(changes=diff)
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	if dry_run:
+		result["ok"] = True
+		return result
+	doc.pod_received = value
+	doc.save()
+	result.update(ok=True, modified=cstr(doc.modified))
+	return result
+
+
 def _check(doc, changes: dict, modified: str | None) -> list[dict]:
 	if not details_editable(doc.status):
 		return [
