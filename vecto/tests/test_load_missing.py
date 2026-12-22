@@ -11,6 +11,7 @@ from frappe.utils import add_days, add_to_date, now_datetime, nowdate
 
 from vecto.exceptions import VectoError
 from vecto.services import load_missing
+from vecto.services.load import resolve_loads
 from vecto.services.status import default_status
 from vecto.tests.test_load_lifecycle import ensure, make_load
 from vecto.tests.test_roles import user_with
@@ -187,3 +188,10 @@ class TestLoadMissing(FrappeTestCase):
 
 		run([docs[0].name])  # warm caches
 		self.assertEqual(run([docs[0].name]), run([d.name for d in docs]))
+
+	def test_load_numbers_and_ids_resolve_in_one_query(self):
+		a, b = self.load("Planning"), self.load("Planning")
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			found = resolve_loads([a.load_number, b.name, "_nope"])
+		self.assertEqual(found, [a.name, b.name, "_nope"])
+		self.assertEqual(sql.call_count, 1)

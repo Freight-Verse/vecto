@@ -11,7 +11,7 @@ from frappe.utils import get_url_to_form, sbool
 from vecto.exceptions import VectoError
 from vecto.mcp.registry import service_source, vecto_tool
 from vecto.services import load_activity, load_edit, load_lifecycle, load_missing, load_overview, load_query
-from vecto.services.load import resolve_load
+from vecto.services.load import resolve_load, resolve_loads
 
 StatusCategory = Literal[
 	"Draft",
@@ -340,7 +340,7 @@ def missing(load_id: str | None = None, load_ids: list[str] | str | None = None)
 		refs = _list_arg(load_ids) or []
 		if not 1 <= len(refs) <= load_missing.MAX_LOADS:
 			raise VectoError("INVALID_LIMIT", f"Pass load_id, or 1 to {load_missing.MAX_LOADS} load_ids.")
-		found = load_missing.missing_many([resolve_load(r) for r in refs])
+		found = load_missing.missing_many(resolve_loads(refs))
 		results = list(found.values())
 	for r in results:
 		r["url"] = get_url_to_form("Load Order", r["load"])
