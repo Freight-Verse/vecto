@@ -57,6 +57,21 @@ def resolve_load(ref: str | None) -> str | None:
 	return frappe.db.get_value("Load Order", {"load_number": ref}, "name") or ref
 
 
+def resolve_loads(refs: list[str]) -> list[str]:
+	"""`resolve_load` for many references in one query, in order; unknown ones are kept as given."""
+	refs = [r for r in refs if r]
+	if not refs:
+		return []
+	rows = frappe.get_all(
+		"Load Order",
+		or_filters={"name": ["in", refs], "load_number": ["in", refs]},
+		fields=["name", "load_number"],
+	)
+	names = {r.name for r in rows}
+	by_number = {r.load_number: r.name for r in rows}
+	return [r if r in names else by_number.get(r, r) for r in refs]
+
+
 def apply_load_defaults(doc):
 	"""Weight carries a unit (AGENTS §4): default it from TMS Settings when the load has a weight but no unit.
 	Money carries a currency: default it from the customer (brief 0018)."""

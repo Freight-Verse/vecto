@@ -15,6 +15,7 @@ from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_d
 
 from vecto.exceptions import VectoError
 from vecto.services import carrier as carrier_service
+from vecto.services import load_missing
 from vecto.services.load_query import stop_start
 from vecto.services.settings import int_setting
 from vecto.services.status import STATUS_CATEGORIES
@@ -97,35 +98,11 @@ def _loads_in(wanted: tuple, categories: dict, **filters) -> list:
 
 
 def _active_loads(categories: dict) -> list:
-	"""Loads before delivery, each with `pickup_at`: when its first pickup is due, or None."""
+	"""Loads before delivery, each with `pickup_at`: when its first pickup is due, or None (brief 0032's shared
+	`pickup_due`)."""
 	loads = _loads_in((*TENDERABLE_FROM, *MOVING), categories)
-	due = _pickup_times([row.name for row in loads])
-	for row in loads:
-		row.pickup_at = due.get(row.name)
-		if not row.pickup_at and row.pickup_date:
-			# A date alone isn't late until the day is over.
-			row.pickup_at = get_datetime(add_days(getdate(row.pickup_date), 1))
+	load_missing.pickup_due(loads)
 	return loads
-
-
-def _pickup_times(names: list[str]) -> dict:
-	"""{load: start of its first Pickup stop}. The caller read the loads with the user's permissions."""
-	if not names:
-		return {}
-	stop = frappe.qb.DocType("Load Stop Detail")
-	rows = (
-		frappe.qb.from_(stop)
-		.select(stop.parent, stop_start(stop).as_("start"))
-		.where(stop.parenttype == "Load Order")
-		.where(stop.parent.isin(names))
-		.where(stop.stop_type == "Pickup")
-		.orderby(stop.sequence)
-		.run(as_dict=True)
-	)
-	out: dict = {}
-	for row in rows:
-		out.setdefault(row.parent, row.start and get_datetime(row.start))
-	return out
 
 
 def _stops_on(day, categories: dict) -> dict:
@@ -168,7 +145,7 @@ def _pickup_items(loads: list, now: datetime) -> list[dict]:
 		if not row.pickup_at:
 			continue
 		late = row.pickup_at <= now
-		if row.category in TENDERABLE_FROM and not row.assigned_carrier and row.pickup_at <= soon:
+		if row.category in TENDERABLE_FROM and load_missing.lacks_carrier(row) and row.pickup_at <= soon:
 			if late:
 				text = _("{0} has no carrier and was due for pickup {1} ago")
 			else:
@@ -176,7 +153,7 @@ def _pickup_items(loads: list, now: datetime) -> list[dict]:
 			items.append(
 				_item("NO_CARRIER", "danger" if late else "warning", row.pickup_at, text, "tender", row, now)
 			)
-		elif row.category == "Covered" and late:
+		elif load_missing.pickup_overdue(row, now):
 			text = _("{0} was due for pickup {1} ago and isn't dispatched")
 			items.append(_item("NOT_DISPATCHED", "danger", row.pickup_at, text, "tender", row, now))
 	return items
@@ -248,17 +225,10 @@ def _uninvoiced_items(categories: dict, now: datetime) -> list[dict]:
 	loads = _loads_in(("Delivered",), categories, delivery_date=["<=", last])
 	if not loads:
 		return []
-	# Only whether an invoice exists; its figures aren't returned, so no per-invoice permission check.
-	invoiced = set(
-		frappe.get_all(
-			"Sales Invoice",
-			filters={"vecto_load_order": ["in", [row.name for row in loads]], "docstatus": ["<", 2]},
-			pluck="vecto_load_order",
-		)
-	)
+	uninvoiced = load_missing.lacks_customer_invoice([row.name for row in loads]) or set()
 	items = []
 	for row in loads:
-		if row.name in invoiced:
+		if row.name not in uninvoiced:
 			continue
 		days = date_diff(getdate(now), row.delivery_date)
 		if days == 0:
