@@ -80,7 +80,7 @@ No technical blockers. Decisions waiting: Q2, Q5, Q8, Q9, Q11, Q14–Q16. See [`
   `website_route_rules`, run `bench --site localhost.v16 clear-cache` or `/vecto/...` paths return 404.
 
 ## Recommended next steps
-1. Margin bands and counter offers (#203, brief 0033): the brief is in review with open decisions; part 2 needs boards.
+1. Margin bands and counter offers (#203, brief 0033): decisions answered; part 1 starts once the brief is merged, part 2 needs boards.
    "What's missing" (#204, brief 0032) is done (#236, #237), with POD Received and Record Actual Time.
 2. FMCSA, next slices of #54: policies as data (#55, brief 0030) is merged; the Expiring→Warning rename (#231) shipped
    with it. Next the insurance data (#57), which also turns on the authority-age and BOC-3 rules. Real FMCSA answers (Q42) wait for a key and a US network (Q45):

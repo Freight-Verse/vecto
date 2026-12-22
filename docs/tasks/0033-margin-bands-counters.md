@@ -25,23 +25,24 @@ at $1,350 on L-13728".
 - No outbound messages to carriers: a tender is recorded in Vecto, and the dispatcher talks to the carrier by phone or
   email.
 
-## Decisions (open; proposals)
-1. **What a band measures.** Proposal: margin **percent** of the sell rate, three bands: **Low** (below the low limit),
+## Decisions
+All answered on 2026-12-22: as proposed.
+1. **What a band measures.** **Decided:** margin **percent** of the sell rate, three bands: **Low** (below the low limit),
    **Fair**, **Good** (at or above the good limit). Bands are computed when read, never stored. Tones: Low warning,
    Fair neutral, Good success.
-2. **Where limits live.** Proposal: two Percent fields on TMS Settings, `margin_low_below` (default 10) and
+2. **Where limits live.** **Decided:** two Percent fields on TMS Settings, `margin_low_below` (default 10) and
    `margin_good_from` (default 15). Per customer or per lane limits come later (they need rating, #16). A load with no
    sell rate has no band.
-3. **Where bands show.** Proposal: Carrier Options (at the last offer), each tender (at its current rate), and the
+3. **Where bands show.** **Decided:** Carrier Options (at the last offer), each tender (at its current rate), and the
    load's Totals card. Not on the Loads list in this brief.
-4. **How a counter is kept.** Proposal: a child table **Tender Counter** on Tender: `rate`, `side` (Carrier or Us),
+4. **How a counter is kept.** **Decided:** a child table **Tender Counter** on Tender: `rate`, `side` (Carrier or Us),
    `countered_at`, `countered_by`, `notes`. A counter keeps the tender Pending and sets `offered_rate` to the new rate,
    so accepting accepts the latest rate and `on_accepted` needs no change. The first offer is the first row. No new
    tender per counter, no new tender status.
-5. **Both directions.** Proposal: the dispatcher records either the carrier's counter ("they asked $1,450") or ours ("we
+5. **Both directions.** **Decided:** the dispatcher records either the carrier's counter ("they asked $1,450") or ours ("we
    offered $1,350"). Vecto sends nothing to the carrier; outbound tendering is EDI (#43) and the carrier app (#77).
-6. **Expiry on a counter.** Proposal: unchanged unless the counter gives a new expiry.
-7. **Low margin doesn't block.** Proposal: a counter or an accept in the Low band shows a warning in the preview and is
+6. **Expiry on a counter.** **Decided:** unchanged unless the counter gives a new expiry.
+7. **Low margin doesn't block.** **Decided:** a counter or an accept in the Low band shows a warning in the preview and is
    allowed (as in brief 0032, inform only). A minimum margin that needs approval belongs to transition rules (#6).
 
 ## In scope
