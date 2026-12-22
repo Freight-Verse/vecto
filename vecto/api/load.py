@@ -6,10 +6,11 @@
 from typing import Literal
 
 import frappe
-from frappe.utils import sbool
+from frappe.utils import get_url_to_form, sbool
 
+from vecto.exceptions import VectoError
 from vecto.mcp.registry import service_source, vecto_tool
-from vecto.services import load_activity, load_edit, load_lifecycle, load_overview, load_query
+from vecto.services import load_activity, load_edit, load_lifecycle, load_missing, load_overview, load_query
 from vecto.services.load import resolve_load
 
 StatusCategory = Literal[
@@ -306,6 +307,44 @@ def attention(limit: int = 10) -> dict:
 		carrier for carrier items. total counts every item. Errors: INVALID_LIMIT.
 	"""
 	return load_overview.attention(limit)
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True)
+def missing(load_id: str | None = None, load_ids: list[str] | str | None = None) -> dict:
+	"""READ: what loads still lack for their next step, danger first.
+
+	Use for "what's blocking L-13728?" or "what's missing on my loads delivering today?" (list the loads with
+	vecto.api.load.search first, then pass their IDs). Missing items only inform: they never stop a status change.
+	Checks depend on the status category: customer, stops, times, equipment and sell rate before tendering; carrier
+	and open tender while tendering; carrier compliance, insurance that ends before delivery, a pickup time passed
+	without dispatch, buy rate and unconfirmed appointments while covered; actual times, proof of delivery and the
+	invoices after delivery. Invoice and tender checks are left out for users who can't read them.
+
+	Args:
+		load_id: One Load Order ID or load number, e.g. L-00042.
+		load_ids: Up to 50 Load Order IDs or load numbers.
+
+	Returns:
+		{items: [{load, load_number, url, category, next_category, count, items: [{code, severity, message, fix: {tab,
+		action, carrier}}]}]}. code: NO_SHIPPER, NO_PICKUP, NO_DELIVERY, STOP_NOT_TIMED, NO_EQUIPMENT, NO_SELL_RATE,
+		NO_CARRIER, NO_OPEN_TENDER, CARRIER_NOT_ELIGIBLE, INSURANCE_ENDS_BEFORE_DELIVERY, NOT_DISPATCHED, NO_BUY_RATE,
+		APPOINTMENT_NOT_CONFIRMED, NO_PICKUP_TIME, NO_DELIVERY_TIME, NO_POD, NO_CUSTOMER_INVOICE, NO_CARRIER_BILL.
+		severity: danger or warning. fix.tab: details, tender or billing; fix.action: tender, dispatch, carrier,
+		invoice, bill or null; fix.carrier is set for carrier items. Loads you can't read are left out of a list.
+		Errors: LOAD_NOT_FOUND (load_id), INVALID_LIMIT (no load or more than 50).
+	"""
+	if load_id:
+		results = [load_missing.missing(resolve_load(load_id))]
+	else:
+		refs = _list_arg(load_ids) or []
+		if not 1 <= len(refs) <= load_missing.MAX_LOADS:
+			raise VectoError("INVALID_LIMIT", f"Pass load_id, or 1 to {load_missing.MAX_LOADS} load_ids.")
+		found = load_missing.missing_many([resolve_load(r) for r in refs])
+		results = list(found.values())
+	for r in results:
+		r["url"] = get_url_to_form("Load Order", r["load"])
+	return {"items": results}
 
 
 @frappe.whitelist(methods=["GET"])

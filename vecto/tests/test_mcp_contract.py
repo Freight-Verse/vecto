@@ -94,6 +94,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"assign_dispatch",
 			"overview",
 			"attention",
+			"missing",
 		):
 			self.assertIn(f"vecto.api.load.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.tender"))
@@ -124,6 +125,32 @@ class TestVectoToolsOverMcp(McpTestCase):
 		attention = self.call("vecto.api.load.attention", limit=5)
 		self.assertEqual(set(attention), {"items", "total"})
 		self.assertLessEqual(len(attention["items"]), 5)
+
+	def test_missing_returns_the_documented_shape(self):
+		one = self.call("vecto.api.load.missing", load_id=self.load.load_number)
+		(item,) = one["items"]
+		self.assertEqual(
+			set(item), {"load", "load_number", "url", "category", "next_category", "items", "count"}
+		)
+		self.assertEqual(item["load"], self.load.name)
+		for missing in item["items"]:
+			self.assertEqual(set(missing), {"code", "severity", "message", "fix"})
+			self.assertEqual(set(missing["fix"]), {"tab", "action", "carrier"})
+		many = self.call("vecto.api.load.missing", load_ids=[self.load.name])
+		self.assertEqual([i["load"] for i in many["items"]], [self.load.name])
+		for bad in ({}, {"load_ids": [self.load.name] * 51}):
+			response = self.request(
+				{
+					"jsonrpc": "2.0",
+					"id": 1,
+					"method": "tools/call",
+					"params": {
+						"name": "call_method",
+						"arguments": {"method": "vecto.api.load.missing", "args": bad},
+					},
+				}
+			)
+			self.assertIn("INVALID_LIMIT", json.dumps(response.json))
 
 	def test_search_everything_returns_the_documented_shape(self):
 		result = self.call("vecto.api.search.everything", query="_TMCP-1", limit=3)

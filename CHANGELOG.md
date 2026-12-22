@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- What's missing on a load (server side): for each load, what it still lacks for its next step, by status category
+  (for example no delivery stop, insurance that ends before delivery, not dispatched after the pickup time, no proof of
+  delivery, no carrier bill), each with where to fix it. It only informs: nothing stops a status change. New tool
+  `vecto_load_missing` for one load or up to 50. The list on the load page comes next.
 - Screens update on their own: when someone else changes a load, carrier or customer, Home, the Loads, Carriers and
   Customers lists, the Load Preview and the load page show it within about 2 seconds, without a reload. A list keeps
   the selection, scroll and open preview, and waits while rows are picked or a dialog is open. A load with unsaved
