@@ -420,7 +420,9 @@ def save_admin_layout(
 	)
 	doc.layout_json = json.dumps(data)
 	if scope == "Role":
-		doc.set("locks", [{"path": p} for p in locks])
+		# Locks on paths this screen doesn't show (set in Desk) stay as they are.
+		kept = [p for p in (row["locks"] if row else []) if p not in paths]
+		doc.set("locks", [{"path": p} for p in [*kept, *locks]])
 		if priority is not None:
 			doc.priority = cint(priority)
 	frappe.db.savepoint("admin_layout")

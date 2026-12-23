@@ -3,6 +3,8 @@
 
 """The Settings screen's services (brief 0037): TMS Settings, Load Statuses, carrier document types, role layouts."""
 
+import json
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -229,6 +231,27 @@ class TestRoleLayouts(SettingsCase):
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertTrue(done["layout"]["settings"][0]["locked"])
 		self.assertTrue(layout.get_layout("shell", user)["layout"]["nav"]["collapsed"])
+
+	def test_a_save_keeps_locks_the_screen_does_not_show(self):
+		frappe.get_doc(
+			{
+				"doctype": "Vecto Layout",
+				"scope": "Role",
+				"role": "Tracking Rep",
+				"page": "shell",
+				"layout_json": json.dumps({"version": 1, "chat": {"width": 420}}),
+				"locks": [{"path": "chat.width"}],
+			}
+		).insert()
+		done = layout.save_admin_layout(
+			"shell", "Role", "Tracking Rep", {"nav.collapsed": True}, locks=["nav.collapsed"], dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		name = frappe.db.get_value("Vecto Layout", {"scope": "Role", "role": "Tracking Rep", "page": "shell"})
+		self.assertEqual(
+			sorted(frappe.get_all("Vecto Layout Lock", filters={"parent": name}, pluck="path")),
+			["chat.width", "nav.collapsed"],
+		)
 
 	def test_refusals(self):
 		codes = lambda r: r["errors"][0]["code"]  # noqa: E731

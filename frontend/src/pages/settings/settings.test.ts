@@ -16,7 +16,7 @@ import {
 	statusDraft,
 	type StatusRow,
 } from "./statuses"
-import { bandScale, formatChanges, formatOf, markupOf, valueChanges } from "./vectoSettings"
+import { bandScale, formatChanges, formatOf, markupOf, newValues, valueChanges } from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
@@ -142,6 +142,20 @@ describe("settings helpers", () => {
 		).toBeNull()
 		expect(formatOf({ document_type: "Trip", prefix: "TRP-", digits: "4", suffix: "" })).toBe("TRP-####")
 		expect([shown(true), shown(0), shown(null), shown(5)]).toEqual(["On", "Off", "—", "5"])
+	})
+})
+
+describe("new record values", () => {
+	it("sends every value, so Active off reaches a DocType whose default is on", () => {
+		expect(
+			newValues({
+				document_type_name: " W-9 ",
+				is_required: true,
+				has_expiry: false,
+				is_active: false,
+				description: "",
+			}),
+		).toEqual({ document_type_name: "W-9", is_required: 1, has_expiry: 0, is_active: 0 })
 	})
 })
 

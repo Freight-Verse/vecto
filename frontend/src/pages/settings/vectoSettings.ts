@@ -54,6 +54,18 @@ export function valueChanges(
 	return out
 }
 
+/** Every value of a record being created, booleans as 0/1 and empty text left out, so a value that matches no
+ * baseline (Active off, where the DocType's default is on) is still sent. */
+export function newValues(draft: Record<string, string | number | boolean | null>): Record<string, unknown> {
+	const out: Record<string, unknown> = {}
+	for (const [field, value] of Object.entries(draft)) {
+		const v = typeof value === "string" ? value.trim() : value
+		if (v === "" || v === null) continue
+		out[field] = typeof v === "boolean" ? (v ? 1 : 0) : v
+	}
+	return out
+}
+
 /** The Margin Bands bar's scale: 0–40% for usual brokerage margins, growing to 60, 80 or 100% so a higher limit
  * still shows where its band starts. Ticks every 10% up to 40, then every 20%. */
 export function bandScale(low: number, good: number): { max: number; ticks: number[] } {

@@ -136,7 +136,7 @@ import { get, type ApiError } from "@/api"
 import { useLive } from "@/realtime"
 import { ROW, TABLE_WRAP, TD, TH, shown } from "@/settings"
 import { __ } from "@/translate"
-import { valueChanges } from "./vectoSettings"
+import { newValues, valueChanges } from "./vectoSettings"
 
 type DocType = {
 	name: string
@@ -185,16 +185,17 @@ const draft = ref({
 const values = computed(() => {
 	const e = editing.value
 	if (!e) return {}
-	const stored: Record<string, string | number | null> = e.name
-		? {
-				is_required: e.is_required,
-				has_expiry: e.has_expiry,
-				is_active: e.is_active,
-				description: e.description,
-			}
-		: { document_type_name: "", is_required: 0, has_expiry: 0, is_active: 0, description: "" }
-	const { document_type_name, ...rest } = draft.value
-	return valueChanges(stored, e.name ? rest : { document_type_name: document_type_name.trim(), ...rest })
+	if (!e.name) return newValues(draft.value)
+	const { is_required, has_expiry, is_active, description } = draft.value
+	return valueChanges(
+		{
+			is_required: e.is_required,
+			has_expiry: e.has_expiry,
+			is_active: e.is_active,
+			description: e.description,
+		},
+		{ is_required, has_expiry, is_active, description },
+	)
 })
 
 async function load() {
