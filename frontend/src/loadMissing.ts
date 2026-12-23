@@ -88,3 +88,8 @@ export function fixRoute(fix: MissingFix, loadRef: string) {
 		...(fix.action && { query: { fix: fix.action, ...(fix.stop && { stop: fix.stop }) } }),
 	}
 }
+
+/** The status the "not dispatched" fix moves to: the first allowed one in the Dispatched category (#241). */
+export function dispatchMove(transitions: { status: string; category: string }[]): string | null {
+	return transitions.find((t) => t.category === "Dispatched")?.status ?? null
+}

@@ -38,7 +38,15 @@ vi.mock("frappe-ui", async () => {
 
 import MissingSummary from "./MissingSummary.vue"
 import MissingList from "./MissingList.vue"
-import { fixLabel, fixRoute, fixSection, missingTitle, worst, type Missing } from "@/loadMissing"
+import {
+	dispatchMove,
+	fixLabel,
+	fixRoute,
+	fixSection,
+	missingTitle,
+	worst,
+	type Missing,
+} from "@/loadMissing"
 
 const COVERED: Missing = {
 	next_category: "Dispatched",
@@ -64,6 +72,18 @@ const WARN: Missing = { ...COVERED, count: 1, items: [COVERED.items[1]] }
 const NONE: Missing = { next_category: "Dispatched", count: 0, items: [] }
 
 describe("loadMissing", () => {
+	it("moves a not-dispatched load to the first Dispatched status it may take (#241)", () => {
+		const t = (status: string, category: string) => ({ status, category })
+		expect(
+			dispatchMove([
+				t("Cancelled", "Cancelled"),
+				t("Out for Pickup", "Dispatched"),
+				t("Dispatched", "Dispatched"),
+			]),
+		).toBe("Out for Pickup")
+		expect(dispatchMove([t("Cancelled", "Cancelled")])).toBeNull()
+	})
+
 	it("words the summary from the worst severity and the next category", () => {
 		expect([worst(COVERED), worst(WARN), worst(NONE), worst(null)]).toEqual(["danger", "warning", null, null])
 		expect(missingTitle(COVERED)).toBe("Missing for Dispatched")

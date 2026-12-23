@@ -250,7 +250,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import { Button, Dialog, Textarea, TextInput } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import ComplianceNotice from "@/components/loads/ComplianceNotice.vue"
@@ -268,7 +268,8 @@ import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
 import type { LoadSummary, TransitionResult } from "@/types"
 
-const props = defineProps<{ load: LoadSummary; initialStatus?: string | null }>()
+// `preview`: with `initialStatus`, open at the preview step when the move needs no reason (#241, board 201).
+const props = defineProps<{ load: LoadSummary; initialStatus?: string | null; preview?: boolean }>()
 const emit = defineEmits<{ done: [result: TransitionResult] }>()
 const open = defineModel<boolean>("open", { default: false })
 
@@ -296,6 +297,8 @@ watch(
 		overrideReason.value = ""
 		tried.value = false
 		picked.value = props.initialStatus ?? null
+		// After setup: `pick` is defined below, and the dialog may be mounted open.
+		if (props.preview) nextTick(() => pick.value && !pick.value.requires_reason && toPreview())
 	},
 	{ immediate: true }, // also when mounted already open (Kanban drop)
 )

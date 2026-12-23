@@ -1,0 +1,166 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "creation": "2026-12-23 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "carrier",
+  "equipment_type",
+  "trucks",
+  "column_break_1",
+  "empty_city",
+  "empty_state",
+  "free_from",
+  "closed",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "equipment_type",
+   "fieldtype": "Link",
+   "label": "Equipment",
+   "options": "Equipment Type",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "trucks",
+   "fieldtype": "Int",
+   "label": "Trucks",
+   "default": "1",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "empty_city",
+   "fieldtype": "Data",
+   "label": "Empty In (City)",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "empty_state",
+   "fieldtype": "Data",
+   "label": "Empty In (State)",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "free_from",
+   "fieldtype": "Datetime",
+   "label": "Free From",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "closed",
+   "fieldtype": "Check",
+   "label": "Closed",
+   "default": "0",
+   "in_standard_filter": 1,
+   "description": "No longer free: hidden from the Dispatch Board."
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-23 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Dispatch",
+ "name": "Carrier Capacity",
+ "autoname": "",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  }
+ ],
+ "search_fields": "carrier,empty_city,empty_state",
+ "sort_field": "free_from",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "carrier",
+ "track_changes": 1,
+ "show_title_field_in_link": 0
+}

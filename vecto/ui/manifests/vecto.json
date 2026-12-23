@@ -141,6 +141,24 @@
    ]
   },
   {
+   "id": "vecto.dispatch.board",
+   "version": "1.0.0",
+   "title": "Dispatch Board",
+   "description": "A day's pickups by state, loads that need a carrier with an inline tender, carriers' truck posts and the company's own fleet.",
+   "kind": "page",
+   "gives": [
+    "Load Order"
+   ],
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.compliance",
    "version": "1.0.0",
    "title": "Carrier Compliance",

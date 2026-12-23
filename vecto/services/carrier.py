@@ -490,6 +490,11 @@ def _equipment(carriers: list[str]) -> dict:
 	return out
 
 
+def figures(carriers: list[str]) -> dict:
+	"""Per carrier: loads in the last 90 days, on-time %, top lanes (as on the carrier list)."""
+	return _figures(carriers)
+
+
 def _figures(carriers: list[str]) -> dict:
 	"""Per carrier, from loads the user may read picked up in the last 90 days (up to today): loads, on-time % (null
 	until deliveries record actual times), top lane."""

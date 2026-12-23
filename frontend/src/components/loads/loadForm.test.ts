@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest"
-import { mount } from "@vue/test-utils"
+import { flushPromises, mount } from "@vue/test-utils"
 
 // Stand-ins for the Frappe UI controls: a text input with v-model, a button, a menu that lists its options.
 vi.mock("frappe-ui", async () => {
@@ -364,6 +364,39 @@ describe("ChangeStatusDialog", () => {
 			.find((b) => b.text() === "Preview Change")!
 			.trigger("click")
 		expect(w.text()).toContain("Add a reason. It is saved to the status log.")
+	})
+
+	it("opens at the preview of a chosen status when asked to, unless it needs a reason (#241)", async () => {
+		setActivePinia(createPinia())
+		const post = vi.spyOn(await import("@/api"), "post").mockResolvedValue({
+			ok: true,
+			dry_run: true,
+			from_status: "Draft",
+			to_status: "Tendered",
+			from_category: "Draft",
+			to_category: "Tendering",
+			preview: { changes: [] },
+		} as never)
+		const w = mount(ChangeStatusDialog, {
+			props: { load, open: false, initialStatus: "Tendered", preview: true },
+		})
+		await w.setProps({ open: true })
+		await flushPromises()
+		expect(post).toHaveBeenLastCalledWith(
+			"vecto.api.load.transition",
+			expect.objectContaining({ to_status: "Tendered", dry_run: true }),
+		)
+		expect(w.text()).toContain("Preview · nothing has changed yet")
+
+		post.mockClear()
+		const reason = mount(ChangeStatusDialog, {
+			props: { load, open: false, initialStatus: "Cancelled – TONU", preview: true },
+		})
+		await reason.setProps({ open: true })
+		await flushPromises()
+		expect(post).not.toHaveBeenCalled() // a reason first: it stays on the choose step
+		expect(reason.text()).toContain("Preview Change")
+		post.mockRestore()
 	})
 
 	it("previews with the load's modified, then confirms once", async () => {

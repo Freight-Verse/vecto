@@ -24,6 +24,12 @@
      "page": "loads"
     },
     {
+     "id": "vecto.nav.dispatch",
+     "label": "Dispatch Board",
+     "icon": "dispatch",
+     "page": "dispatch"
+    },
+    {
      "id": "vecto.nav.customers",
      "label": "Customers",
      "icon": "customers",
@@ -144,6 +150,24 @@
     {
      "instance": "0b916197-cc9c-4b1a-bf9a-5dd13c47eb77",
      "component": "vecto.carrier.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "dispatch",
+   "slug": "dispatch",
+   "title": "Dispatch Board",
+   "legacy_path": "/dispatch",
+   "blocks": [
+    {
+     "instance": "01a2a216-b32f-7f0b-b35e-c3785780a3de",
+     "component": "vecto.dispatch.board",
      "version": "^1.0",
      "layout": {
       "x": 0,

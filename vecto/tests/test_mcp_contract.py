@@ -120,6 +120,12 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.facility"))
 		for method in ("search", "get", "create", "update"):
 			self.assertIn(f"vecto.api.facility.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.dispatch"))
+		for method in ("board", "fleet", "plan_trip"):
+			self.assertIn(f"vecto.api.dispatch.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.capacity"))
+		for method in ("search", "create", "close"):
+			self.assertIn(f"vecto.api.capacity.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.search"))
 		self.assertIn("vecto.api.search.everything", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.transition_rule"))
@@ -423,6 +429,42 @@ class TestVectoToolsOverMcp(McpTestCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.delete("TMS Location", {"location_name": "_Test Facility MCP"})
+			frappe.db.commit()  # nosemgrep: the MCP request committed it
+
+	def test_dispatch_and_capacity_tools(self):
+		board = self.call("vecto.api.dispatch.board")
+		self.assertEqual(
+			set(board),
+			{"day", "days", "counts", "needs_carrier", "timeline", "can_tender", "shown", "truncated"},
+		)
+		self.assertEqual(set(board["counts"]), {"pickups", "needs_carrier", "not_dispatched", "problems"})
+		self.assertEqual(
+			set(self.call("vecto.api.dispatch.fleet")), {"day", "drivers", "vehicles", "can_plan"}
+		)
+		from vecto.tests.test_tendering import carrier as make_carrier
+
+		carrier = make_carrier("_Test Carrier MCP Capacity")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		values = {"carrier": carrier, "empty_state": "TX", "free_from": f"{frappe.utils.nowdate()} 06:00:00"}
+		preview = self.call("vecto.api.capacity.create", values=values)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		args = {"values": values, "dry_run": False, "idempotency_key": "mcp-capacity"}
+		first = self.call("vecto.api.capacity.create", **args)
+		again = self.call("vecto.api.capacity.create", **args)
+		try:
+			self.assertTrue(first["ok"], first["errors"])
+			self.assertTrue(again["replayed"])
+			self.assertEqual(again["capacity"], first["capacity"])
+			found = self.call("vecto.api.capacity.search")
+			self.assertIn(first["capacity"], [i["capacity"] for i in found["items"]])
+			stale = self.call(
+				"vecto.api.capacity.close", capacity_id=first["capacity"], modified="2020-01-01 00:00:00"
+			)
+			self.assertEqual(stale["errors"][0]["code"], "CAPACITY_CHANGED")
+			self.assertEqual(set(stale["errors"][0]), {"code", "message", "hint", "field"})
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("Carrier Capacity", {"name": first.get("capacity")})
 			frappe.db.commit()  # nosemgrep: the MCP request committed it
 
 	def test_customer_create_commits_once_per_key(self):

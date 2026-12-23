@@ -21,8 +21,8 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-005 | Load lifecycle service and Change Status | Vecto | P0 | Released | v0.1.0 |
 | F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Implemented (server) | 0034 |
 | F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Released | v0.1.0 |
-| F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
-| F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
+| F-008 | Trips (driver, vehicle, trip sheet, miles) | Dispatch | P1 | Implemented | v0.1.0 |
+| F-009 | Dispatch Board: the day's pickups, tender from the board, truck posts, own fleet | Dispatch | P0 (M1) | Implemented | v0.2.0 |
 | F-010 | CI and repo guardrails | DevOps | P0 | Implemented | v0.1.0 |
 | F-011 | Tool registry with audit (`@vecto_tool`) | Agent | P0 | Released | v0.1.0 |
 | F-012 | Load tools: search, summary, stop events, get, activity, allowed transitions, transition, create, update, add comment | Vecto | P0 | Released | v0.1.0 |
@@ -131,11 +131,23 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   counters are recorded, never sent to the carrier.
 
 ### F-008 Trips — Implemented
-- **Code:** Trip, Trip Sheet Detail. **Tests:** total miles (`test_phase2.py`).
+- **Code:** Trip, Trip Sheet Detail, in the **Vecto Dispatch** module (`vecto/vecto_dispatch/doctype/`) since brief
+  0036. **Tests:** total miles (`test_phase2.py`); Plan Trip (`test_dispatch.py`).
 
-### F-009 Dispatch board — Implemented
-- **Code:** `vecto/vecto/page/dispatch/`. **Tests:** none automated; checked manually.
-- **Limitations:** read-only (no drag and drop); Desk page, not yet the SPA.
+### F-009 Dispatch Board (brief 0036) — Implemented
+- **Server:** the **Vecto Dispatch** module (`vecto/vecto_dispatch/`) with **Carrier Capacity** (truck posts, entered by
+  hand), Trip and Trip Sheet Detail, and the old Desk page `dispatch` (read-only Kanban, kept).
+  `vecto/services/dispatch.py` covers the board, the target buy, the own fleet, Plan Trip and truck posts with their
+  matches. `tendering.carrier_options_many` runs a fixed number of queries for many loads. The tools are
+  `vecto.api.dispatch.*` and `vecto.api.capacity.*`. Demo data adds today's board: six pickups in every state, four
+  posts and two company drivers with a planned trip. **Tests:** `test_dispatch.py`, `test_mcp_contract.py`,
+  `test_ui_registry.py`.
+- **UI:** `pages/DispatchBoard.vue` (day tabs, All or My Loads, totals; Needs a Carrier with Tender, Withdraw and Mark
+  Accepted; Pickups by Time; loading and empty states), `components/dispatch/DispatchSidePanel.vue` (Carriers: posts,
+  Offer, Add Post, Close Post; Own Fleet: Plan Trip) and `modules/dispatch.ts`. `components/loads/TenderDialog.vue` is
+  shared with the load's Tender tab. **Tests:** `modules/dispatch.test.ts`, `pages/dispatchBoard.test.ts`.
+- **Not yet:** missed check calls (Tracking), posts from portal, email or API (#80), drag and drop, Next Day With
+  Pickups, own-fleet trips covering a load (OPEN_QUESTIONS Q46), rate confirmation emails (F-024).
 
 ### F-010 CI and guardrails — Implemented
 - **Code:** `.github/workflows/ci.yml`, `attribution.yml`, `.github/scripts/check_attribution.py`.

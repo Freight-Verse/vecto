@@ -11,6 +11,15 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   Copy, the Claude Desktop steps, whether MCP is on, what an admin turns on for sign-in, a link to the full setup
   guide, and how many read and write tools Vecto offers. On a load, carrier, customer or facility, the prompts name
   that record.
+- Dispatch Board: a day's pickups at a glance, with tabs for the next five days and All or My Loads. Loads that still
+  need a carrier stay pinned on top, soonest pickup first. Each shows the best compliant carrier at their last rate on
+  the lane, or at the target buy that keeps the margin Good. Tender sends it with the usual preview, and a pending
+  tender can be withdrawn or marked accepted. Pickups by Time shows every load by hour, coloured by state: no carrier,
+  tender pending, covered, dispatched, or a problem from What's Missing. The side panel lists truck posts that carriers
+  called or emailed in (Add Post), each matched to the loads it fits or is near, with Offer. Own Fleet lists company
+  drivers and their trip, and Plan Trip creates a planned trip. Trips and the Desk dispatch page move to the new
+  Vecto Dispatch module. New tools `vecto_dispatch_board`, `_fleet`, `_plan_trip`, `vecto_capacity_search`, `_create`,
+  `_close`.
 - Facilities: a list and a form for pickup and delivery locations, with receiving and shipping hours for each day,
   holidays, appointment rules, how to book, free time, dock notes for drivers, contacts and a map pin you place by
   hand. The list and the form show the last 90 days there: stops, average wait, how often a truck waited past free
@@ -122,6 +131,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 - A carrier with check history can't be deleted; mark it Inactive instead.
 - Compliance messages ("Out of service, according to FMCSA on …", insurance and document expiry) give dates in the
   site's System Settings date format instead of 2026-12-20.
+
+### Fixed
+- A load that is covered but not dispatched: the Missing list's Dispatch opens Change Status at Dispatched, at
+  its preview (#241).
 
 ## [0.1.1] - 2026-12-19
 Fixes for v0.1.0; no schema changes, so updating needs no data steps. Release notes:
