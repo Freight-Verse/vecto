@@ -1,6 +1,6 @@
 ---
 name: vecto-backend-tool
-description: Add or change a Vecto backend capability end to end: the service function in vecto/services/, its @vecto_tool methods in vecto/api/, the tests and the tool catalog row. Use for any new read or write a screen, the chat or an MCP client will call, and for DocType work that a service depends on.
+description: "Add or change a Vecto backend capability end to end (the service function in vecto/services/, its @vecto_tool methods in vecto/api/, the tests and the tool catalog row). Use for any new read or write a screen, the chat or an MCP client will call, and for DocType work that a service depends on."
 ---
 
 # Adding a Vecto capability (service → tool → tests → catalog)
