@@ -278,7 +278,11 @@ def _apply(doc, changes: dict) -> list[dict]:
 	stored = frappe.db.get_singles_dict("TMS Settings")
 	for field in FIELDS:
 		# The value in use now: the stored one, or the default when it was never saved.
-		now = doc.get(field) if stored.get(field) not in (None, "") else _default(doc.meta.get_field(field))
+		never_saved = stored.get(field) in (None, "")
+		now = _default(doc.meta.get_field(field)) if never_saved else doc.get(field)
+		if never_saved and now not in (None, ""):
+			# Saving writes the whole Single: keep the default in use instead of the 0 a missing number loads as.
+			doc.set(field, now)
 		if field in changes and not _same(doc.meta, field, now, changes[field]):
 			diff.append(field_change("TMS Settings", "TMS Settings", field, now, changes[field]))
 			doc.set(field, changes[field])

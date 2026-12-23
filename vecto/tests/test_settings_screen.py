@@ -7,6 +7,7 @@ import json
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from vecto.services import carrier, layout, load_status, numbering, settings
 from vecto.tests.test_load_lifecycle import make_load
@@ -45,6 +46,18 @@ class TestTMSSettings(SettingsCase):
 		done = settings.update({"refresh_interval": new}, dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertEqual(frappe.db.get_single_value("TMS Settings", "refresh_interval"), new)
+
+	def test_a_save_keeps_the_defaults_of_never_saved_settings(self):
+		bands = ("margin_low_below", "margin_good_from")
+		defaults = {f: settings._default(frappe.get_meta("TMS Settings").get_field(f)) for f in bands}
+		frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": ("in", bands)})
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		now = frappe.db.get_single_value("TMS Settings", "refresh_interval")
+		done = settings.update({"refresh_interval": 45 if now != 45 else 50}, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual([c["field"] for c in done["preview"]["changes"]], ["refresh_interval"])
+		stored = frappe.db.get_singles_dict("TMS Settings")
+		self.assertEqual({f: flt(stored.get(f)) for f in bands}, {f: flt(v) for f, v in defaults.items()})
 
 	def test_keys_are_write_only(self):
 		done = settings.update({"dat_api_key": "secret-value-1"}, dry_run=False)
