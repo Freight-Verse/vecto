@@ -53,3 +53,19 @@ export function valueChanges(
 	}
 	return out
 }
+
+/** The Margin Bands bar's scale: 0–40% for usual brokerage margins, growing to 60, 80 or 100% so a higher limit
+ * still shows where its band starts. Ticks every 10% up to 40, then every 20%. */
+export function bandScale(low: number, good: number): { max: number; ticks: number[] } {
+	const top = Math.max(low, good, 0)
+	const max = [40, 60, 80, 100].find((m) => top <= m * 0.8) ?? 100
+	const step = max === 40 ? 10 : 20
+	return { max, ticks: Array.from({ length: max / step + 1 }, (_, i) => i * step) }
+}
+
+/** The markup that a margin on the sell price equals: margin ÷ (100 − margin). 15% margin is 17.6% markup.
+ * None at 100% or more (no carrier cost). */
+export function markupOf(margin: number): number | null {
+	if (!Number.isFinite(margin) || margin >= 100) return null
+	return Math.round((margin / (100 - margin)) * 1000) / 10
+}

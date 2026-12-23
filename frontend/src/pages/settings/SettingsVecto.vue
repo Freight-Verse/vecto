@@ -96,19 +96,21 @@
 					<span class="flex-1 bg-vecto-success" />
 				</div>
 				<div class="flex justify-between text-label text-vecto-ink-muted">
-					<span v-for="t in [0, 10, 20, 30, 40]" :key="t">{{ t }}%</span>
+					<span v-for="t in scale.ticks" :key="t">{{ t }}%</span>
 				</div>
 				<div class="grid grid-cols-2 gap-3">
 					<NumberRow
 						v-model="draft.margin_low_below"
 						:label="__('Low Margin Below')"
 						unit="%"
+						:help="markupHelp(draft.margin_low_below)"
 						:disabled="!data.can_edit"
 					/>
 					<NumberRow
 						v-model="draft.margin_good_from"
 						:label="__('Good Margin From')"
 						unit="%"
+						:help="markupHelp(draft.margin_good_from)"
 						:disabled="!data.can_edit"
 					/>
 				</div>
@@ -118,7 +120,7 @@
 				<p :class="HELP">
 					{{
 						__(
-							"Low below {0}% · Fair {0}% to under {1}% · Good from {1}%. Bands only inform; they never block a tender, counter or status change.",
+							"Low below {0}% · Fair {0}% to under {1}% · Good from {1}%. Margin is on the sell price: (sell − buy) ÷ sell. Bands only inform; they never block a tender, counter or status change.",
 							[String(low), String(good)],
 						)
 					}}
@@ -253,7 +255,14 @@ import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { shown } from "@/settings"
 import { __ } from "@/translate"
-import { GET_METHOD, UPDATE_METHOD, valueChanges, type VectoSettings } from "./vectoSettings"
+import {
+	bandScale,
+	GET_METHOD,
+	markupOf,
+	UPDATE_METHOD,
+	valueChanges,
+	type VectoSettings,
+} from "./vectoSettings"
 
 const CARD = "flex flex-col gap-3 rounded-4 border border-vecto-line bg-vecto-raised px-3.5 py-3"
 const H2 = "font-semibold"
@@ -331,7 +340,14 @@ const saving = ref(false)
 
 const low = computed(() => Number(draft.margin_low_below ?? 0))
 const good = computed(() => Number(draft.margin_good_from ?? 0))
-const band = (v: number) => Math.max(0, Math.min(100, (v / 40) * 100))
+const scale = computed(() => bandScale(low.value, good.value))
+const band = (v: number) => Math.max(0, Math.min(100, (v / scale.value.max) * 100))
+// Markup next to each limit, for people who price on cost; the bands themselves use margin.
+function markupHelp(v: string | number | null | undefined): string | undefined {
+	if (v === null || v === undefined || v === "") return undefined
+	const m = markupOf(Number(v))
+	return m === null ? undefined : __("{0}% markup", [String(m)])
+}
 const changes = computed(() => {
 	if (!data.value) return {}
 	const out = valueChanges(data.value.values, draft)

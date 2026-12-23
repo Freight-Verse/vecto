@@ -15,7 +15,7 @@ import {
 	statusDraft,
 	type StatusRow,
 } from "./statuses"
-import { formatChanges, formatOf, valueChanges } from "./vectoSettings"
+import { bandScale, formatChanges, formatOf, markupOf, valueChanges } from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
@@ -141,6 +141,22 @@ describe("settings helpers", () => {
 		).toBeNull()
 		expect(formatOf({ document_type: "Trip", prefix: "TRP-", digits: "4", suffix: "" })).toBe("TRP-####")
 		expect([shown(true), shown(0), shown(null), shown(5)]).toEqual(["On", "Off", "—", "5"])
+	})
+})
+
+describe("margin bands", () => {
+	it("keeps 0–40% for usual limits and grows for higher ones", () => {
+		expect(bandScale(10, 15)).toEqual({ max: 40, ticks: [0, 10, 20, 30, 40] })
+		expect(bandScale(10, 45).max).toBe(60)
+		expect(bandScale(30, 70).max).toBe(100)
+		expect(bandScale(0, 100)).toEqual({ max: 100, ticks: [0, 20, 40, 60, 80, 100] })
+	})
+
+	it("turns a margin into the markup it equals", () => {
+		expect(markupOf(15)).toBe(17.6)
+		expect(markupOf(50)).toBe(100)
+		expect(markupOf(0)).toBe(0)
+		expect(markupOf(100)).toBeNull()
 	})
 })
 
