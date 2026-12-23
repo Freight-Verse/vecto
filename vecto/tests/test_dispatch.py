@@ -289,12 +289,20 @@ class TestFleet(DispatchCase):
 		tomorrow = {d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]
 		self.assertEqual((tomorrow["state"], tomorrow["trip"]["trip"]), ("on_trip", trip.name))
 		frappe.db.set_value("Trip", trip.name, "status", "Completed")
+		done = {d["driver"]: d for d in dispatch.fleet(DAY)["drivers"]}[self.own]  # free again the same day
+		self.assertEqual((done["state"], done["trip"]), ("available", None))
 		self.assertIsNone(
 			{d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]["trip"]
 		)
 
 
 class TestCarrierOptionsMany(DispatchCase):
+	def test_the_board_sees_every_carrier_past_the_option_limit(self):
+		"""The load screen lists 50 options; the board's match comes from all of them (Codex, #250)."""
+		load = frappe.get_doc("Load Order", self.load(8))
+		self.assertEqual(len(tendering.carrier_options_many([load], limit=1)[load.name]), 1)
+		self.assertGreater(len(tendering.carrier_options_many([load], limit=None)[load.name]), 1)
+
 	def test_same_as_one_load_at_a_time(self):
 		a, b = self.load(8), self.load(9, origin=self.houston)
 		tendering.create_tender(a, self.good, 1700, dry_run=False)

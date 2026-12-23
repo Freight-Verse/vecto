@@ -275,17 +275,19 @@ const postsError = ref<ApiError | null>(null)
 const fleet = ref<Fleet | null>(null)
 const fleetError = ref<ApiError | null>(null)
 
+// Only the latest request may update the panel: a day or scope switch mid-request leaves the older answer unused.
+let request = 0
 async function refresh() {
 	if (!props.day) return
-	const day = props.day
+	const ticket = ++request
 	const [p, f] = await Promise.allSettled([
 		get<{ items: CapacityPost[]; can_post: boolean }>("vecto.api.capacity.search", {
-			day,
+			day: props.day,
 			mine: props.mine ? 1 : 0,
 		}),
-		get<Fleet>("vecto.api.dispatch.fleet", { day }),
+		get<Fleet>("vecto.api.dispatch.fleet", { day: props.day }),
 	])
-	if (day !== props.day) return
+	if (ticket !== request) return
 	if (p.status === "fulfilled") [posts.value, postsError.value] = [p.value, null]
 	else postsError.value = asError(p.reason)
 	if (f.status === "fulfilled") [fleet.value, fleetError.value] = [f.value, null]

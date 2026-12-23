@@ -48,9 +48,10 @@ def carrier_options(load_name: str) -> list[dict]:
 	return carrier_options_many([load])[load.name]
 
 
-def carrier_options_many(loads: list) -> dict:
+def carrier_options_many(loads: list, limit: int | None = MAX_OPTIONS) -> dict:
 	"""{load name: carrier options} for Load Order docs the caller has read, in a fixed number of queries (the Dispatch
-	Board, brief 0036). Each list is as `carrier_options` gives it."""
+	Board, brief 0036). Each list is as `carrier_options` gives it; `limit=None` keeps every carrier, so the board's
+	best match can't be cut off behind carriers without the equipment."""
 	carriers = frappe.get_list(
 		"Carrier", fields=["name", "carrier_name", "status"], limit_page_length=0, order_by="carrier_name asc"
 	)
@@ -139,7 +140,7 @@ def carrier_options_many(loads: list) -> dict:
 				o["carrier_title"],
 			)
 		)
-		out[load.name] = options[:MAX_OPTIONS]
+		out[load.name] = options[:limit] if limit else options
 	return out
 
 

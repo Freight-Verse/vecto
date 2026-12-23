@@ -263,7 +263,7 @@ def target_buy(sell) -> float | None:
 
 def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 	docs = [frappe.get_doc("Load Order", row.name) for row in rows]  # read through get_list above
-	options = tendering.carrier_options_many(docs) if docs else {}
+	options = tendering.carrier_options_many(docs, limit=None) if docs else {}
 	equipment = {row.name: row.equipment_type for row in rows}
 	best = {name: _best(opts, equipment.get(name)) for name, opts in options.items()}
 	figures = carrier_service.figures([b["carrier"] for b in best.values() if b])
@@ -360,7 +360,12 @@ def fleet(day: str | date | None = None) -> dict:
 			frappe.get_list(
 				"Trip",
 				# The day's trips, and trips from earlier days still on the road (In Progress).
-				filters={"trip_date": ["<=", day], "driver": ["in", [d.name for d in drivers]]},
+				# Completed trips leave the driver free.
+				filters={
+					"trip_date": ["<=", day],
+					"status": ["!=", "Completed"],
+					"driver": ["in", [d.name for d in drivers]],
+				},
 				or_filters={"trip_date": day, "status": "In Progress"},
 				fields=["name", "trip_number", "status", "driver", "vehicle"],
 				order_by="creation asc",
