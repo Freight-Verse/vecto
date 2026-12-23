@@ -142,6 +142,7 @@ import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { ROW, TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import { __ } from "@/translate"
+import { viewMatches } from "./layouts"
 
 type Setting = { path: string; label: string; value: boolean; locked: boolean }
 type View = {
@@ -187,8 +188,12 @@ const locksChanged = computed(
 const priorityChanged = computed(
 	() => scope.value === "Role" && Number(priority.value || 0) !== (view.value?.priority ?? 0),
 )
+// Edits count only against the view on screen for the picked scope and role (see viewMatches).
+const current = computed(() => viewMatches(view.value, scope.value, role.value))
 const dirty = computed(
-	() => Object.keys(values.value).length > 0 || locksChanged.value || priorityChanged.value,
+	() =>
+		current.value &&
+		(Object.keys(values.value).length > 0 || locksChanged.value || priorityChanged.value),
 )
 const saveArgs = computed(() => ({
 	page: PAGE,

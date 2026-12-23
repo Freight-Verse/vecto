@@ -16,6 +16,7 @@ import {
 	statusDraft,
 	type StatusRow,
 } from "./statuses"
+import { viewMatches } from "./layouts"
 import { bandScale, formatChanges, formatOf, markupOf, newValues, valueChanges } from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
@@ -172,6 +173,17 @@ describe("margin bands", () => {
 		expect(markupOf(50)).toBe(100)
 		expect(markupOf(0)).toBe(0)
 		expect(markupOf(100)).toBeNull()
+	})
+})
+
+describe("role layout switch", () => {
+	it("saves only the view loaded for the picked scope and role", () => {
+		const view = { scope: "Role", role: "Dispatcher" }
+		expect(viewMatches(view, "Role", "Dispatcher")).toBe(true)
+		expect(viewMatches(view, "Role", "Tracking Rep")).toBe(false)
+		expect(viewMatches(view, "App", "Dispatcher")).toBe(false)
+		expect(viewMatches({ scope: "App", role: null }, "App", "Tracking Rep")).toBe(true)
+		expect(viewMatches(null, "App", "")).toBe(false)
 	})
 })
 
