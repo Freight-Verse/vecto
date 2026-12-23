@@ -19,6 +19,7 @@
 					<dt :class="row.strong ? 'font-medium' : 'text-vecto-ink-muted'">{{ row.label }}</dt>
 					<dd class="text-right tabular-nums" :class="row.strong ? 'font-semibold' : ''">
 						{{ row.value }}
+						<MarginBandPill v-if="row.band" :band="row.band" />
 					</dd>
 				</template>
 			</dl>
@@ -107,6 +108,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue"
+import MarginBandPill from "@/components/loads/MarginBandPill.vue"
 import { TextInput, Tooltip } from "frappe-ui"
 import { useRouter } from "vue-router"
 import { wantsNewTab } from "@/links"
@@ -172,7 +174,11 @@ const totals = computed(() => {
 		{ label: __("Total Sell"), value: money(l.total_sell) },
 		{ label: __("Total Buy"), value: l.total_buy ? money(l.total_buy) : "—" },
 		{ label: __("Margin"), value: l.total_buy ? money(l.margin) : "—", strong: true },
-		{ label: __("Margin %"), value: l.total_buy ? formatPercent(l.margin_pct) : "—" },
+		{
+			label: __("Margin %"),
+			value: l.total_buy ? formatPercent(l.margin_pct) : "—",
+			band: l.total_buy ? l.margin_band : null,
+		},
 	]
 })
 

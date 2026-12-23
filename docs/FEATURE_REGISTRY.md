@@ -117,10 +117,10 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `tendering.check_compliance` (carrier rules on every Tender save),
   `load_edit.assign_dispatch`, tools in `vecto/api/tender.py` and `vecto.api.load.assign_dispatch`; SPA
   `frontend/src/components/loads/LoadTenderTab.vue`, `WritePreviewDialog.vue`, `src/writeFlow.ts`.
-- **Tests:** `test_tendering.py`, `test_margin.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`.
+- **Tests:** `test_tendering.py`, `test_margin.py`, `test_phase2.py`, `test_mcp_contract.py`; `src/writeFlow.test.ts`, `src/marginBand.test.ts`.
 - **Limitations:** compliance is the carrier's status until FMCSA checks (#54); tender statuses are the Tender's own
-  fixed Select; no waterfall (tender several carriers in sequence) yet. Margin bands and counters (brief 0033) are
-  server and tools only until part 2 (boards); band limits are site-wide (per customer or lane with rating, #16);
+  fixed Select; no waterfall (tender several carriers in sequence) yet. Margin bands and counters (brief 0033):
+  limits are edited in Desk (TMS Settings) until the SPA has a settings screen for them; band limits are site-wide (per customer or lane with rating, #16);
   counters are recorded, never sent to the carrier.
 
 ### F-008 Trips — Implemented

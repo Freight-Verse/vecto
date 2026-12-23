@@ -44,6 +44,7 @@
 					<td :class="TD" class="tabular-nums">{{ o.last_offer ? money(o.last_offer) : "—" }}</td>
 					<td :class="TD" class="tabular-nums">
 						{{ o.margin != null ? `${money(o.margin)} · ${formatPercent(o.margin_pct)}` : "—" }}
+						<MarginBandPill :band="o.margin_band" />
 					</td>
 					<td :class="TD" :title="o.compliance_reasons.join(' ')">
 						<ToneBadge
@@ -84,7 +85,9 @@
 	>
 		<div class="flex items-center justify-between px-3.5 py-2.5">
 			<h2 id="load-tenders" class="font-semibold">{{ __("Tenders") }}</h2>
-			<span class="text-label text-vecto-ink-muted">{{ __("Newest first") }}</span>
+			<span class="text-label text-vecto-ink-muted">
+				{{ __("A counter keeps the tender Pending; accepting takes the latest rate") }}
+			</span>
 		</div>
 		<table class="w-full table-fixed border-separate border-spacing-0">
 			<thead>
@@ -94,31 +97,64 @@
 					</th>
 				</tr>
 			</thead>
-			<tbody>
-				<tr v-for="tender in load.tenders" :key="tender.name">
-					<td :class="TD" class="font-mono">{{ tender.tender_number }}</td>
+			<tbody v-for="tender in load.tenders" :key="tender.name">
+				<tr>
+					<td :class="TD" class="font-mono text-meta">{{ tender.tender_number }}</td>
 					<td :class="TD" class="font-medium">{{ tender.carrier_title || tender.carrier }}</td>
-					<td :class="TD">{{ money(tender.offered_rate) }}</td>
+					<td :class="TD" class="tabular-nums">{{ money(tender.offered_rate) }}</td>
+					<td :class="TD" class="tabular-nums">
+						{{ marginText(tender.margin, tender.margin_pct, money) }}
+						<MarginBandPill :band="tender.margin_band" />
+					</td>
 					<td :class="TD">{{ __(tender.status) }}</td>
 					<td :class="TD">
 						{{ tender.expiry_datetime ? formatStamp(tender.expiry_datetime) : "—" }}
 					</td>
 					<td :class="TD" class="text-right">
-						<Dropdown
-							v-if="tender.status === 'Pending'"
-							:options="tenderActions(tender)"
-							placement="right"
-						>
+						<span v-if="tender.status === 'Pending'" class="inline-flex items-center gap-1">
 							<Button
-								variant="ghost"
-								icon="lucide-more-horizontal"
-								:aria-label="__('Actions for {0}', [tender.tender_number])"
-							/>
-						</Dropdown>
+								:aria-label="__('Counter {0}', [tender.tender_number])"
+								@click="startCounter(tender)"
+							>
+								{{ __("Counter") }}
+							</Button>
+							<Dropdown :options="tenderActions(tender)" placement="right">
+								<Button
+									variant="ghost"
+									icon="lucide-more-horizontal"
+									:aria-label="__('Actions for {0}', [tender.tender_number])"
+								/>
+							</Dropdown>
+						</span>
 					</td>
 				</tr>
-				<tr v-if="!load.tenders.length">
-					<td :class="TD" colspan="6" class="text-vecto-ink-muted">
+				<!-- The counter history, newest first (board 202), from the first counter on; it ends with the original offer when
+				     the tender had one. -->
+				<tr v-if="tender.counters?.length">
+					<td class="border-b border-vecto-line" />
+					<td colspan="6" class="border-b border-vecto-line px-2 pb-2">
+						<div class="mb-0.5 text-label text-vecto-ink-muted">
+							{{ __("History · Newest First") }}
+						</div>
+						<ol class="flex flex-col gap-0.5 text-meta text-vecto-ink-secondary">
+							<li
+								v-for="(line, i) in counterLines(tender.counters!, money, counterTime)"
+								:key="i"
+								class="flex items-center gap-1.5"
+							>
+								<span
+									class="size-1.25 shrink-0 rounded-full bg-vecto-ink-muted"
+									aria-hidden="true"
+								/>
+								{{ line }}
+							</li>
+						</ol>
+					</td>
+				</tr>
+			</tbody>
+			<tbody v-if="!load.tenders.length">
+				<tr>
+					<td :class="TD" colspan="7" class="text-vecto-ink-muted">
 						{{ __("No tenders yet. Pick a carrier from Carrier Options.") }}
 					</td>
 				</tr>
@@ -311,6 +347,15 @@
 		</template>
 	</WritePreviewDialog>
 
+	<!-- Counter offer (brief 0033). -->
+	<CounterDialog
+		v-if="counterTender"
+		v-model:open="counterOpen"
+		:tender="counterTender"
+		:currency="load.currency"
+		@done="emit('changed')"
+	/>
+
 	<!-- Save dispatch. -->
 	<WritePreviewDialog
 		v-model:open="dispatchOpen"
@@ -340,10 +385,13 @@ import {
 } from "@/complianceGate"
 import { RouterLink } from "vue-router"
 import ToneBadge from "@/components/ToneBadge.vue"
+import CounterDialog from "@/components/loads/CounterDialog.vue"
+import MarginBandPill from "@/components/loads/MarginBandPill.vue"
+import { counterLines, marginText, type MarginBand } from "@/marginBand"
 import { get } from "@/api"
 import { COMPLIANCE } from "@/modules/carriers"
 import { useSession } from "@/stores/session"
-import { formatDay, formatMoney, formatPercent, formatStamp } from "@/list/format"
+import { formatDay, formatMoney, formatPercent, formatShortTime, formatStamp } from "@/list/format"
 import { __ } from "@/translate"
 import type { ComplianceState, LoadSummary, LoadTender } from "@/types"
 
@@ -359,6 +407,7 @@ export type CarrierOption = {
 	last_offer: number | null
 	margin: number | null
 	margin_pct: number | null
+	margin_band: MarginBand | null
 }
 
 const props = defineProps<{ load: LoadSummary }>()
@@ -379,12 +428,13 @@ const OPTION_COLUMNS = [
 	{ label: __("Action"), width: "w-[13%]", hidden: true },
 ]
 const TENDER_COLUMNS = [
-	{ label: __("Tender"), width: "w-[16%]" },
-	{ label: __("Carrier"), width: "w-[30%]" },
-	{ label: __("Offer"), width: "w-[14%]" },
-	{ label: __("Status"), width: "w-[13%]" },
-	{ label: __("Expires"), width: "w-[19%]" },
-	{ label: __("Actions"), width: "w-[8%]", hidden: true },
+	{ label: __("Tender"), width: "w-[11%]" },
+	{ label: __("Carrier"), width: "w-[19%]" },
+	{ label: __("Rate"), width: "w-[10%]" },
+	{ label: __("Margin"), width: "w-[21%]" },
+	{ label: __("Status"), width: "w-[10%]" },
+	{ label: __("Expires"), width: "w-[15%]" },
+	{ label: __("Actions"), width: "w-[14%]", hidden: true },
 ]
 
 const money = (v: number | null | undefined) => formatMoney(v ?? 0, props.load.currency)
@@ -461,6 +511,16 @@ function tenderActions(tender: LoadTender) {
 		{ label: __("Record Reject"), icon: "lucide-x", onClick: open("reject") },
 		{ label: __("Cancel Tender"), icon: "lucide-ban", onClick: open("cancel") },
 	]
+}
+
+// --- counter offers (brief 0033) ----------------------------------------------------------------------------
+const counterTender = ref<LoadTender | null>(null)
+const counterOpen = ref(false)
+// "10:42" today (board 202), else the full stamp.
+const counterTime = (v: string) => (formatShortTime(v).includes(":") ? formatShortTime(v) : formatStamp(v))
+function startCounter(tender: LoadTender) {
+	counterTender.value = tender
+	counterOpen.value = true
 }
 
 // --- dispatch --------------------------------------------------------------------------------------------
