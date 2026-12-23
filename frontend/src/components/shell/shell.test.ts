@@ -239,7 +239,9 @@ describe("AssistantPanel", () => {
 		setActivePinia(createPinia())
 		const writeText = vi.fn().mockResolvedValue(undefined)
 		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-		useSession().boot = { assistant: { mcp_enabled: false, reads: 40, writes: 25 } } as never
+		useSession().boot = {
+			assistant: { mcp_enabled: false, oauth_registration: false, reads: 40, writes: 25 },
+		} as never
 		const router = makeRouter("/")
 		await router.push("/loads")
 		const w = mount(AssistantPanel, {
@@ -256,6 +258,10 @@ describe("AssistantPanel", () => {
 		expect(connect.text()).toContain("Enable MCP")
 		expect(connect.text()).toContain(`${window.location.origin}/api/v2/mcp`)
 		expect(connect.text()).toContain("40 read tools · 25 write tools")
+		expect(connect.find('[data-part="vecto.assistant.oauth"]').text()).toContain(
+			"Dynamic Client Registration",
+		)
+		expect(connect.find("a").attributes("href")).toContain("docs/CONNECT_AI_CLIENT.md")
 		await connect
 			.findAll("button")
 			.find((b) => b.text() === "Copy")!
@@ -266,6 +272,15 @@ describe("AssistantPanel", () => {
 })
 
 describe("assistant helpers", () => {
+	it("names the open record in a record page's prompts", () => {
+		expect(pagePrompts("load", { loadRef: "L-00042" })[0]).toBe("What's missing on load L-00042?")
+		expect(pagePrompts("carrier", { carrierId: "01a2" }, "Coastline Carriers")[0]).toBe(
+			"Why is carrier Coastline Carriers (ID 01a2) in review?",
+		)
+		expect(pagePrompts("facility", { facilityId: "f9" })[0]).toBe("When is facility f9 open this week?")
+		expect(pagePrompts("load", {})).toEqual(pagePrompts("home"))
+	})
+
 	it("falls back to Home's prompts and builds the MCP address from the site", () => {
 		expect(pagePrompts("not-found")).toEqual(pagePrompts("home"))
 		expect(mcpUrl("https://tms.example.com/")).toBe("https://tms.example.com/api/v2/mcp")

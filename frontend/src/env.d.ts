@@ -19,7 +19,7 @@ export type Boot = {
 	// The map the SPA draws (brief 0035): OpenFreeMap unless TMS Settings names another MapLibre style.
 	map?: { style_url: string; provider: string }
 	// The assistant panel until chat ships: is Frappe's MCP on, and how many Vecto tools read and write
-	assistant?: { mcp_enabled: boolean; reads: number; writes: number }
+	assistant?: { mcp_enabled: boolean; oauth_registration: boolean; reads: number; writes: number }
 	default_space: string
 	load_types: string[]
 	stop_types: string[]

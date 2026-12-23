@@ -8,7 +8,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ### Added
 - Vecto AI Assistant panel: until chat arrives, it shows prompts for the page you're on (click one to copy it) and how
   to use Vecto from Claude or any MCP client today: this site's server address and the Claude Code command, each with
-  Copy, the Claude Desktop steps, whether MCP is on, and how many read and write tools Vecto offers.
+  Copy, the Claude Desktop steps, whether MCP is on, what an admin turns on for sign-in, a link to the full setup
+  guide, and how many read and write tools Vecto offers. On a load, carrier, customer or facility, the prompts name
+  that record.
 - Facilities: a list and a form for pickup and delivery locations, with receiving and shipping hours for each day,
   holidays, appointment rules, how to book, free time, dock notes for drivers, contacts and a map pin you place by
   hand. The list and the form show the last 90 days there: stops, average wait, how often a truck waited past free

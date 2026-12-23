@@ -70,6 +70,10 @@ def get_boot() -> dict:
 		# Until chat ships, the assistant panel says how to reach Vecto from an AI client (ADR-0007).
 		"assistant": {
 			"mcp_enabled": bool(frappe.db.get_single_value("System Settings", "enable_mcp")),
+			# Clients sign in with OAuth when Dynamic Client Registration is on (docs/CONNECT_AI_CLIENT.md §2).
+			"oauth_registration": bool(
+				frappe.db.get_single_value("OAuth Settings", "enable_dynamic_client_registration")
+			),
 			**registry.tool_counts(),
 		},
 		"can_create_facility": bool(frappe.has_permission("TMS Location", "create")),

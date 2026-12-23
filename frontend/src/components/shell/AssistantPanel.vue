@@ -102,6 +102,18 @@
 				>
 					{{ __("An admin turns it on in System Settings → AI Agents → Enable MCP.") }}
 				</p>
+				<p
+					v-if="assistant && !assistant.oauth_registration"
+					role="note"
+					class="rounded-4 bg-vecto-warning-tint px-2.5 py-2 text-meta text-vecto-warning-ink"
+					data-part="vecto.assistant.oauth"
+				>
+					{{
+						__(
+							"To sign in from a client, an admin turns on OAuth Settings → Enable Dynamic Client Registration. Or connect with an API key and secret from your user's API Access.",
+						)
+					}}
+				</p>
 				<div class="flex flex-col gap-1">
 					<span class="text-meta text-vecto-ink-muted">{{ __("Server Address") }}</span>
 					<div class="flex items-center gap-1.5">
@@ -132,13 +144,22 @@
 					</li>
 					<li>{{ __("Ask it: “Find Vecto methods for loads.”") }}</li>
 				</ol>
-				<div v-if="assistant" class="text-label text-vecto-ink-muted">
-					{{
-						__("{0} read tools · {1} write tools", [
-							String(assistant.reads),
-							String(assistant.writes),
-						])
-					}}
+				<div class="flex items-center gap-2 text-label text-vecto-ink-muted">
+					<span v-if="assistant" class="flex-1">
+						{{
+							__("{0} read tools · {1} write tools", [
+								String(assistant.reads),
+								String(assistant.writes),
+							])
+						}}
+					</span>
+					<a
+						:href="GUIDE"
+						target="_blank"
+						rel="noopener"
+						class="text-vecto-ink-secondary underline hover:text-vecto-ink"
+						>{{ __("Full Setup Guide") }}</a
+					>
 				</div>
 			</section>
 		</div>
@@ -163,6 +184,7 @@ import VIcon from "@/components/VIcon.vue"
 import VectoSparkle from "@/components/VectoSparkle.vue"
 import { PANEL_WIDTH } from "@/layoutSync"
 import { claudeCodeCommand, mcpUrl, pagePrompts } from "@/assistant"
+import { recordTitle } from "@/recordTitle"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
 
@@ -178,8 +200,17 @@ const emit = defineEmits<{ resize: [width: number]; close: []; "toggle-full-scre
 const route = useRoute()
 const session = useSession()
 const assistant = computed(() => session.boot?.assistant ?? null)
-const prompts = computed(() => pagePrompts(route?.name ? String(route.name) : null))
+// A record page's prompts name the record: its ID from the address, its title from the breadcrumb (cleared on leaving).
+const prompts = computed(() =>
+	pagePrompts(
+		route?.name ? String(route.name) : null,
+		route?.params ?? {},
+		recordTitle.value?.title ?? null,
+	),
+)
 const url = mcpUrl()
+// Sign-in methods, API keys and troubleshooting (docs/CONNECT_AI_CLIENT.md).
+const GUIDE = "https://github.com/Freight-Verse/vecto/blob/develop/docs/CONNECT_AI_CLIENT.md"
 const command = claudeCodeCommand(url)
 
 async function copy(text: string, done: string) {
