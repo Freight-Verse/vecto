@@ -155,6 +155,54 @@ class TestTransitionRules(FrappeTestCase):
 		self.assertTrue(tendering.respond(tender, "accept", dry_run=False)["ok"])
 		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "status"), self.covered)
 
+	def test_the_carrier_an_accept_assigns_counts_for_missing_items(self):
+		from vecto.tests.test_tendering import carrier
+
+		tender = tendering.create_tender(self.load.name, carrier("_Test Carrier TR"), 1200, dry_run=False)[
+			"tender"
+		]
+		rule(self.covered, missing=["NO_CARRIER"])
+		result = tendering.respond(tender, "accept", dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+
+	def test_closing_the_last_tender_is_refused_when_the_move_back_is(self):
+		from frappe.utils import add_to_date, now_datetime
+
+		from vecto.tests.test_tendering import carrier
+
+		one = tendering.create_tender(self.load.name, carrier("_Test Carrier TR"), 1200, dry_run=False)[
+			"tender"
+		]
+		rule(self.planning, self.tendering, fields=["trailer_number"])
+		self.assertEqual(
+			codes(tendering.respond(one, "reject", reason="Too far", dry_run=False)), ["FIELDS_REQUIRED"]
+		)
+		self.assertEqual(codes(tendering.cancel_tender(one, dry_run=False)), ["FIELDS_REQUIRED"])
+		self.assertEqual(frappe.db.get_value("Tender", one, "status"), "Pending")
+		# Expiry is a fact: the tender expires, the load stays in Tendering and says why
+		frappe.db.set_value("Tender", one, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		tendering.expire_pending()
+		self.assertEqual(frappe.db.get_value("Tender", one, "status"), "Expired")
+		self.assertEqual(frappe.db.get_value("Load Order", self.load.name, "status"), self.tendering)
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{
+					"reference_name": self.load.name,
+					"content": ["like", "%stays in Tendering%Trailer Number%"],
+				},
+			)
+		)
+
+	def test_missing_items_bind_users_who_cant_read_them(self):
+		from vecto.tests.test_roles import user_with
+
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Delivered"))
+		rule(default_status("Billing"), missing=["NO_CUSTOMER_INVOICE"])
+		frappe.set_user(user_with("Dispatcher"))  # can't read Sales Invoices
+		result = transition(self.load.name, default_status("Billing"), dry_run=True)
+		self.assertEqual(codes(result), ["MISSING_BLOCKS"])
+
 	def test_a_rule_cant_open_a_move_the_guards_forbid(self):
 		for frm, to, code in (
 			(self.planning, self.planning, "SAME_STATUS"),

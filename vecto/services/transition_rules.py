@@ -96,13 +96,17 @@ def role_allowed(rule: dict | None, source: str) -> bool:
 	return bool(set(rule.roles) & set(frappe.get_roles()))
 
 
-def blockers(load, rule: dict | None, *, missing_items: list | None = None) -> list[dict]:
+def blockers(
+	load, rule: dict | None, *, missing_items: list | None = None, changes: dict | None = None
+) -> list[dict]:
 	"""What the load lacks for this rule now: FIELDS_REQUIRED and MISSING_BLOCKS errors, each naming what's needed.
-	`missing_items` are the load's What's Missing items when the caller already has them."""
+	`missing_items` are the load's items from `missing_items_of` when the caller already has them; `changes` are
+	what the action will set on the load (they count for both fields and missing items)."""
 	if not rule:
 		return []
 	out = []
-	empty = [f for f in rule.fields if _empty(load.get(f))]
+	values = {**(load if isinstance(load, dict) else load.as_dict()), **(changes or {})}
+	empty = [f for f in rule.fields if _empty(values.get(f))]
 	if empty:
 		labels = [_label(f) for f in empty]
 		out.append(
@@ -117,7 +121,7 @@ def blockers(load, rule: dict | None, *, missing_items: list | None = None) -> l
 		)
 	if rule.missing:
 		if missing_items is None:
-			missing_items = missing_items_of(load)
+			missing_items = missing_items_of(load, changes)
 		found = [i for i in missing_items if i["code"] in rule.missing]
 		if found:
 			out.append(
@@ -174,12 +178,13 @@ def describe(rule: dict | None) -> dict | None:
 	}
 
 
-def missing_items_of(load) -> list[dict]:
-	"""The load's What's Missing items (brief 0032). Imported here: load_missing reads tendering, which moves loads
-	through load_lifecycle, which reads these rules."""
+def missing_items_of(load, changes: dict | None = None) -> list[dict]:
+	"""The load's What's Missing items (brief 0032) as a rule sees them: every check, whatever the user may read, with
+	`changes` applied. Imported here: load_missing reads tendering, which moves loads through load_lifecycle, which
+	reads these rules."""
 	from vecto.services import load_missing
 
-	return load_missing.missing(load.name)["items"]
+	return load_missing.items_to_enforce(load.name, changes)
 
 
 def _missing_codes() -> tuple:

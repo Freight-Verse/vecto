@@ -130,7 +130,9 @@ class TestLoadMissing(FrappeTestCase):
 			pod_received=1,
 		)
 		lacks = {"Sales Invoice": set(), "Purchase Invoice": {doc.name}}
-		with patch.object(load_missing, "_lacks", side_effect=lambda dt, names: lacks[dt] & set(names)):
+		with patch.object(
+			load_missing, "_lacks", side_effect=lambda dt, names, enforce=False: lacks[dt] & set(names)
+		):
 			self.assertEqual(self.codes(doc), ["NO_CARRIER_BILL"])
 			lacks["Purchase Invoice"] = set()
 			self.assertEqual(self.codes(doc), [])
