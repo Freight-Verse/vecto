@@ -4,6 +4,8 @@
 """Charges beyond linehaul and fuel (brief 0038): charge codes, planned and unplanned charges, approval, supplemental
 invoices and the carrier bill tolerance."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -148,6 +150,61 @@ class TestCharges(FrappeTestCase):
 		load.save()
 		self.assertEqual(self.reload(load).accessorials[0].approval, "Pending")
 		self.assertEqual(float(self.reload(load).total_sell), 1100)
+
+	def test_changing_an_approved_charge_after_delivery_needs_approval_again(self):
+		load = self.delivered("_TCHG-16")
+		receipt = frappe.get_doc(
+			{"doctype": "File", "file_name": "_tchg16.txt", "content": "receipt", "is_private": 1}
+		).insert(ignore_permissions=True)
+		charges.add(load.name, "Lumper", rate=80, receipt=receipt.file_url, billable_to="Both", dry_run=False)
+		load = self.reload(load)
+		self.assertEqual(load.accessorials[0].approval, "Approved")  # within Lumper's automatic approval
+		load.accessorials[0].rate = 500  # through Desk or the generic update API
+		load.save()
+		row = self.reload(load).accessorials[0]
+		self.assertEqual((row.approval, row.planned, row.approved_by), ("Pending", 0, None))
+		self.assertEqual(float(self.reload(load).total_sell), 1100)
+		charges.approve(load.name, row.name, dry_run=False)
+		billing.sales_invoice(load.name, dry_run=False)  # the charge is now on the draft
+		load = self.reload(load)
+		load.accessorials[0].quantity = 2
+		with self.assertRaises(frappe.ValidationError):
+			load.save()
+
+	def test_an_approved_charge_merges_into_a_purchase_draft_with_the_same_item(self):
+		load = self.delivered("_TCHG-17")
+		with patch.object(frappe.db, "get_single_value", wraps=frappe.db.get_single_value) as spy:
+			spy.side_effect = lambda dt, f, *a, **k: (
+				0
+				if (dt, f) == ("Buying Settings", "allow_multiple_items")
+				else frappe.db.get_value(dt, dt, f)
+			)
+			first = charges.add(load.name, "_Test Hourly", quantity=1, billable_to="Carrier", dry_run=False)
+			charges.approve(load.name, first["charge"], dry_run=False)
+			draft = billing.purchase_invoice(load.name, dry_run=False)["invoice"]
+			second = charges.add(load.name, "_Test Hourly", quantity=2, billable_to="Carrier", dry_run=False)
+			done = charges.approve(load.name, second["charge"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		pi = frappe.get_doc("Purchase Invoice", draft)
+		item = frappe.db.get_value("Accessorial", "_Test Hourly", "item") or "Accessorial Charge"
+		lines = [i for i in pi.items if i.item_code == item]
+		self.assertEqual((len(lines), float(pi.net_total)), (1, 1030))  # 850 + 60 + 120, one line
+
+	def test_backfill_links_old_charges_to_their_invoice(self):
+		from vecto.patches.v0_2 import charge_invoice_links
+
+		load = self.delivered("_TCHG-18")
+		charges.add(load.name, "_Test Hourly", quantity=1, dry_run=False)
+		charges.approve(load.name, self.reload(load).accessorials[0].name, dry_run=False)
+		invoice = billing.sales_invoice(load.name, dry_run=False)["invoice"]
+		frappe.get_doc("Sales Invoice", invoice).submit()
+		row = self.reload(load).accessorials[0].name
+		frappe.db.set_value("Load Accessorial Detail", row, "sales_invoice", None)  # as before the upgrade
+		charge_invoice_links.execute()
+		self.assertEqual(frappe.db.get_value("Load Accessorial Detail", row, "sales_invoice"), invoice)
+		self.assertEqual(
+			billing.supplemental_invoice(load.name, "sales")["errors"][0]["code"], "NOTHING_TO_BILL"
+		)
 
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")

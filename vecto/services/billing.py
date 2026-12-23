@@ -485,9 +485,24 @@ def charge_approved(load, row) -> list[str]:
 			doc = frappe.get_doc(doctype, draft)
 			line = _charge_line(load, row, _items())
 			values = {k: v for k, v in line.items() if k != "charges"}
-			doc.append(
-				"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
-			)
+			same = next((i for i in doc.items if i.item_code == line["item_code"]), None)
+			if (
+				same
+				and side == "purchase"
+				and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items")
+			):
+				# As merge_same_items: ERPNext refuses the same item twice on a Purchase Invoice here.
+				same.update(
+					{
+						"rate": flt(same.qty * same.rate) + flt(values["qty"] * values["rate"]),
+						"qty": 1,
+						"description": f"{same.description}; {values['description']}",
+					}
+				)
+			else:
+				doc.append(
+					"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
+				)
 			doc.calculate_taxes_and_totals()
 			doc.save()
 			frappe.db.set_value(

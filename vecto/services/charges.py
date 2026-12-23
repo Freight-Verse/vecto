@@ -28,6 +28,8 @@ CUSTOMER_SIDE = (None, "", "Customer", "Both")
 CARRIER_SIDE = ("Carrier", "Both")
 # Set only by this service and by billing (invoice links); Desk, REST and the generic tools can't change them.
 APPROVAL_FIELDS = ("planned", "approval", "approved_by", "approval_note", "sales_invoice", "purchase_invoice")
+# What a charge is: changing any of these after delivery needs approval again (brief 0038).
+TERM_FIELDS = ("accessorial", "quantity", "rate", "billable_to", "receipt")
 CODE_FIELDS = (
 	"name",
 	"accessorial_name",
@@ -105,7 +107,9 @@ def planned_now(status: str | None) -> bool:
 def classify(doc) -> None:
 	"""Load Order validate. New charges added outside this service (Desk, REST, the generic tools) get planned and
 	approval by the rule; saved charges keep the approval and invoice fields this service and billing set, whatever
-	the caller posts (a form opened before an invoice was made posts the old empty links)."""
+	the caller posts (a form opened before an invoice was made posts the old empty links). From delivery on, a
+	saved charge whose terms change is unplanned and goes through the approval rule again; one already on an
+	invoice can't change."""
 	if doc.flags.get("vecto_charges"):
 		return
 	before = doc.get_doc_before_save()
@@ -116,9 +120,19 @@ def classify(doc) -> None:
 		if old:
 			for field in APPROVAL_FIELDS:
 				row.set(field, old.get(field))
-			continue
-		for field in ("approved_by", "approval_note", "sales_invoice", "purchase_invoice"):
-			row.set(field, None)
+			if not _terms_changed(row, old) or planned_now(status):
+				continue
+			invoice = old.get("sales_invoice") or old.get("purchase_invoice")
+			if invoice:
+				frappe.throw(
+					_(
+						"Charge {0} is on invoice {1} and can't change. Add a new charge, or credit it in ERPNext."
+					).format(row.idx, invoice)
+				)
+			row.approved_by = row.approval_note = None
+		else:
+			for field in ("approved_by", "approval_note", "sales_invoice", "purchase_invoice"):
+				row.set(field, None)
 		total = flt(row.quantity or 1) * flt(row.rate)
 		if doc.is_new() or planned_now(status):
 			row.planned, row.approval = 1, "Approved"
@@ -127,6 +141,15 @@ def classify(doc) -> None:
 			row.approval = (
 				"Approved" if auto_approved(_code(row.accessorial), total, row.receipt) else "Pending"
 			)
+
+
+def _terms_changed(row, old) -> bool:
+	return any(
+		(flt(row.get(f)) != flt(old.get(f)))
+		if f in ("quantity", "rate")
+		else cstr(row.get(f)) != cstr(old.get(f))
+		for f in TERM_FIELDS
+	)
 
 
 def suggest_quantity(load_name: str, accessorial: str, stop: int) -> dict:
