@@ -108,7 +108,7 @@ export type Fleet = {
 			loads: string[]
 		} | null
 	}[]
-	vehicles: { vehicle: string; plate_number: string; vehicle_type: string | null }[]
+	vehicles: { vehicle: string; plate_number: string; vehicle_type: string | null; busy_on: string | null }[]
 	can_plan: boolean
 }
 

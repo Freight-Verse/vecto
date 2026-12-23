@@ -52,7 +52,8 @@ def fleet(day: str | None = None) -> dict:
 	Returns:
 		{day, drivers [{driver, driver_name, phone, state (available, on_trip), trip {trip, trip_number, status
 		(Planned, In Progress, Completed), vehicle, vehicle_title, loads (load numbers)} or null}], vehicles [{vehicle,
-		plate_number, vehicle_type}], can_plan}. Active drivers and vehicles only. Errors: INVALID_DATE.
+		plate_number, vehicle_type, busy_on (trip number when it's on a trip that day or still on the road)}],
+		can_plan}. Active drivers and vehicles only. Errors: INVALID_DATE.
 	"""
 	return dispatch.fleet(day)
 
@@ -81,7 +82,8 @@ def plan_trip(
 
 	Returns:
 		{ok, dry_run, replayed, trip, url, preview: {changes}, errors: [{code, message, hint, field}]}. Codes:
-		NOT_OWN_DRIVER, NOT_OWN_VEHICLE, REQUIRED, LINK_NOT_FOUND, VALIDATION, IDEMPOTENCY_CONFLICT,
+		NOT_OWN_DRIVER, NOT_OWN_VEHICLE, DRIVER_BUSY, VEHICLE_BUSY (already on a trip that day or still on the road),
+		REQUIRED, LINK_NOT_FOUND, VALIDATION, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
 	return dispatch.plan_trip(load, driver, vehicle, notes=notes, dry_run=sbool(dry_run))

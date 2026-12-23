@@ -252,7 +252,9 @@ class TestFleet(DispatchCase):
 			"_TDB-214",
 			{"plate_number": "_TDB-214", "status": "Active", "vehicle_type": "Truck"},
 		).name
-		for trip in frappe.get_all("Trip", filters={"driver": self.own}, pluck="name"):
+		for trip in frappe.get_all(
+			"Trip", or_filters={"driver": self.own, "vehicle": self.truck}, pluck="name"
+		):
 			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
 
 	def test_own_drivers_and_plan_trip(self):
@@ -271,6 +273,7 @@ class TestFleet(DispatchCase):
 		self.assertEqual(
 			dispatch.plan_trip(load, self.own)["errors"][0]["code"], "REQUIRED"
 		)  # a trip needs a vehicle
+		self.assertIsNone({v["vehicle"]: v for v in dispatch.fleet(DAY)["vehicles"]}[self.truck]["busy_on"])
 		result = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
 		self.assertTrue(result["ok"], result["errors"])
 		trip = frappe.get_doc("Trip", result["trip"])
@@ -278,6 +281,24 @@ class TestFleet(DispatchCase):
 		status = frappe.db.get_value("Load Order", load, "status")
 		self.assertEqual(status, default_status("Planning"))  # the load doesn't move
 
+		# The truck and the driver are now committed that day: another trip with either is refused (Codex, #250).
+		self.assertEqual(
+			{v["vehicle"]: v for v in dispatch.fleet(DAY)["vehicles"]}[self.truck]["busy_on"],
+			trip.trip_number,
+		)
+		second = ensure(
+			"TMS Driver",
+			"_Test Driver DB Second",
+			{"driver_name": "_Test Driver DB Second", "status": "Active"},
+		).name
+		self.assertEqual(dispatch.plan_trip(load, second, self.truck)["errors"][0]["code"], "VEHICLE_BUSY")
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-215",
+			{"plate_number": "_TDB-215", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		self.assertEqual(dispatch.plan_trip(load, self.own, spare)["errors"][0]["code"], "DRIVER_BUSY")
+		self.assertTrue(dispatch.plan_trip(load, second, spare)["ok"])
 		mine = {d["driver"]: d for d in dispatch.fleet(DAY)["drivers"]}[self.own]
 		self.assertEqual(mine["trip"]["trip"], trip.name)
 		self.assertEqual(mine["trip"]["vehicle"], self.truck)

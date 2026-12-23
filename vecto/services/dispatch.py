@@ -398,6 +398,7 @@ def fleet(day: str | date | None = None) -> dict:
 					"vehicle_title": t.vehicle_title,
 					"loads": [numbers.get(r.load_order) for r in loads if r.parent == t.name],
 				}
+	busy = _committed("vehicle", [v.name for v in vehicles], day)
 	return {
 		"day": str(day),
 		"drivers": [
@@ -411,7 +412,12 @@ def fleet(day: str | date | None = None) -> dict:
 			for d in drivers
 		],
 		"vehicles": [
-			{"vehicle": v.name, "plate_number": v.plate_number, "vehicle_type": v.vehicle_type}
+			{
+				"vehicle": v.name,
+				"plate_number": v.plate_number,
+				"vehicle_type": v.vehicle_type,
+				"busy_on": busy.get(v.name),  # the trip it's committed to that day, or null when free
+			}
 			for v in vehicles
 		],
 		"can_plan": bool(frappe.has_permission("Trip", "create")),
@@ -454,6 +460,21 @@ def plan_trip(
 				"field": "vehicle",
 			}
 		)
+	day = getdate(frappe.db.get_value("Load Order", load, "pickup_date") or nowdate())
+	for field, value, code, what in (
+		("driver", driver, "DRIVER_BUSY", _("driver")),
+		("vehicle", vehicle, "VEHICLE_BUSY", _("vehicle")),
+	):
+		busy = _committed(field, [value], day).get(value) if value else None
+		if busy:
+			errors.append(
+				{
+					"code": code,
+					"message": _("The {0} is already on {1}.").format(what, busy),
+					"hint": _("Pick another {0}, or finish or cancel that trip first.").format(what),
+					"field": field,
+				}
+			)
 	if errors:
 		return {
 			"ok": False,
@@ -466,7 +487,7 @@ def plan_trip(
 		}
 	values = {
 		"status": "Planned",
-		"trip_date": str(frappe.db.get_value("Load Order", load, "pickup_date") or nowdate()),
+		"trip_date": str(day),
 		"driver": driver,
 		"vehicle": vehicle,
 		"notes": notes,
@@ -475,6 +496,22 @@ def plan_trip(
 	return record_edit.create(
 		TRIP_SPEC, {k: v for k, v in values.items() if v not in (None, "")}, dry_run=dry_run
 	)
+
+
+def _committed(field: str, values: list, day: date) -> dict:
+	"""{driver or vehicle: trip number} for those already committed on `day`: on a trip still In Progress (from any
+	day), or on another open trip that day. Completed trips free them."""
+	values = [v for v in values if v]
+	if not values:
+		return {}
+	rows = frappe.get_all(
+		"Trip",
+		filters={field: ["in", values], "status": ["!=", "Completed"], "trip_date": ["<=", day]},
+		or_filters={"trip_date": day, "status": "In Progress"},
+		fields=[field, "name", "trip_number"],
+		order_by="creation asc",
+	)  # every trip, not only the user's: a truck on the road is busy whoever planned it
+	return {r[field]: r.trip_number or r.name for r in rows}
 
 
 # --- carrier capacity (truck posts) -------------------------------------------------------------------------------

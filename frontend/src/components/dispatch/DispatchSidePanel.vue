@@ -214,6 +214,9 @@
 				<label class="flex flex-col gap-0.75">
 					<span class="text-meta text-vecto-ink-muted">{{ __("Vehicle") }} *</span>
 					<Select v-model="planVehicle" :options="vehicleOptions" />
+					<span v-if="!freeVehicles.length" class="text-meta text-vecto-warning-ink">
+						{{ __("No company truck is free on this day.") }}
+					</span>
 				</label>
 				<label class="flex flex-col gap-0.75">
 					<span class="text-meta text-vecto-ink-muted">{{ __("Notes") }}</span>
@@ -353,8 +356,10 @@ const loadOptions = computed(() =>
 		label: `${l.load_number} · ${l.origin_place || "—"} → ${l.destination_place || "—"}`,
 	})),
 )
+// Only trucks free that day: one still on the road or on another trip isn't offered (the service refuses it too).
+const freeVehicles = computed(() => (fleet.value?.vehicles ?? []).filter((v) => !v.busy_on))
 const vehicleOptions = computed(() =>
-	(fleet.value?.vehicles ?? []).map((v) => ({
+	freeVehicles.value.map((v) => ({
 		value: v.vehicle,
 		label: [v.plate_number, v.vehicle_type].filter(Boolean).join(" · "),
 	})),
@@ -362,7 +367,7 @@ const vehicleOptions = computed(() =>
 function openPlan(driver: string, name: string) {
 	planning.value = { driver, name }
 	planLoad.value = props.loads[0]?.load ?? ""
-	planVehicle.value = fleet.value?.vehicles[0]?.vehicle ?? "" // a trip needs a vehicle
+	planVehicle.value = freeVehicles.value[0]?.vehicle ?? "" // a trip needs a vehicle
 	planNotes.value = ""
 	planOpen.value = true
 }
