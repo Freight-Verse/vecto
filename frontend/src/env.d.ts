@@ -22,6 +22,7 @@ export type Boot = {
 	load_types: string[]
 	stop_types: string[]
 	location_types?: string[]
+	appointment_rules?: { delivery: string[]; pickup: string[] } // TMS Location's Select options
 	number_format: string
 	company: string | null
 	member_count: number

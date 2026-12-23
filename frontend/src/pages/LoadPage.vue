@@ -163,7 +163,7 @@
 				])
 			"
 			:confirm-label="__('Record Actual Time')"
-			:disabled="!stopTime.actual && !stopTime.departure"
+			:disabled="!stopTimeArgs.actual && !stopTimeArgs.departure"
 			:label="stopTimeLabel"
 			:show="stopTimeShow"
 			@done="onStopTimeDone"
@@ -252,6 +252,7 @@ import { fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
+	changedStopTimes,
 	createLoadSave,
 	draftFrom,
 	errorsByField,
@@ -478,14 +479,21 @@ async function goFix(item: MissingItem) {
 }
 
 // Record Actual Time: the stop's local date and time, preview, then Confirm.
-const stopTime = reactive({ open: false, stop: "", actual: "", departure: "" })
+// `stored`: the stop's times when the dialog opened; only changed times are sent, so an unchanged arrival (say, in
+// the repeated daylight-saving hour) is never read again.
+const stopTime = reactive({
+	open: false,
+	stop: "",
+	actual: "",
+	departure: "",
+	stored: { actual: "", departure: "" },
+})
 const timedStop = computed(() => load.value?.stops.find((s) => s.name === stopTime.stop))
 const stopTimeArgs = computed(() => ({
 	load: load.value?.name,
 	modified: load.value?.modified,
 	stop: stopTime.stop,
-	actual: stopTime.actual || undefined,
-	departure: stopTime.departure || undefined,
+	...changedStopTimes(stopTime, stopTime.stored),
 }))
 const stopTimeLabel = (field: string) =>
 	field === "actual_departure" ? __("Actual Departure") : __("Actual Arrival")
@@ -497,6 +505,7 @@ function openStopTime(stop: string) {
 	stopTime.stop = stop
 	stopTime.actual = row?.actual_datetime || ""
 	stopTime.departure = row?.actual_departure || ""
+	stopTime.stored = { actual: stopTime.actual, departure: stopTime.departure }
 	stopTime.open = true
 }
 function onStopTimeDone() {

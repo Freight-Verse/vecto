@@ -73,6 +73,10 @@ def get_boot() -> dict:
 		"load_types": _options("Load Order", "load_type"),
 		"stop_types": _options("Load Stop Detail", "stop_type"),
 		"location_types": _options("TMS Location", "location_type"),
+		"appointment_rules": {
+			"delivery": _options("TMS Location", "delivery_appointments"),
+			"pickup": _options("TMS Location", "pickup_appointments"),
+		},
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
 		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
 		# label can be translated or renamed without a code change.

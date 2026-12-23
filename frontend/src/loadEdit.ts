@@ -201,3 +201,15 @@ function newKey(): string {
 export function loadNumberRef(ref: string, load: Pick<LoadSummary, "name" | "load_number">): string | null {
 	return load.load_number && ref !== load.load_number ? load.load_number : null
 }
+
+/** Record Actual Time's arguments: only the times that differ from the stored ones (brief 0035). Resending an
+ *  unchanged arrival would read it again, and one in the repeated daylight-saving hour can't be read back. */
+export function changedStopTimes(
+	edit: { actual: string; departure: string },
+	stored: { actual: string; departure: string },
+): { actual?: string; departure?: string } {
+	return {
+		actual: edit.actual && edit.actual !== stored.actual ? edit.actual : undefined,
+		departure: edit.departure && edit.departure !== stored.departure ? edit.departure : undefined,
+	}
+}

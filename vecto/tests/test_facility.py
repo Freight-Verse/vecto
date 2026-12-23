@@ -108,6 +108,8 @@ class TestFacility(FrappeTestCase):
 		self.assertIn("Monday is listed twice", message)
 		codes, message = errors([{"day": "Monday", "receiving_from": "06:00"}])
 		self.assertIn("needs both a from and a to", message)
+		codes, message = errors([{"day": "Monday", "receiving_from": "00:00", "receiving_to": "00:00"}])
+		self.assertIn("opens and closes at the same time", message)
 		codes, _message = errors([{"receiving_from": "06:00", "receiving_to": "07:00"}])
 		self.assertEqual(codes, ["REQUIRED"])
 		bad = facility.create_facility({"location_name": "_Test Fac Bad", "latitude": 95})
@@ -209,6 +211,10 @@ class TestFacility(FrappeTestCase):
 		wednesday = datetime.combine(add_days(monday, 2), monday.time())
 		self.assertEqual(codes(wednesday.replace(hour=23)), [])
 		self.assertEqual(codes(datetime.combine(add_days(monday, 3), monday.time()).replace(hour=1)), [])
+		all_day = self.create(
+			"_Test Fac All Day", hours=[{"day": "Monday", "receiving_from": "00:00", "receiving_to": "23:59"}]
+		)
+		self.assertEqual(codes(monday.replace(hour=12), location=all_day), [])
 		self.assertEqual(codes(sunday, location=bare), [])  # unknown hours: no warning
 		self.assertEqual(codes(None, day=getdate(sunday)), ["FACILITY_CLOSED"])
 		(warning,) = facility.stop_warnings(

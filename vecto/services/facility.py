@@ -95,6 +95,13 @@ def validate_location(doc) -> None:
 				frappe.throw(
 					_("Hours: {0} {1} needs both a from and a to time, or neither.").format(_(row.day), label)
 				)
+			# Equal ends could mean closed or all day; refuse them, so the grid and the stop warnings agree.
+			if _has(row.get(start)) and _minutes(row.get(start)) == _minutes(row.get(end)):
+				frappe.throw(
+					_(
+						"Hours: {0} {1} opens and closes at the same time. For all day, use 00:00 to 23:59."
+					).format(_(row.day), label)
+				)
 	if doc.get("hours"):
 		ordered = sorted(doc.hours, key=lambda r: DAYS.index(r.day) if r.day in DAYS else 7)
 		for i, row in enumerate(ordered, start=1):

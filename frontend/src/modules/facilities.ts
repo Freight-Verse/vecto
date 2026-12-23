@@ -258,7 +258,7 @@ export function hourCells(rows: FacilityHours[]): { day: Day; cells: HourCell[] 
 			const from = toMinutes(row[`${kind}_from`])
 			const to = toMinutes(row[`${kind}_to`])
 			if (from === null || to === null) return
-			const end = to <= from ? to + 24 * 60 : to
+			const end = to < from ? to + 24 * 60 : to // equal ends are refused on save
 			for (let h = Math.floor(from / 60); h * 60 < end; h++) hours[(d + Math.floor(h / 24)) % 7].add(h % 24)
 		})
 		return hours

@@ -177,7 +177,6 @@ import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 const props = defineProps<{ facilityId: string }>()
 const session = useSession()
 const router = useRouter()
-const APPOINTMENT_RULES = ["Required", "First Come, First Served"]
 
 const LOCATION_FIELDS: RecordField[] = [
 	{ key: "location_name", label: __("Location Name"), required: true },
@@ -201,8 +200,18 @@ const LOCATION_FIELDS: RecordField[] = [
 	},
 ]
 const RULE_FIELDS: RecordField[] = [
-	{ key: "delivery_appointments", label: __("Deliveries"), kind: "select", options: APPOINTMENT_RULES },
-	{ key: "pickup_appointments", label: __("Pickups"), kind: "select", options: APPOINTMENT_RULES },
+	{
+		key: "delivery_appointments",
+		label: __("Deliveries"),
+		kind: "select",
+		options: session.boot?.appointment_rules?.delivery ?? [],
+	},
+	{
+		key: "pickup_appointments",
+		label: __("Pickups"),
+		kind: "select",
+		options: session.boot?.appointment_rules?.pickup ?? [],
+	},
 	{
 		key: "holiday_list",
 		label: __("Holiday List"),
