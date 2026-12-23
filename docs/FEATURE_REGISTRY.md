@@ -192,7 +192,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Notification Log); sidebar (216 px, 52 px collapsed; matched to the canvas's rendered styles) with Search ⌘K, navigation in canvas sections showing only
   built screens, profile menu (Theme, Reset Layout to Role Default, Keyboard Shortcuts, Open Desk, Log Out);
   44 px header with sidebar toggle, breadcrumb, Vecto AI button (⌘J) and page actions; resizable assistant panel
-  (300–640 px). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
+  (300–640 px) that, until chat ships, offers the page's sample prompts to copy and how to connect an AI client through
+  MCP (the site's address, Claude Desktop and Claude Code steps, MCP on or off, tool counts from the registry;
+  `frontend/src/assistant.ts`, boot `assistant`, `registry.tool_counts()`). Side panels overlay the content below 1366 px; the sidebar starts collapsed below 1024 px.
   Pages: Home (brief 0025, below), load list on the canvas list framework (brief 0012 part 2: sticky
   table, pinned and resizable columns, sortable headers, Column Settings, densities, paging with page totals,
   per-user layout `load-list`; part 3: Filters with hover summary and Filter Builder, Sort, Group By with
@@ -237,8 +239,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   list, show every match (`?q=…&all=1`, saved filters set aside) or open its New dialog (`?new=1`). **Tests:**
   `test_global_search.py`, `test_mcp_contract.py`, `search.test.ts`, `searchPalette.test.ts`, `listRoute.test.ts`.
 - **Limitations:** appointment windows show in site time (TMS Location has no time zone yet, #79); one site is one workspace (no switching);
-  notifications refresh on load, focus, opening the panel and Frappe's live `notification` event (brief 0031); no per-item severity colours; chat panel
-  is an empty state; built assets aren't committed (`yarn build` / `bench build`).
+  notifications refresh on load, focus, opening the panel and Frappe's live `notification` event (brief 0031); no per-item severity colours; the
+  assistant panel can't chat yet (the prompts are copied, not sent); built assets aren't committed (`yarn build` / `bench build`).
 
 ### F-018 Per-role and per-user layouts — Released
 - **Objective:** each user gets back the layout they left, on any device; new users start from their role's

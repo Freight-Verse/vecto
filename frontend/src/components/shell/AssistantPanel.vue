@@ -49,24 +49,122 @@
 				<VIcon name="close" :size="14" :stroke-width="2" />
 			</IconButton>
 		</div>
-		<EmptyState
-			class="flex-1"
-			:title="__('Assistant Coming Soon')"
-			:text="
-				__(
-					'Chat arrives with the M1 chat epic. Agents can already use Vecto through MCP (docs/CONNECT_AI_CLIENT.md).',
-				)
-			"
-		/>
+		<!-- Until chat ships: sample prompts for this page, and how to use Vecto from an AI client today (MCP). -->
+		<div
+			class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-3.5 py-3.5"
+			data-part="vecto.assistant.preview"
+		>
+			<section aria-labelledby="assistant-prompts" class="flex flex-col gap-2">
+				<h2 id="assistant-prompts" class="font-semibold">{{ __("Ask About This Page") }}</h2>
+				<p class="text-meta text-vecto-ink-muted">
+					{{ __("Chat here is on the way. Until then, copy a prompt into your AI client.") }}
+				</p>
+				<ul class="flex flex-col gap-1.5">
+					<li v-for="prompt in prompts" :key="prompt">
+						<button
+							type="button"
+							class="flex w-full items-start gap-2 rounded-4 border border-vecto-line px-2.5 py-2 text-left hover:bg-vecto-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+							:title="__('Copy Prompt')"
+							@click="copy(prompt, __('Prompt copied'))"
+						>
+							<VectoSparkle :size="12" class="mt-0.75 shrink-0" />
+							<span class="flex-1">{{ prompt }}</span>
+						</button>
+					</li>
+				</ul>
+			</section>
+
+			<section
+				aria-labelledby="assistant-connect"
+				class="flex flex-col gap-2.5 rounded-4 border border-vecto-line bg-vecto-surface px-3 py-3"
+				data-part="vecto.assistant.connect"
+			>
+				<div class="flex items-center gap-2">
+					<h2 id="assistant-connect" class="flex-1 font-semibold">
+						{{ __("Use Vecto AI Today") }}
+					</h2>
+					<ToneBadge
+						:label="assistant?.mcp_enabled ? __('MCP On') : __('MCP Off')"
+						:tone="assistant?.mcp_enabled ? 'success' : 'neutral'"
+					/>
+				</div>
+				<p class="text-meta text-vecto-ink-secondary">
+					{{
+						__(
+							"Connect Claude or any MCP client to this site. It works as you: it sees and changes only what your roles allow, and every write shows a preview first.",
+						)
+					}}
+				</p>
+				<p
+					v-if="assistant && !assistant.mcp_enabled"
+					role="note"
+					class="rounded-4 bg-vecto-warning-tint px-2.5 py-2 text-meta text-vecto-warning-ink"
+				>
+					{{ __("An admin turns it on in System Settings → AI Agents → Enable MCP.") }}
+				</p>
+				<div class="flex flex-col gap-1">
+					<span class="text-meta text-vecto-ink-muted">{{ __("Server Address") }}</span>
+					<div class="flex items-center gap-1.5">
+						<code
+							class="min-w-0 flex-1 truncate rounded-2 bg-vecto-raised px-2 py-1 font-mono text-meta shadow-inset-line"
+							>{{ url }}</code
+						>
+						<Button :label="__('Copy')" @click="copy(url, __('Address copied'))" />
+					</div>
+				</div>
+				<ol class="flex list-decimal flex-col gap-1.5 pl-4 text-meta text-vecto-ink-secondary">
+					<li>
+						{{
+							__(
+								"Claude Desktop: Settings → Connectors → Add Custom Connector, paste the address, sign in.",
+							)
+						}}
+					</li>
+					<li>
+						<span>{{ __("Claude Code: run this, then sign in when asked.") }}</span>
+						<div class="mt-1 flex items-center gap-1.5">
+							<code
+								class="min-w-0 flex-1 truncate rounded-2 bg-vecto-raised px-2 py-1 font-mono text-label shadow-inset-line"
+								>{{ command }}</code
+							>
+							<Button :label="__('Copy')" @click="copy(command, __('Command copied'))" />
+						</div>
+					</li>
+					<li>{{ __("Ask it: “Find Vecto methods for loads.”") }}</li>
+				</ol>
+				<div v-if="assistant" class="text-label text-vecto-ink-muted">
+					{{
+						__("{0} read tools · {1} write tools", [
+							String(assistant.reads),
+							String(assistant.writes),
+						])
+					}}
+				</div>
+			</section>
+		</div>
+		<div class="shrink-0 border-t border-vecto-line px-3.5 py-2.5">
+			<Textarea
+				:rows="2"
+				disabled
+				:aria-label="__('Message Vecto AI')"
+				:placeholder="__('Chat with Vecto AI is on the way')"
+			/>
+		</div>
 	</aside>
 </template>
 
 <script setup lang="ts">
-import EmptyState from "@/components/EmptyState.vue"
+import { computed } from "vue"
+import { useRoute } from "vue-router"
+import { Button, Textarea, toast } from "frappe-ui"
+import ToneBadge from "@/components/ToneBadge.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import VectoSparkle from "@/components/VectoSparkle.vue"
 import { PANEL_WIDTH } from "@/layoutSync"
+import { claudeCodeCommand, mcpUrl, pagePrompts } from "@/assistant"
+import { useSession } from "@/stores/session"
+import { __ } from "@/translate"
 
 const props = defineProps<{
 	width: number
@@ -76,6 +174,22 @@ const props = defineProps<{
 	lockedBy: string
 }>()
 const emit = defineEmits<{ resize: [width: number]; close: []; "toggle-full-screen": [] }>()
+
+const route = useRoute()
+const session = useSession()
+const assistant = computed(() => session.boot?.assistant ?? null)
+const prompts = computed(() => pagePrompts(route?.name ? String(route.name) : null))
+const url = mcpUrl()
+const command = claudeCodeCommand(url)
+
+async function copy(text: string, done: string) {
+	try {
+		await navigator.clipboard.writeText(text)
+		toast.success(done)
+	} catch {
+		toast.error(__("Couldn't copy: select the text and copy it yourself."))
+	}
+}
 
 function startResize(event: PointerEvent) {
 	const startX = event.clientX

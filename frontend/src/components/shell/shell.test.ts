@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router"
 import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
+import { claudeCodeCommand, mcpUrl, pagePrompts } from "@/assistant"
 import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
@@ -73,6 +74,11 @@ vi.mock("frappe-ui", async () => {
 		}),
 		Dialog: dc({ setup: () => () => null }),
 		Button: dc({ props: { label: String }, setup: (props) => () => hh("button", props.label) }),
+		Textarea: dc({
+			props: { placeholder: String, disabled: Boolean },
+			setup: (props) => () => hh("textarea", { placeholder: props.placeholder, disabled: props.disabled }),
+		}),
+		toast: { success: vi.fn(), error: vi.fn() },
 	}
 })
 const global = {}
@@ -227,6 +233,45 @@ describe("AssistantPanel", () => {
 		expect(open.find('[aria-label="Close Assistant"]').exists()).toBe(true)
 		expect(open.find('[role="separator"]').exists()).toBe(false)
 		expect(open.find("aside").classes()).toContain("absolute")
+	})
+
+	it("until chat ships: the page's prompts to copy, the MCP address and whether MCP is on", async () => {
+		setActivePinia(createPinia())
+		const writeText = vi.fn().mockResolvedValue(undefined)
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+		useSession().boot = { assistant: { mcp_enabled: false, reads: 40, writes: 25 } } as never
+		const router = makeRouter("/")
+		await router.push("/loads")
+		const w = mount(AssistantPanel, {
+			props: { ...props, locked: { open: false, fullScreen: false, width: false } },
+			global: { plugins: [router] },
+		})
+		const prompts = w.findAll('section[aria-labelledby="assistant-prompts"] button')
+		expect(prompts.map((b) => b.text())).toEqual(pagePrompts("loads"))
+		await prompts[0].trigger("click")
+		expect(writeText).toHaveBeenLastCalledWith(pagePrompts("loads")[0])
+
+		const connect = w.find('[data-part="vecto.assistant.connect"]')
+		expect(connect.text()).toContain("MCP Off")
+		expect(connect.text()).toContain("Enable MCP")
+		expect(connect.text()).toContain(`${window.location.origin}/api/v2/mcp`)
+		expect(connect.text()).toContain("40 read tools · 25 write tools")
+		await connect
+			.findAll("button")
+			.find((b) => b.text() === "Copy")!
+			.trigger("click")
+		expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/api/v2/mcp`)
+		expect(w.find("textarea").attributes("disabled")).toBeDefined()
+	})
+})
+
+describe("assistant helpers", () => {
+	it("falls back to Home's prompts and builds the MCP address from the site", () => {
+		expect(pagePrompts("not-found")).toEqual(pagePrompts("home"))
+		expect(mcpUrl("https://tms.example.com/")).toBe("https://tms.example.com/api/v2/mcp")
+		expect(claudeCodeCommand("https://x/api/v2/mcp")).toBe(
+			"claude mcp add --transport http vecto https://x/api/v2/mcp",
+		)
 	})
 })
 
