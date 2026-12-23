@@ -124,6 +124,10 @@ an approved decision; raise the conflict instead. Notes from outside discussions
 compare them with the docs, separate what was decided from suggestions, and ask about conflicts. Never expose
 credentials, secrets or customer data.
 
+**Review findings become rules:** when the same kind of review finding (Codex or human) comes back on a second PR,
+add it to the scoped rules (`.claude/rules/` and `.cursor/rules/`, kept the same) and to the "Common misses" in
+[`docs/REVIEW_CHECKLIST.md`](docs/REVIEW_CHECKLIST.md), in the PR that fixes it.
+
 **Definition of done** (significant changes; skip for trivial ones):
 1. Tests pass, and the results are reported.
 2. [`docs/FEATURE_REGISTRY.md`](docs/FEATURE_REGISTRY.md) status updated, with evidence (code paths, tests).

@@ -15,3 +15,15 @@ alwaysApply: false
 - Add a patch in vecto/patches/ + patches.txt for schema/data changes on existing sites.
 - Raise frappe.ValidationError / frappe.PermissionError with clear, translatable messages (_()).
 - Tests: FrappeTestCase, create data via helpers, cover permission denial and failure paths.
+
+## Repeated review findings (AGENTS.md §8)
+- Partial writes: never replace a whole child table or Single with only the part a screen or tool edits; keep the
+  rows it doesn't show (for example locks set in Desk). Leave unchanged values out of an update.
+- Singles save whole: a field never stored loads as 0. Fill in its default before validating and saving, so the
+  check, the preview and the save use the value the screen shows.
+- Reads check permission too: every read service calls frappe.has_permission (Website Users have no Desk User role),
+  and `can_edit: false` doesn't hide data. A blocking rule must not depend on what the user is allowed to see.
+- Edge data: ties in ordering, midnight and overnight times, opening equal to closing, missing first values,
+  rounding before classifying, mixed currencies, list caps, spans that cross the selected day.
+- Upgrades: a new setting or a rename gets a patch, including saved filters and old records that use the old value.
+- Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.

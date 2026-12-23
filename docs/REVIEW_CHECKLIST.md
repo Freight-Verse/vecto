@@ -19,6 +19,17 @@ session that wrote the code. On GitHub, post review *comments* only: never submi
 - [ ] Patches present for schema/data changes.
 - [ ] No agent attribution trailers in commits or PR body; commit author is a human.
 
+## Common misses (blocking when they apply)
+Kinds of finding that came back on several PRs. The full rules are in `.claude/rules/10-frappe-backend.md` and
+`30-frontend.md`.
+- [ ] A late response, a live refresh or a switch of record, role or scope can't overwrite edits or save to the wrong target.
+- [ ] Writes send all values on create, keep rows the screen doesn't show, and keep the defaults of never-saved Single fields.
+- [ ] Shared stores and dependent views refresh after a write; watchers key on identities, not counts.
+- [ ] Read services check permission; Website Users are refused.
+- [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps.
+- [ ] Renames and new settings come with patches for saved filters and old records.
+- [ ] A fix found in review has a test that fails without it.
+
 ## Non-blocking (comment, don't hold the PR)
 - Naming, readability; docstrings on tools (they are what agents read through `get_method_schema`).
 - UI consistency with the design rules in `docs/MCP_AND_CHAT.md`.
