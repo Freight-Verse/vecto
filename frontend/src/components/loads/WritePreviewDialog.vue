@@ -103,7 +103,7 @@ import { computed, ref, useSlots, watch } from "vue"
 import { Button, Dialog } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import type { ApiError } from "@/api"
-import { createWriteFlow, type WriteResult } from "@/writeFlow"
+import { createWriteFlow, type WriteResult, type PreviewChange } from "@/writeFlow"
 import { __ } from "@/translate"
 
 const props = defineProps<{
@@ -114,7 +114,7 @@ const props = defineProps<{
 	confirmLabel: string
 	disabled?: boolean
 	// How preview changes read: labels per field, and a formatter for values (titles, money).
-	label: (field: string) => string
+	label: (field: string, change: PreviewChange) => string // the change too, to name the record
 	show: (field: string, value: unknown) => string
 	// Error codes the `notice` slot shows itself, so they aren't repeated in the error box.
 	handles?: string[]
@@ -148,7 +148,7 @@ watch(
 
 const rows = computed(() =>
 	(flow.value.state.preview?.preview?.changes ?? []).map((c) => ({
-		label: props.label(c.field),
+		label: props.label(c.field, c),
 		from: props.show(c.field, c.from),
 		to: props.show(c.field, c.to),
 	})),

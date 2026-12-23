@@ -13,6 +13,32 @@ export default createRouter({
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{ path: "/facilities", name: "facilities", component: SpacePage, props: { legacyPath: "/facilities" } },
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
+		// Settings (brief 0037): one Space page per section.
+		{ path: "/settings", name: "settings", component: SpacePage, props: { legacyPath: "/settings" } },
+		{
+			path: "/settings/numbers",
+			name: "settings-numbers",
+			component: SpacePage,
+			props: { legacyPath: "/settings/numbers" },
+		},
+		{
+			path: "/settings/documents",
+			name: "settings-documents",
+			component: SpacePage,
+			props: { legacyPath: "/settings/documents" },
+		},
+		{
+			path: "/settings/layouts",
+			name: "settings-layouts",
+			component: SpacePage,
+			props: { legacyPath: "/settings/layouts" },
+		},
+		{
+			path: "/settings/vecto",
+			name: "settings-vecto",
+			component: SpacePage,
+			props: { legacyPath: "/settings/vecto" },
+		},
 		{
 			path: "/settings/compliance",
 			name: "settings-compliance",

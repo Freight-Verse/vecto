@@ -172,6 +172,81 @@
      "ptype": "read"
     }
    ]
+  },
+  {
+   "id": "vecto.settings.statuses",
+   "version": "1.0.0",
+   "title": "Load Statuses",
+   "description": "Load Statuses: names, colors, order and labels per fixed category, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.numbers",
+   "version": "1.0.0",
+   "title": "Number Formats",
+   "description": "Document number formats (prefix, digits, suffix) and the next number of each.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "TMS Settings",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.documents",
+   "version": "1.0.0",
+   "title": "Document Requirements",
+   "description": "Carrier document types: which are required and which expire.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Carrier Document Type",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.layouts",
+   "version": "1.0.0",
+   "title": "Layouts and Locks",
+   "description": "The layout every user or a role starts from, and the settings a role locks.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "TMS Settings",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.vecto",
+   "version": "1.0.0",
+   "title": "Vecto Settings",
+   "description": "Company and accounting, automation, margin bands, operations, maps and API keys (write-only).",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "TMS Settings",
+     "ptype": "read"
+    }
+   ]
   }
  ]
 }

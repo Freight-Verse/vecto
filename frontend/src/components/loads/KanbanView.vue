@@ -303,8 +303,9 @@ function cardMenu(row: LoadRow) {
 	]
 }
 
+// Cards are keyed by status name: a renamed, added or removed column reloads the board.
 watch(
-	() => JSON.stringify(props.searchArgs) + columns.value.length,
+	() => JSON.stringify([props.searchArgs, columns.value.map((c) => c.name)]),
 	() => load(),
 	{ immediate: true },
 )

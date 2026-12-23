@@ -1,0 +1,83 @@
+// Settings · Vecto Settings and Number Formats (brief 0037): `vecto.api.settings.get` and the changes a save sends.
+
+export type NumberFormat = {
+	document_type: string
+	prefix: string
+	digits: number
+	suffix: string
+	format: string
+	next: string
+}
+export type VectoSettings = {
+	modified: string
+	can_edit: boolean
+	values: Record<string, string | number | null>
+	titles: Record<string, string>
+	keys: Record<string, boolean>
+	number_formats: NumberFormat[]
+}
+export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
+
+export const GET_METHOD = "vecto.api.settings.get"
+export const UPDATE_METHOD = "vecto.api.settings.update"
+
+/** The format a draft row gives, as the screen shows it: L-##### for prefix L-, 5 digits. */
+export function formatOf(d: FormatDraft): string {
+	const digits = Math.max(0, Math.min(10, Number(d.digits) || 0))
+	return `${d.prefix}${"#".repeat(digits)}${d.suffix}`
+}
+
+/** The number_formats a save sends: only the rows that changed, or null when none did. */
+export function formatChanges(rows: NumberFormat[], drafts: FormatDraft[]): FormatDraft[] | null {
+	const changed = drafts.filter((d) => {
+		const row = rows.find((r) => r.document_type === d.document_type)
+		return !row || row.prefix !== d.prefix || String(row.digits) !== d.digits || row.suffix !== d.suffix
+	})
+	return changed.length ? changed.map((d) => ({ ...d, digits: d.digits })) : null
+}
+
+/** The values a save sends: the fields whose draft differs from what's stored. Empty text counts as unset. */
+export function valueChanges(
+	stored: Record<string, string | number | null>,
+	draft: Record<string, string | number | boolean | null>,
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {}
+	for (const [field, value] of Object.entries(draft)) {
+		const before = stored[field]
+		const now = typeof value === "boolean" ? (value ? 1 : 0) : value
+		const same =
+			typeof before === "number" || typeof now === "number"
+				? Number(before ?? 0) === Number(now === "" ? 0 : (now ?? 0))
+				: String(before ?? "") === String(now ?? "")
+		if (!same) out[field] = now === "" ? null : now
+	}
+	return out
+}
+
+/** Every value of a record being created, booleans as 0/1 and empty text left out, so a value that matches no
+ * baseline (Active off, where the DocType's default is on) is still sent. */
+export function newValues(draft: Record<string, string | number | boolean | null>): Record<string, unknown> {
+	const out: Record<string, unknown> = {}
+	for (const [field, value] of Object.entries(draft)) {
+		const v = typeof value === "string" ? value.trim() : value
+		if (v === "" || v === null) continue
+		out[field] = typeof v === "boolean" ? (v ? 1 : 0) : v
+	}
+	return out
+}
+
+/** The Margin Bands bar's scale: 0–40% for usual brokerage margins, growing to 60, 80 or 100% so a higher limit
+ * still shows where its band starts. Ticks every 10% up to 40, then every 20%. */
+export function bandScale(low: number, good: number): { max: number; ticks: number[] } {
+	const top = Math.max(low, good, 0)
+	const max = [40, 60, 80, 100].find((m) => top <= m * 0.8) ?? 100
+	const step = max === 40 ? 10 : 20
+	return { max, ticks: Array.from({ length: max / step + 1 }, (_, i) => i * step) }
+}
+
+/** The markup that a margin on the sell price equals: margin ÷ (100 − margin). 15% margin is 17.6% markup.
+ * None at 100% or more (no carrier cost). */
+export function markupOf(margin: number): number | null {
+	if (!Number.isFinite(margin) || margin >= 100) return null
+	return Math.round((margin / (100 - margin)) * 1000) / 10
+}

@@ -6,6 +6,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Settings: one screen to set Vecto up without Desk, with a section list beside each section. Load Statuses (names,
+  colors, customer and carrier labels by fixed category, and the order by dragging a row within its category; a rename moves loads with it, and a status in use keeps
+  its category), Number Formats (prefix, digits and suffix, with the next number), Document Requirements (which
+  carrier documents are required and which expire), Layouts and Locks (what everyone or a role starts from, and what a
+  role locks), and Vecto Settings (company and accounting, automation, margin bands (a scale that grows with the limits, and the markup each limit equals), operations, maps, and API keys that
+  are never shown again). Every change previews first; TMS Admins and System Managers edit, others read. While a page
+  shows its own sidebar, the app sidebar folds to the icon rail. New tools `vecto_settings_get`, `_update`,
+  `vecto_load_status_search`, `_save`, `_reorder`, `vecto_carrier_document_type_search`, `_save`, `vecto_role_layout_get`, `_save`.
 - Vecto AI Assistant panel: until chat arrives, it shows prompts for the page you're on (click one to copy it) and how
   to use Vecto from Claude or any MCP client today: this site's server address and the Claude Code command, each with
   Copy, the Claude Desktop steps, whether MCP is on, what an admin turns on for sign-in, a link to the full setup

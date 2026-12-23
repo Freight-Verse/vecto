@@ -104,6 +104,7 @@ import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
 import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
 import { recordLink, type NotificationLog } from "@/notifications"
 import { recordTitle } from "@/recordTitle"
+import { peek, railed, secondaryNav } from "@/secondaryNav"
 import { onEvent, startLive } from "@/realtime"
 import { useNotifications } from "@/stores/notifications"
 import { navFor, navItems, profileRole } from "@/navigation"
@@ -141,7 +142,9 @@ const notifications = useNotifications()
 const shortcutsOpen = ref(false)
 const searchOpen = ref(false)
 
-const collapsed = computed(() => navCollapsed(layout.nav.collapsed, narrow.value, navOpen.value))
+const collapsed = computed(() =>
+	navCollapsed(railed(layout.nav.collapsed, secondaryNav.value, peek.value), narrow.value, navOpen.value),
+)
 const menuLeft = computed(() => (collapsed.value ? RAIL_WIDTH : SIDEBAR_WIDTH) + 6)
 // A role lock governs the saved choice on wide screens; on narrow ones the sidebar and panel can always be
 // opened and closed, so they never cover the content for good.
@@ -192,6 +195,8 @@ const stopBell = onEvent("notification", () => bell.notify())
 
 function toggleNav() {
 	if (narrow.value) navOpen.value = !navOpen.value
+	else if (secondaryNav.value && !layout.nav.collapsed)
+		peek.value = !peek.value // not saved
 	else layout.set("nav.collapsed", !layout.nav.collapsed)
 }
 

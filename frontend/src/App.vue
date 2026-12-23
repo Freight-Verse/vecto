@@ -14,6 +14,7 @@ import AppShell from "@/layouts/AppShell.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
+import { useLive } from "@/realtime"
 import { useSpace } from "@/stores/space"
 import { ApiError } from "@/api"
 
@@ -21,6 +22,11 @@ const session = useSession()
 const layout = useLayout()
 const space = useSpace()
 const ready = ref(false)
+// Another admin (or this user in another tab) changed a Load Status: badges and Kanban read the new list.
+useLive(
+	() => void session.refreshStatuses(),
+	() => (ready.value ? { doctypes: ["Load Status"] } : null),
+)
 const error = ref<ApiError | null>(null)
 
 onMounted(async () => {

@@ -57,6 +57,7 @@ export const ICONS = {
 	viewReport: "M5 20V10M11 20V4M17 20v-7",
 	viewKanban: "M4 4h5v16H4zM10 4h5v10h-5zM16 4h4v7h-4z",
 	viewCalendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+	grip: "M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", // grip-vertical (reorder handle, board 29)
 } as const
 
 export type IconName = keyof typeof ICONS

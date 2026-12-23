@@ -1,10 +1,17 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Reading TMS Settings."""
+"""Reading TMS Settings, and changing it from the Settings screen (brief 0037)."""
 
 import frappe
-from frappe.utils import cint
+from frappe import _
+from frappe.utils import cint, cstr, flt, get_datetime
+from frappe.utils.messages import clear_last_message
+
+from vecto.services import numbering
+from vecto.services.load_edit import _check_value, _error
+from vecto.services.preview import field_change, preview
+from vecto.services.record_edit import _same
 
 
 def int_setting(field: str, default: int) -> int:
@@ -29,3 +36,310 @@ def map_style() -> dict:
 		key = frappe.get_cached_doc("TMS Settings").get_password("map_api_key", raise_exception=False) or ""
 		url = url.replace("{key}", key)
 	return {"style_url": url, "provider": "custom"}
+
+
+# --- the Settings screen (brief 0037) ------------------------------------------------------------------------------
+# Which TMS Settings fields the screen and the tools may change, by section. Anything else stays a Desk setting.
+SECTIONS = {
+	"company": (
+		"default_company",
+		"default_currency",
+		"default_freight_income_account",
+		"default_carrier_cost_account",
+		"linehaul_item",
+		"fsc_item",
+		"accessorial_item",
+		"fsc_update_frequency",
+	),
+	"automation": ("auto_invoice_on_delivery", "idempotency_retention_hours"),
+	"margin": ("margin_low_below", "margin_good_from"),
+	"operations": (
+		"credit_warning_percent",
+		"attention_pickup_hours",
+		"attention_uninvoiced_days",
+		"refresh_interval",
+		"default_weight_uom",
+	),
+	"maps": ("map_style_url",),
+}
+FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
+KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
+# Whole numbers: (lowest, highest).
+RANGES = {
+	"idempotency_retention_hours": (1, 720),
+	"attention_pickup_hours": (0, 720),
+	"attention_uninvoiced_days": (0, 365),
+	"refresh_interval": (5, 3600),
+	"credit_warning_percent": (0, 100),
+	"margin_low_below": (0, 100),
+	"margin_good_from": (0, 100),
+}
+MAX_DIGITS = 10
+ADMIN_ROLES = {"TMS Admin", "System Manager"}
+
+
+def can_manage(user: str | None = None) -> bool:
+	"""Who changes Settings from the SPA and the tools (brief 0037 decision 1)."""
+	user = user or frappe.session.user
+	return user == "Administrator" or bool(ADMIN_ROLES & set(frappe.get_roles(user)))
+
+
+def overview() -> dict:
+	"""The Vecto Settings and Number Formats sections: {modified, can_edit, values, titles, keys: {field: set},
+	number_formats: [{document_type, prefix, digits, suffix, format, next}]}."""
+	if not frappe.has_permission("TMS Settings", "read"):
+		raise frappe.PermissionError(_("Not permitted to read TMS Settings"))
+	doc = frappe.get_doc("TMS Settings")
+	# A field never saved shows its default, as the code reading it uses (int_setting, margin.limits).
+	stored = frappe.db.get_singles_dict("TMS Settings")
+	values = {
+		f: doc.get(f) if stored.get(f) not in (None, "") else _default(doc.meta.get_field(f)) for f in FIELDS
+	}
+	return {
+		"modified": cstr(doc.modified),
+		"can_edit": can_manage() and bool(frappe.has_permission("TMS Settings", "write")),
+		"values": values,
+		"titles": _link_titles(doc),
+		"keys": {f: bool(doc.get(f)) for f in KEYS},
+		"number_formats": number_formats(),
+	}
+
+
+def _default(df):
+	if df.default in (None, ""):
+		return None
+	return (
+		cint(df.default)
+		if df.fieldtype in ("Int", "Check")
+		else flt(df.default)
+		if df.fieldtype == "Percent"
+		else df.default
+	)
+
+
+def number_formats() -> list[dict]:
+	"""Each numbered document's format and the number its next record gets."""
+	out = []
+	for doctype in numbering.DEFAULT_FORMATS:
+		fmt = numbering.number_format(doctype)
+		out.append(
+			{
+				"document_type": doctype,
+				**fmt,
+				"format": f"{fmt['prefix']}{'#' * fmt['digits']}{fmt['suffix']}",
+				"next": numbering.render(fmt, numbering.peek(doctype)),
+			}
+		)
+	return out
+
+
+def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""Change TMS Settings from the Settings screen, preview first. API keys are write-only: a value sets or replaces
+	one, an empty value clears it, and the preview says only Set, Replaced or Cleared.
+
+	Returns {ok, dry_run, replayed, modified, settings (overview after a commit), preview, errors}."""
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"modified": None,
+		"settings": None,
+		"preview": None,
+		"errors": [],
+	}
+	if not (can_manage() and frappe.has_permission("TMS Settings", "write")):
+		result["errors"] = [
+			_error(
+				"NOT_PERMITTED",
+				_("You can't change Vecto Settings."),
+				_("Ask a TMS Admin or System Manager."),
+			)
+		]
+		return result
+	doc = frappe.get_doc("TMS Settings")
+	result["modified"] = cstr(doc.modified)
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"SETTINGS_CHANGED",
+				_("Someone changed the settings since you opened them."),
+				_("Reload Settings and make your change again."),
+			)
+		]
+		return result
+	changes = changes or {}
+	_fill_defaults(doc)
+	errors = _check(doc, changes)
+	if errors:
+		result["errors"] = errors
+		return result
+	diff = _apply(doc, changes)
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	result["preview"] = preview(changes=diff)
+	frappe.db.savepoint("settings_update")
+	try:
+		doc.save()  # write permission and the role rule were checked above
+	except frappe.ValidationError as e:
+		frappe.db.rollback(save_point="settings_update")
+		clear_last_message()
+		result["errors"] = [_error("VALIDATION", cstr(e))]
+		return result
+	if dry_run:
+		frappe.db.rollback(save_point="settings_update")
+		result["ok"] = True
+		return result
+	frappe.clear_document_cache("TMS Settings", "TMS Settings")
+	result.update(ok=True, modified=cstr(doc.modified), settings=overview())
+	return result
+
+
+def _check(doc, changes: dict) -> list[dict]:
+	meta = frappe.get_meta("TMS Settings")
+	errors = []
+	for field, value in changes.items():
+		if field not in FIELDS and field not in KEYS and field != "number_formats":
+			errors.append(
+				_error("FIELD_NOT_EDITABLE", _("{0} can't be changed here.").format(field), field=field)
+			)
+		elif field in RANGES:
+			low, high = RANGES[field]
+			try:
+				ok = low <= float(value) <= high
+			except TypeError, ValueError:
+				ok = False
+			if not ok:
+				errors.append(
+					_error(
+						"INVALID_VALUE",
+						_("{0} must be from {1} to {2}.").format(_(meta.get_label(field)), low, high),
+						field=field,
+					)
+				)
+		elif field in FIELDS:
+			errors += _check_value(meta, field, value, field)
+		elif field in KEYS and value is not None and not isinstance(value, str):
+			errors.append(_error("INVALID_VALUE", _("A key is text."), field=field))
+	if "number_formats" in changes:
+		errors += _check_formats(changes["number_formats"])
+	low = changes.get("margin_low_below", doc.margin_low_below)
+	good = changes.get("margin_good_from", doc.margin_good_from)
+	if not errors and low is not None and good is not None and flt(low) > flt(good):
+		errors.append(
+			_error(
+				"INVALID_MARGIN_BANDS",
+				_("Low Margin Below can't be higher than Good Margin From."),
+				field="margin_low_below",
+			)
+		)
+	return errors
+
+
+def _check_formats(rows) -> list[dict]:
+	if not isinstance(rows, list):
+		return [_error("INVALID_ROWS", _("number_formats must be a list."), field="number_formats")]
+	errors, seen = [], set()
+	for i, row in enumerate(rows, start=1):
+		path = f"number_formats.{i}"
+		doctype = (row or {}).get("document_type")
+		if doctype not in numbering.DEFAULT_FORMATS or doctype in seen:
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_("Row {0}: pick one of {1}, once each.").format(i, ", ".join(numbering.DEFAULT_FORMATS)),
+					field=path,
+				)
+			)
+			continue
+		seen.add(doctype)
+		if not 1 <= cint(row.get("digits")) <= MAX_DIGITS:
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_("Row {0}: digits must be from 1 to {1}.").format(i, MAX_DIGITS),
+					field=path,
+				)
+			)
+		if not cstr(row.get("prefix")).strip() and not cstr(row.get("suffix")).strip():
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_(
+						"Row {0}: give a prefix or a suffix, so numbers of different documents can't look alike."
+					).format(i),
+					field=path,
+				)
+			)
+	return errors
+
+
+def _fill_defaults(doc) -> None:
+	"""Set each setting never stored to its default, the value overview() shows. A missing number loads as 0, so
+	without this a check would compare against 0 and a save (it writes the whole Single) would store the 0."""
+	stored = frappe.db.get_singles_dict("TMS Settings")
+	for field in FIELDS:
+		if stored.get(field) in (None, ""):
+			default = _default(doc.meta.get_field(field))
+			if default is not None:
+				doc.set(field, default)
+
+
+def _apply(doc, changes: dict) -> list[dict]:
+	diff = []
+	for field in FIELDS:
+		now = doc.get(field)
+		if field in changes and not _same(doc.meta, field, now, changes[field]):
+			diff.append(field_change("TMS Settings", "TMS Settings", field, now, changes[field]))
+			doc.set(field, changes[field])
+	for field in KEYS:
+		if field not in changes:
+			continue
+		had, value = bool(doc.get(field)), cstr(changes[field]).strip()
+		if not value and not had:
+			continue
+		after = _("Replaced") if had and value else _("Set") if value else _("Cleared")
+		diff.append(
+			field_change("TMS Settings", "TMS Settings", field, _("Set") if had else _("Not Set"), after)
+		)
+		doc.set(field, value)
+	if "number_formats" in changes:
+		before = {d: numbering.number_format(d) for d in numbering.DEFAULT_FORMATS}
+		rows = {r["document_type"]: r for r in doc.number_formats}
+		for new in changes["number_formats"]:
+			fmt = {
+				"prefix": cstr(new.get("prefix")).strip(),
+				"digits": cint(new.get("digits")),
+				"suffix": cstr(new.get("suffix")).strip(),
+			}
+			old = before[new["document_type"]]
+			if fmt == old:
+				continue
+			diff.append(
+				field_change(
+					"TMS Number Format",
+					new["document_type"],
+					"format",
+					f"{old['prefix']}{'#' * old['digits']}{old['suffix']}",
+					f"{fmt['prefix']}{'#' * fmt['digits']}{fmt['suffix']}",
+				)
+			)
+			row = rows.get(new["document_type"]) or doc.append(
+				"number_formats", {"document_type": new["document_type"]}
+			)
+			row.update(fmt)
+	return diff
+
+
+def _link_titles(doc) -> dict:
+	"""Readable names for the linked values the screen shows (an Account's name, an Item's name)."""
+	out = {}
+	for field in FIELDS:
+		df = doc.meta.get_field(field)
+		value = doc.get(field)
+		if df.fieldtype == "Link" and value and df.options in ("Account", "Item"):
+			title = frappe.db.get_value(
+				df.options, value, "account_name" if df.options == "Account" else "item_name"
+			)
+			out[field] = title or value
+	return out

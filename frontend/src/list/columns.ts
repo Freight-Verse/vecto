@@ -19,6 +19,10 @@ export type Column<Row> = {
 export type Density = "compact" | "standard" | "comfortable"
 export const ROW_HEIGHT: Record<Density, number> = { compact: 30, standard: 36, comfortable: 44 }
 export const MIN_WIDTH = 60
+// Canvas `.dt th` / `.dt td`: the list table's header and cell, shared by every table that should look like a list.
+export const TABLE_TH =
+	"sticky top-0 h-8 select-none overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted"
+export const TABLE_TD = "overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line px-2 py-0"
 export const SELECT_WIDTH = 34
 export const ACTIONS_WIDTH = 40
 

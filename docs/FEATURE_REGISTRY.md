@@ -43,6 +43,7 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Partially Implemented | v0.1.0 |
 | F-028 | Composable UI: component registry, Spaces, Composer (ADR-0010) | UI | P0 | Partially Implemented | v0.1.0 |
 | F-029 | Facilities: hours, appointment rules, dock notes, contacts, map, wait times | Facility | P0 (M1) | Partially Implemented | v0.2.0 |
+| F-030 | Settings screen: statuses, number formats, document types, role layouts, TMS Settings | Vecto | P1 | Partially Implemented | v0.2 |
 
 M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
 `FEATURE_MAP.md` until it is planned.
@@ -409,3 +410,18 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Actual Time. **Tests:** `modules/facilities.test.ts`, `facilityEdit.test.ts`.
 - **Not yet:** dated hours, geocoding, detention charges, dock notes on load stops and rate confirmations, facilities in
   Search Everything, a dark map style.
+
+### F-030 Settings screen (brief 0037) — Partially Implemented
+- **Server:** `vecto/services/settings.py` (`overview`, `update`: an allowlist of TMS Settings fields, write-only API
+  keys, number formats, margin limits; `can_manage` = TMS Admin, System Manager, Administrator),
+  `vecto/services/load_status.py` (`statuses`, `save`: add, rename with Frappe's rename, CATEGORY_IN_USE; `reorder` within a category),
+  `services/carrier.py` (`document_types`, `save_document_type`), `services/layout.py` (`admin_view`,
+  `save_admin_layout`), `numbering.peek`; tools `vecto.api.settings.*`, `vecto.api.load_status.*`,
+  `vecto.api.carrier_document_type.*`, `vecto.api.role_layout.*`. **Tests:** `test_settings_screen.py`,
+  `test_mcp_contract.py`, `test_ui_registry.py`.
+- **UI:** Space pages `settings` (Load Statuses, the sidebar's Settings item), `settings-numbers`,
+  `settings-documents`, `settings-layouts`, `settings-vecto`, with `settings-compliance`; `components/settings/
+  SettingsFrame.vue` (section list, breadcrumb), `pages/settings/*`, `settings.ts`; `secondaryNav.ts` folds the app
+  sidebar to the rail beside a page sidebar. **Tests:** `pages/settings/settings.test.ts`.
+- **Not yet:** Transition Rules (brief 0034 part 2), Fuel Surcharge, Accessorials, Integrations, the AI sections,
+  Customize, load document requirements, a user's own layout from the admin side, Billing tolerance.
