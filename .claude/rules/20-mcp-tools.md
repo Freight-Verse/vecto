@@ -16,3 +16,4 @@ paths:
 - Output: ids + key fields + url; paginate lists (limit ≤ 50, cursor).
 - Errors: {code, message, hint}; no stack traces.
 - Add a contract test and a row in docs/MCP_AND_CHAT.md tool catalog for every new tool.
+- Order of work and the repo's write pattern (dry run in a savepoint, preview, error codes): `.claude/skills/vecto-backend-tool/SKILL.md`.
