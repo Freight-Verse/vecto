@@ -20,6 +20,9 @@ Legend: P1 = MVP, P2 = next, P3 = later. "MCP" = tool(s) that must exist for the
 | Carriers | Carrier profiles, lanes, preferred carriers | P1 | `vecto_carrier_search`, `vecto_carrier_get` |
 | Carriers | Regional compliance framework + FMCSA (US): registry lookup, tender/dispatch gate, monitoring | P1 | `vecto_carrier_registry_lookup`, `vecto_carrier_compliance_check`, `vecto_carrier_compliance_status` |
 | Carriers | More regions (Canada provinces, Mexico, others) + commercial providers | P2 | same tools |
+| Regions | Canada (#244): NSC / CVOR compliance, ACI eManifest and PARS / PAPS references, GST / HST / PST, French | P2 | same tools |
+| Regions | Mexico (#245): SICT permits, Carta Porte (CFDI), border references, IVA, Spanish | P2 | `vecto_cartaporte_issue` |
+| Regions | India (#246): vehicle and carrier documents, e-way bill (generate, update vehicle), GST, local languages | P2 | `vecto_ewaybill_generate` |
 | Tendering | Tender by email/portal, accept/reject, expiry, waterfall | P1 | `vecto_tender_send`, `vecto_tender_respond` |
 | Tendering | EDI 204/990; load board posting | P2 | `vecto_loadboard_post` |
 | Dispatch | Assign carrier/driver/equipment, rate confirmation PDF | P1 | `vecto_load_assign`, `vecto_ratecon_generate` |

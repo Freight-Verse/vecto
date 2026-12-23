@@ -162,7 +162,8 @@ Read more in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the decisions in
 | **M3 Advanced** | Specialist background agents, LTL and intermodal, claims, large migration imports |
 
 The full feature list is in [`docs/FEATURE_MAP.md`](docs/FEATURE_MAP.md). Regions: United States first,
-then Canada, Mexico, India and Europe/UK through regional compliance adapters.
+then [Canada](https://github.com/Freight-Verse/vecto/issues/244), [Mexico](https://github.com/Freight-Verse/vecto/issues/245), [India](https://github.com/Freight-Verse/vecto/issues/246) and Europe/UK: compliance, border and tax documents, taxes and
+languages for each.
 
 ## Development
 
