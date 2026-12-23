@@ -9,7 +9,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, add_to_date, get_system_timezone, getdate, now_datetime
 
-from vecto.services import facility, load_edit
+from vecto.services import facility, load_edit, load_query
 from vecto.services.status import default_status
 from vecto.services.time_zones import to_local
 from vecto.tests.test_load_lifecycle import ensure, make_load
@@ -216,6 +216,40 @@ class TestFacility(FrappeTestCase):
 		)
 		self.assertEqual(warning["message"], "Stop 2: _Test Fac Warn is closed on Sunday.")
 
+	def test_overnight_span_keeps_the_next_morning_open(self):
+		# Friday 22:00 to 02:00 and no Saturday row: Saturday's early hours are open, the rest of Saturday is not.
+		name = self.create(
+			"_Test Fac Overnight",
+			hours=[{"day": "Friday", "receiving_from": "22:00", "receiving_to": "02:00"}],
+		)
+		saturday = next_weekday(5)
+
+		def codes(**stop):
+			return [
+				w["code"]
+				for w in facility.stop_warnings(
+					[{"sequence": 2, "stop_type": "Delivery", "location": name, **stop}]
+				)
+			]
+
+		self.assertEqual(codes(window_start=saturday.replace(hour=1)), [])
+		self.assertEqual(codes(window_start=saturday.replace(hour=3)), ["FACILITY_CLOSED"])
+		self.assertEqual(codes(window_start=None, day=getdate(saturday)), [])
+		self.assertEqual(codes(window_start=None, day=getdate(add_days(saturday, 1))), ["FACILITY_CLOSED"])
+
+	def test_midnight_hours_save_again(self):
+		# The database returns 00:00 as timedelta(0), which is falsy: a stored midnight span must still count as set.
+		name = self.create(
+			"_Test Fac Midnight",
+			hours=[{"day": "Monday", "receiving_from": "00:00", "receiving_to": "06:00"}],
+		)
+		doc = frappe.get_doc("TMS Location", name)
+		self.assertEqual(facility.hm(doc.hours[0].receiving_from), "00:00")
+		doc.notes = "Gate code at the guard shack"
+		doc.save()  # validation reads the stored rows
+		result = facility.update_facility(name, {"notes": "Gate code changed"}, dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+
 	def test_new_load_warns_but_is_not_refused(self):
 		name = self.create("_Test Fac New Load", hours=WEEK)
 		origin = self.create("_Test Fac New Load Origin")
@@ -266,6 +300,12 @@ class TestStopDeparture(FrappeTestCase):
 		)
 		self.assertTrue(both["ok"], both["errors"])
 		self.assertEqual(len(both["preview"]["changes"]), 2)
+
+	def test_load_offers_record_time_from_in_transit_on(self):
+		# The page shows Record Actual Time on every stop by this flag, so a departure can follow the arrival.
+		self.assertTrue(load_query.get_load(self.doc.name)["can_record_stop_time"])
+		frappe.db.set_value("Load Order", self.doc.name, "status", default_status("Planning"))
+		self.assertFalse(load_query.get_load(self.doc.name)["can_record_stop_time"])
 
 
 class TestFacilityPatch(FrappeTestCase):

@@ -154,6 +154,18 @@ describe("LoadDetails", () => {
 		])
 		expect(w.findAll("tbody td")[5].classes()).toContain("text-vecto-success-ink")
 	})
+
+	it("offers Record Actual Time on each stop once times can be recorded, also after the arrival", async () => {
+		expect(
+			mount(LoadDetails, { props: { load: LOAD } })
+				.find('[data-menu="Record Actual Time"]')
+				.exists(),
+		).toBe(false)
+		const load = { ...LOAD, can_record_stop_time: true }
+		const w = mount(LoadDetails, { props: { load } })
+		await w.find('[data-menu="Record Actual Time"]').trigger("click")
+		expect(w.emitted("record-time")).toEqual([[LOAD.stops[0].name]])
+	})
 })
 
 describe("LoadRail", () => {

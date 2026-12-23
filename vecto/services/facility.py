@@ -91,7 +91,7 @@ def validate_location(doc) -> None:
 			("receiving_from", "receiving_to", _("receiving")),
 			("shipping_from", "shipping_to", _("shipping")),
 		):
-			if bool(row.get(start)) != bool(row.get(end)):
+			if _has(row.get(start)) != _has(row.get(end)):
 				frappe.throw(
 					_("Hours: {0} {1} needs both a from and a to time, or neither.").format(_(row.day), label)
 				)
@@ -273,6 +273,11 @@ def hm(value) -> str | None:
 	if isinstance(value, time):
 		return value.strftime("%H:%M")
 	return cstr(value)[:5]
+
+
+def _has(value) -> bool:
+	"""A Time value is set; midnight comes back from the database as timedelta(0), which is falsy."""
+	return value not in (None, "")
 
 
 def _minutes(value) -> int | None:
@@ -494,12 +499,18 @@ def _closed(facility, hours: dict | None, holidays: dict, moments: list, kind: s
 		if not hours:  # no hours entered: unknown, not closed
 			continue
 		weekday = DAYS[day.weekday()]
-		row = hours.get(weekday)
-		if not row or not any(row.get(f) for f in HOURS_FIELDS):
-			return "FACILITY_CLOSED", _("{0} is closed on {1}.").format(facility.location_name, _(weekday))
-		if not isinstance(moment, datetime) or not kind:
-			continue
+		row = hours.get(weekday) or {}
 		previous = hours.get(DAYS[(day.weekday() - 1) % 7])
+		timed = isinstance(moment, datetime) and kind
+		if not any(_has(row.get(f)) for f in HOURS_FIELDS):
+			# No hours of its own; the previous day's span past midnight may still cover the moment (or, for a
+			# day-only check, the early hours of the day).
+			carried = _open_at(row, previous, kind, moment) if timed else _carries_over(previous, kind)
+			if carried:
+				continue
+			return "FACILITY_CLOSED", _("{0} is closed on {1}.").format(facility.location_name, _(weekday))
+		if not timed:
+			continue
 		if not _open_at(row, previous, kind, moment):
 			if _minutes(row.get(f"{kind}_from")) is None:
 				return "OUTSIDE_HOURS", _("{0} has no {1} hours on {2}.").format(
@@ -514,6 +525,17 @@ def _closed(facility, hours: dict | None, holidays: dict, moments: list, kind: s
 				hm(row.get(f"{kind}_to")),
 			)
 	return None
+
+
+def _carries_over(previous, kind: str | None) -> bool:
+	"""The previous day has a span (of `kind`, or any) that runs past midnight."""
+	if not previous:
+		return False
+	for k in (kind,) if kind else ("receiving", "shipping"):
+		start, end = _minutes(previous.get(f"{k}_from")), _minutes(previous.get(f"{k}_to"))
+		if start is not None and end is not None and end < start:
+			return True
+	return False
 
 
 def _open_at(row, previous, kind: str, moment: datetime) -> bool:

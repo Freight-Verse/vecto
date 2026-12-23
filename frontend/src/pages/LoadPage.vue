@@ -113,6 +113,7 @@
 							:load="load"
 							:field-errors="fieldErrors"
 							:other-errors="otherErrors"
+							@record-time="openStopTime"
 						/>
 					</TabPanel>
 					<TabPanel value="tender" class="flex flex-col gap-3 [&[hidden]]:hidden">
@@ -458,10 +459,7 @@ async function goFix(item: MissingItem) {
 		return
 	}
 	if (item.fix.action === "stop_time" && item.fix.stop) {
-		stopTime.stop = item.fix.stop
-		stopTime.actual = ""
-		stopTime.departure = ""
-		stopTime.open = true
+		openStopTime(item.fix.stop)
 		return
 	}
 	tab.value = item.fix.tab
@@ -493,6 +491,14 @@ const stopTimeLabel = (field: string) =>
 	field === "actual_departure" ? __("Actual Departure") : __("Actual Arrival")
 const stopTimeShow = (_field: string, value: unknown) =>
 	value ? formatWindow(String(value), null, timedStop.value?.time_zone_abbr) : "—"
+/** Open Record Actual Time on a stop, starting from what it already has (a departure after the arrival). */
+function openStopTime(stop: string) {
+	const row = load.value?.stops.find((s) => s.name === stop)
+	stopTime.stop = stop
+	stopTime.actual = row?.actual_datetime || ""
+	stopTime.departure = row?.actual_departure || ""
+	stopTime.open = true
+}
 function onStopTimeDone() {
 	toast.success(__("{0}: actual time recorded", [load.value?.load_number || ""]))
 	fetchLoad(true)

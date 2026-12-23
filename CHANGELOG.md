@@ -11,7 +11,7 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   hand. The list and the form show the last 90 days there: stops, average wait, how often a truck waited past free
   time and on-time arrivals. When a load's stop falls on a day the facility is closed, outside its hours or on a
   holiday, the save preview and New Load say so; nothing is blocked. Record Actual Time takes the departure as well as
-  the arrival. Maps use OpenFreeMap by default; TMS Settings can point to another map style. New tools
+  the arrival, and each stop's menu opens it from In Transit on, so the departure can follow the arrival. Maps use OpenFreeMap by default; TMS Settings can point to another map style. New tools
   `vecto_facility_search`, `_get`, `_create`, `_update`. Existing phone numbers become a contact, and old hours text
   moves into the notes.
 - Transition rules: decide who may move a load from one status to another and what it needs first: a reason, filled

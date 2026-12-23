@@ -110,6 +110,7 @@ export type LoadSummary = LoadItem & {
 	editable: boolean
 	can_tender: boolean
 	can_dispatch: boolean
+	can_record_stop_time: boolean // In Transit on: arrival and departure per stop
 	can_invoice: boolean
 	can_bill_carrier: boolean
 	can_open_invoices: boolean
