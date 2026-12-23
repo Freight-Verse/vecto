@@ -123,6 +123,8 @@ def classify(doc) -> None:
 	doc.flags.charges_approved = []  # approved here, after delivery: on_update adds them to a draft invoice
 	for row in doc.get("accessorials") or []:
 		old = saved.get(row.name)
+		if not old or _terms_changed(row, old):
+			_check_terms(row)
 		if old:
 			for field in APPROVAL_FIELDS:
 				row.set(field, old.get(field))
@@ -159,6 +161,16 @@ def sync_approved(doc) -> None:
 	for row in doc.flags.get("charges_approved") or []:
 		billing.charge_approved(doc, row)
 	doc.flags.charges_approved = []
+
+
+def _check_terms(row) -> None:
+	"""As `add`, for a charge saved directly: an active code, a quantity above 0 and a rate of 0 or more. A reduction is a
+	credit note in ERPNext, not a negative charge."""
+	code = _code(row.accessorial)
+	if row.accessorial and not (code and code.is_active):
+		frappe.throw(_("Charge {0}: {1} isn't an active charge code.").format(row.idx, row.accessorial))
+	if flt(row.quantity or 1) <= 0 or flt(row.rate) < 0:
+		frappe.throw(_("Charge {0}: the quantity must be above 0 and the rate 0 or more.").format(row.idx))
 
 
 def _terms_changed(row, old) -> bool:

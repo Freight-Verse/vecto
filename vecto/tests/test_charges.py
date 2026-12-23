@@ -233,6 +233,52 @@ class TestCharges(FrappeTestCase):
 		self.assertEqual(rows["_Test Hourly"].purchase_invoice, draft)
 		self.assertEqual(float(frappe.db.get_value("Purchase Invoice", draft, "net_total")), 910)
 
+	def test_a_direct_save_refuses_negative_or_inactive_charges(self):
+		frappe.db.set_value("Accessorial", "_Test Hourly", "auto_approve_limit", 100)
+		self.addCleanup(frappe.db.set_value, "Accessorial", "_Test Hourly", "auto_approve_limit", 0)
+		load = self.delivered("_TCHG-20")
+		load.append(
+			"accessorials",
+			{"accessorial": "_Test Hourly", "quantity": 1, "rate": -50000, "billable_to": "Both"},
+		)
+		with self.assertRaises(frappe.ValidationError):
+			load.save()
+		charge_code("_Test Off", is_active=0)
+		load = self.reload(load)
+		load.append(
+			"accessorials", {"accessorial": "_Test Off", "quantity": 1, "rate": 5, "billable_to": "Both"}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			load.save()
+		self.assertEqual(float(self.reload(load).total_sell), 1100)
+
+	def test_a_charge_item_keeps_its_own_income_account(self):
+		company = ensure_company()
+		income = frappe.get_all(
+			"Account",
+			filters={"company": company, "root_type": "Income", "is_group": 0},
+			pluck="name",
+			limit=2,
+		)
+		self.assertEqual(len(income), 2)
+		before = frappe.db.get_single_value("TMS Settings", "default_freight_income_account")
+		frappe.db.set_single_value("TMS Settings", "default_freight_income_account", income[0])
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "default_freight_income_account", before)
+		item = frappe.db.get_value("Accessorial", "Lumper", "item")
+		self.assertTrue(item)
+		doc = frappe.get_doc("Item", item)
+		doc.set("item_defaults", [d for d in doc.item_defaults if d.company != company])
+		doc.append("item_defaults", {"company": company, "income_account": income[1]})
+		doc.save()
+		load = self.delivered("_TCHG-21")
+		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", dry_run=False)
+		charges.approve(load.name, self.reload(load).accessorials[0].name, dry_run=False)
+		si = frappe.get_doc("Sales Invoice", billing.sales_invoice(load.name, dry_run=False)["invoice"])
+		accounts = {i.item_code: i.income_account for i in si.items}
+		self.assertEqual(accounts[item], income[1])
+		self.assertEqual(accounts[frappe.db.get_single_value("TMS Settings", "linehaul_item")], income[0])
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)

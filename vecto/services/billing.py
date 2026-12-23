@@ -399,13 +399,6 @@ def _build(
 ):
 	settings = frappe.get_cached_doc("TMS Settings")
 	sales = doctype == "Sales Invoice"
-	account_field, account = (
-		("income_account", settings.default_freight_income_account)
-		if sales
-		else ("expense_account", settings.default_carrier_cost_account)
-	)
-	if account and frappe.db.get_value("Account", account, "company") != settings.default_company:
-		account = None  # an account of another company would be refused; ERPNext's default applies
 	doc = frappe.new_doc(doctype)
 	doc.update(
 		{
@@ -426,14 +419,40 @@ def _build(
 		doc.bill_date = getdate(bill_date) if bill_date else None
 	for line in lines:
 		values = {k: v for k, v in line.items() if k != "charges"}
-		row = doc.append(
-			"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
-		)
-		if account:
-			row.set(account_field, account)
+		doc.append("items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")})
+	set_line_accounts(doc, doc.items)
 	doc.set_missing_values()
 	doc.calculate_taxes_and_totals()
 	return doc
+
+
+def set_line_accounts(doc, rows) -> None:
+	"""The TMS Settings freight income or carrier cost account on each line whose Item has no account of its own for
+	the company: a charge code's Item with its own income or expense account posts there (brief 0038), and ERPNext
+	fills it in."""
+	settings = frappe.get_cached_doc("TMS Settings")
+	field, account = (
+		("income_account", settings.default_freight_income_account)
+		if doc.doctype == "Sales Invoice"
+		else ("expense_account", settings.default_carrier_cost_account)
+	)
+	if not account or frappe.db.get_value("Account", account, "company") != doc.company:
+		return  # none set, or of another company (it would be refused): ERPNext's defaults apply
+	own = set(
+		frappe.get_all(
+			"Item Default",
+			filters={
+				"parenttype": "Item",
+				"parent": ["in", list({r.item_code for r in rows})],
+				"company": doc.company,
+				field: ["is", "set"],
+			},
+			pluck="parent",
+		)
+	)
+	for row in rows:
+		if row.item_code not in own:
+			row.set(field, account)
 
 
 def _expected(load, side: str) -> float:
@@ -500,9 +519,11 @@ def charge_approved(load, row) -> list[str]:
 					}
 				)
 			else:
-				doc.append(
+				added = doc.append(
 					"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
 				)
+				set_line_accounts(doc, [added])
+				doc.set_missing_values()
 			doc.calculate_taxes_and_totals()
 			doc.save()
 			frappe.db.set_value(
