@@ -521,6 +521,9 @@ def get_load(name: str) -> dict:
 					"appointment_status": s.appointment_status,
 					"appointment_category": appointment.get(s.appointment_status),
 					"actual_datetime": iso(to_local(s.actual_datetime, zones.get(s.location) or system_zone)),
+					"actual_departure": iso(
+						to_local(s.actual_departure, zones.get(s.location) or system_zone)
+					),
 					"contact_name": s.contact_name,
 					"contact_phone": s.contact_phone,
 					"instructions": s.instructions,

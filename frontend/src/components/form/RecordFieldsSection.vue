@@ -8,7 +8,12 @@
 	>
 		<h2 :id="id" class="mb-2.5 font-semibold">{{ title }}</h2>
 		<div class="grid gap-x-3.5 gap-y-2.5" :class="grid">
-			<div v-for="f in fields" :key="f.key" class="flex min-w-0 flex-col gap-0.75">
+			<div
+				v-for="f in fields"
+				:key="f.key"
+				class="flex min-w-0 flex-col gap-0.75"
+				:class="f.wide ? 'col-span-full' : ''"
+			>
 				<label :for="`r-${f.key}`" class="text-meta text-vecto-ink-muted">
 					{{ f.label }}<span v-if="f.required" class="text-vecto-danger-ink"> *</span>
 				</label>
@@ -19,6 +24,23 @@
 						:model-value="(draft.fields[f.key] as string) || null"
 						:options="(f.options ?? []).map((o) => ({ label: __(o), value: o }))"
 						@update:model-value="(v) => (draft!.fields[f.key] = v ?? null)"
+					/>
+					<LinkValue
+						v-else-if="f.kind === 'link' && f.link"
+						:id="`r-${f.key}`"
+						:label="f.label"
+						:doctype="f.link.doctype"
+						:title-field="f.link.titleField"
+						:title="(record[`${f.titleKey ?? f.key}_title`] as string) || undefined"
+						:model-value="(draft.fields[f.key] as string) || ''"
+						@update:model-value="(v: string) => (draft!.fields[f.key] = v || null)"
+					/>
+					<Textarea
+						v-else-if="f.kind === 'textarea'"
+						:id="`r-${f.key}`"
+						:model-value="(draft.fields[f.key] as string) ?? ''"
+						:rows="3"
+						@update:model-value="(v: string) => (draft!.fields[f.key] = v)"
 					/>
 					<DatePicker
 						v-else-if="f.kind === 'date'"
@@ -41,7 +63,16 @@
 						"
 					/>
 				</template>
-				<div v-else :id="`r-${f.key}`" class="flex h-7 items-center truncate">{{ shown(f) }}</div>
+				<div
+					v-else
+					:id="`r-${f.key}`"
+					:class="
+						f.kind === 'textarea' ? 'whitespace-pre-line py-1' : 'flex h-7 items-center truncate'
+					"
+				>
+					{{ shown(f) }}
+				</div>
+				<span v-if="f.help" class="text-label text-vecto-ink-muted">{{ f.help }}</span>
 				<span v-if="fieldErrors[f.key]" class="text-meta text-vecto-danger-ink">{{
 					fieldErrors[f.key]
 				}}</span>
@@ -51,7 +82,8 @@
 </template>
 
 <script setup lang="ts">
-import { DatePicker, Select, TextInput } from "frappe-ui"
+import { DatePicker, Select, Textarea, TextInput } from "frappe-ui"
+import LinkValue from "@/components/list/LinkValue.vue"
 import { formatDay, formatMoney } from "@/list/format"
 import type { RecordDraft } from "@/recordDraft"
 import { __ } from "@/translate"
@@ -60,8 +92,12 @@ export type RecordField = {
 	key: string
 	label: string
 	required?: boolean
-	kind?: "text" | "tel" | "email" | "number" | "money" | "date" | "select"
+	kind?: "text" | "tel" | "email" | "number" | "money" | "date" | "select" | "link" | "textarea"
 	options?: string[]
+	link?: { doctype: string; titleField: string } // kind "link"; the record's `<key>_title` names the value
+	titleKey?: string // the record key whose `_title` is shown, when it isn't `key`
+	wide?: boolean // spans the whole row
+	help?: string // a line under the field
 }
 const props = defineProps<{
 	id: string
@@ -86,6 +122,7 @@ function shown(f: RecordField) {
 	if (value === null || value === undefined || value === "") return "—"
 	if (f.kind === "date") return formatDay(String(value))
 	if (f.kind === "money") return formatMoney(Number(value), props.currency ?? null)
+	if (f.kind === "link") return String(props.record[`${f.titleKey ?? f.key}_title`] || value)
 	return f.kind === "select" ? __(String(value)) : String(value)
 }
 </script>

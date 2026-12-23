@@ -101,6 +101,8 @@ export type UpdateResult = {
 	customer?: string
 	modified: string
 	preview: { changes: PreviewChange[] } | null
+	// Warn only (brief 0035): a stop when its facility is closed. The save still goes ahead.
+	warnings?: { code: string; message: string; hint?: string | null; field?: string | null }[]
 }
 export type FieldError = VectoError & { field?: string | null }
 

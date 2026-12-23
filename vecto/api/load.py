@@ -368,7 +368,8 @@ def get(load: str) -> dict:
 		(party and url are null with summary_only, for users without invoice access), dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
 		(+_title), location_place ("City, ST"), time_zone, time_zone_abbr, scheduled_datetime, window_start,
-		window_end, appointment_status, appointment_category, actual_datetime, contact_name, contact_phone,
+		window_end, appointment_status, appointment_category, actual_datetime (arrival), actual_departure,
+		contact_name, contact_phone,
 		instructions}]. Stop times are in the facility's time zone (IANA time_zone, e.g. America/Chicago). total_sell,
 		total_buy, margin, margin_pct, currency, blocked_transitions [{category, reason}], tenders [{name, tender_number, carrier (+_title), offered_rate,
 		status, expiry_datetime}], trips [{name, trip_number, status, trip_date}], recent_status_log,
@@ -502,7 +503,8 @@ def update(
 
 	Returns:
 		{ok, dry_run, replayed, load, modified, preview: {changes: [{doctype, name, field, from, to}], money,
-		notifications}, errors: [{code, message, hint, field}]}. Codes: LOAD_NOT_EDITABLE, LOAD_CHANGED,
+		notifications}, warnings: [{code, message, hint, field}] (warn only: FACILITY_CLOSED, OUTSIDE_HOURS or FACILITY_HOLIDAY when a
+		stop's window falls when its facility is closed; tell the user, the load still saves), errors: [{code, message, hint, field}]}. Codes: LOAD_NOT_EDITABLE, LOAD_CHANGED,
 		USE_LIFECYCLE, NUMBER_FIXED, FIELD_NOT_EDITABLE, REQUIRED, LINK_NOT_FOUND, INVALID_OPTION,
 		INVALID_STOPS, STOP_NOT_FOUND, INVALID_WINDOW, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
@@ -577,8 +579,9 @@ def create(
 
 	Returns:
 		{ok, dry_run, replayed, load, load_number, url, preview: {changes}, customer_credit (as
-		vecto.api.customer.credit, or null; warn the user when status is near or over), errors: [{code, message, hint,
-		field}]}.
+		vecto.api.customer.credit, or null; warn the user when status is near or over), warnings: [{code, message, hint, field}] (warn only: FACILITY_CLOSED, OUTSIDE_HOURS or FACILITY_HOLIDAY when a
+		pickup or delivery day falls when its facility is closed; tell the user, the load still saves),
+		errors: [{code, message, hint, field}]}.
 		Codes: REQUIRED, LINK_NOT_FOUND, INVALID_CURRENCY, INVALID_OPTION, INVALID_NUMBER, DELIVERY_BEFORE_PICKUP, FIELD_NOT_EDITABLE,
 		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""
@@ -673,12 +676,13 @@ def mark_pod_received(
 def record_stop_time(
 	load: str,
 	stop: str,
-	actual: str,
+	actual: str | None = None,
+	departure: str | None = None,
 	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: record when a stop actually happened (arrival at pickup or delivery).
+	"""WRITE: record when a truck actually arrived at a stop (pickup or delivery) and, optionally, when it left.
 
 	Use when the user gives an actual pickup or delivery time, or to fix "no actual pickup/delivery time" from
 	vecto.api.load.missing (its fix.stop names the stop). Only from In Transit on. Call with dry_run=true first;
@@ -687,16 +691,24 @@ def record_stop_time(
 	Args:
 		load: Load Order ID or load number.
 		stop: The stop's ID (`stops[].name` from vecto.api.load.get).
-		actual: Local time at the stop's facility, ISO 8601 (YYYY-MM-DD HH:MM:SS); a UTC offset names the moment.
+		actual: Arrival, local time at the stop's facility, ISO 8601 (YYYY-MM-DD HH:MM:SS); a UTC offset names the
+			moment. Give actual, departure or both.
+		departure: Departure, in the same form; not before the arrival. Arrival and departure give the facility's
+			wait time.
 		modified: The `modified` value from vecto.api.load.get; a newer load returns LOAD_CHANGED.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
 		{ok, dry_run, replayed, load, modified, preview, errors}; preview times are local to the facility. Codes:
-		STOP_TIME_NOT_YET, STOP_NOT_FOUND, INVALID_TIME, TIME_IN_FUTURE, AMBIGUOUS_TIME, NONEXISTENT_TIME, LOAD_CHANGED,
+		STOP_TIME_NOT_YET, STOP_NOT_FOUND, REQUIRED, INVALID_TIME, TIME_IN_FUTURE, DEPARTURE_BEFORE_ARRIVAL, AMBIGUOUS_TIME, NONEXISTENT_TIME, LOAD_CHANGED,
 		NO_CHANGE, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return load_edit.record_stop_time(
-		resolve_load(load), stop=stop, actual=actual, modified=modified, dry_run=sbool(dry_run)
+		resolve_load(load),
+		stop=stop,
+		actual=actual,
+		departure=departure,
+		modified=modified,
+		dry_run=sbool(dry_run),
 	)

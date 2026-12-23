@@ -15,9 +15,13 @@ export type Boot = {
 	can_edit_credit: boolean
 	can_create_carrier: boolean
 	carrier_lookup?: boolean
+	can_create_facility?: boolean
+	// The map the SPA draws (brief 0035): OpenFreeMap unless TMS Settings names another MapLibre style.
+	map?: { style_url: string; provider: string }
 	default_space: string
 	load_types: string[]
 	stop_types: string[]
+	location_types?: string[]
 	number_format: string
 	company: string | null
 	member_count: number

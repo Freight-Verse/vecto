@@ -1,0 +1,59 @@
+{
+ "name": "TMS Location Hours Detail",
+ "istable": 1,
+ "editable_grid": 1,
+ "field_order": [
+  "day",
+  "receiving_from",
+  "receiving_to",
+  "shipping_from",
+  "shipping_to"
+ ],
+ "fields": [
+  {
+   "fieldname": "day",
+   "fieldtype": "Select",
+   "label": "Day",
+   "options": "Monday\nTuesday\nWednesday\nThursday\nFriday\nSaturday\nSunday",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "receiving_from",
+   "fieldtype": "Time",
+   "label": "Receiving From",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "receiving_to",
+   "fieldtype": "Time",
+   "label": "Receiving To",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "shipping_from",
+   "fieldtype": "Time",
+   "label": "Shipping From",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "shipping_to",
+   "fieldtype": "Time",
+   "label": "Shipping To",
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "creation": "2026-12-23 12:00:00.000000",
+ "modified": "2026-12-23 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "module": "Vecto Facility",
+ "engine": "InnoDB",
+ "doctype": "DocType",
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

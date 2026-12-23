@@ -12,6 +12,14 @@
 					<span class="size-1.5 rounded-full bg-vecto-warning" aria-hidden="true" />
 					{{ __("Preview · nothing has changed yet") }}
 				</div>
+				<!-- Warn only: the save still goes ahead (brief 0035, closed facilities). -->
+				<div
+					v-if="warnings?.length"
+					role="status"
+					class="flex flex-col gap-0.5 rounded-3 bg-vecto-warning-tint px-2.5 py-2 text-vecto-warning-ink"
+				>
+					<div v-for="(w, i) in warnings" :key="i">{{ w }}</div>
+				</div>
 				<div class="overflow-clip rounded-4 border border-vecto-line">
 					<table class="w-full table-fixed border-separate border-spacing-0">
 						<thead>
@@ -58,7 +66,7 @@ import { Button, Dialog } from "frappe-ui"
 import { __ } from "@/translate"
 
 export type DiffRow = { label: string; from: string; to: string }
-defineProps<{ open: boolean; title: string; rows: DiffRow[]; busy: boolean }>()
+defineProps<{ open: boolean; title: string; rows: DiffRow[]; busy: boolean; warnings?: string[] }>()
 const emit = defineEmits<{ back: []; confirm: [] }>()
 
 const TH =

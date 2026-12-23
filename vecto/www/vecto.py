@@ -9,7 +9,7 @@ import frappe
 import frappe.translate
 
 import vecto
-from vecto.services import compliance_check, customer
+from vecto.services import compliance_check, customer, settings
 from vecto.services.access import can_use_vecto
 
 no_cache = 1
@@ -64,11 +64,15 @@ def get_boot() -> dict:
 		"can_create_carrier": bool(frappe.has_permission("Carrier", "create")),
 		# FMCSA (brief 0027): New Carrier shows Look Up only when the registry is set up and the user may use it.
 		"carrier_lookup": compliance_check.lookup_available(),
+		# Facilities (brief 0035): the map style; OpenFreeMap unless TMS Settings names another provider.
+		"map": settings.map_style(),
+		"can_create_facility": bool(frappe.has_permission("TMS Location", "create")),
 		# ADR-0010: the Space the sidebar and pages come from (one standard Space today).
 		"default_space": "vecto",
 		# Configurable vocabulary comes from the DocTypes, never fixed lists in the SPA (AGENTS §4).
 		"load_types": _options("Load Order", "load_type"),
 		"stop_types": _options("Load Stop Detail", "stop_type"),
+		"location_types": _options("TMS Location", "location_type"),
 		"number_format": frappe.db.get_default("number_format") or "#,###.##",
 		# Every SPA label goes through __(): this is the user's language plus Desk's Translation records, so a
 		# label can be translated or renamed without a code change.

@@ -123,6 +123,24 @@
    ]
   },
   {
+   "id": "vecto.facility.list",
+   "version": "1.0.0",
+   "title": "Facilities",
+   "description": "Facilities with hours, appointment rules and wait times; preview, New Facility and the Facility Form.",
+   "kind": "page",
+   "gives": [
+    "TMS Location"
+   ],
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "TMS Location",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.compliance",
    "version": "1.0.0",
    "title": "Carrier Compliance",

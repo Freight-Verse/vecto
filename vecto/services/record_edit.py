@@ -11,6 +11,7 @@ rolls back. The registry runs commits once per idempotency key (ADR-0003).
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 import frappe
 from frappe import _
@@ -45,6 +46,7 @@ class RecordSpec:
 	restricted_message: str = ""  # untranslated; "{0}" is the field label
 	restricted_hint: str = ""
 	conflict_code: str = "RECORD_CHANGED"
+	signed: tuple[str, ...] = ()  # number fields that may be negative (coordinates)
 
 
 def create(spec: RecordSpec, values: dict, *, dry_run: bool = True) -> dict:
@@ -148,6 +150,7 @@ def _check(spec: RecordSpec, doc, changes: dict, modified: str | None, creating:
 			name in changes
 			and df.fieldtype in ("Currency", "Float", "Int")
 			and changes[name] not in (None, "")
+			and name not in spec.signed
 		):
 			try:
 				if float(changes[name]) < 0:
@@ -235,7 +238,11 @@ def _apply_rows(doc, table: str, t: Table, rows: list[dict]) -> list[dict]:
 		for name in t.fields:
 			if name in values and not _same(row.meta, name, row.get(name), values[name]):
 				if not row.is_new():
-					diff.append(field_change(t.child, row.name, name, row.get(name), values[name]))
+					diff.append(
+						field_change(
+							t.child, row.name, name, _shown(row.meta, name, row.get(name)), values[name]
+						)
+					)
 				row.set(name, values[name])
 		kept.append(row)
 	names = {row.name for row in kept if not row.is_new()}
@@ -247,14 +254,34 @@ def _apply_rows(doc, table: str, t: Table, rows: list[dict]) -> list[dict]:
 
 
 def _same(meta, name: str, old, new) -> bool:
-	"""Numbers compare by value (an unset amount is 0); text compares as text, so 001 and 1 differ."""
+	"""Numbers compare by value (an unset amount is 0); times by the clock (06:00 is 06:00:00, and the database's
+	timedelta); text compares as text, so 001 and 1 differ."""
 	df = meta.get_field(name)
+	if df and df.fieldtype == "Time":
+		return _clock(old) == _clock(new)
 	if df and df.fieldtype in NUMERIC:
 		try:
 			return flt(old) == flt(new)
 		except TypeError, ValueError:
 			return False
 	return cstr(old) == cstr(new)
+
+
+def _shown(meta, name: str, value):
+	"""A stored value as the preview shows it: a time as HH:MM, not the database's timedelta."""
+	df = meta.get_field(name)
+	return _clock(value) if df and df.fieldtype == "Time" else value
+
+
+def _clock(value) -> str | None:
+	if value in (None, ""):
+		return None
+	if isinstance(value, timedelta):
+		seconds = int(value.total_seconds()) % 86400
+		return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}"
+	text = cstr(value).strip()
+	h, _sep, rest = text.partition(":")
+	return f"{h.zfill(2)}:{rest[:2]}" if h.isdigit() else text
 
 
 def _save(spec: RecordSpec, doc, result: dict, dry_run: bool, insert: bool = False) -> dict:

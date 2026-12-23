@@ -63,7 +63,8 @@ export type LoadStop = {
 	window_end: string | null
 	appointment_status: string | null
 	appointment_category: "Not Needed" | "Needed" | "Requested" | "Confirmed" | null
-	actual_datetime: string | null
+	actual_datetime: string | null // arrival
+	actual_departure: string | null
 	contact_name: string | null
 	contact_phone: string | null
 	instructions: string | null
@@ -449,4 +450,66 @@ export type CarrierDetail = CarrierRow & {
 	modified: string
 	editable: boolean
 	can_edit_compliance: boolean
+}
+
+// `vecto.api.facility.search` (brief 0035). "Facility" is the UI word for TMS Location.
+export type AppointmentRule = "Required" | "First Come, First Served"
+export type FacilityRow = {
+	name: string
+	location_name: string
+	location_type: string | null
+	customer: string | null
+	customer_title: string | null
+	city: string | null
+	state: string | null
+	zip_code: string | null
+	time_zone: string | null
+	pickup_appointments: AppointmentRule | null
+	delivery_appointments: AppointmentRule | null
+	free_time_minutes: number
+	latitude: number | null
+	longitude: number | null
+	stops_90d: number
+	average_wait_minutes: number | null
+	over_free_time_pct: number | null
+	on_time_pct: number | null
+	url: string
+}
+export type FacilityHours = {
+	name?: string
+	day: string
+	receiving_from: string | null
+	receiving_to: string | null
+	shipping_from: string | null
+	shipping_to: string | null
+}
+export type FacilityContact = {
+	name?: string
+	contact_name: string | null
+	role: string | null
+	phone: string | null
+	email: string | null
+}
+export type FacilityDetail = FacilityRow & {
+	address_line_1: string | null
+	holiday_list: string | null
+	booking_method: string | null
+	booking_notice_hours: number | null
+	late_after_minutes: number | null
+	dock_notes: string | null
+	notes: string | null
+	hours: FacilityHours[]
+	contacts: FacilityContact[]
+	holidays: { date: string; description: string }[]
+	last_90_days: {
+		stops: number
+		waits: number
+		average_wait_minutes: number | null
+		over_free_time_pct: number | null
+		arrivals: number
+		on_time_pct: number | null
+	}
+	activity: ActivityEvent[]
+	modified: string
+	editable: boolean
 }
