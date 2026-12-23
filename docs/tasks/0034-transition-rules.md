@@ -27,28 +27,28 @@ nothing missing), without code. Every path obeys the same rules: the SPA, Desk, 
   expired (→ Planning), an invoice made or cancelled (→ Billing, or back).
 - Change Status (SPA and Desk) lists `allowed_transitions` and shows `blocked_transitions` with the guard's reason.
 
-## Decisions (open; proposals)
-1. **What a rule is.** Proposal: a **Load Status Transition** row: `from_status` and `to_status` (Links to Load Status;
+## Decisions (accepted as proposed, 2026-12-23)
+1. **What a rule is.** **Decided:** a **Load Status Transition** row: `from_status` and `to_status` (Links to Load Status;
    a blank `from_status` means any status), `allowed_roles` (Table MultiSelect of Role; empty means anyone who can edit
    the load), `requires_reason` (Check), `required_fields` (a child table picking from a fixed list of Load Order
    fields), `blocking_missing` (a child table picking 0032 codes that refuse the move), `is_active`, `description`.
-2. **No row means allowed.** Proposal: rules only add limits. A move with no matching row follows the category guards
+2. **No row means allowed.** **Decided:** rules only add limits. A move with no matching row follows the category guards
    alone, as today, so existing sites behave the same until someone adds a row. Guard 4 (same-category moves need a
    row) stays relaxed; a setting to allow only listed moves can come later.
-3. **Which row applies.** Proposal: the most specific active row: exact `from_status` before a blank one; scoped rows
+3. **Which row applies.** **Decided:** the most specific active row: exact `from_status` before a blank one; scoped rows
    before unscoped (decision 4). Only one row applies to a move; it never adds up with others.
-4. **Scope.** Proposal: optional `customer` (Shipper) and `load_type` on a row; resolution customer → load type →
+4. **Scope.** **Decided:** optional `customer` (Shipper) and `load_type` on a row; resolution customer → load type →
    default, as ARCHITECTURE §4 says ("customer → mode → default"; Vecto's mode today is `load_type`).
-5. **System moves.** Proposal: rows apply to User, API, MCP and Assistant moves. System moves (tender answers and
+5. **System moves.** **Decided:** rows apply to User, API, MCP and Assistant moves. System moves (tender answers and
    expiry, invoices) skip `allowed_roles` and `requires_reason` (no person chose them) but still obey the category
    guards. Required fields and blocking missing items **do** apply to them, and the action that caused the move fails
    with the rule's reason (e.g. accepting a tender is refused when the rule into Covered needs a field the load lacks).
-6. **Reasons on backward moves.** Proposal: shipped default rows require a reason for Tendering → Planning and Covered
+6. **Reasons on backward moves.** **Decided:** shipped default rows require a reason for Tendering → Planning and Covered
    → Planning by a person, as the Change Status board asks; Cancelled keeps its built-in reason rule. The reason goes in
    the Load Status Log as today.
-7. **Default rows.** Proposal: seeded by `install.py` and a patch for existing sites (rows are configuration people
+7. **Default rows.** **Decided:** seeded by `install.py` and a patch for existing sites (rows are configuration people
    edit, so not fixtures), only the two of decision 6. Nothing else is restricted by default.
-8. **Who edits rules.** Proposal: TMS Admin and System Manager create and change rows; everyone who reads loads may
+8. **Who edits rules.** **Decided:** TMS Admin and System Manager create and change rows; everyone who reads loads may
    read them (so Change Status can explain a refusal).
 
 ## In scope

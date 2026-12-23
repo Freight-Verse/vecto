@@ -1,0 +1,32 @@
+{
+ "creation": "2026-12-23 10:00:00.000000",
+ "modified": "2026-12-23 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Vecto",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "name": "Load Status Transition Missing Detail",
+ "istable": 1,
+ "editable_grid": 1,
+ "description": "A What's Missing item (brief 0032) that refuses a Load Status Transition's move while the load has it (brief 0034).",
+ "fields": [
+  {
+   "fieldname": "code",
+   "fieldtype": "Select",
+   "label": "Missing Item",
+   "options": "NO_SHIPPER\nNO_PICKUP\nNO_DELIVERY\nNO_PICKUP_TIME\nNO_DELIVERY_TIME\nNO_EQUIPMENT\nNO_SELL_RATE\nNO_OPEN_TENDER\nNO_CARRIER\nNO_BUY_RATE\nCARRIER_NOT_ELIGIBLE\nINSURANCE_ENDS_BEFORE_DELIVERY\nAPPOINTMENT_NOT_CONFIRMED\nNOT_DISPATCHED\nSTOP_NOT_TIMED\nNO_POD\nNO_CUSTOMER_INVOICE\nNO_CARRIER_BILL",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "field_order": [
+  "code"
+ ]
+}

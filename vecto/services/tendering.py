@@ -13,12 +13,12 @@ from frappe import _
 from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 
 from vecto.services import carrier as carrier_service
-from vecto.services import compliance_gate
+from vecto.services import compliance_gate, transition_rules
 from vecto.services import margin as margin_bands
 from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
-from vecto.services.status import category_of, error
+from vecto.services.status import LifecycleError, category_of, default_status, error
 
 TENDERABLE_FROM = ("Draft", "Planning", "Tendering")
 OPEN = ("Pending",)
@@ -307,8 +307,12 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 		)
 		errors = checked["errors"]
 		result.update(compliance_check=checked["checked"], warnings=checked["warnings"])
+	if not errors and answer == "accept":
+		errors = _cover_rule_errors(load, tender)
 	if not errors and answer == "reject" and not (reason or "").strip():
 		errors = [error("REASON_REQUIRED", _("Add why the carrier rejected."))]
+	if not errors and answer == "reject":
+		errors = _planning_refusal(load.name, tender.name)
 	if errors:
 		result["errors"] = errors
 		return result
@@ -336,9 +340,25 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 		tender.notes = "\n".join(filter(None, [tender.notes, reason]))
 	tender.save()  # the Accepted hook applies the carrier (on_accepted)
 	if answer == "reject":
-		_back_to_planning(load.name)
+		_back_to_planning(load.name, strict=True)
 	result["ok"] = True
 	return result
+
+
+def _cover_rule_errors(load, tender) -> list[dict]:
+	"""The transition rule into Covered (brief 0034 decision 5), checked before anything is written, on the load as
+	the accept leaves it: its carrier and buy rate set. Vecto makes the move, so roles and reasons don't apply."""
+	try:
+		target = default_status("Covered")
+	except LifecycleError:
+		return []  # the move itself reports the missing status
+	rule = transition_rules.pick(transition_rules.rules_for(load), load.status, target)
+	if not rule:
+		return []
+	changes = {"assigned_carrier": tender.carrier}
+	if tender.offered_rate and not load.rate_override:
+		changes["buy_rate"] = tender.offered_rate
+	return transition_rules.blockers(load, rule, changes=changes)
 
 
 COUNTER_SIDES = ("Carrier", "Us")
@@ -448,6 +468,9 @@ def cancel_tender(tender_name: str, reason: str | None = None, *, dry_run: bool 
 	if tender.status not in OPEN:
 		result["errors"] = [error("TENDER_CLOSED", _("This tender is already {0}.").format(_(tender.status)))]
 		return result
+	result["errors"] = _planning_refusal(tender.load_order, tender.name)
+	if result["errors"]:
+		return result
 	result["preview"] = preview(
 		changes=[field_change("Tender", tender.name, "status", tender.status, "Cancelled")]
 	)
@@ -458,7 +481,7 @@ def cancel_tender(tender_name: str, reason: str | None = None, *, dry_run: bool 
 	if reason:
 		tender.notes = "\n".join(filter(None, [tender.notes, reason]))
 	tender.save()
-	_back_to_planning(tender.load_order)
+	_back_to_planning(tender.load_order, strict=True)
 	result["ok"] = True
 	return result
 
@@ -509,7 +532,15 @@ def expire_pending() -> int:
 		doc.save()  # the scheduler runs as Administrator
 		loads.add(doc.load_order)
 	for load in loads:
-		_back_to_planning(load)
+		moved = _back_to_planning(load)
+		if moved and not moved["ok"]:
+			# The tender has expired either way; the load waits in Tendering and says why (brief 0034).
+			frappe.get_doc("Load Order", load).add_comment(
+				"Comment",
+				_("Tenders expired, but the load stays in Tendering: {0}").format(
+					moved["errors"][0]["message"]
+				),
+			)
 	return len(names)
 
 
@@ -565,11 +596,26 @@ def _check_open(tender, status: str | None = None) -> list[dict]:
 	return []
 
 
-def _back_to_planning(load_name: str) -> None:
+def _back_to_planning(load_name: str, *, strict: bool = False) -> dict | None:
 	"""A load in Tendering with no open offer goes back to Planning (source System). An Accepted tender doesn't
-	count: in Tendering it can only be from an earlier round (an accept moves the load to Covered)."""
+	count: in Tendering it can only be from an earlier round (an accept moves the load to Covered). Returns the move's
+	result, or None when there is no move. `strict` raises when a transition rule refuses it, so the action that
+	closed the last tender is rolled back with it (its preview checks first, `_planning_refusal`)."""
 	if category_of(frappe.db.get_value("Load Order", load_name, "status")) != "Tendering":
-		return
+		return None
 	if frappe.db.exists("Tender", {"load_order": load_name, "status": ["in", OPEN]}):
-		return
-	move_to_category(load_name, "Planning", source="System")
+		return None
+	moved = move_to_category(load_name, "Planning", source="System")
+	if strict and not moved["ok"]:
+		frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
+	return moved
+
+
+def _planning_refusal(load_name: str, closing: str) -> list[dict]:
+	"""Errors when closing tender `closing` would leave the load with no open offer and a transition rule refuses the
+	move back to Planning (brief 0034); checked before anything is written."""
+	if category_of(frappe.db.get_value("Load Order", load_name, "status")) != "Tendering":
+		return []
+	if frappe.db.exists("Tender", {"load_order": load_name, "status": ["in", OPEN], "name": ["!=", closing]}):
+		return []
+	return move_to_category(load_name, "Planning", source="System", dry_run=True)["errors"]

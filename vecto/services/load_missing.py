@@ -66,10 +66,23 @@ def missing_many(loads: list[str]) -> dict:
 	return {row.name: _result(row, facts) for row in rows}
 
 
-class _Facts:
-	"""What the checks read about the loads, in bulk: statuses, stops, tenders, carriers and invoices."""
+def items_to_enforce(load: str, changes: dict | None = None) -> list[dict]:
+	"""The load's items for a transition rule (brief 0034), not for display: every check runs whatever the user may
+	read (a rule binds everyone who can move the load; only whether a tender, carrier or invoice exists is used), on
+	the load with `changes` applied (what the action will set, e.g. the carrier a tender accept assigns). The caller
+	checks write permission on the load."""
+	rows = frappe.get_all("Load Order", filters={"name": load}, fields=LOAD_FIELDS)
+	if not rows:
+		return []
+	rows[0].update(changes or {})
+	return _result(rows[0], _Facts(rows, enforce=True))["items"]
 
-	def __init__(self, rows: list):
+
+class _Facts:
+	"""What the checks read about the loads, in bulk: statuses, stops, tenders, carriers and invoices. `enforce`
+	skips the read-permission gates (see items_to_enforce)."""
+
+	def __init__(self, rows: list, enforce: bool = False):
 		names = [r.name for r in rows]
 		self.categories = dict(frappe.get_all("Load Status", fields=["name", "category"], as_list=True))
 		for row in rows:
@@ -80,12 +93,12 @@ class _Facts:
 			for s in stops:
 				s.appointment_category = appointments.get(s.appointment_status)
 		pickup_due(rows, self.stops)
-		self.open_tenders = _open_tenders([r.name for r in rows if r.category == "Tendering"])
+		self.open_tenders = _open_tenders([r.name for r in rows if r.category == "Tendering"], enforce)
 		on = [r for r in rows if r.category in ON_CARRIER and r.assigned_carrier]
-		self.carriers = _carriers({r.assigned_carrier for r in on})
+		self.carriers = _carriers({r.assigned_carrier for r in on}, enforce)
 		billed = [r.name for r in rows if r.category in ("Delivered", "Billing")]
-		self.no_invoice = lacks_customer_invoice(billed)
-		self.no_bill = _lacks("Purchase Invoice", billed)
+		self.no_invoice = _lacks("Sales Invoice", billed, enforce)
+		self.no_bill = _lacks("Purchase Invoice", billed, enforce)
 		self.now = now_datetime()
 
 
@@ -119,14 +132,14 @@ def _stops(names: list[str]) -> dict:
 	return out
 
 
-def _open_tenders(names: list[str]) -> set | None:
+def _open_tenders(names: list[str], enforce: bool = False) -> set | None:
 	"""Loads with a tender waiting for an answer; None when the user can't read tenders (the check is left out)."""
-	if not frappe.has_permission("Tender", "read"):
+	if not enforce and not frappe.has_permission("Tender", "read"):
 		return None
 	if not names:
 		return set()
 	return set(
-		frappe.get_list(
+		(frappe.get_all if enforce else frappe.get_list)(
 			"Tender",
 			filters={"load_order": ["in", names], "status": ["in", OPEN_TENDERS]},
 			pluck="load_order",
@@ -135,14 +148,14 @@ def _open_tenders(names: list[str]) -> set | None:
 	)
 
 
-def _carriers(names: set) -> dict | None:
+def _carriers(names: set, enforce: bool = False) -> dict | None:
 	"""{carrier: {title, compliance}} for carriers the user may read; None when they can't read carriers."""
-	if not frappe.has_permission("Carrier", "read"):
+	if not enforce and not frappe.has_permission("Carrier", "read"):
 		return None
 	if not names:
 		return {}
 	titles = dict(
-		frappe.get_list(
+		(frappe.get_all if enforce else frappe.get_list)(
 			"Carrier",
 			filters={"name": ["in", list(names)]},
 			fields=["name", "carrier_name"],
@@ -154,10 +167,10 @@ def _carriers(names: set) -> dict | None:
 	return {name: {"title": titles[name], "compliance": compliance[name]} for name in titles}
 
 
-def _lacks(doctype: str, names: list[str]) -> set | None:
+def _lacks(doctype: str, names: list[str], enforce: bool = False) -> set | None:
 	"""Loads with no `doctype` invoice that isn't cancelled; None when the user can't read that invoice type (the check
 	is left out rather than reported missing)."""
-	if not frappe.has_permission(doctype, "read"):
+	if not enforce and not frappe.has_permission(doctype, "read"):
 		return None
 	if not names:
 		return set()
@@ -395,6 +408,29 @@ def _delivered(row, f: _Facts, stops: list) -> list:
 	if not row.pod_received:
 		items.append(_item("NO_POD", "danger", _("No proof of delivery"), "details", "pod"))
 	return items + _billing(row, f)
+
+
+# Every item code, in the order the checks run; Load Status Transition rules pick from these (brief 0034).
+CODES = (
+	"NO_SHIPPER",
+	"NO_PICKUP",
+	"NO_DELIVERY",
+	"NO_PICKUP_TIME",
+	"NO_DELIVERY_TIME",
+	"NO_EQUIPMENT",
+	"NO_SELL_RATE",
+	"NO_OPEN_TENDER",
+	"NO_CARRIER",
+	"NO_BUY_RATE",
+	"CARRIER_NOT_ELIGIBLE",
+	"INSURANCE_ENDS_BEFORE_DELIVERY",
+	"APPOINTMENT_NOT_CONFIRMED",
+	"NOT_DISPATCHED",
+	"STOP_NOT_TIMED",
+	"NO_POD",
+	"NO_CUSTOMER_INVOICE",
+	"NO_CARRIER_BILL",
+)
 
 
 # The default set (brief 0032). No driver or truck checks: a brokerage may never record them (Anupam, 2026-12-22).

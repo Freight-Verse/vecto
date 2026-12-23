@@ -374,4 +374,6 @@ class TestLoadApi(FrappeTestCase):
 	def test_allowed_transitions_shape(self):
 		rows = load_api.allowed_transitions(self.load.name)
 		self.assertTrue(rows)
-		self.assertEqual(set(rows[0]), {"status", "category", "color", "requires_reason", "billable"})
+		self.assertEqual(
+			set(rows[0]), {"status", "category", "color", "requires_reason", "billable", "rule", "blockers"}
+		)

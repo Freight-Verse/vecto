@@ -119,6 +119,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 			self.assertIn(f"vecto.api.customer.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.search"))
 		self.assertIn("vecto.api.search.everything", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.transition_rule"))
+		for method in ("search", "get", "save", "delete"):
+			self.assertIn(f"vecto.api.transition_rule.{method}", found)
 
 	def test_home_tools_return_the_documented_shape(self):
 		overview = self.call("vecto.api.load.overview")
@@ -330,6 +333,52 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(float(frappe.db.get_value("Tender", tender, "offered_rate")), 1950)
 		bad = self.call("vecto.api.tender.counter", tender=tender, rate=0, side="Us")
 		self.assertEqual(set(bad["errors"][0]), {"code", "message", "hint"})
+
+	def test_transition_rule_tools_preview_commit_once_and_read(self):
+		from vecto.services.status import default_status
+
+		frappe.get_doc("User", self.user).add_roles("TMS Admin")
+		self.addCleanup(
+			lambda: (
+				frappe.get_doc("User", self.user).remove_roles("TMS Admin") or frappe.db.commit()
+			)  # nosemgrep
+		)
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		values = {"from_status": default_status("Planning"), "to_status": default_status("Tendering")}
+		values["fields"] = ["po_number"]
+		preview = self.call("vecto.api.transition_rule.save", rule=values)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		args = {"rule": values, "dry_run": False, "idempotency_key": "mcp-rule"}
+		first = self.call("vecto.api.transition_rule.save", **args)
+		again = self.call("vecto.api.transition_rule.save", **args)
+		self.assertTrue(first["ok"], first["errors"])
+		self.assertTrue(again["replayed"])
+		name = first["rule"]["name"]
+		self.addCleanup(
+			lambda: frappe.db.delete("Load Status Transition", {"name": name}) or frappe.db.commit()
+		)
+		found = self.call("vecto.api.transition_rule.search", to_status=values["to_status"])
+		self.assertIn(name, [r["name"] for r in found["rules"]])
+		self.assertEqual(
+			set(self.call("vecto.api.transition_rule.get", rule=name)),
+			{
+				"name",
+				"from_status",
+				"to_status",
+				"customer",
+				"load_type",
+				"is_active",
+				"requires_reason",
+				"roles",
+			}
+			| {"fields", "missing", "description", "modified"},
+		)
+		bad = self.call("vecto.api.transition_rule.save", rule={**values, "to_status": values["from_status"]})
+		self.assertEqual(set(bad["errors"][0]), {"code", "message", "hint"})
+		gone = self.call(
+			"vecto.api.transition_rule.delete", rule=name, dry_run=False, idempotency_key="mcp-rule-delete"
+		)
+		self.assertTrue(gone["ok"], gone["errors"])
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

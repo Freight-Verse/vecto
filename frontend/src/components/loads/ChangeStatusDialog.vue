@@ -130,9 +130,11 @@
 							v-model="reason"
 							:rows="2"
 							:placeholder="
-								pick.requires_reason
-									? __('Why is this load being cancelled?')
-									: __('Optional note for the status log')
+								!pick.requires_reason
+									? __('Optional note for the status log')
+									: pick.category === 'Cancelled'
+										? __('Why is this load being cancelled?')
+										: __('Why is this load moving to {0}?', [__(pick.status)])
 							"
 							:aria-invalid="reasonMissing || undefined"
 						/>

@@ -1,0 +1,170 @@
+{
+ "creation": "2026-12-23 10:00:00.000000",
+ "modified": "2026-12-23 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Vecto",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "name": "Load Status Transition",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 1,
+ "istable": 0,
+ "issingle": 0,
+ "description": "A rule for moving a load from one status to another (brief 0034): who may make the move and what the load needs first. With no rule, a move follows the fixed category guards alone.",
+ "title_field": "to_status",
+ "search_fields": "from_status,to_status,shipper,load_type",
+ "fields": [
+  {
+   "fieldname": "from_status",
+   "fieldtype": "Link",
+   "label": "From Status",
+   "options": "Load Status",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Leave empty for any status."
+  },
+  {
+   "fieldname": "to_status",
+   "fieldtype": "Link",
+   "label": "To Status",
+   "options": "Load Status",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
+   "in_standard_filter": 1,
+   "description": "Only this customer's loads. Leave empty for all."
+  },
+  {
+   "fieldname": "load_type",
+   "fieldtype": "Select",
+   "label": "Load Type",
+   "options": "\nFTL\nLTL\nPartial",
+   "in_standard_filter": 1,
+   "description": "Only this load type. Leave empty for all."
+  },
+  {
+   "fieldname": "requirements_section",
+   "fieldtype": "Section Break",
+   "label": "Requirements"
+  },
+  {
+   "fieldname": "allowed_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Allowed Roles",
+   "options": "Load Status Transition Role Detail",
+   "description": "Only these roles can make the move. Leave empty for anyone who can edit the load."
+  },
+  {
+   "fieldname": "requires_reason",
+   "fieldtype": "Check",
+   "label": "Requires Reason",
+   "description": "A person making the move must give a reason; it goes in the status log."
+  },
+  {
+   "fieldname": "required_fields",
+   "fieldtype": "Table",
+   "label": "Required Fields",
+   "options": "Load Status Transition Field Detail"
+  },
+  {
+   "fieldname": "blocking_missing",
+   "fieldtype": "Table",
+   "label": "Blocking Missing Items",
+   "options": "Load Status Transition Missing Detail",
+   "description": "The move is refused while the load has any of these What's Missing items."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "field_order": [
+  "from_status",
+  "to_status",
+  "is_active",
+  "column_break_1",
+  "shipper",
+  "load_type",
+  "requirements_section",
+  "allowed_roles",
+  "requires_reason",
+  "required_fields",
+  "blocking_missing",
+  "description"
+ ]
+}

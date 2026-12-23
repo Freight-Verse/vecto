@@ -66,6 +66,7 @@ def after_install():
 	create_default_appointment_statuses()
 	create_default_compliance_regions()
 	create_default_compliance_policies()
+	create_default_transition_rules()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -218,6 +219,13 @@ def create_default_load_statuses():
 				"is_active": 1,
 			}
 		).insert(ignore_permissions=True)
+
+
+def create_default_transition_rules():
+	"""Brief 0034 decision 7: on install only (and the v0.2 patch), so a rule an admin deletes stays deleted."""
+	from vecto.services.transition_rules import create_default_rules
+
+	create_default_rules()
 
 
 def create_default_equipment_types():

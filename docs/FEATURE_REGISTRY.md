@@ -19,7 +19,7 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-003 | Load Order (stops, rates, totals, margin) | Vecto | P0 | Released | v0.1.0 |
 | F-004 | Configurable load statuses with categories | Vecto | P0 | Released | v0.1.0 |
 | F-005 | Load lifecycle service and Change Status | Vecto | P0 | Released | v0.1.0 |
-| F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Planned | — |
+| F-006 | Configurable status transitions (roles, required fields, scope) | Vecto | P1 | Implemented (server) | 0034 |
 | F-007 | Tendering (options, offer, accept/reject/cancel, expiry, carrier guard; Tender and Dispatch tab) | Vecto | P0 | Released | v0.1.0 |
 | F-008 | Trips (driver, vehicle, trip sheet, miles) | Vecto | P1 | Implemented | v0.1.0 |
 | F-009 | Dispatch board (Desk Kanban) | Vecto | P1 | Implemented | v0.1.0 |
@@ -107,9 +107,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 - **Limitations:** Draft → TONU is allowed by the guards (transition rows will narrow it). Issue #6 still open.
   PRs #95, #96.
 
-### F-006 Configurable status transitions — Planned
-- Load Status Transition rows (allowed roles, required fields, conditions, mode/customer scope). Deferred out of
-  0003; needs its own brief. Depends on F-005.
+### F-006 Configurable status transitions — Implemented (server)
+- **Code:** DocType Load Status Transition (+ Role, Field and Missing Detail child tables),
+  `vecto/services/transition_rules.py` (resolution, checks, save/delete, defaults), enforced in
+  `vecto/services/load_lifecycle.py` (`transition`, `allowed_transitions`, `blocked_transitions`) and before a tender
+  accept (`tendering._cover_rule_errors`); tools `vecto.api.transition_rule.search|get|save|delete`; default rules by
+  `install.py` and patch `v0_2/default_transition_rules`. Brief 0034 part 1.
+- **Tests:** `test_transition_rules.py`, `test_mcp_contract.py`.
+- **Limitations:** no conditions as expressions or auto-actions; no "only listed moves" mode; rules are edited in Desk
+  or through the tools until part 2 (Settings screen, Change Status showing blockers) has boards.
 
 ### F-007 Tendering — Released
 - **Code:** `vecto/services/tendering.py` (options, tender, respond, counter, cancel, expiry, accept hook),
