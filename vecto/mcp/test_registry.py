@@ -54,6 +54,13 @@ class TestRegistry(FrappeTestCase):
 			# The HTTP method in the source; the MCP contract tests prove the methods are callable.
 			registry.check_whitelist(registry._REGISTRY[name])
 
+	def test_tool_counts_split_reads_and_writes(self):
+		tools = registry.get_tools()
+		counts = registry.tool_counts()
+		reads = sum(1 for t in tools if t["annotations"]["readOnlyHint"])
+		self.assertEqual(counts, {"reads": reads, "writes": len(tools) - reads})
+		self.assertTrue(counts["reads"] and counts["writes"])
+
 	def test_whitelist_must_match_read_only(self):
 		import dataclasses
 

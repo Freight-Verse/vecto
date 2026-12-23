@@ -86,6 +86,16 @@ class TestSpaPage(FrappeTestCase):
 		)
 		self.assertEqual(boot["member_count"], expected)
 
+	def test_boot_says_how_to_reach_vecto_from_an_ai_client(self):
+		before = frappe.db.get_single_value("System Settings", "enable_mcp")
+		self.addCleanup(frappe.db.set_single_value, "System Settings", "enable_mcp", before)
+		for enabled in (0, 1):
+			frappe.db.set_single_value("System Settings", "enable_mcp", enabled)
+			assistant = page.get_context(frappe._dict()).boot["vecto_boot"]["assistant"]
+			self.assertEqual(assistant["mcp_enabled"], bool(enabled))
+		self.assertTrue(assistant["reads"] > 0 and assistant["writes"] > 0)
+		self.assertIn("oauth_registration", assistant)
+
 	def test_boot_has_realtime_settings(self):
 		"""Brief 0031: the poll interval from TMS Settings (60 when empty, never below 15), and the realtime port only
 		on a dev server."""

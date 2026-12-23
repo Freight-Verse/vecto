@@ -124,6 +124,13 @@ def get_tools() -> list[dict]:
 	return [spec.as_dict() for spec in sorted(_REGISTRY.values(), key=lambda s: s.name)]
 
 
+def tool_counts() -> dict:
+	"""How many Vecto tools read and how many write: the assistant panel shows them."""
+	_load_api_modules()
+	reads = sum(1 for spec in _REGISTRY.values() if spec.read_only)
+	return {"reads": reads, "writes": len(_REGISTRY) - reads}
+
+
 def check_whitelist(spec: ToolSpec) -> None:
 	"""The source must read `@frappe.whitelist(methods=[GET or POST])` directly above `@vecto_tool`.
 
