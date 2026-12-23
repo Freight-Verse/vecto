@@ -627,7 +627,8 @@ class _Run:
 		_check(
 			update_load(name, {"stops": stops, "equipment_type": self.equipment[equipment]}, dry_run=False)
 		)
-		if i % 7 == 3:  # a few accessorials, set the way Desk does before billing
+		# A few charges, set the way Desk does before billing; skipped on a site that removed the Detention code.
+		if i % 7 == 3 and frappe.db.exists("Accessorial", "Detention"):
 			doc = frappe.get_doc("Load Order", name)
 			doc.append(
 				"accessorials",

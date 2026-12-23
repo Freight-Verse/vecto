@@ -13,14 +13,17 @@ from frappe import _
 from frappe.utils import cstr, flt, get_url_to_form, getdate, nowdate
 from frappe.utils.messages import clear_last_message
 
+from vecto.services import charges
 from vecto.services.load_lifecycle import move_to_category, transition
 from vecto.services.preview import field_change, preview
 from vecto.services.status import default_status, error, get_status
 
 SALES_FROM = ("Delivered",)  # plus a billable cancellation
 PURCHASE_FROM = ("Delivered", "Billing", "Closed")
-CUSTOMER_SIDE = (None, "", "Customer", "Both")
-CARRIER_SIDE = ("Carrier", "Both")
+CUSTOMER_SIDE = charges.CUSTOMER_SIDE
+CARRIER_SIDE = charges.CARRIER_SIDE
+DOCTYPE = {"sales": "Sales Invoice", "purchase": "Purchase Invoice"}
+LINK = {"sales": "sales_invoice", "purchase": "purchase_invoice"}  # on Load Accessorial Detail
 
 
 class BillingError(frappe.ValidationError):
@@ -32,15 +35,19 @@ class TotalsMismatch(BillingError):
 
 
 # --- lines ----------------------------------------------------------------------------------------------------
-def invoice_lines(load, side: str) -> list[dict]:
-	"""[{item_code, description, qty, rate}] for `side` ("sales" or "purchase"), matching compute_load_totals."""
+def invoice_lines(load, side: str, *, supplemental: bool = False) -> list[dict]:
+	"""[{item_code, description, qty, rate, charge}] for `side` ("sales" or "purchase"), matching
+	compute_load_totals: linehaul, fuel and the approved charges of that side not yet on an invoice, each charge on
+	its charge code's Item. A supplemental invoice has only those charges (brief 0038)."""
 	items = _items()
+	open_charges = uninvoiced_charges(load, side)
+	if supplemental:
+		return [_charge_line(load, row, items) for row in open_charges]
 	if load.rate_override:
 		total = load.total_sell if side == "sales" else load.total_buy
-		return [_line(items["linehaul_item"], _("Freight for {0}").format(load.load_number), 1, total)]
-	base, fsc, sides = (
-		("sell_rate", "fsc_sell", CUSTOMER_SIDE) if side == "sales" else ("buy_rate", "fsc_buy", CARRIER_SIDE)
-	)
+		line = _line(items["linehaul_item"], _("Freight for {0}").format(load.load_number), 1, total)
+		return [{**line, "charges": [r.name for r in open_charges]}]
+	base, fsc = ("sell_rate", "fsc_sell") if side == "sales" else ("buy_rate", "fsc_buy")
 	lines = []
 	if flt(load.get(base)):
 		lines.append(
@@ -50,17 +57,32 @@ def invoice_lines(load, side: str) -> list[dict]:
 		lines.append(
 			_line(items["fsc_item"], _("Fuel surcharge {0}").format(load.load_number), 1, load.get(fsc))
 		)
-	for row in load.get("accessorials") or []:
-		if row.billable_to in sides and flt(row.rate):
-			lines.append(
-				_line(
-					items["accessorial_item"],
-					" · ".join(filter(None, [row.accessorial, row.description])) or _("Accessorial"),
-					flt(row.quantity or 1),
-					row.rate,
-				)
-			)
-	return lines
+	return lines + [_charge_line(load, row, items) for row in open_charges]
+
+
+def uninvoiced_charges(load, side: str) -> list:
+	"""The load's approved charges of `side` with a rate, not yet on an invoice of that side."""
+	return [
+		r
+		for r in load.get("accessorials") or []
+		if charges.counts(r) and charges.on_side(r, side) and flt(r.rate) and not r.get(LINK[side])
+	]
+
+
+def _charge_line(load, row, items: dict) -> dict:
+	item = _charge_items(load).get(row.accessorial) or items["accessorial_item"]
+	text = " · ".join(filter(None, [row.accessorial, row.description])) or _("Accessorial")
+	return {**_line(item, text, flt(row.quantity or 1), row.rate), "charges": [row.name]}
+
+
+def _charge_items(load) -> dict:
+	"""{charge code: its Item}, in one query for the load's charges."""
+	names = list({r.accessorial for r in load.get("accessorials") or [] if r.accessorial})
+	if not names:
+		return {}
+	return dict(
+		frappe.get_all("Accessorial", filters={"name": ["in", names]}, fields=["name", "item"], as_list=True)
+	)
 
 
 def merge_same_items(lines: list[dict]) -> list[dict]:
@@ -73,7 +95,12 @@ def merge_same_items(lines: list[dict]) -> list[dict]:
 			continue
 		first = merged[line["item_code"]]
 		amount = flt(first["qty"] * first["rate"]) + flt(line["qty"] * line["rate"])
-		first.update(qty=1, rate=amount, description=f"{first['description']}; {line['description']}")
+		first.update(
+			qty=1,
+			rate=amount,
+			description=f"{first['description']}; {line['description']}",
+			charges=first.get("charges", []) + line.get("charges", []),
+		)
 	return list(merged.values())
 
 
@@ -82,9 +109,14 @@ def _line(item_code: str, description: str, qty: float, rate: float) -> dict:
 
 
 # --- open invoices ----------------------------------------------------------------------------------------------
-def open_invoices(doctype: str, load_name: str, exclude: str | None = None) -> list[str]:
-	"""Draft or submitted (not cancelled) invoices of `doctype` that link the load."""
+def open_invoices(
+	doctype: str, load_name: str, exclude: str | None = None, *, supplemental: bool | None = False
+) -> list[str]:
+	"""Draft or submitted (not cancelled) invoices of `doctype` that link the load: the main one by default,
+	supplemental ones with supplemental=True, both with None."""
 	filters = {"vecto_load_order": load_name, "docstatus": ["<", 2]}
+	if supplemental is not None:
+		filters["vecto_supplemental"] = 1 if supplemental else 0
 	if exclude:
 		filters["name"] = ["!=", exclude]
 	return frappe.get_all(doctype, filters=filters, pluck="name")
@@ -98,6 +130,7 @@ SUMMARY_FIELDS = [
 	"grand_total",
 	"outstanding_amount",
 	"currency",
+	"vecto_supplemental",
 ]
 
 
@@ -133,7 +166,7 @@ def load_invoices(load_name: str) -> list[dict]:
 
 
 # --- create -------------------------------------------------------------------------------------------------------
-def sales_invoice(load_name: str, *, submit: bool = False, dry_run: bool = True) -> dict:
+def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool = True) -> dict:
 	"""Preview or create the customer's draft Sales Invoice; the load moves to Billing.
 
 	Returns {ok, dry_run, replayed, load, invoice, invoice_url, lines, net_total, currency, party_created, preview,
@@ -170,12 +203,14 @@ def purchase_invoice(
 	*,
 	bill_no: str | None = None,
 	bill_date: str | None = None,
-	submit: bool = False,
+	bill_amount: float | None = None,
+	submit: bool | None = None,
 	dry_run: bool = True,
 ) -> dict:
-	"""Preview or create the carrier's draft Purchase Invoice. No status change.
+	"""Preview or create the carrier's Purchase Invoice. No status change. With `bill_amount` (the carrier's bill
+	total), a bill further from the approved cost than the tolerance in TMS Settings is refused.
 
-	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, TOTALS_MISMATCH, VALIDATION.
+	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, VALIDATION.
 	"""
 	load = _load(load_name, "Purchase Invoice")
 	result = _result(load, dry_run)
@@ -198,35 +233,128 @@ def purchase_invoice(
 	if errors:
 		result["errors"] = errors
 		return result
-	return _create(load, "purchase", result, dry_run, submit=submit, bill_no=bill_no, bill_date=bill_date)
+	return _create(
+		load,
+		"purchase",
+		result,
+		dry_run,
+		submit=submit,
+		bill_amount=bill_amount,
+		bill_no=bill_no,
+		bill_date=bill_date,
+	)
 
 
-def _create(load, side: str, result: dict, dry_run: bool, *, submit: bool = False, **extra) -> dict:
-	"""Build, check and insert the invoice; with `submit`, submit it too (maintainer, 2026-12-15: finance may submit
-	when saving). Submitting needs ERPNext's own submit permission."""
+def supplemental_invoice(
+	load_name: str,
+	side: str,
+	*,
+	bill_no: str | None = None,
+	bill_date: str | None = None,
+	bill_amount: float | None = None,
+	submit: bool | None = None,
+	dry_run: bool = True,
+) -> dict:
+	"""Preview or create a supplemental invoice (brief 0038): approved charges of `side` that came after its invoice
+	was submitted, on a second invoice for the same load. No status change.
+
+	Codes: INVALID_SIDE, NOT_SUBMITTED, NOTHING_TO_BILL, BILLING_SETUP, BILL_MISMATCH, VALIDATION.
+	"""
+	if side not in DOCTYPE:
+		raise frappe.ValidationError(_("side must be sales or purchase"))
+	load = _load(load_name, DOCTYPE[side])
+	result = _result(load, dry_run)
+	main = open_invoices(DOCTYPE[side], load.name)
+	errors = []
+	if not main or frappe.db.get_value(DOCTYPE[side], main[0], "docstatus") != 1:
+		errors.append(
+			error(
+				"NOT_SUBMITTED",
+				_("{0} has no submitted {1} yet.").format(load.load_number, _(DOCTYPE[side])),
+				_("Approved charges go on the first invoice, or on its draft."),
+			)
+		)
+	elif not uninvoiced_charges(load, side):
+		errors.append(
+			error(
+				"NOTHING_TO_BILL", _("{0} has no approved charges left to invoice.").format(load.load_number)
+			)
+		)
+	errors += _setup_errors()
+	if errors:
+		result["errors"] = errors
+		return result
+	extra = {"bill_no": bill_no, "bill_date": bill_date} if side == "purchase" else {}
+	return _create(
+		load, side, result, dry_run, submit=submit, bill_amount=bill_amount, supplemental=True, **extra
+	)
+
+
+def _create(
+	load,
+	side: str,
+	result: dict,
+	dry_run: bool,
+	*,
+	submit: bool | None = None,
+	bill_amount: float | None = None,
+	supplemental: bool = False,
+	**extra,
+) -> dict:
+	"""Build, check and insert the invoice. `submit` None follows TMS Settings → New Invoices; an explicit submit
+	needs ERPNext's own submit permission, the setting without it leaves a draft (maintainer, 2026-12-15 and
+	2026-12-24)."""
 	sales = side == "sales"
-	doctype = "Sales Invoice" if sales else "Purchase Invoice"
-	if submit and not frappe.has_permission(doctype, "submit"):
+	doctype = DOCTYPE[side]
+	notes = []
+	if submit is None:
+		submit = frappe.db.get_single_value("TMS Settings", "invoice_submit") == "Submit"
+		if submit and not frappe.has_permission(doctype, "submit"):
+			submit = False
+			notes.append(_("Saved as a draft: you can't submit a {0}.").format(_(doctype)))
+	elif submit and not frappe.has_permission(doctype, "submit"):
 		raise frappe.PermissionError(_("Not permitted to submit a {0}").format(_(doctype)))
-	lines = invoice_lines(load, side)
+	lines = invoice_lines(load, side, supplemental=supplemental)
 	if not sales and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items"):
 		lines = merge_same_items(lines)
-	expected = flt(load.total_sell if sales else load.total_buy)
+	expected = (
+		flt(sum(flt(line["qty"] * line["rate"]) for line in lines)) if supplemental else _expected(load, side)
+	)
+	if bill_amount not in (None, ""):
+		mismatch = bill_mismatch(flt(bill_amount), expected, load.currency)
+		if mismatch:
+			result["errors"] = [mismatch]
+			return result
+		if flt(bill_amount) != expected:
+			notes.append(
+				_(
+					"The carrier billed {0}; the invoice is for the approved {1}, within the tolerance."
+				).format(flt(bill_amount), expected)
+			)
 	result.update(
-		lines=[{**line, "amount": flt(line["qty"] * line["rate"])} for line in lines], currency=load.currency
+		lines=[
+			{**{k: v for k, v in line.items() if k != "charges"}, "amount": flt(line["qty"] * line["rate"])}
+			for line in lines
+		],
+		currency=load.currency,
 	)
 	frappe.db.savepoint("vecto_billing")
 	try:
 		party, created = (
 			ensure_customer(load, load.shipper) if sales else ensure_supplier(load, load.assigned_carrier)
 		)
-		doc = _build(doctype, load, party, lines, **extra)
+		doc = _build(doctype, load, party, lines, supplemental=supplemental, **extra)
 		precision = doc.precision("net_total") or 2
 		if flt(doc.net_total, precision) != flt(expected, precision):
 			raise TotalsMismatch(
 				_("The invoice comes to {0} but the load's total is {1}.").format(doc.net_total, expected)
 			)
 		doc.insert()
+		for line in lines:
+			for charge in line.get("charges") or []:
+				frappe.db.set_value(
+					"Load Accessorial Detail", charge, LINK[side], doc.name, update_modified=False
+				)
 		if submit:
 			doc.submit()  # posts to the ledger; a dry run rolls it back with everything else
 		changes = [
@@ -235,7 +363,7 @@ def _create(load, side: str, result: dict, dry_run: bool, *, submit: bool = Fals
 		]
 		if created:
 			changes.insert(0, field_change(created[0], None, "created", None, created[1]))
-		if sales:
+		if sales and not supplemental:
 			before = load.status
 			moved = move_to_category(load.name, "Billing", source="System")
 			if not moved["ok"]:
@@ -257,7 +385,7 @@ def _create(load, side: str, result: dict, dry_run: bool, *, submit: bool = Fals
 		submitted=bool(submit),
 		net_total=doc.net_total,
 		party_created=({"doctype": created[0], "name": created[1]} if created else None),
-		preview=preview(changes=changes),
+		preview=preview(changes=changes, notifications=notes),
 	)
 	if dry_run:
 		frappe.db.rollback(save_point="vecto_billing")  # everything ran; nothing stays
@@ -266,7 +394,9 @@ def _create(load, side: str, result: dict, dry_run: bool, *, submit: bool = Fals
 	return result
 
 
-def _build(doctype: str, load, party: str, lines: list[dict], bill_no=None, bill_date=None):
+def _build(
+	doctype: str, load, party: str, lines: list[dict], bill_no=None, bill_date=None, supplemental=False
+):
 	settings = frappe.get_cached_doc("TMS Settings")
 	sales = doctype == "Sales Invoice"
 	account_field, account = (
@@ -285,21 +415,99 @@ def _build(doctype: str, load, party: str, lines: list[dict], bill_no=None, bill
 			"set_posting_time": 1,
 			"currency": load.currency,
 			"vecto_load_order": load.name,
-			"remarks": _("Load {0}").format(load.load_number),
+			"vecto_supplemental": 1 if supplemental else 0,
+			"remarks": (_("Supplemental for load {0}") if supplemental else _("Load {0}")).format(
+				load.load_number
+			),
 		}
 	)
 	if not sales:
 		doc.bill_no = bill_no
 		doc.bill_date = getdate(bill_date) if bill_date else None
 	for line in lines:
+		values = {k: v for k, v in line.items() if k != "charges"}
 		row = doc.append(
-			"items", {**line, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
+			"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
 		)
 		if account:
 			row.set(account_field, account)
 	doc.set_missing_values()
 	doc.calculate_taxes_and_totals()
 	return doc
+
+
+def _expected(load, side: str) -> float:
+	"""The side's total less the approved charges already on an invoice of that side."""
+	total = flt(load.total_sell if side == "sales" else load.total_buy)
+	if load.rate_override:
+		return total
+	invoiced = sum(
+		flt(r.total)
+		for r in load.get("accessorials") or []
+		if charges.counts(r) and charges.on_side(r, side) and r.get(LINK[side])
+	)
+	return flt(total - invoiced)
+
+
+def bill_mismatch(bill_amount: float, approved: float, currency: str | None) -> dict | None:
+	"""BILL_MISMATCH when the carrier's bill is further from the approved cost than both tolerances in TMS Settings
+	(an amount and a percent of the approved cost; a bill within either passes)."""
+	settings = frappe.get_cached_doc("TMS Settings")
+	difference = flt(bill_amount - approved, 2)
+	allowed = max(
+		flt(settings.get("bill_tolerance_amount")),
+		flt(approved) * flt(settings.get("bill_tolerance_percent")) / 100,
+	)
+	if abs(difference) <= flt(allowed, 2):
+		return None
+	return error(
+		"BILL_MISMATCH",
+		_("The carrier billed {0} {1}; the approved cost is {2} ({3} difference).").format(
+			currency or "", bill_amount, approved, difference
+		),
+		_(
+			"Add the missing charges (unplanned ones wait for approval), or ask the carrier to correct the bill."
+		),
+	)
+
+
+def charge_approved(load, row) -> list[str]:
+	"""A charge was approved after the load had an invoice: on a draft of its side it is added as a line; after a
+	submitted one it waits for a supplemental invoice. Returns the notes for the preview."""
+	notes = []
+	for side in ("sales", "purchase"):
+		if not charges.on_side(row, side) or row.get(LINK[side]) or not flt(row.rate):
+			continue
+		doctype = DOCTYPE[side]
+		invoices = open_invoices(doctype, load.name, supplemental=None)
+		draft = next((n for n in invoices if frappe.db.get_value(doctype, n, "docstatus") == 0), None)
+		if draft and frappe.has_permission(doctype, "write", draft):
+			doc = frappe.get_doc(doctype, draft)
+			line = _charge_line(load, row, _items())
+			values = {k: v for k, v in line.items() if k != "charges"}
+			doc.append(
+				"items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")}
+			)
+			doc.calculate_taxes_and_totals()
+			doc.save()
+			frappe.db.set_value(
+				"Load Accessorial Detail", row.name, LINK[side], doc.name, update_modified=False
+			)
+			notes.append(_("Added to draft {0} {1}.").format(_(doctype), doc.name))
+		elif invoices:
+			notes.append(
+				_("{0} {1} is submitted: this goes on a supplemental invoice.").format(
+					_(doctype), invoices[0]
+				)
+			)
+	return notes
+
+
+def clear_charge_links(doc, method=None) -> None:
+	"""Sales or Purchase Invoice on_cancel / on_trash: its charges are open to invoice again."""
+	field = "sales_invoice" if doc.doctype == "Sales Invoice" else "purchase_invoice"
+	for name in frappe.get_all("Load Accessorial Detail", filters={field: doc.name}, pluck="name"):
+		frappe.db.set_value("Load Accessorial Detail", name, field, None, update_modified=False)
 
 
 # --- parties (G5: created on first use) --------------------------------------------------------------------
@@ -388,8 +596,9 @@ def on_sales_invoice_gone(doc, method=None) -> None:
 	"""Sales Invoice on_cancel / on_trash: with no other open customer invoice, the load goes back to the status it
 	had before Billing. A user who may not change the load gets a comment on it instead; the cancel still goes
 	through (ERPNext's action isn't blocked by Vecto's permissions)."""
+	clear_charge_links(doc)
 	load_name = doc.get("vecto_load_order")
-	if not load_name or not frappe.db.exists("Load Order", load_name):
+	if not load_name or not frappe.db.exists("Load Order", load_name) or doc.get("vecto_supplemental"):
 		return
 	if open_invoices("Sales Invoice", load_name, exclude=doc.name):
 		return

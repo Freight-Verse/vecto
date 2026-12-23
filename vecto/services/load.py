@@ -17,6 +17,8 @@ def compute_load_totals(doc):
 	carrier_accessorials = 0
 	for row in doc.get("accessorials") or []:
 		row.total = flt(row.quantity or 1) * flt(row.rate)
+		if (row.get("approval") or "Approved") != "Approved":
+			continue  # pending and rejected charges count nowhere (brief 0038)
 		if row.billable_to in (None, "", "Customer", "Both"):
 			if row.billable_to != "Carrier":
 				customer_accessorials += flt(row.total)

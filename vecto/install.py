@@ -132,8 +132,21 @@ def setup_billing():
 		"in_standard_filter": 1,
 		"no_copy": 1,
 	}
+	supplemental = {
+		"fieldname": "vecto_supplemental",
+		"label": "Supplemental",
+		"fieldtype": "Check",
+		"insert_after": "vecto_load_order",
+		"read_only": 1,
+		"no_copy": 1,
+		"description": "Charges approved after the load's invoice was submitted (Vecto).",
+	}
 	create_custom_fields(
-		{"Sales Invoice": [link], "Purchase Invoice": [{**link, "insert_after": "supplier"}]}, update=True
+		{
+			"Sales Invoice": [link, supplemental],
+			"Purchase Invoice": [{**link, "insert_after": "supplier"}, supplemental],
+		},
+		update=True,
 	)
 	settings = frappe.get_single("TMS Settings")
 	changed = False
@@ -162,6 +175,7 @@ def setup_billing():
 	if changed:
 		settings.flags.ignore_mandatory = True
 		settings.save(ignore_permissions=True)  # installer, as above
+	create_default_charge_codes(uom, group)
 	roles = [r for r in VECTO_FINANCE_ROLES if frappe.db.exists("Role", r)]
 	if not frappe.db.exists("Role Profile", "Vecto Finance"):
 		frappe.get_doc(
@@ -169,6 +183,60 @@ def setup_billing():
 				"doctype": "Role Profile",
 				"role_profile": "Vecto Finance",
 				"roles": [{"role": r} for r in roles],
+			}
+		).insert(ignore_permissions=True)  # installer, as above
+
+
+# Charge codes (brief 0038): defaults only; users rename, add or change them (ADR-0006).
+DEFAULT_CHARGE_CODES = [
+	{
+		"accessorial_name": "Detention",
+		"charge_type": "Per Unit",
+		"unit": "Hour",
+		"quantity_from": "Hours at Stop",
+		"free_quantity": 2,
+	},
+	{"accessorial_name": "Layover", "charge_type": "Flat"},
+	{"accessorial_name": "Lumper", "charge_type": "Flat", "needs_receipt": 1},
+	{"accessorial_name": "Truck Ordered Not Used", "charge_type": "Flat"},
+	{"accessorial_name": "Driver Assist", "charge_type": "Flat"},
+	{"accessorial_name": "Extra Stop", "charge_type": "Per Unit"},
+	{"accessorial_name": "Redelivery", "charge_type": "Flat"},
+]
+
+
+def create_default_charge_codes(uom: str | None, group: str | None) -> None:
+	"""Insert the default charge codes once, each on its own service Item; a site that has any keeps its own."""
+	if (
+		not frappe.db.exists("DocType", "Accessorial")
+		or frappe.db.count("Accessorial")
+		or not (uom and group)
+	):
+		return
+	for row in DEFAULT_CHARGE_CODES:
+		name = row["accessorial_name"]
+		if not frappe.db.exists("Item", name):
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": name,
+					"item_name": name,
+					"description": f"{name} charge for a load",
+					"item_group": group,
+					"stock_uom": uom,
+					"is_stock_item": 0,
+					"include_item_in_manufacturing": 0,
+				}
+			).insert(ignore_permissions=True)  # installer runs as Administrator; config, not user data
+		unit = row.get("unit")
+		frappe.get_doc(
+			{
+				"doctype": "Accessorial",
+				**row,
+				"unit": unit if unit and frappe.db.exists("UOM", unit) else None,
+				"item": name,
+				"billable_to": "Both",
+				"is_active": 1,
 			}
 		).insert(ignore_permissions=True)  # installer, as above
 

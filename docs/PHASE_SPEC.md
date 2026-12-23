@@ -534,9 +534,9 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 | buy_rate | Currency | Carrier cost (linehaul) |
 | fsc_sell | Currency | FSC billed to customer |
 | fsc_buy | Currency | FSC paid to carrier |
-| accessorials | Table | Load Accessorial Detail | schema reserved in Phase 2; logic in Phase 3 |
-| total_sell | Currency | computed: sell_rate + fsc_sell + customer accessorials |
-| total_buy | Currency | computed: buy_rate + fsc_buy + carrier accessorials |
+| accessorials | Table | Load Accessorial Detail | charges beyond linehaul and fuel (brief 0038) |
+| total_sell | Currency | computed: sell_rate + fsc_sell + approved customer charges |
+| total_buy | Currency | computed: buy_rate + fsc_buy + approved carrier charges |
 | margin | Currency | total_sell − total_buy |
 | margin_pct | Percent | margin / total_sell |
 | rate_override | Check | if checked: skip auto-rating via `get_rate()` **and** skip total/margin recompute (dispatcher owns all rate fields) |
@@ -679,24 +679,49 @@ scheduler_events = {
 | diesel_price_high | Currency | $/gallon upper bound |
 | surcharge_rate | Percent | % of linehaul |
 
-**Accessorial** (`accessorial`)
+**Accessorial** (`accessorial`): a charge code, module Vecto Rating, named by `accessorial_name` (brief 0038)
 | fieldname | fieldtype | options |
 |---|---|---|
-| accessorial_name | Data | title_field |
+| accessorial_name | Data | title_field, unique |
+| item | Link | Item: the invoice line (a non-stock service Item with its own accounts); empty: `accessorial_item` |
 | charge_type | Select | Flat\nPer Unit\nPercent of Linehaul |
-| default_amount | Currency | |
-| billable_to | Select | Customer\nCarrier\nBoth |
+| unit | Link | UOM, for Per Unit (hours, stops, days) |
+| quantity_from | Select | Entered\nHours at Stop (needs Per Unit): the quantity is suggested from the stop's actual times |
+| free_quantity | Float | units not charged, e.g. the first 2 hours at a stop |
+| default_amount | Currency | the rate per unit, or the percent for Percent of Linehaul |
+| billable_to | Select | Customer\nCarrier\nBoth; Percent of Linehaul goes to one side |
+| needs_receipt | Check | an unplanned charge without its receipt always waits for approval |
+| auto_approve_limit | Currency | an unplanned charge up to this amount is approved at once; 0: always ask |
+| is_active | Check | default 1 |
 | description | Small Text | |
 
-**Load Accessorial Detail** (child of Load Order — add to Phase 2 schema)
+Install adds a starting set once (Detention per hour at the stop with 2 hours free, Layover, Lumper with a receipt,
+Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own service Item; users change them
+(ADR-0006).
+
+**Load Accessorial Detail** (child of Load Order): a charge on the load
 | fieldname | fieldtype | options |
 |---|---|---|
 | accessorial | Link | Accessorial |
-| description | Data | auto-filled from Accessorial |
+| description | Data | shown on the invoice line |
 | quantity | Float | default 1 |
 | rate | Currency | |
 | total | Currency | qty × rate |
 | billable_to | Select | Customer\nCarrier\nBoth |
+| receipt | Attach | e.g. a lumper receipt |
+| planned | Check | read-only; added before the load was delivered, as part of the agreed rate |
+| approval | Select | read-only; Approved\nPending\nRejected |
+| approved_by, approval_note | Link User, Small Text | read-only; who decided, and the note or the reason |
+| sales_invoice, purchase_invoice | Link | read-only; the invoice of each side the charge is on |
+
+**Charge rules** (`services/charges.py`, brief 0038):
+- A charge added before the Delivered category is **planned** and approved. One added from Delivered on (or on a
+  cancelled load) is **unplanned**: approved at once when the amount is within its code's `auto_approve_limit` and
+  its receipt is there if the code needs one, otherwise **Pending** until TMS Finance or a TMS Admin approves or
+  rejects it (a reason is required). Rejected charges stay on the load as disputed lines.
+- Only approved charges count in `total_sell`, `total_buy`, the margin and the invoices.
+- In Billing or Closed only TMS Finance and TMS Admins add charges; nothing else changes the load's money.
+- Approval and invoice fields are set by the service and billing only, through every door (Desk, REST, MCP).
 
 **Quote** (`quote`) — ID: UUID; number: `quote_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |
@@ -849,30 +874,42 @@ Implement in `vecto/tasks.py`: update all carrier scores + set certificate statu
 ERPNext as drafts. ERPNext is the ledger: submitting, payments, credit notes and GL stay in ERPNext. Vecto adds no
 invoice DocTypes of its own (DECISION_LOG 2026-12-15, brief 0020).
 
-**Custom fields** (created by `install.py`): `vecto_load_order` (Link Load Order, read-only) on Sales Invoice and
-Purchase Invoice.
+**Custom fields** (created by `install.py`): `vecto_load_order` (Link Load Order, read-only) and `vecto_supplemental`
+(Check, read-only) on Sales Invoice and Purchase Invoice.
 
 **TMS Settings:** `default_company`, `default_freight_income_account`, `default_carrier_cost_account` (existing);
-`linehaul_item`, `fsc_item`, `accessorial_item` (Link Item; install creates non-stock service Items when missing).
+`linehaul_item`, `fsc_item`, `accessorial_item` (Link Item; install creates non-stock service Items when missing);
+`invoice_submit` (Select Save as Draft / Submit: what Vecto does with a new invoice; without ERPNext submit permission
+it stays a draft); `bill_tolerance_amount` (Currency) and `bill_tolerance_percent` (Percent): a carrier bill within
+either of the approved cost goes through (brief 0038).
 
 **Lines** follow `compute_load_totals`:
 | Invoice | Lines |
 |---|---|
-| Sales Invoice | Linehaul (`sell_rate`), FSC (`fsc_sell`), accessorials billed to Customer or Both; with `rate_override`, one Linehaul line for `total_sell` |
-| Purchase Invoice | Linehaul (`buy_rate`), FSC (`fsc_buy`), accessorials Carrier or Both; with `rate_override`, one line for `total_buy` |
+| Sales Invoice | Linehaul (`sell_rate`), FSC (`fsc_sell`), each approved charge billed to Customer or Both on its charge code's Item; with `rate_override`, one Linehaul line for `total_sell` |
+| Purchase Invoice | Linehaul (`buy_rate`), FSC (`fsc_buy`), each approved charge Carrier or Both on its charge code's Item; with `rate_override`, one line for `total_buy` |
+| Supplemental | Only the approved charges of its side not yet on an invoice of that side |
 
 **Rules** (`services/billing.py`):
 - The customer invoice is allowed from the Delivered category (or a billable cancellation); creating the draft
   moves the load to **Billing** (money locks). Cancelling or deleting it, with no other open Sales Invoice for the
   load, moves the load back to Delivered.
 - The carrier invoice is allowed from Delivered on, when a carrier is assigned; it changes no status.
-- One open (draft or submitted) invoice per side per load.
+- One open (draft or submitted) invoice per side per load, plus **supplemental** invoices: a charge approved after
+  that invoice was submitted goes on a second invoice of the same side with only such charges, marked
+  `vecto_supplemental`; it changes no status. A charge approved while the invoice is a draft is added to the draft.
+  Cancelling or deleting an invoice opens its charges to invoice again; a supplemental one moves no status.
+- With the carrier's bill amount, a bill further from the approved cost than both tolerances is refused
+  (BILL_MISMATCH, with the difference); within them the invoice is for the approved cost.
+- Reductions after a submitted invoice are ERPNext credit notes (Sales or Purchase Invoice → Return).
 - The ERPNext Customer / Supplier is created and linked on first use when `Shipper.erpnext_customer` /
   `Carrier.erpnext_supplier` is empty (G5).
-- The invoice net total must equal the load's `total_sell` / `total_buy`.
+- The invoice net total must equal the load's `total_sell` / `total_buy`, less the charges already on an invoice of
+  that side.
 
-**Tools:** `vecto.api.invoice.create_sales` (W), `vecto.api.invoice.create_purchase` (W), `vecto.api.invoice.for_load`
-(R). Writes have `dry_run` and an idempotency key.
+**Tools:** `vecto.api.invoice.create_sales` (W), `vecto.api.invoice.create_purchase` (W),
+`vecto.api.invoice.create_supplemental` (W), `vecto.api.invoice.for_load` (R); `vecto.api.charge.search` (R),
+`suggest_quantity` (R), `add` (W), `approve` (W), `reject` (W). Writes have `dry_run` and an idempotency key.
 
 **Permissions:** ERPNext's own permissions on its invoices and parties stay untouched. Vecto ships Role Profiles
 that bundle its roles with the ERPNext roles invoicing needs, e.g. **Vecto Finance** = TMS Finance + Accounts User

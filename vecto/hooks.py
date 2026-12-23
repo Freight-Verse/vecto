@@ -91,6 +91,10 @@ doc_events = {
 		"on_cancel": "vecto.services.billing.on_sales_invoice_gone",
 		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
 	},
+	"Purchase Invoice": {
+		"on_cancel": "vecto.services.billing.clear_charge_links",
+		"on_trash": "vecto.services.billing.clear_charge_links",
+	},
 }
 
 # Scheduled Tasks

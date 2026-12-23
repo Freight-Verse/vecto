@@ -8,14 +8,22 @@
   "quantity",
   "rate",
   "total",
-  "billable_to"
+  "billable_to",
+  "receipt",
+  "planned",
+  "approval",
+  "approved_by",
+  "approval_note",
+  "sales_invoice",
+  "purchase_invoice"
  ],
  "fields": [
   {
    "fieldname": "accessorial",
-   "fieldtype": "Data",
-   "label": "Accessorial",
-   "in_list_view": 1
+   "fieldtype": "Link",
+   "label": "Charge",
+   "in_list_view": 1,
+   "options": "Accessorial"
   },
   {
    "fieldname": "description",
@@ -50,6 +58,57 @@
    "fieldtype": "Select",
    "label": "Billable To",
    "options": "Customer\nCarrier\nBoth"
+  },
+  {
+   "fieldname": "receipt",
+   "fieldtype": "Attach",
+   "label": "Receipt"
+  },
+  {
+   "fieldname": "planned",
+   "fieldtype": "Check",
+   "label": "Planned",
+   "default": "1",
+   "read_only": 1,
+   "description": "Added before the load was delivered, as part of the agreed rate."
+  },
+  {
+   "fieldname": "approval",
+   "fieldtype": "Select",
+   "label": "Approval",
+   "options": "Approved\nPending\nRejected",
+   "default": "Approved",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approval_note",
+   "fieldtype": "Small Text",
+   "label": "Approval Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "options": "Purchase Invoice",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [],
@@ -57,7 +116,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-14 18:34:49.955083",
+ "modified": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",
