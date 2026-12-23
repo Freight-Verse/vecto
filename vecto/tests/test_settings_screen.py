@@ -160,6 +160,14 @@ class TestLoadStatuses(SettingsCase):
 		frappe.set_user(user_with("Dispatcher"))
 		self.assertEqual(load_status.reorder(names)["errors"][0]["code"], "NOT_PERMITTED")
 
+	def test_reorder_saves_tied_sequences(self):
+		rows = [
+			frappe._dict(name="A", category="Tendering", sequence=10),
+			frappe._dict(name="B", category="Tendering", sequence=10),
+			frappe._dict(name="C", category="Tendering", sequence=20),
+		]
+		self.assertEqual(load_status.sequences_for(rows, ["B", "A", "C"]), {"B": 10, "A": 11, "C": 20})
+
 	def test_refusals(self):
 		self.assertEqual(
 			load_status.save(None, {"status_name": "_Test Rolled"})["errors"][0]["code"], "REQUIRED"

@@ -229,6 +229,11 @@ describe("status order", () => {
 		const moved = moveRow(rows, "Covering", 1)
 		expect(sequencesFor(rows, moved)).toEqual({ Draft: 10, Covering: 30, Tendered: 35, Covered: 40 })
 	})
+
+	it("makes tied sequence numbers distinct so the new order saves", () => {
+		const tied = [row("A", "Tendering", 10), row("B", "Tendering", 10)]
+		expect(sequencesFor(tied, [tied[1], tied[0]])).toEqual({ B: 10, A: 11 })
+	})
 })
 
 describe("SettingsStatuses", () => {

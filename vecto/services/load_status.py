@@ -208,16 +208,24 @@ def reorder(order: list[str], *, dry_run: bool = True) -> dict:
 
 def sequences_for(rows: list, order: list[str]) -> dict[str, int]:
 	"""{status: sequence} for `order`: per category, the category's sequence numbers in ascending order go to its
-	statuses in their new order."""
+	statuses in their new order. Tied numbers are raised just enough to be distinct, so the order can be saved."""
 	position = {name: i for i, name in enumerate(order)}
 	by_category: dict[str, list] = {}
 	for r in rows:
 		by_category.setdefault(r.category, []).append(r)
 	out = {}
 	for members in by_category.values():
-		slots = sorted(cint(r.sequence) for r in members)
+		slots = _distinct(sorted(cint(r.sequence) for r in members))
 		for slot, r in zip(slots, sorted(members, key=lambda r: position[r.name]), strict=True):
 			out[r.name] = slot
+	return out
+
+
+def _distinct(slots: list[int]) -> list[int]:
+	"""`slots` (ascending) with each tie raised to one more than the number before it: [10, 10, 20] → [10, 11, 20]."""
+	out: list[int] = []
+	for s in slots:
+		out.append(max(s, out[-1] + 1) if out else s)
 	return out
 
 
