@@ -58,6 +58,13 @@ class TestTMSSettings(SettingsCase):
 		self.assertEqual([c["field"] for c in done["preview"]["changes"]], ["refresh_interval"])
 		stored = frappe.db.get_singles_dict("TMS Settings")
 		self.assertEqual({f: flt(stored.get(f)) for f in bands}, {f: flt(v) for f, v in defaults.items()})
+		# One band edited alone is checked against the other band's default, not 0.
+		frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": ("in", bands)})
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		low = flt(defaults["margin_low_below"]) + 1
+		self.assertLess(low, flt(defaults["margin_good_from"]))
+		dry = settings.update({"margin_low_below": low})
+		self.assertTrue(dry["ok"], dry["errors"])
 
 	def test_keys_are_write_only(self):
 		done = settings.update({"dat_api_key": "secret-value-1"}, dry_run=False)
@@ -252,6 +259,21 @@ class TestRoleLayouts(SettingsCase):
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertTrue(done["layout"]["settings"][0]["locked"])
 		self.assertTrue(layout.get_layout("shell", user)["layout"]["nav"]["collapsed"])
+
+	def test_a_website_user_cant_read_role_layouts(self):
+		email = "_test_layout_portal@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": email,
+					"first_name": "Portal",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			).insert(ignore_permissions=True)
+		frappe.set_user(email)
+		self.assertRaises(frappe.PermissionError, layout.admin_view, "shell", "Role", "Dispatcher")
 
 	def test_a_save_keeps_locks_the_screen_does_not_show(self):
 		frappe.get_doc(

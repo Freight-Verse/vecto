@@ -297,6 +297,8 @@ def admin_view(page: str, scope: str, role: str | None = None) -> dict:
 	"""The App or one Role layout of `page` as the screen edits it: {page, scope, role, priority, modified, settings:
 	[{path, label, value, locked}], own_layouts (users of the role with their own layout), can_edit}. A Role shows
 	its own values where it sets them and the App's elsewhere."""
+	if not frappe.has_permission("Vecto Layout", "read"):
+		raise frappe.PermissionError(_("Not permitted to read layouts"))
 	page, scope, role = _admin_args(page, scope, role)
 	app = _row(layout_key("App", None, page))
 	base = merge(DEFAULT_APP_LAYOUTS.get(page, {}), app["layout"] if app else {})

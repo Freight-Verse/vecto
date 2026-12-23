@@ -168,6 +168,7 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 		]
 		return result
 	changes = changes or {}
+	_fill_defaults(doc)
 	errors = _check(doc, changes)
 	if errors:
 		result["errors"] = errors
@@ -273,16 +274,21 @@ def _check_formats(rows) -> list[dict]:
 	return errors
 
 
-def _apply(doc, changes: dict) -> list[dict]:
-	diff = []
+def _fill_defaults(doc) -> None:
+	"""Set each setting never stored to its default, the value overview() shows. A missing number loads as 0, so
+	without this a check would compare against 0 and a save (it writes the whole Single) would store the 0."""
 	stored = frappe.db.get_singles_dict("TMS Settings")
 	for field in FIELDS:
-		# The value in use now: the stored one, or the default when it was never saved.
-		never_saved = stored.get(field) in (None, "")
-		now = _default(doc.meta.get_field(field)) if never_saved else doc.get(field)
-		if never_saved and now not in (None, ""):
-			# Saving writes the whole Single: keep the default in use instead of the 0 a missing number loads as.
-			doc.set(field, now)
+		if stored.get(field) in (None, ""):
+			default = _default(doc.meta.get_field(field))
+			if default is not None:
+				doc.set(field, default)
+
+
+def _apply(doc, changes: dict) -> list[dict]:
+	diff = []
+	for field in FIELDS:
+		now = doc.get(field)
 		if field in changes and not _same(doc.meta, field, now, changes[field]):
 			diff.append(field_change("TMS Settings", "TMS Settings", field, now, changes[field]))
 			doc.set(field, changes[field])

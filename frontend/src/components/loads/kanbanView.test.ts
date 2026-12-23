@@ -108,6 +108,18 @@ describe("KanbanView", () => {
 		expect(w.find('section[aria-label="Quoting"]').text()).toContain("No loads")
 	})
 
+	it("reloads the cards when a status is renamed", async () => {
+		const w = await setup()
+		const session = useSession()
+		session.statuses = session.statuses.map((s) => (s.name === "Draft" ? { ...s, name: "New" } : s))
+		get.mockImplementation(async (method: string, args: Record<string, unknown>) => {
+			if (method === "vecto.api.load.summary") return { groups: [{ key: "New", count: 1, total_sell: 100 }] }
+			return { items: (args.status as string[])[0] === "New" ? [card("L-1", "New")] : [], next_cursor: null }
+		})
+		await flushPromises()
+		expect(w.find('section[aria-label="New"]').text()).toContain("L-1")
+	})
+
 	it("refuses a move with the server's reason and changes nothing", async () => {
 		const w = await setup()
 		await dragTo(w, "Delivered")
