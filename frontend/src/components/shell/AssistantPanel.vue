@@ -183,7 +183,8 @@ import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import VectoSparkle from "@/components/VectoSparkle.vue"
 import { PANEL_WIDTH } from "@/layoutSync"
-import { claudeCodeCommand, mcpUrl, pagePrompts } from "@/assistant"
+import { claudeCodeCommand, mcpUrl, pagePrompts, promptPage } from "@/assistant"
+import { useSpace } from "@/stores/space"
 import { recordTitle } from "@/recordTitle"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
@@ -199,11 +200,12 @@ const emit = defineEmits<{ resize: [width: number]; close: []; "toggle-full-scre
 
 const route = useRoute()
 const session = useSession()
+const space = useSpace()
 const assistant = computed(() => session.boot?.assistant ?? null)
 // A record page's prompts name the record: its ID from the address, its title from the breadcrumb (cleared on leaving).
 const prompts = computed(() =>
 	pagePrompts(
-		route?.name ? String(route.name) : null,
+		promptPage(route?.name ? String(route.name) : null, route?.params ?? {}, space.space?.pages),
 		route?.params ?? {},
 		recordTitle.value?.title ?? null,
 	),

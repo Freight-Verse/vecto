@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router"
 import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
-import { claudeCodeCommand, mcpUrl, pagePrompts } from "@/assistant"
+import { claudeCodeCommand, mcpUrl, pagePrompts, promptPage } from "@/assistant"
 import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
@@ -279,6 +279,16 @@ describe("assistant helpers", () => {
 		)
 		expect(pagePrompts("facility", { facilityId: "f9" })[0]).toBe("When is facility f9 open this week?")
 		expect(pagePrompts("load", {})).toEqual(pagePrompts("home"))
+	})
+
+	it("gives a Space URL the prompts of its page (Codex, #249)", () => {
+		const pages = [{ id: "carriers", slug: "carriers" }]
+		expect(promptPage("space-page", { spaceId: "vecto", pageSlug: "carriers" }, pages)).toBe("carriers")
+		expect(pagePrompts(promptPage("space-page", { pageSlug: "carriers" }, pages))).toEqual(
+			pagePrompts("carriers"),
+		)
+		expect(promptPage("space-page", { pageSlug: "nope" }, pages)).toBeNull()
+		expect(promptPage("loads", {})).toBe("loads")
 	})
 
 	it("falls back to Home's prompts and builds the MCP address from the site", () => {

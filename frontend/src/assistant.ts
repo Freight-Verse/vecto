@@ -74,6 +74,17 @@ export function recordSubject(route: string, id: string, title?: string | null):
 	return (RECORD_NOUN[route] ?? "{0}").replace("{0}", named)
 }
 
+/** The page the prompts are for: a Space URL (/s/vecto/p/carriers) resolves to its page, whose id matches the
+ * route name of its old address (carriers), so both addresses get the same prompts. */
+export function promptPage(
+	route: string | null | undefined,
+	params: Record<string, unknown>,
+	pages: { id: string; slug: string }[] = [],
+): string | null {
+	if (route !== "space-page") return route ?? null
+	return pages.find((p) => p.slug === params.pageSlug)?.id ?? null
+}
+
 export function pagePrompts(
 	route: string | null | undefined,
 	params: Record<string, unknown> = {},
