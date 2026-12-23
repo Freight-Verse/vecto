@@ -403,14 +403,16 @@ def allowed_transitions(load: str) -> list[dict]:
 	"""READ: statuses this Load Order can move to now, for the current user.
 
 	Use before vecto.api.load.transition to offer valid choices. Statuses that break the fixed category
-	order are left out.
+	order, or whose transition rule leaves out the user's roles, are left out.
 
 	Args:
 		load: Load Order ID or load number, e.g. L-00042.
 
 	Returns:
-		[{status, category, color, requires_reason, billable}] in Load Status sequence order. billable marks a
-		cancellation status that can still be invoiced.
+		[{status, category, color, requires_reason, billable, rule, blockers}] in Load Status sequence order.
+		billable marks a cancellation status that can still be invoiced. rule is the move's transition rule
+		({rule, roles, requires_reason, fields, missing}) or null; blockers are FIELDS_REQUIRED and MISSING_BLOCKS
+		errors the load has now: the move is refused until they are fixed.
 	"""
 	return load_lifecycle.allowed_transitions(resolve_load(load))
 
@@ -435,7 +437,8 @@ def transition(
 	Args:
 		load: Load Order ID or load number, e.g. L-00042.
 		to_status: Load Status name to move to (see allowed_transitions).
-		reason: Why. Required when moving to a Cancelled-category status.
+		reason: Why. Required when moving to a Cancelled-category status, or when the move's transition rule
+			requires one (see allowed_transitions).
 		modified: The `modified` value from vecto.api.load.get. If the load changed since, nothing is written
 			and LOAD_CHANGED is returned. Leave out to skip the check.
 		override_reason: Why a carrier whose compliance needs review is dispatched anyway (moves into the
@@ -450,7 +453,8 @@ def transition(
 		A move into Dispatched checks the assigned carrier's compliance, asking FMCSA first when the last check is
 		out of date; compliance_check is {at, reused, ran_now, result, message} when it did, else null. warnings
 		may hold REGISTRY_OUT_OF_DATE. Codes: STATUS_NOT_FOUND, STATUS_INACTIVE, NO_CHANGE, CATEGORY_GUARD,
-		REASON_REQUIRED, LOAD_CHANGED, STOPS_REQUIRED, CARRIER_BLOCKED (no override), COMPLIANCE_REVIEW (carries
+		REASON_REQUIRED, ROLE_NOT_ALLOWED, FIELDS_REQUIRED (carries `fields`), MISSING_BLOCKS (carries `items`),
+		LOAD_CHANGED, STOPS_REQUIRED, CARRIER_BLOCKED (no override), COMPLIANCE_REVIEW (carries
 		`reasons`, e.g. REGISTRY_UNCHECKED), OVERRIDE_NOT_PERMITTED, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED, IDEMPOTENCY_KEY_INVALID.
 	"""

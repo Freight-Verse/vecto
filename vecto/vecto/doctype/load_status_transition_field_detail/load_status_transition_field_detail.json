@@ -1,0 +1,32 @@
+{
+ "creation": "2026-12-23 10:00:00.000000",
+ "modified": "2026-12-23 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Vecto",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "name": "Load Status Transition Field Detail",
+ "istable": 1,
+ "editable_grid": 1,
+ "description": "A Load Order field that must be filled before a Load Status Transition's move (brief 0034).",
+ "fields": [
+  {
+   "fieldname": "fieldname",
+   "fieldtype": "Select",
+   "label": "Field",
+   "options": "shipper\npo_number\ncommodity\nequipment_type\nweight\npieces\nsell_rate\nbuy_rate\nassigned_carrier\nassigned_driver\nassigned_vehicle\ntrailer_number\ndispatcher\npod_received",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "field_order": [
+  "fieldname"
+ ]
+}

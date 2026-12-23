@@ -1,0 +1,32 @@
+{
+ "creation": "2026-12-23 10:00:00.000000",
+ "modified": "2026-12-23 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "module": "Vecto",
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "name": "Load Status Transition Role Detail",
+ "istable": 1,
+ "editable_grid": 1,
+ "description": "A role allowed to make a Load Status Transition's move (brief 0034).",
+ "fields": [
+  {
+   "fieldname": "role",
+   "fieldtype": "Link",
+   "label": "Role",
+   "options": "Role",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "field_order": [
+  "role"
+ ]
+}

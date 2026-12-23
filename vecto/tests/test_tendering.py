@@ -92,7 +92,9 @@ class TestTendering(FrappeTestCase):
 	def test_retender_after_covered_returns_to_planning(self):
 		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
 		tendering.respond(first, "accept", dry_run=False)
-		move_to_category(self.load.name, "Planning", source="User")  # allowed back-move from Covered
+		# allowed back-move from Covered; a person gives a reason (default transition rule, brief 0034)
+		back = move_to_category(self.load.name, "Planning", source="User", reason="Carrier fell off")
+		self.assertTrue(back["ok"], back["errors"])
 		second = tendering.create_tender(
 			self.load.name, carrier("_Test Carrier TN Two"), 1900, dry_run=False
 		)["tender"]

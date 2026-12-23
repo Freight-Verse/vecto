@@ -13,12 +13,12 @@ from frappe import _
 from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
 
 from vecto.services import carrier as carrier_service
-from vecto.services import compliance_gate
+from vecto.services import compliance_gate, transition_rules
 from vecto.services import margin as margin_bands
 from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
-from vecto.services.status import category_of, error
+from vecto.services.status import LifecycleError, category_of, default_status, error
 
 TENDERABLE_FROM = ("Draft", "Planning", "Tendering")
 OPEN = ("Pending",)
@@ -307,6 +307,8 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 		)
 		errors = checked["errors"]
 		result.update(compliance_check=checked["checked"], warnings=checked["warnings"])
+	if not errors and answer == "accept":
+		errors = _cover_rule_errors(load, tender)
 	if not errors and answer == "reject" and not (reason or "").strip():
 		errors = [error("REASON_REQUIRED", _("Add why the carrier rejected."))]
 	if errors:
@@ -339,6 +341,23 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 		_back_to_planning(load.name)
 	result["ok"] = True
 	return result
+
+
+def _cover_rule_errors(load, tender) -> list[dict]:
+	"""The transition rule into Covered (brief 0034 decision 5), checked before anything is written, on the load as
+	the accept leaves it: its carrier and buy rate set. Vecto makes the move, so roles and reasons don't apply."""
+	try:
+		target = default_status("Covered")
+	except LifecycleError:
+		return []  # the move itself reports the missing status
+	rule = transition_rules.pick(transition_rules.rules_for(load), load.status, target)
+	if not rule:
+		return []
+	after = frappe._dict(load.as_dict())
+	after.assigned_carrier = tender.carrier
+	if tender.offered_rate and not load.rate_override:
+		after.buy_rate = tender.offered_rate
+	return transition_rules.blockers(after, rule)
 
 
 COUNTER_SIDES = ("Carrier", "Us")

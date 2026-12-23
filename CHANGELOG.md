@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Transition rules: decide who may move a load from one status to another and what it needs first: a reason, filled
+  fields, or none of the chosen What's Missing items. Rules can apply to one customer or load type. Every path obeys
+  them: the app, Desk, the API and the assistant; Vecto's own moves (tender answers, invoices) skip roles and reasons.
+  With no rule, moves work as before. New sites and existing ones get two rules: a reason to move a load back to
+  planning from tendering or covered. New tools `vecto_transition_rule_search`, `_get`, `_save`, `_delete`. Rules are
+  edited in Desk for now; a Settings screen comes next.
 - Margin bands: carrier options, tenders and the load's totals say whether a margin is Low, Fair or Good, by two
   percent limits in TMS Settings (defaults 10 and 15). Counter offers: record the carrier's counter or ours on a pending
   tender, with the margin before and after shown first; accepting takes the latest rate, and each tender keeps its

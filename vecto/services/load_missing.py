@@ -397,6 +397,29 @@ def _delivered(row, f: _Facts, stops: list) -> list:
 	return items + _billing(row, f)
 
 
+# Every item code, in the order the checks run; Load Status Transition rules pick from these (brief 0034).
+CODES = (
+	"NO_SHIPPER",
+	"NO_PICKUP",
+	"NO_DELIVERY",
+	"NO_PICKUP_TIME",
+	"NO_DELIVERY_TIME",
+	"NO_EQUIPMENT",
+	"NO_SELL_RATE",
+	"NO_OPEN_TENDER",
+	"NO_CARRIER",
+	"NO_BUY_RATE",
+	"CARRIER_NOT_ELIGIBLE",
+	"INSURANCE_ENDS_BEFORE_DELIVERY",
+	"APPOINTMENT_NOT_CONFIRMED",
+	"NOT_DISPATCHED",
+	"STOP_NOT_TIMED",
+	"NO_POD",
+	"NO_CUSTOMER_INVOICE",
+	"NO_CARRIER_BILL",
+)
+
+
 # The default set (brief 0032). No driver or truck checks: a brokerage may never record them (Anupam, 2026-12-22).
 CHECKS = {
 	"Draft": lambda row, f, stops: _planning(row, f, stops) + _sell(row),

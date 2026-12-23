@@ -3,14 +3,16 @@
 
 """The single entry point for Load Order status changes (ARCHITECTURE §4, ADR-0006).
 
-Until Load Status Transition rows exist, the fixed category guards in `services/status.py` decide which
-moves are allowed. The returned dicts are the future MCP tool output: keep their keys stable.
+The fixed category guards in `services/status.py` decide which moves exist; Load Status Transition rules
+(`services/transition_rules.py`, brief 0034) add who may make one and what the load needs first. The returned dicts are
+the MCP tool output: keep their keys stable.
 """
 
 import frappe
 from frappe import _
 from frappe.utils import get_datetime
 
+from vecto.services import transition_rules
 from vecto.services.preview import field_change, preview
 from vecto.services.status import (
 	STATUS_CATEGORIES,
@@ -34,14 +36,20 @@ def _check_write(load_name: str) -> None:
 
 
 def allowed_transitions(load_name: str) -> list[dict]:
-	"""Statuses the current user can move this load to.
+	"""Statuses the current user can move this load to: the category guards allow the move and its rule's roles
+	include the user's (brief 0034).
 
-	Returns [{status, category, color, requires_reason}], in Load Status sequence order.
+	Returns [{status, category, color, requires_reason, billable, rule, blockers}], in Load Status sequence order.
+	`rule` is the move's rule in words (transition_rules.describe) or None; `blockers` are FIELDS_REQUIRED and
+	MISSING_BLOCKS errors the load has now, so the move is offered but refused until they are fixed.
 	"""
 	_check_write(load_name)
-	current = get_status(frappe.db.get_value("Load Order", load_name, "status"))
+	load = frappe.get_doc("Load Order", load_name)
+	current = get_status(load.status)
 	if not current:
 		return []
+	rules = transition_rules.rules_for(load)
+	missing_items = None
 	out = []
 	for row in frappe.get_all(
 		"Load Status",
@@ -53,25 +61,34 @@ def allowed_transitions(load_name: str) -> list[dict]:
 			current.category, row.category, from_billable_cancellation=bool(current.billable_cancellation)
 		):
 			continue
+		rule = transition_rules.pick(rules, current.name, row.name)
+		if not transition_rules.role_allowed(rule, "User"):
+			continue
+		if rule and rule.missing and missing_items is None:
+			missing_items = transition_rules.missing_items_of(load)
 		out.append(
 			{
 				"status": row.name,
 				"category": row.category,
 				"color": row.color,
-				"requires_reason": row.category == "Cancelled",
+				"requires_reason": row.category == "Cancelled" or bool(rule and rule.requires_reason),
 				"billable": bool(row.billable_cancellation),
+				"rule": transition_rules.describe(rule),
+				"blockers": transition_rules.blockers(load, rule, missing_items=missing_items or []),
 			}
 		)
 	return out
 
 
 def blocked_transitions(load_name: str) -> list[dict]:
-	"""Categories this load can't move to now, each with the rule's reason (Change Status, board 35).
+	"""Categories this load can't move to now, each with the guard's reason (Change Status, board 35), then statuses
+	whose transition rule leaves out the user's roles (brief 0034).
 
-	Returns [{category, reason}] in category order.
+	Returns [{category, reason}] in category order, then [{category, status, reason}].
 	"""
 	_check_write(load_name)
-	current = get_status(frappe.db.get_value("Load Order", load_name, "status"))
+	load = frappe.get_doc("Load Order", load_name)
+	current = get_status(load.status)
 	if not current:
 		return []
 	out = []
@@ -83,6 +100,21 @@ def blocked_transitions(load_name: str) -> list[dict]:
 		)
 		if guard:
 			out.append({"category": category, "reason": guard["message"]})
+	rules = transition_rules.rules_for(load)
+	for row in frappe.get_all(
+		"Load Status",
+		filters={"is_active": 1, "name": ["!=", current.name]},
+		fields=["name", "category", "billable_cancellation"],
+		order_by="sequence asc",
+	):
+		if check_category_move(
+			current.category, row.category, from_billable_cancellation=bool(current.billable_cancellation)
+		):
+			continue
+		rule = transition_rules.pick(rules, current.name, row.name)
+		if not transition_rules.role_allowed(rule, "User"):
+			refusal = transition_rules.check(load, rule, source="User", reason="-")[0]
+			out.append({"category": row.category, "status": row.name, "reason": refusal["message"]})
 	return out
 
 
@@ -161,7 +193,7 @@ def transition(
 		)
 		return result
 
-	errors = _validate(load, current, target, to_status, reason, undo_billing=undo_billing)
+	errors = _validate(load, current, target, to_status, reason, undo_billing=undo_billing, source=source)
 	if errors:
 		result["errors"] = errors
 		return result
@@ -248,7 +280,14 @@ def move_to_category(load_name: str, category: str, **kwargs) -> dict:
 
 
 def _validate(
-	load, current, target, to_status: str, reason: str | None, *, undo_billing: bool = False
+	load,
+	current,
+	target,
+	to_status: str,
+	reason: str | None,
+	*,
+	undo_billing: bool = False,
+	source: str = "User",
 ) -> list[dict]:
 	if not target:
 		return [error("STATUS_NOT_FOUND", _("Load Status {0} not found").format(to_status))]
@@ -285,7 +324,12 @@ def _validate(
 				_("Pass `reason`."),
 			)
 		]
-	return []
+	if undo_billing:
+		return []  # undoing an invoice puts the load back where it was; rules don't stop a correction
+	rule = transition_rules.pick(
+		transition_rules.rules_for(load), current.name if current else None, target.name
+	)
+	return transition_rules.check(load, rule, source=source, reason=reason)
 
 
 def _log_rows(load_name: str) -> list:
