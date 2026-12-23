@@ -80,6 +80,14 @@ class TestTMSSettings(SettingsCase):
 		self.assertTrue(dry["ok"], dry["errors"])
 		self.assertEqual(dry["preview"]["changes"][0]["to"], "TRP-####")
 
+	def test_only_admins_write_settings_in_desk_too(self):
+		for role, doctype in (("TMS Finance", "TMS Settings"), ("Carrier Manager", "Carrier Document Type")):
+			frappe.set_user(user_with(role))
+			self.assertTrue(frappe.has_permission(doctype, "read"), (role, doctype))
+			self.assertFalse(frappe.has_permission(doctype, "write"), (role, doctype))
+			self.assertFalse(frappe.has_permission(doctype, "create"), (role, doctype))
+			frappe.set_user("Administrator")
+
 	def test_a_dispatcher_cant_change_settings(self):
 		frappe.set_user(user_with("Dispatcher"))
 		self.assertEqual(settings.update({"refresh_interval": 40})["errors"][0]["code"], "NOT_PERMITTED")

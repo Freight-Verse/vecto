@@ -281,6 +281,7 @@ import { TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import type { PreviewChange, WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 import {
+	afterRefresh,
 	moveRow,
 	newRow,
 	orderChanged,
@@ -344,10 +345,9 @@ async function load() {
 	try {
 		data.value = await get<Statuses>("vecto.api.load_status.search")
 		error.value = null
-		if (editing.value?.name) {
-			const fresh = data.value.statuses.find((s) => s.name === editing.value?.name)
-			if (fresh) editing.value = fresh
-		}
+		const open = afterRefresh(editing.value, draft.value, data.value.statuses)
+		editing.value = open.editing
+		draft.value = open.draft
 	} catch (e) {
 		error.value = e as ApiError
 	} finally {

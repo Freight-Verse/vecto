@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from "vue-router"
 import { settingsGroups, shown } from "@/settings"
 import type { Space } from "@/types"
 import {
+	afterRefresh,
 	moveRow,
 	newRow,
 	orderChanged,
@@ -157,6 +158,32 @@ describe("margin bands", () => {
 		expect(markupOf(50)).toBe(100)
 		expect(markupOf(0)).toBe(0)
 		expect(markupOf(100)).toBeNull()
+	})
+})
+
+describe("status form during a live refresh", () => {
+	const opened: StatusRow = {
+		...newRow(),
+		name: "Covering",
+		status_name: "Covering",
+		category: "Tendering",
+		color: "Cyan",
+		modified: "t1",
+	}
+	const fresh: StatusRow = { ...opened, color: "Red", modified: "t2" }
+
+	it("keeps the opened row and its timestamp while the form has edits", () => {
+		const draft = { ...statusDraft(opened), customer_label: "Booked" }
+		const out = afterRefresh(opened, draft, [fresh])
+		expect(out.editing?.modified).toBe("t1")
+		expect(out.draft).toBe(draft)
+		expect(statusChanges(out.editing, out.draft)).toEqual({ customer_label: "Booked" })
+	})
+
+	it("shows the fresh row when the form has no edits", () => {
+		const out = afterRefresh(opened, statusDraft(opened), [fresh])
+		expect(out.editing?.modified).toBe("t2")
+		expect(out.draft.color).toBe("Red")
 	})
 })
 

@@ -115,3 +115,15 @@ export function sequencesFor(rows: StatusRow[], order: StatusRow[]): Record<stri
 export function orderChanged(rows: StatusRow[], order: StatusRow[] | null): boolean {
 	return !!order && order.some((r, i) => r.name !== rows[i]?.name)
 }
+
+/** The open form after a live refresh. Without edits it shows the fresh row. With edits it keeps the row as opened,
+ * `modified` included, so a save over someone else's change is refused (RECORD_CHANGED) instead of undoing it. */
+export function afterRefresh(
+	editing: StatusRow | null,
+	draft: StatusDraft,
+	rows: StatusRow[],
+): { editing: StatusRow | null; draft: StatusDraft } {
+	if (!editing?.name || Object.keys(statusChanges(editing, draft)).length) return { editing, draft }
+	const fresh = rows.find((r) => r.name === editing.name)
+	return fresh ? { editing: fresh, draft: statusDraft(fresh) } : { editing, draft }
+}
