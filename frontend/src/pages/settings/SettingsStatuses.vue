@@ -277,6 +277,7 @@ import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { TONE_DOT, statusTone } from "@/list/tones"
 import { useLive } from "@/realtime"
+import { useSession } from "@/stores/session"
 import { TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import type { PreviewChange, WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
@@ -320,6 +321,7 @@ const LABELS: Record<string, string> = {
 	carrier_label: __("Carrier Label"),
 }
 
+const session = useSession()
 const data = ref<Statuses | null>(null)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
@@ -386,7 +388,7 @@ function onDragOver(e: DragEvent, i: number) {
 async function onOrdered() {
 	toast.success(__("Saved the new order"))
 	order.value = null
-	await load()
+	await Promise.all([load(), session.refreshStatuses()])
 }
 
 function openEdit(s: StatusRow) {
@@ -402,7 +404,8 @@ function openNew() {
 async function onSaved(result: WriteResult) {
 	toast.success(__("Saved {0}", [String(result.status ?? draft.value.status_name)]))
 	editing.value = null
-	await load()
+	// the shared list too, so Kanban and badges show the change without a browser reload
+	await Promise.all([load(), session.refreshStatuses()])
 }
 
 onMounted(load)
