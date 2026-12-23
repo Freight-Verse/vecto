@@ -89,3 +89,29 @@ export function statusChanges(row: StatusRow | null, draft: StatusDraft): Record
 	}
 	return out
 }
+
+/** `rows` with `name` moved to `to` (an index in `rows`), if it stays in its category; otherwise `rows`. */
+export function moveRow(rows: StatusRow[], name: string, to: number): StatusRow[] {
+	const from = rows.findIndex((r) => r.name === name)
+	if (from < 0 || to < 0 || to >= rows.length || from === to) return rows
+	if (rows[to].category !== rows[from].category) return rows
+	const out = rows.slice()
+	out.splice(to, 0, ...out.splice(from, 1))
+	return out
+}
+
+/** {status: sequence} for an order, as the server sets it: per category, its sequence numbers, lowest first, go to
+ * its statuses in the new order (services/load_status.sequences_for). */
+export function sequencesFor(rows: StatusRow[], order: StatusRow[]): Record<string, number> {
+	const out: Record<string, number> = {}
+	const slots = new Map<string, number[]>()
+	for (const r of rows) slots.set(r.category, [...(slots.get(r.category) ?? []), Number(r.sequence ?? 0)])
+	for (const list of slots.values()) list.sort((a, b) => a - b)
+	for (const r of order) out[r.name] = slots.get(r.category)?.shift() ?? Number(r.sequence ?? 0)
+	return out
+}
+
+/** Whether `order` differs from `rows`. */
+export function orderChanged(rows: StatusRow[], order: StatusRow[] | null): boolean {
+	return !!order && order.some((r, i) => r.name !== rows[i]?.name)
+}

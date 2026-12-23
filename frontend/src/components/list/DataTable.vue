@@ -194,6 +194,8 @@ import ToneBadge from "@/components/ToneBadge.vue"
 import {
 	ariaSort,
 	ROW_HEIGHT,
+	TABLE_TD,
+	TABLE_TH,
 	tableWidth,
 	type ColumnKind,
 	type Density,
@@ -224,10 +226,8 @@ const emit = defineEmits<{
 	"toggle-all": []
 }>()
 
-// Canvas `.dt th` / `.dt td`.
-const TH =
-	"sticky top-0 h-8 select-none overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted"
-const TD = "overflow-hidden text-ellipsis whitespace-nowrap border-b border-vecto-line px-2 py-0"
+const TH = TABLE_TH
+const TD = TABLE_TD
 const KIND: Record<ColumnKind, string> = {
 	id: "font-medium", // canvas renders the load number in Inter 13/500 (its button resets `.mono`)
 	badge: "",

@@ -6,7 +6,15 @@ import { createPinia, setActivePinia } from "pinia"
 import { createMemoryHistory, createRouter } from "vue-router"
 import { settingsGroups, shown } from "@/settings"
 import type { Space } from "@/types"
-import { newRow, statusChanges, statusDraft, type StatusRow } from "./statuses"
+import {
+	moveRow,
+	newRow,
+	orderChanged,
+	sequencesFor,
+	statusChanges,
+	statusDraft,
+	type StatusRow,
+} from "./statuses"
 import { formatChanges, formatOf, valueChanges } from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
@@ -136,8 +144,39 @@ describe("settings helpers", () => {
 	})
 })
 
+describe("status order", () => {
+	const row = (name: string, category: string, sequence: number): StatusRow => ({
+		...newRow(),
+		name,
+		status_name: name,
+		category,
+		sequence,
+	})
+	const rows = [
+		row("Draft", "Draft", 10),
+		row("Tendered", "Tendering", 30),
+		row("Covering", "Tendering", 35),
+		row("Covered", "Covered", 40),
+	]
+
+	it("moves a status only within its category", () => {
+		const moved = moveRow(rows, "Covering", 1)
+		expect(moved.map((r) => r.name)).toEqual(["Draft", "Covering", "Tendered", "Covered"])
+		expect(moveRow(rows, "Covering", 3)).toBe(rows)
+		expect(moveRow(rows, "Draft", 1)).toBe(rows)
+		expect(orderChanged(rows, moved)).toBe(true)
+		expect(orderChanged(rows, rows.slice())).toBe(false)
+	})
+
+	it("gives each category its own sequence numbers in the new order", () => {
+		const moved = moveRow(rows, "Covering", 1)
+		expect(sequencesFor(rows, moved)).toEqual({ Draft: 10, Covering: 30, Tendered: 35, Covered: 40 })
+	})
+})
+
 describe("SettingsStatuses", () => {
 	it("groups by category and keeps an in-use status's category", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>' // the header's slot for page actions
 		setActivePinia(createPinia())
 		const { default: Page } = await import("./SettingsStatuses.vue")
 		const router = createRouter({

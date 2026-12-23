@@ -414,7 +414,7 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-030 Settings screen (brief 0037) — Partially Implemented
 - **Server:** `vecto/services/settings.py` (`overview`, `update`: an allowlist of TMS Settings fields, write-only API
   keys, number formats, margin limits; `can_manage` = TMS Admin, System Manager, Administrator),
-  `vecto/services/load_status.py` (`statuses`, `save`: add, rename with Frappe's rename, CATEGORY_IN_USE),
+  `vecto/services/load_status.py` (`statuses`, `save`: add, rename with Frappe's rename, CATEGORY_IN_USE; `reorder` within a category),
   `services/carrier.py` (`document_types`, `save_document_type`), `services/layout.py` (`admin_view`,
   `save_admin_layout`), `numbering.peek`; tools `vecto.api.settings.*`, `vecto.api.load_status.*`,
   `vecto.api.carrier_document_type.*`, `vecto.api.role_layout.*`. **Tests:** `test_settings_screen.py`,

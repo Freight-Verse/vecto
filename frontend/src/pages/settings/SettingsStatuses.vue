@@ -1,18 +1,15 @@
 <template>
 	<!-- Settings · Load Statuses (brief 0037, board 29): the statuses by fixed category; a side form adds or edits one,
 	     with the server's preview before Save. A status that loads use keeps its category. -->
-	<SettingsFrame
-		page="settings"
-		part="vecto.settings.statuses"
-		:title="__('Load Statuses')"
-		:description="
-			__(
-				'Names, colors and labels are yours. Each status belongs to one fixed category, and the category decides the rules.',
-			)
-		"
-	>
+	<SettingsFrame page="settings" part="vecto.settings.statuses" :title="__('Load Statuses')">
 		<template #actions>
-			<Button v-if="data?.can_edit" variant="solid" :label="__('New Status')" @click="openNew" />
+			<!-- One primary button at a time (inconsistencies 29): New Status unless an edit or a new order waits. -->
+			<Button
+				v-if="data?.can_edit"
+				:variant="pending ? 'subtle' : 'solid'"
+				:label="__('New Status')"
+				@click="openNew"
+			/>
 		</template>
 
 		<div v-if="loading && !data" class="flex flex-col gap-1" aria-busy="true">
@@ -20,28 +17,69 @@
 		</div>
 		<ErrorState v-else-if="error && !data" :error="error" @retry="load" />
 		<template v-else-if="data">
-			<div class="overflow-auto rounded-4 border border-vecto-line bg-vecto-raised">
+			<div
+				v-if="reordered"
+				class="flex items-center gap-2 rounded-4 border border-vecto-line bg-vecto-surface px-3 py-2"
+				role="status"
+				data-part="vecto.settings.statuses.order-bar"
+			>
+				<span class="flex-1">{{
+					__("Order changed, not saved yet. Statuses move only within their category.")
+				}}</span>
+				<Button :label="__('Discard')" @click="order = null" />
+				<Button variant="solid" :label="__('Preview Order')" @click="ordering = true" />
+			</div>
+			<div :class="TABLE_WRAP">
 				<table class="w-full border-collapse" data-part="vecto.settings.statuses.table">
 					<thead>
 						<tr>
+							<th v-if="data.can_edit" scope="col" :class="[TH, 'w-8']">
+								<span class="sr-only">{{ __("Move") }}</span>
+							</th>
 							<th v-for="h in HEADS" :key="h" scope="col" :class="TH">{{ h }}</th>
 						</tr>
 					</thead>
 					<tbody>
 						<tr
-							v-for="(s, i) in data.statuses"
+							v-for="(s, i) in rows"
 							:key="s.name"
 							tabindex="0"
-							class="cursor-pointer hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal"
-							:class="{ 'bg-vecto-selected': editing?.name === s.name }"
-							:aria-selected="editing?.name === s.name"
+							class="h-9 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal"
+							:class="[
+								editing?.name === s.name
+									? 'bg-vecto-hover'
+									: 'bg-vecto-raised hover:bg-vecto-hover',
+								dragging === s.name && 'opacity-60',
+							]"
+							:aria-current="editing?.name === s.name || undefined"
 							@click="openEdit(s)"
-							@keydown.enter.prevent="openEdit(s)"
+							@keydown.enter.self.prevent="openEdit(s)"
+							@dragover="onDragOver($event, i)"
+							@drop.prevent="dragging = null"
 						>
+							<!-- Board 29: drag the handle, or focus it and press Arrow Up or Arrow Down. -->
+							<td v-if="data.can_edit" :class="[TD, 'w-8 px-1']">
+								<button
+									type="button"
+									draggable="true"
+									class="flex size-6 cursor-grab items-center justify-center rounded-2 text-vecto-ink-muted hover:bg-vecto-hover hover:text-vecto-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+									:aria-label="__('Move {0}', [s.status_name])"
+									:title="
+										__('Drag, or press Arrow Up or Arrow Down, to move within {0}', [
+											s.category,
+										])
+									"
+									@click.stop
+									@keydown.up.prevent.stop="nudge(s, i, -1, $event)"
+									@keydown.down.prevent.stop="nudge(s, i, 1, $event)"
+									@dragstart="onDragStart($event, s)"
+									@dragend="dragging = null"
+								>
+									<VIcon name="grip" :size="14" :stroke-width="2" />
+								</button>
+							</td>
 							<td :class="[TD, 'text-vecto-ink-secondary']">
-								{{
-									i === 0 || data.statuses[i - 1].category !== s.category ? s.category : ""
-								}}
+								{{ i === 0 || rows[i - 1].category !== s.category ? s.category : "" }}
 							</td>
 							<td :class="[TD, 'font-medium', !s.is_active && 'text-vecto-ink-muted']">
 								{{ s.status_name }}
@@ -52,7 +90,9 @@
 									{{ s.color || "—" }}
 								</span>
 							</td>
-							<td :class="[TD, 'text-right tabular-nums']">{{ s.sequence }}</td>
+							<td :class="[TD, 'text-right tabular-nums']">
+								{{ sequences[s.name] ?? s.sequence }}
+							</td>
 							<td :class="TD">{{ s.is_default_for_category ? __("Default") : "" }}</td>
 							<td :class="TD">{{ s.customer_label || "—" }}</td>
 							<td :class="TD">{{ s.carrier_label || "—" }}</td>
@@ -69,7 +109,7 @@
 			<p class="text-meta text-vecto-ink-muted">
 				{{
 					__(
-						"Categories are fixed: {0}. Rules and integrations use the category, never the name. Statuses are turned off, never deleted.",
+						"Names, colors and labels are yours. Drag a row by its handle to change the order within its category; the Sequence follows the order. Categories are fixed: {0}. Rules and integrations use the category, never the name. Statuses are turned off, never deleted.",
 						[data.categories.join(", ")],
 					)
 				}}
@@ -131,14 +171,18 @@
 					<p v-if="editing.name" class="-mt-2 text-meta text-vecto-ink-muted">
 						{{ __("{0} loads have this status now.", [String(editing.loads)]) }}
 					</p>
-					<div class="grid grid-cols-2 items-end gap-3">
-						<FormControl
-							v-model="draft.sequence"
-							type="number"
-							:label="__('Sequence')"
-							:disabled="!data?.can_edit"
-						/>
-						<label class="flex h-7 items-center gap-2">
+					<div class="grid grid-cols-2 items-start gap-3">
+						<div class="flex flex-col gap-1">
+							<FormControl
+								:model-value="draft.sequence || __('Last')"
+								:label="__('Sequence')"
+								disabled
+							/>
+							<p class="text-meta text-vecto-ink-muted">
+								{{ __("Drag rows in the list to change it") }}
+							</p>
+						</div>
+						<label class="mt-5 flex h-7 items-center gap-2">
 							<Switch v-model="draft.is_default_for_category" :disabled="!data?.can_edit" />
 							<span>{{ __("Default for Category") }}</span>
 						</label>
@@ -171,8 +215,8 @@
 					<Button :label="data?.can_edit ? __('Cancel') : __('Close')" @click="editing = null" />
 					<Button
 						v-if="data?.can_edit"
-						variant="solid"
-						:label="__('Save')"
+						:variant="reordered ? 'subtle' : 'solid'"
+						:label="editing.name ? __('Save Status') : __('Add Status')"
 						:disabled="
 							!Object.keys(values).length || !draft.status_name.trim() || !draft.category
 						"
@@ -181,6 +225,25 @@
 				</div>
 			</aside>
 		</template>
+
+		<WritePreviewDialog
+			v-if="reordered && order"
+			v-model:open="ordering"
+			:method="ORDER_METHOD"
+			:args="{ order: order.map((r) => r.name) }"
+			:title="__('Save the New Order')"
+			:subtitle="__('Load Statuses')"
+			:confirm-label="__('Save Order')"
+			:label="(f: string, c: PreviewChange) => __('{0} Sequence', [c.name ?? ''])"
+			:show="(_f: string, v: unknown) => shown(v)"
+			@done="onOrdered"
+		>
+			<template #preview="{ result }">
+				<p v-for="t in notesOf(result)" :key="t" class="text-vecto-ink-secondary">
+					{{ t }}
+				</p>
+			</template>
+		</WritePreviewDialog>
 
 		<WritePreviewDialog
 			v-if="editing"
@@ -207,17 +270,21 @@
 import { computed, onMounted, ref } from "vue"
 import { Button, FormControl, Switch, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
+import VIcon from "@/components/VIcon.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { TONE_DOT, statusTone } from "@/list/tones"
 import { useLive } from "@/realtime"
-import { notesOf, shown } from "@/settings"
-import type { WriteResult } from "@/writeFlow"
+import { TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
+import type { PreviewChange, WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 import {
+	moveRow,
 	newRow,
+	orderChanged,
+	sequencesFor,
 	statusChanges,
 	statusDraft,
 	type StatusDraft,
@@ -226,11 +293,9 @@ import {
 } from "./statuses"
 
 const SAVE_METHOD = "vecto.api.load_status.save"
+const ORDER_METHOD = "vecto.api.load_status.reorder"
 const CANCELLED = "Cancelled" // the fixed category (ADR-0006), not a status name
 const COLORS = ["Blue", "Cyan", "Green", "Yellow", "Orange", "Red", "Pink", "Purple", "Gray"]
-const TH =
-	"border-b border-vecto-line bg-vecto-surface px-2 py-1.75 text-left text-meta font-medium text-vecto-ink-muted whitespace-nowrap"
-const TD = "border-b border-vecto-line px-2 py-1.5 [tr:last-child>&]:border-b-0"
 const HEADS = [
 	__("Category"),
 	__("Status Name"),
@@ -260,6 +325,16 @@ const error = ref<ApiError | null>(null)
 const editing = ref<StatusRow | null>(null)
 const draft = ref<StatusDraft>(statusDraft(null))
 const saving = ref(false)
+const order = ref<StatusRow[] | null>(null) // the rows in a new, unsaved order
+const ordering = ref(false)
+const dragging = ref<string | null>(null)
+
+const rows = computed(() => order.value ?? data.value?.statuses ?? [])
+const reordered = computed(() => orderChanged(data.value?.statuses ?? [], order.value))
+const sequences = computed(() =>
+	reordered.value ? sequencesFor(data.value?.statuses ?? [], rows.value) : ({} as Record<string, number>),
+)
+const pending = computed(() => reordered.value || (!!editing.value && !!Object.keys(values.value).length))
 
 const categoryOptions = computed(() => (data.value?.categories ?? []).map((c) => ({ label: c, value: c })))
 const values = computed(() => statusChanges(editing.value, draft.value))
@@ -278,6 +353,40 @@ async function load() {
 	} finally {
 		loading.value = false
 	}
+}
+
+function move(name: string, to: number) {
+	const next = moveRow(rows.value, name, to)
+	if (next !== rows.value) order.value = next
+}
+
+function nudge(s: StatusRow, i: number, delta: number, e: KeyboardEvent) {
+	move(s.name, i + delta)
+	const handle = e.currentTarget as HTMLElement
+	// keep the focus on the moved row's handle
+	requestAnimationFrame(() => handle.focus())
+}
+
+function onDragStart(e: DragEvent, s: StatusRow) {
+	dragging.value = s.name
+	e.dataTransfer?.setData("text/plain", s.status_name)
+	if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"
+	const row = (e.currentTarget as HTMLElement).closest("tr")
+	if (row && e.dataTransfer) e.dataTransfer.setDragImage(row, 16, 16)
+}
+
+function onDragOver(e: DragEvent, i: number) {
+	if (!dragging.value) return
+	const from = rows.value.find((r) => r.name === dragging.value)
+	if (!from || rows.value[i].category !== from.category) return // only within the category
+	e.preventDefault()
+	move(dragging.value, i)
+}
+
+async function onOrdered() {
+	toast.success(__("Saved the new order"))
+	order.value = null
+	await load()
 }
 
 function openEdit(s: StatusRow) {

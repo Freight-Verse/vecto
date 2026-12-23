@@ -2,7 +2,15 @@
 // list shows the ones the user may open (the Space marks the rest no_access), so no role names live here.
 import type { Space, SpacePage } from "@/types"
 import type { WriteResult } from "@/writeFlow"
+import { TABLE_TD, TABLE_TH } from "@/list/columns"
 import { __ } from "@/translate"
+
+// Settings tables look like the lists (canvas `.dt`): edge to edge, the list header and cells, 36 px rows. A table
+// first on the page starts right under the top bar, as a list does.
+export const TABLE_WRAP = "-mx-4 overflow-auto border-t border-vecto-line first:-mt-3.5 first:border-t-0"
+export const TH = TABLE_TH
+export const TD = TABLE_TD
+export const ROW = "h-9 bg-vecto-raised"
 
 export type SettingsSection = { page: string; label: string; group: string }
 

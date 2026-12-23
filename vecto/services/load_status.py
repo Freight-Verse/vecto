@@ -141,6 +141,86 @@ def save(status: str | None, values: dict, *, modified: str | None = None, dry_r
 	return result
 
 
+def reorder(order: list[str], *, dry_run: bool = True) -> dict:
+	"""Put the statuses in a new order (boards 29a, 29b). `order` names every status once. A status moves only
+	within its category: each category hands its own sequence numbers, lowest first, to its statuses in the new
+	order, so the category order never changes. Returns {ok, dry_run, replayed, changed, preview, errors}."""
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"changed": [],
+		"preview": None,
+		"errors": [],
+	}
+	if not (settings.can_manage() and frappe.has_permission("Load Status", "write")):
+		result["errors"] = [
+			_error(
+				"NOT_PERMITTED", _("You can't change Load Statuses."), _("Ask a TMS Admin or System Manager.")
+			)
+		]
+		return result
+	rows = frappe.get_all("Load Status", fields=["name", "category", "sequence"], limit_page_length=0)
+	order = [cstr(n) for n in (order or [])]
+	if len(order) != len(set(order)) or set(order) != {r.name for r in rows}:
+		result["errors"] = [
+			_error(
+				"INVALID_ORDER",
+				_("The order must name every Load Status once."),
+				_("Reload Load Statuses: one may have been added or renamed since."),
+				field="order",
+			)
+		]
+		return result
+	new_sequence = sequences_for(rows, order)
+	changed = [
+		r for r in sorted(rows, key=lambda r: order.index(r.name)) if new_sequence[r.name] != cint(r.sequence)
+	]
+	if not changed:
+		result["errors"] = [_error("NO_CHANGE", _("The order is the same."))]
+		return result
+	result["changed"] = [r.name for r in changed]
+	result["preview"] = preview(
+		changes=[
+			field_change("Load Status", r.name, "sequence", cint(r.sequence), new_sequence[r.name])
+			for r in changed
+		],
+		notifications=[
+			_("Loads keep their status; lists, the Status field and Change Status show the new order.")
+		],
+	)
+	frappe.db.savepoint("load_status_reorder")
+	try:
+		for r in changed:
+			doc = frappe.get_doc("Load Status", r.name)
+			doc.sequence = new_sequence[r.name]
+			doc.save()
+	except frappe.ValidationError as e:
+		frappe.db.rollback(save_point="load_status_reorder")
+		clear_last_message()
+		result["errors"] = [_error("VALIDATION", cstr(e) or _("The order couldn't be saved."))]
+		return result
+	if dry_run:
+		frappe.db.rollback(save_point="load_status_reorder")
+	result["ok"] = True
+	return result
+
+
+def sequences_for(rows: list, order: list[str]) -> dict[str, int]:
+	"""{status: sequence} for `order`: per category, the category's sequence numbers in ascending order go to its
+	statuses in their new order."""
+	position = {name: i for i, name in enumerate(order)}
+	by_category: dict[str, list] = {}
+	for r in rows:
+		by_category.setdefault(r.category, []).append(r)
+	out = {}
+	for members in by_category.values():
+		slots = sorted(cint(r.sequence) for r in members)
+		for slot, r in zip(slots, sorted(members, key=lambda r: position[r.name]), strict=True):
+			out[r.name] = slot
+	return out
+
+
 def _check(doc, values: dict, *, creating: bool) -> list[dict]:
 	meta = frappe.get_meta("Load Status")
 	errors = [

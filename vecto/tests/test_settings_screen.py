@@ -126,6 +126,30 @@ class TestLoadStatuses(SettingsCase):
 		self.assertEqual(frappe.db.get_value("Load Order", load, "status"), "_Test Rolled Again")
 		frappe.delete_doc("Load Order", load, force=True)
 
+	def test_reorder_moves_within_the_category(self):
+		load_status.save(None, {"status_name": "_Test Rolled", "category": "In Transit"}, dry_run=False)
+		rows = load_status.statuses()["statuses"]
+		names = [r["name"] for r in rows]
+		transit = [r for r in rows if r["category"] == "In Transit"]
+		slots = sorted(r["sequence"] for r in transit)
+		# move the new status to the top of In Transit
+		i = names.index("_Test Rolled")
+		names.insert(names.index(transit[0]["name"]), names.pop(i))
+		dry = load_status.reorder(names)
+		self.assertTrue(dry["ok"] and dry["dry_run"], dry["errors"])
+		self.assertIn("_Test Rolled", dry["changed"])
+		self.assertEqual(frappe.db.get_value("Load Status", "_Test Rolled", "sequence"), slots[-1])
+		done = load_status.reorder(names, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Load Status", "_Test Rolled", "sequence"), slots[0])
+		after = load_status.statuses()["statuses"]
+		self.assertEqual([r["category"] for r in after], [r["category"] for r in rows])
+		self.assertEqual(load_status.reorder(names)["errors"][0]["code"], "NO_CHANGE")
+		self.assertEqual(load_status.reorder(names[1:])["errors"][0]["code"], "INVALID_ORDER")
+		self.assertEqual(load_status.reorder(names + names[:1])["errors"][0]["code"], "INVALID_ORDER")
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(load_status.reorder(names)["errors"][0]["code"], "NOT_PERMITTED")
+
 	def test_refusals(self):
 		self.assertEqual(
 			load_status.save(None, {"status_name": "_Test Rolled"})["errors"][0]["code"], "REQUIRED"

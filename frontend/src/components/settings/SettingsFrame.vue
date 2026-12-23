@@ -1,6 +1,6 @@
 <template>
-	<!-- The Settings screen's frame (brief 0037, board 29): the section list, then the section with its title,
-	     description and actions. Every section uses it, Carrier Compliance included. -->
+	<!-- The Settings screen's frame (brief 0037, board 29): the section list, then the section; its name is in the
+	     breadcrumb, its actions in the top bar and its description as a note under it. Every section uses it, Carrier Compliance included. -->
 	<div class="flex h-full min-h-0 text-shell" :data-part="part">
 		<!-- The same item, heading and selected styles as the app sidebar (AppSidebar.vue, boards 01 and 29). -->
 		<nav
@@ -32,16 +32,14 @@
 			</template>
 		</nav>
 
-		<div class="min-w-0 flex-1 overflow-auto bg-vecto-paper">
-			<div class="flex max-w-[1180px] flex-col gap-3 px-4 py-3.5">
-				<div v-if="title" class="flex flex-wrap items-start gap-3">
-					<div class="min-w-0 flex-1">
-						<h1 class="text-[16px] font-semibold">{{ title }}</h1>
-						<p v-if="description" class="mt-0.5 text-vecto-ink-secondary">{{ description }}</p>
-					</div>
-					<slot name="actions" />
-				</div>
+		<!-- Like the lists: white and full width, the name only in the top bar, the actions at its right. -->
+		<div class="min-w-0 flex-1 overflow-auto bg-vecto-raised">
+			<Teleport defer to="#page-actions">
+				<slot name="actions" />
+			</Teleport>
+			<div class="flex flex-col gap-3 px-4 py-3.5">
 				<slot />
+				<p v-if="description" class="text-meta text-vecto-ink-muted">{{ description }}</p>
 			</div>
 		</div>
 		<slot name="side" />
@@ -57,7 +55,7 @@ import { useRecordTitle } from "@/recordTitle"
 import { useSecondaryNav } from "@/secondaryNav"
 import { __ } from "@/translate"
 
-// `crumb` names the section in the breadcrumb when it draws its own heading (Carrier Compliance).
+// `title` (or `crumb`) names the section in the breadcrumb.
 const props = defineProps<{
 	page: string
 	part: string

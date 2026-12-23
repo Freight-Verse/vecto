@@ -513,6 +513,12 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
 		moved = self.call("vecto.api.load_status.save", status=first["name"], values={"name": "x"})
 		self.assertEqual(moved["errors"][0]["code"], "FIELD_NOT_EDITABLE")
+		names = [s["name"] for s in statuses["statuses"]]
+		same = self.call("vecto.api.load_status.reorder", order=names)
+		self.assertEqual(same["errors"][0]["code"], "NO_CHANGE")
+		self.assertEqual(set(same["errors"][0]), {"code", "message", "hint", "field"})
+		missing = self.call("vecto.api.load_status.reorder", order=names[1:])
+		self.assertEqual(missing["errors"][0]["code"], "INVALID_ORDER")
 
 		types = self.call("vecto.api.carrier_document_type.search")
 		self.assertEqual(set(types), {"document_types", "can_edit"})

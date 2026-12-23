@@ -65,7 +65,7 @@
 			aria-busy="true"
 		/>
 		<ErrorState v-else-if="error" :error="error" @retry="load" />
-		<div v-else-if="view" class="overflow-auto rounded-4 border border-vecto-line bg-vecto-raised">
+		<div v-else-if="view" :class="TABLE_WRAP">
 			<table class="w-full border-collapse" data-part="vecto.settings.layouts.table">
 				<thead>
 					<tr>
@@ -76,7 +76,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					<tr v-for="s in rows" :key="s.path">
+					<tr v-for="s in rows" :key="s.path" :class="ROW">
 						<td :class="[TD, 'font-medium']">{{ s.label }}</td>
 						<td :class="[TD, 'font-mono text-meta text-vecto-ink-secondary']">{{ s.path }}</td>
 						<td :class="TD">
@@ -140,7 +140,7 @@ import LinkValue from "@/components/list/LinkValue.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
-import { notesOf, shown } from "@/settings"
+import { ROW, TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import { __ } from "@/translate"
 
 type Setting = { path: string; label: string; value: boolean; locked: boolean }
@@ -161,9 +161,6 @@ const SCOPES = [
 	{ value: "App", label: __("App") },
 	{ value: "Role", label: __("Role") },
 ]
-const TH =
-	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
-const TD = "border-b border-vecto-line px-2.5 py-1.5"
 
 const scope = ref<"App" | "Role">("Role")
 const role = ref("Dispatcher")

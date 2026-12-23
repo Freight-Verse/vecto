@@ -61,3 +61,31 @@ def save(
 	if isinstance(values, str):
 		values = frappe.parse_json(values)
 	return load_status.save(status, values, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def reorder(
+	order: list | str,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: put the load statuses in a new order. TMS Admin or System Manager only.
+
+	A status moves only within its category: each category's sequence numbers go to its statuses in the new order,
+	so categories keep their place. Call with dry_run=true first and show which statuses change sequence; after the
+	user confirms, call again with dry_run=false and an idempotency_key. Loads keep their status.
+
+	Args:
+		order: Every Load Status name once, in the new order (as vecto.api.load_status.search lists them, moved).
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended change.
+
+	Returns:
+		{ok, dry_run, replayed, changed: [status], preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
+		INVALID_ORDER (a status missing, unknown or twice), NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT,
+		IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	if isinstance(order, str):
+		order = frappe.parse_json(order)
+	return load_status.reorder(order, dry_run=sbool(dry_run))

@@ -66,7 +66,8 @@ Answered on 2026-12-23.
     for TMS Settings fields (an allowlist), `number_formats` rows and API keys (write-only: Set, Replace, Clear).
     Margin limits keep low ≤ good. `can_manage()` = TMS Admin, System Manager or Administrator.
   - `services/load_status.py`: `statuses()` (with how many loads use each), `save(status, values, modified,
-    dry_run)` (new when `status` is empty; `status_name` renames). Refuses CATEGORY_IN_USE.
+    dry_run)` (new when `status` is empty; `status_name` renames). Refuses CATEGORY_IN_USE. `reorder(order, dry_run)`
+    (boards 29a, 29b): a status moves only within its category; each category's sequence numbers follow the new order.
   - `services/layout.py`: `admin_view(page, scope, role)` (settings flattened from the App default with labels, value,
     locked, priority, users with their own layout) and `save_admin_layout(page, scope, role, values, locks, priority,
     modified, dry_run)`.

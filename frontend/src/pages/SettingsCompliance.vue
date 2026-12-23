@@ -8,7 +8,6 @@
 		:crumb="__('Carrier Compliance')"
 	>
 		<div class="flex flex-wrap items-baseline gap-2.5">
-			<h1 class="text-[16px] font-semibold">{{ __("Carrier Compliance") }}</h1>
 			<span class="text-vecto-ink-muted">
 				{{
 					__("One region per regulator. Each region checks its carriers against its own registry.")

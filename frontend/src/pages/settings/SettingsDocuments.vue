@@ -12,7 +12,12 @@
 		"
 	>
 		<template #actions>
-			<Button v-if="data?.can_edit" :label="__('Add Document Type')" @click="openEdit(null)" />
+			<Button
+				v-if="data?.can_edit"
+				variant="solid"
+				:label="__('Add Document Type')"
+				@click="openEdit(null)"
+			/>
 		</template>
 
 		<div v-if="loading && !data" class="h-40 animate-pulse rounded-4 bg-vecto-line" aria-busy="true" />
@@ -24,7 +29,7 @@
 				__('Add the documents carriers must keep on file, like a W-9 or an insurance certificate.')
 			"
 		/>
-		<div v-else-if="data" class="overflow-auto rounded-4 border border-vecto-line bg-vecto-raised">
+		<div v-else-if="data" :class="TABLE_WRAP">
 			<table class="w-full border-collapse" data-part="vecto.settings.documents.table">
 				<thead>
 					<tr>
@@ -36,6 +41,7 @@
 						v-for="d in data.document_types"
 						:key="d.name"
 						tabindex="0"
+						:class="ROW"
 						class="cursor-pointer hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal"
 						@click="openEdit(d)"
 						@keydown.enter.prevent="openEdit(d)"
@@ -128,7 +134,7 @@ import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { useLive } from "@/realtime"
-import { shown } from "@/settings"
+import { ROW, TABLE_WRAP, TD, TH, shown } from "@/settings"
 import { __ } from "@/translate"
 import { valueChanges } from "./vectoSettings"
 
@@ -145,9 +151,6 @@ type DocType = {
 type DocTypes = { document_types: DocType[]; can_edit: boolean }
 
 const SAVE_METHOD = "vecto.api.carrier_document_type.save"
-const TH =
-	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
-const TD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
 const HEADS = [
 	__("Document Type"),
 	__("Attached To"),

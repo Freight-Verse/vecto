@@ -20,7 +20,7 @@
 		<div v-if="loading && !data" class="h-40 animate-pulse rounded-4 bg-vecto-line" aria-busy="true" />
 		<ErrorState v-else-if="error && !data" :error="error" @retry="load" />
 		<template v-else-if="data">
-			<div class="overflow-auto rounded-4 border border-vecto-line bg-vecto-raised">
+			<div :class="TABLE_WRAP">
 				<table class="w-full border-collapse" data-part="vecto.settings.numbers.table">
 					<thead>
 						<tr>
@@ -28,7 +28,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						<tr v-for="(d, i) in drafts" :key="d.document_type">
+						<tr v-for="(d, i) in drafts" :key="d.document_type" :class="ROW">
 							<td :class="[TD, 'font-medium']">{{ d.document_type }}</td>
 							<td :class="TD">
 								<TextInput
@@ -94,7 +94,7 @@ import ErrorState from "@/components/ErrorState.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
-import { shown } from "@/settings"
+import { ROW, TABLE_WRAP, TD, TH, shown } from "@/settings"
 import { __ } from "@/translate"
 import {
 	GET_METHOD,
@@ -105,9 +105,6 @@ import {
 	type VectoSettings,
 } from "./vectoSettings"
 
-const TH =
-	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
-const TD = "border-b border-vecto-line px-2.5 py-1.5 [tr:last-child>&]:border-b-0"
 const HEADS = [__("Document"), __("Prefix"), __("Digits"), __("Suffix"), __("Format"), __("Next")]
 
 const data = ref<VectoSettings | null>(null)
