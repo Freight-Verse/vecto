@@ -723,7 +723,8 @@ Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own 
 - In Billing or Closed only TMS Finance and TMS Admins add charges; nothing else changes the load's money.
 - Approval and invoice fields are set by the service and billing only, through every door (Desk, REST, MCP).
 - From Delivered on, changing a saved charge's code, quantity, rate, side or receipt makes it unplanned and runs the
-  approval rule again; a charge already on an invoice can't change (add a new charge, or credit it in ERPNext).
+  approval rule again; a charge already on an invoice can't change or be removed (add a new charge, or credit it in
+  ERPNext).
 
 **Quote** (`quote`) — ID: UUID; number: `quote_number` (ADR-0008)
 | fieldname | fieldtype | options / notes |

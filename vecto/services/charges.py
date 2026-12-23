@@ -114,13 +114,22 @@ def classify(doc) -> None:
 	approval by the rule; saved charges keep the approval and invoice fields this service and billing set, whatever
 	the caller posts (a form opened before an invoice was made posts the old empty links). From delivery on, a
 	saved charge whose terms change is unplanned and goes through the approval rule again; one already on an
-	invoice can't change."""
+	invoice can't change or be removed."""
 	if doc.flags.get("vecto_charges"):
 		return
 	before = doc.get_doc_before_save()
 	saved = {r.name: r for r in (before.get("accessorials") if before else []) or []}
 	status = before.status if before else doc.status
 	doc.flags.charges_approved = []  # approved here, after delivery: on_update adds them to a draft invoice
+	posted = {r.name for r in doc.get("accessorials") or []}
+	for name, old in saved.items():
+		invoice = old.get("sales_invoice") or old.get("purchase_invoice")
+		if name not in posted and invoice:
+			frappe.throw(
+				_("Charge {0} is on invoice {1} and can't be removed. Credit it in ERPNext instead.").format(
+					old.idx, invoice
+				)
+			)
 	for row in doc.get("accessorials") or []:
 		old = saved.get(row.name)
 		if not old or _terms_changed(row, old):

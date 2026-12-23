@@ -279,6 +279,20 @@ class TestCharges(FrappeTestCase):
 		self.assertEqual(accounts[item], income[1])
 		self.assertEqual(accounts[frappe.db.get_single_value("TMS Settings", "linehaul_item")], income[0])
 
+	def test_an_invoiced_charge_cant_be_removed_before_billing(self):
+		load = self.delivered("_TCHG-22")
+		charge = charges.add(load.name, "_Test Hourly", quantity=1, billable_to="Carrier", dry_run=False)[
+			"charge"
+		]
+		charges.approve(load.name, charge, dry_run=False)
+		billing.purchase_invoice(load.name, dry_run=False)  # the load stays Delivered
+		load = self.reload(load)
+		self.assertEqual(category_of(load.status), "Delivered")
+		load.set("accessorials", [])  # removing it through Desk or the generic update API
+		with self.assertRaises(frappe.ValidationError):
+			load.save()
+		self.assertEqual(float(self.reload(load).total_buy), 910)
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)
