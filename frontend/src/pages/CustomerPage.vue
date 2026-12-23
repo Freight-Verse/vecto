@@ -213,6 +213,7 @@ import {
 } from "@/customerEdit"
 import { errorsByField, type PreviewChange } from "@/loadEdit"
 import { CREDIT, creditWarningText } from "@/modules/customers"
+import { useRecordTitle } from "@/recordTitle"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
 import type { CustomerDetail } from "@/types"
@@ -246,6 +247,10 @@ const router = useRouter()
 const tabFromUrl = (value?: string) => (TABS.some((t) => t.value === value) ? value! : "details")
 const tab = ref(tabFromUrl(props.tab))
 const customer = ref<CustomerDetail | null>(null)
+useRecordTitle(
+	computed(() => customer.value?.shipper_name),
+	() => router.currentRoute.value.path,
+)
 const error = ref<ApiError | null>(null)
 const overlayRail = useBelow(OVERLAY_PANELS_BELOW)
 const railOpen = ref(false)

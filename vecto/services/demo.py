@@ -14,9 +14,10 @@ from frappe import _
 from frappe.utils import add_to_date, flt, getdate, now_datetime, nowdate
 
 from vecto.services import billing, tendering
-from vecto.services.load_edit import assign_dispatch, create_load, update_load
+from vecto.services.load_edit import assign_dispatch, create_load, record_stop_time, update_load
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id
+from vecto.services.time_zones import location_zones, to_local
 
 ADMIN_ROLES = ("System Manager", "TMS Admin")
 CURRENCY = "USD"
@@ -35,18 +36,38 @@ CUSTOMERS = [
 	("Prairie Pet Foods", "Dallas", "TX", "PPF", 0, "Due on Receipt"),
 ]
 PAYMENT_TERMS = {"Net 30": 30, "Net 45": 45, "Due on Receipt": 0}
-FACILITIES = [
-	("Northwind DC Chicago", "Warehouse", "Chicago", "IL", "60608", "America/Chicago"),
-	("Joliet Crossdock", "Terminal", "Joliet", "IL", "60436", "America/Chicago"),
-	("Dallas Distribution Center", "Warehouse", "Dallas", "TX", "75212", "America/Chicago"),
-	("Atlanta Bottling Plant", "Customer", "Atlanta", "GA", "30318", "America/New_York"),
-	("Port Newark Terminal", "Port", "Newark", "NJ", "07114", "America/New_York"),
-	("Columbus Paper Mill", "Customer", "Columbus", "OH", "43207", "America/New_York"),
-	("Denver Retail DC", "Warehouse", "Denver", "CO", "80216", "America/Denver"),
-	("Phoenix Yard", "Terminal", "Phoenix", "AZ", "85043", "America/Phoenix"),
-	("Los Angeles Cold Storage", "Warehouse", "Los Angeles", "CA", "90058", "America/Los_Angeles"),
-	("Ontario Fulfillment", "Warehouse", "Ontario", "CA", "91761", "America/Los_Angeles"),
+FACILITIES = [  # name, type, city, state, ZIP, time zone, latitude, longitude
+	("Northwind DC Chicago", "Warehouse", "Chicago", "IL", "60608", "America/Chicago", 41.8456, -87.6588),
+	("Joliet Crossdock", "Terminal", "Joliet", "IL", "60436", "America/Chicago", 41.4981, -88.1426),
+	(
+		"Dallas Distribution Center",
+		"Warehouse",
+		"Dallas",
+		"TX",
+		"75212",
+		"America/Chicago",
+		32.7871,
+		-96.8826,
+	),
+	("Atlanta Bottling Plant", "Customer", "Atlanta", "GA", "30318", "America/New_York", 33.7867, -84.4363),
+	("Port Newark Terminal", "Port", "Newark", "NJ", "07114", "America/New_York", 40.6895, -74.1501),
+	("Columbus Paper Mill", "Customer", "Columbus", "OH", "43207", "America/New_York", 39.8952, -82.9690),
+	("Denver Retail DC", "Warehouse", "Denver", "CO", "80216", "America/Denver", 39.7845, -104.9566),
+	("Phoenix Yard", "Terminal", "Phoenix", "AZ", "85043", "America/Phoenix", 33.4258, -112.1824),
+	(
+		"Los Angeles Cold Storage",
+		"Warehouse",
+		"Los Angeles",
+		"CA",
+		"90058",
+		"America/Los_Angeles",
+		34.0006,
+		-118.2287,
+	),
+	("Ontario Fulfillment", "Warehouse", "Ontario", "CA", "91761", "America/Los_Angeles", 34.0409, -117.5786),
 ]
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+DOCK_NOTES = "Check in at the guard shack with the load number. No overnight parking. Safety vest required."
 EQUIPMENT = ["Dry Van", "Reefer", "Flatbed"]
 COMMODITIES = ["Packaged Foods", "Paper Products", "Building Materials", "Beverages", "Frozen Foods"]
 CARRIERS = [
@@ -292,7 +313,19 @@ class _Run:
 					}
 				)
 			)
-		for i, (name, kind, city, state, zip_code, zone) in enumerate(FACILITIES):
+		for i, (name, kind, city, state, zip_code, zone, lat, lng) in enumerate(FACILITIES):
+			hours = [
+				{
+					"day": day,
+					"receiving_from": "06:00:00",
+					"receiving_to": "16:00:00" if day == "Friday" else "18:00:00",
+					"shipping_from": "06:00:00",
+					"shipping_to": "18:00:00" if day == "Friday" else "20:00:00",
+				}
+				for day in WEEKDAYS
+			]
+			if i % 3 == 0:  # some docks also take a Saturday morning
+				hours.append({"day": "Saturday", "receiving_from": "08:00:00", "receiving_to": "12:00:00"})
 			self.facilities.append(
 				self.insert(
 					{
@@ -303,8 +336,23 @@ class _Run:
 						"state": state,
 						"zip_code": zip_code,
 						"time_zone": zone,
-						"phone": f"+1 312 555 01{10 + i:02d}",
-						"operating_hours": "Mon-Fri 06:00-18:00",
+						"latitude": lat,
+						"longitude": lng,
+						"delivery_appointments": "Required",
+						"pickup_appointments": "Required" if i % 2 else "First Come, First Served",
+						"booking_method": f"Email dock@{name.lower().replace(' ', '')}.example.com",
+						"booking_notice_hours": 24,
+						"free_time_minutes": 120,
+						"late_after_minutes": 30,
+						"dock_notes": DOCK_NOTES,
+						"hours": hours,
+						"contacts": [
+							{
+								"contact_name": "Dock Office",
+								"role": "Receiving",
+								"phone": f"+1 312 555 01{10 + i:02d}",
+							}
+						],
 					}
 				)
 			)
@@ -556,6 +604,25 @@ class _Run:
 				self.bill(name, i)  # the customer invoice moves the load to Billing
 			else:
 				_check(move_to_category(name, category))
+			if category in ("In Transit", "Delivered"):
+				self.stop_times(name, i, "Pickup" if category == "In Transit" else "Delivery")
+
+	def stop_times(self, name: str, i: int, stop_type: str):
+		"""Arrival and departure at the stop, from its window, so facilities show wait times (brief 0035)."""
+		doc = frappe.get_doc("Load Order", name)
+		stop = next((s for s in doc.stops if s.stop_type == stop_type and s.window_start), None)
+		if not stop:
+			return
+		zone = location_zones([stop.location])[stop.location]
+		arrival = add_to_date(to_local(stop.window_start, zone), minutes=(i * 17) % 50 - 10)
+		departure = add_to_date(arrival, minutes=45 + (i * 37) % 150)
+		if departure > to_local(now_datetime(), zone):
+			return
+		_check(
+			record_stop_time(
+				name, stop=stop.name, actual=str(arrival), departure=str(departure), dry_run=False
+			)
+		)
 
 	def bill(self, name: str, i: int):
 		sales = _check(billing.sales_invoice(name, dry_run=False))

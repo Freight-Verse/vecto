@@ -77,7 +77,15 @@ import ChangeStatusDialog from "./ChangeStatusDialog.vue"
 import { createPinia, setActivePinia } from "pinia"
 import { formatShortTime, formatStamp, formatWindow } from "@/list/format"
 import { ApiError } from "@/api"
-import { changesBetween, createLoadSave, draftFrom, errorsByField, loadNumberRef, newStop } from "@/loadEdit"
+import {
+	changedStopTimes,
+	changesBetween,
+	createLoadSave,
+	draftFrom,
+	errorsByField,
+	loadNumberRef,
+	newStop,
+} from "@/loadEdit"
 import type { ActivityEvent, LoadSummary } from "@/types"
 
 const LOAD = {
@@ -153,6 +161,18 @@ describe("LoadDetails", () => {
 			"Booked",
 		])
 		expect(w.findAll("tbody td")[5].classes()).toContain("text-vecto-success-ink")
+	})
+
+	it("offers Record Actual Time on each stop once times can be recorded, also after the arrival", async () => {
+		expect(
+			mount(LoadDetails, { props: { load: LOAD } })
+				.find('[data-menu="Record Actual Time"]')
+				.exists(),
+		).toBe(false)
+		const load = { ...LOAD, can_record_stop_time: true }
+		const w = mount(LoadDetails, { props: { load } })
+		await w.find('[data-menu="Record Actual Time"]').trigger("click")
+		expect(w.emitted("record-time")).toEqual([[LOAD.stops[0].name]])
 	})
 })
 
@@ -534,5 +554,19 @@ describe("loadNumberRef", () => {
 	})
 	it("keeps the ID when the load has no number", () => {
 		expect(loadNumberRef(load.name, { ...load, load_number: "" })).toBeNull()
+	})
+})
+
+describe("changedStopTimes", () => {
+	it("sends only the times that changed, so a stored arrival is never read again", () => {
+		const stored = { actual: "2026-11-01 01:30:00", departure: "" }
+		expect(changedStopTimes({ actual: stored.actual, departure: "2026-11-01 03:10:00" }, stored)).toEqual({
+			actual: undefined,
+			departure: "2026-11-01 03:10:00",
+		})
+		expect(changedStopTimes({ ...stored }, stored)).toEqual({ actual: undefined, departure: undefined })
+		expect(changedStopTimes({ actual: "2026-11-01 02:00:00", departure: "" }, stored).actual).toBe(
+			"2026-11-01 02:00:00",
+		)
 	})
 })

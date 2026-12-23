@@ -113,6 +113,7 @@
 							:load="load"
 							:field-errors="fieldErrors"
 							:other-errors="otherErrors"
+							@record-time="openStopTime"
 						/>
 					</TabPanel>
 					<TabPanel value="tender" class="flex flex-col gap-3 [&[hidden]]:hidden">
@@ -140,6 +141,7 @@
 			:open="save.state.step === 'preview'"
 			:title="__('Save {0}', [load?.load_number || ''])"
 			:rows="diffRows"
+			:warnings="(save.state.preview?.warnings ?? []).map((w) => w.message)"
 			:busy="save.state.busy"
 			@back="save.reset()"
 			@confirm="confirmSave"
@@ -161,19 +163,30 @@
 				])
 			"
 			:confirm-label="__('Record Actual Time')"
-			:disabled="!stopTime.actual"
+			:disabled="!stopTimeArgs.actual && !stopTimeArgs.departure"
 			:label="stopTimeLabel"
 			:show="stopTimeShow"
 			@done="onStopTimeDone"
 		>
-			<label class="flex flex-col gap-0.75">
-				<span class="text-meta text-vecto-ink-muted">{{ __("Actual Time") }}</span>
-				<DateTimePicker
-					:model-value="stopTime.actual"
-					:placeholder="__('When it happened')"
-					@update:model-value="(v: string) => (stopTime.actual = v || '')"
-				/>
-			</label>
+			<!-- Arrival and departure give the facility's wait time (brief 0035); either can come first. -->
+			<div class="grid grid-cols-2 gap-3">
+				<label class="flex flex-col gap-0.75">
+					<span class="text-meta text-vecto-ink-muted">{{ __("Actual Arrival") }}</span>
+					<DateTimePicker
+						:model-value="stopTime.actual"
+						:placeholder="__('When it arrived')"
+						@update:model-value="(v: string) => (stopTime.actual = v || '')"
+					/>
+				</label>
+				<label class="flex flex-col gap-0.75">
+					<span class="text-meta text-vecto-ink-muted">{{ __("Actual Departure") }}</span>
+					<DateTimePicker
+						:model-value="stopTime.departure"
+						:placeholder="__('When it left')"
+						@update:model-value="(v: string) => (stopTime.departure = v || '')"
+					/>
+				</label>
+			</div>
 		</WritePreviewDialog>
 
 		<!-- What's missing (brief 0032): the POD fix, preview then Confirm. -->
@@ -239,6 +252,7 @@ import { fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
+	changedStopTimes,
 	createLoadSave,
 	draftFrom,
 	errorsByField,
@@ -446,9 +460,7 @@ async function goFix(item: MissingItem) {
 		return
 	}
 	if (item.fix.action === "stop_time" && item.fix.stop) {
-		stopTime.stop = item.fix.stop
-		stopTime.actual = ""
-		stopTime.open = true
+		openStopTime(item.fix.stop)
 		return
 	}
 	tab.value = item.fix.tab
@@ -467,17 +479,35 @@ async function goFix(item: MissingItem) {
 }
 
 // Record Actual Time: the stop's local date and time, preview, then Confirm.
-const stopTime = reactive({ open: false, stop: "", actual: "" })
+// `stored`: the stop's times when the dialog opened; only changed times are sent, so an unchanged arrival (say, in
+// the repeated daylight-saving hour) is never read again.
+const stopTime = reactive({
+	open: false,
+	stop: "",
+	actual: "",
+	departure: "",
+	stored: { actual: "", departure: "" },
+})
 const timedStop = computed(() => load.value?.stops.find((s) => s.name === stopTime.stop))
 const stopTimeArgs = computed(() => ({
 	load: load.value?.name,
 	modified: load.value?.modified,
 	stop: stopTime.stop,
-	actual: stopTime.actual,
+	...changedStopTimes(stopTime, stopTime.stored),
 }))
-const stopTimeLabel = () => __("Actual Time")
+const stopTimeLabel = (field: string) =>
+	field === "actual_departure" ? __("Actual Departure") : __("Actual Arrival")
 const stopTimeShow = (_field: string, value: unknown) =>
 	value ? formatWindow(String(value), null, timedStop.value?.time_zone_abbr) : "—"
+/** Open Record Actual Time on a stop, starting from what it already has (a departure after the arrival). */
+function openStopTime(stop: string) {
+	const row = load.value?.stops.find((s) => s.name === stop)
+	stopTime.stop = stop
+	stopTime.actual = row?.actual_datetime || ""
+	stopTime.departure = row?.actual_departure || ""
+	stopTime.stored = { actual: stopTime.actual, departure: stopTime.departure }
+	stopTime.open = true
+}
 function onStopTimeDone() {
 	toast.success(__("{0}: actual time recorded", [load.value?.load_number || ""]))
 	fetchLoad(true)

@@ -103,6 +103,7 @@ import SearchPalette from "@/components/shell/SearchPalette.vue"
 import ShortcutsDialog from "@/components/shell/ShortcutsDialog.vue"
 import WorkspaceMenu from "@/components/shell/WorkspaceMenu.vue"
 import { recordLink, type NotificationLog } from "@/notifications"
+import { recordTitle } from "@/recordTitle"
 import { onEvent, startLive } from "@/realtime"
 import { useNotifications } from "@/stores/notifications"
 import { navFor, navItems, profileRole } from "@/navigation"
@@ -153,7 +154,9 @@ const crumbs = computed<Crumb[]>(() => {
 	if (!item) return [{ label: __(String(route.meta.title || "Vecto")) }]
 	const list: Crumb[] = item.section ? [{ label: __(item.section) }] : []
 	const ref_ = route.params.loadRef
+	const record = recordTitle.value?.path === route.path ? recordTitle.value.title : null
 	if (ref_) list.push({ label: item.label, to: item.to }, { label: String(ref_) })
+	else if (record) list.push({ label: item.label, to: item.to }, { label: record })
 	else if (item.title) list.push({ label: item.label, to: item.to }, { label: item.title })
 	else list.push({ label: item.label })
 	return list

@@ -32,6 +32,10 @@
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
+  "maps_section",
+  "map_style_url",
+  "column_break_maps",
+  "map_api_key",
   "integrations_section",
   "vecto_api_key",
   "column_break_3",
@@ -219,6 +223,27 @@
    "description": "How long a write tool's idempotency key replays its first result. Expired keys are deleted daily."
   },
   {
+   "fieldname": "maps_section",
+   "fieldtype": "Section Break",
+   "label": "Maps"
+  },
+  {
+   "fieldname": "map_style_url",
+   "fieldtype": "Data",
+   "label": "Map Style URL",
+   "description": "A MapLibre style URL. Empty uses OpenFreeMap (OpenStreetMap data, no key): https://tiles.openfreemap.org/styles/liberty. Write {key} where the provider wants the key."
+  },
+  {
+   "fieldname": "column_break_maps",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "map_api_key",
+   "fieldtype": "Password",
+   "label": "Map API Key",
+   "description": "Only if the map provider needs one. It is sent to the browser to load the map, so use a key restricted to this site's address."
+  },
+  {
    "fieldname": "integrations_section",
    "fieldtype": "Section Break",
    "label": "Integrations"
@@ -304,7 +329,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-22 12:00:00.000000",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

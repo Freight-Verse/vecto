@@ -11,6 +11,7 @@
   "window_end",
   "appointment_status",
   "actual_datetime",
+  "actual_departure",
   "contact_name",
   "contact_phone",
   "instructions"
@@ -48,7 +49,12 @@
   {
    "fieldname": "actual_datetime",
    "fieldtype": "Datetime",
-   "label": "Actual Datetime"
+   "label": "Actual Arrival"
+  },
+  {
+   "fieldname": "actual_departure",
+   "fieldtype": "Datetime",
+   "label": "Actual Departure"
   },
   {
    "fieldname": "contact_name",
@@ -89,7 +95,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-09-25 00:00:00.000000",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

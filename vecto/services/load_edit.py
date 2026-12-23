@@ -56,6 +56,7 @@ def update_load(
 		"load": doc.name,
 		"modified": cstr(doc.modified),
 		"preview": None,
+		"warnings": [],
 		"errors": [],
 	}
 
@@ -73,6 +74,7 @@ def update_load(
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change: the values match the load."))]
 		return result
+	result["warnings"] = _stop_warnings(doc, diff)
 
 	frappe.db.savepoint("load_edit")
 	try:
@@ -129,6 +131,7 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 		"url": None,
 		"preview": None,
 		"customer_credit": None,
+		"warnings": [],
 		"errors": [],
 	}
 	errors = [
@@ -177,6 +180,26 @@ def create_load(values: dict, *, dry_run: bool = True) -> dict:
 	from vecto.services.customer import credit_status  # customer reads loads, which import this module
 
 	result["customer_credit"] = credit_status(values.get("shipper"))  # warn only (brief 0021)
+	from vecto.services.facility import (
+		stop_warnings,
+	)  # facility edits through record_edit, which imports this module
+
+	result["warnings"] = stop_warnings(  # warn only (brief 0035): the facility is closed that day
+		[
+			{
+				"sequence": 1,
+				"stop_type": "Pickup",
+				"location": values.get("origin"),
+				"day": values.get("pickup_date"),
+			},
+			{
+				"sequence": 2,
+				"stop_type": "Delivery",
+				"location": values.get("destination"),
+				"day": values.get("delivery_date"),
+			},
+		]
+	)
 	if dry_run:
 		result["ok"] = True
 		return result
@@ -350,10 +373,17 @@ STOP_TIME_FROM = (
 
 
 def record_stop_time(
-	load_name: str, *, stop: str, actual: str, modified: str | None = None, dry_run: bool = True
+	load_name: str,
+	*,
+	stop: str,
+	actual: str | None = None,
+	departure: str | None = None,
+	modified: str | None = None,
+	dry_run: bool = True,
 ) -> dict:
-	"""Preview (dry run) or record when a stop actually happened (brief 0032), from In Transit on. `actual` is local
-	time at the stop's facility. Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
+	"""Preview (dry run) or record when a truck actually arrived at a stop and, optionally, left it (briefs 0032,
+	0035), from In Transit on. Times are local at the stop's facility; give either or both. Departure can't be before
+	arrival. Returns {ok, dry_run, replayed, load, modified, preview, errors}."""
 	doc, result = _write_start(load_name, modified, dry_run)
 	if result["errors"]:
 		return result
@@ -367,36 +397,55 @@ def record_stop_time(
 		)
 	elif not row:
 		code, message = "STOP_NOT_FOUND", _("{0} has no stop {1}.").format(doc.load_number, stop)
+	elif not actual and not departure:
+		code, message = "REQUIRED", _("Give the actual arrival time, the departure time or both.")
 	else:
 		code = message = None
 	if code:
 		result["errors"] = [_error(code, message)]
 		return result
 	zone = location_zones([row.location])[row.location]
-	try:
-		value = to_system(actual, zone)
-	except LocalTimeError as e:
-		result["errors"] = [_local_time_error(e.code, row.idx, "actual_datetime", actual, zone)]
-		return result
-	except ValueError:
-		value = None
-	if not value:
+	values = {}
+	for arg, field, value in (
+		("actual", "actual_datetime", actual),
+		("departure", "actual_departure", departure),
+	):
+		if not value:
+			continue
+		try:
+			values[field] = to_system(value, zone)
+		except LocalTimeError as e:
+			result["errors"] = [_local_time_error(e.code, row.idx, field, value, zone)]
+			return result
+		except ValueError:
+			values[field] = None
+		if not values[field]:
+			result["errors"] = [
+				_error("INVALID_TIME", _("Give the actual time as YYYY-MM-DD HH:MM."), field=arg)
+			]
+			return result
+		if values[field] > now_datetime():
+			result["errors"] = [
+				_error("TIME_IN_FUTURE", _("An actual time can't be in the future."), field=arg)
+			]
+			return result
+	arrived = values.get("actual_datetime") or row.actual_datetime
+	left = values.get("actual_departure") or row.actual_departure
+	if arrived and left and get_datetime(left) < get_datetime(arrived):
 		result["errors"] = [
-			_error("INVALID_TIME", _("Give the actual time as YYYY-MM-DD HH:MM."), field="actual")
+			_error(
+				"DEPARTURE_BEFORE_ARRIVAL",
+				_("Departure can't be before arrival ({0}).").format(iso(to_local(arrived, zone))),
+				field="departure",
+			)
 		]
 		return result
-	if value > now_datetime():
-		result["errors"] = [
-			_error("TIME_IN_FUTURE", _("An actual time can't be in the future."), field="actual")
-		]
-		return result
-	before = iso(to_local(row.actual_datetime, zone)) if row.actual_datetime else None
-	after = iso(to_local(value, zone))
-	diff = (
-		[]
-		if before == after
-		else [field_change("Load Stop Detail", row.name, "actual_datetime", before, after)]
-	)
+	diff = []
+	for field, value in values.items():
+		before = iso(to_local(row.get(field), zone)) if row.get(field) else None
+		after = iso(to_local(value, zone))
+		if before != after:
+			diff.append(field_change("Load Stop Detail", row.name, field, before, after))
 	result["preview"] = preview(changes=diff)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
@@ -404,10 +453,27 @@ def record_stop_time(
 	if dry_run:
 		result["ok"] = True
 		return result
-	row.actual_datetime = value
+	for field, value in values.items():
+		row.set(field, value)
 	doc.save()
 	result.update(ok=True, modified=cstr(doc.modified))
 	return result
+
+
+STOP_TIMING = ("location", "stop_type", "window_start", "window_end")
+
+
+def _stop_warnings(doc, diff: list[dict]) -> list[dict]:
+	"""Facility hours warnings (brief 0035) for the stops this edit adds or re-times. Warn only."""
+	touched = {c["name"] for c in diff if c["doctype"] == "Load Stop Detail" and c["field"] in STOP_TIMING}
+	rows = [row for row in doc.stops if row.is_new() or row.name in touched]
+	if not rows:
+		return []
+	from vecto.services.facility import (
+		stop_warnings,
+	)  # facility edits through record_edit, which imports this module
+
+	return stop_warnings(rows)
 
 
 def _write_start(load_name: str, modified: str | None, dry_run: bool):

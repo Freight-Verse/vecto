@@ -12,3 +12,4 @@ vecto.patches.v0_2.compliance_policies
 vecto.patches.v0_2.insurance_rules_block_or_review
 vecto.patches.v0_2.pod_received_from_signature
 vecto.patches.v0_2.default_transition_rules
+vecto.patches.v0_2.facility_contacts_and_hours

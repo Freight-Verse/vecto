@@ -9,6 +9,8 @@
  "field_order": [
   "location_name",
   "location_type",
+  "column_break_0",
+  "shipper",
   "address_section",
   "address_line_1",
   "city",
@@ -20,11 +22,21 @@
   "latitude",
   "column_break_2",
   "longitude",
+  "hours_section",
+  "hours",
+  "holiday_list",
+  "appointments_section",
+  "pickup_appointments",
+  "delivery_appointments",
+  "booking_method",
+  "column_break_4",
+  "booking_notice_hours",
+  "free_time_minutes",
+  "late_after_minutes",
+  "dock_notes_section",
+  "dock_notes",
   "contact_section",
-  "contact_name",
-  "phone",
-  "column_break_3",
-  "operating_hours",
+  "contacts",
   "notes_section",
   "notes"
  ],
@@ -42,6 +54,17 @@
    "label": "Location Type",
    "options": "\nTerminal\nWarehouse\nPort\nCustomer\nResidential",
    "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_0",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
    "in_standard_filter": 1
   },
   {
@@ -101,28 +124,90 @@
    "label": "Longitude"
   },
   {
-   "fieldname": "contact_section",
+   "fieldname": "hours_section",
    "fieldtype": "Section Break",
-   "label": "Contact"
+   "label": "Hours"
   },
   {
-   "fieldname": "contact_name",
-   "fieldtype": "Data",
-   "label": "Contact Name"
+   "fieldname": "hours",
+   "fieldtype": "Table",
+   "label": "Hours",
+   "options": "TMS Location Hours Detail",
+   "description": "Receiving and shipping hours per day, in the location's time zone. A To earlier than From runs past midnight; a day with no row is closed."
   },
   {
-   "fieldname": "phone",
-   "fieldtype": "Phone",
-   "label": "Phone"
+   "fieldname": "holiday_list",
+   "fieldtype": "Link",
+   "label": "Holiday List",
+   "options": "Holiday List",
+   "description": "Days the location is closed. Stops on these days get a warning."
   },
   {
-   "fieldname": "column_break_3",
+   "fieldname": "appointments_section",
+   "fieldtype": "Section Break",
+   "label": "Appointment Rules"
+  },
+  {
+   "fieldname": "pickup_appointments",
+   "fieldtype": "Select",
+   "label": "Pickups",
+   "options": "\nRequired\nFirst Come, First Served"
+  },
+  {
+   "fieldname": "delivery_appointments",
+   "fieldtype": "Select",
+   "label": "Deliveries",
+   "options": "\nRequired\nFirst Come, First Served"
+  },
+  {
+   "fieldname": "booking_method",
+   "fieldtype": "Small Text",
+   "label": "How to Book"
+  },
+  {
+   "fieldname": "column_break_4",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "operating_hours",
-   "fieldtype": "Data",
-   "label": "Operating Hours"
+   "fieldname": "booking_notice_hours",
+   "fieldtype": "Int",
+   "label": "Book At Least (Hours)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "free_time_minutes",
+   "fieldtype": "Int",
+   "label": "Free Time (Minutes)",
+   "default": "120",
+   "non_negative": 1,
+   "description": "Time at the dock before detention applies. Wait time above it counts as over free time."
+  },
+  {
+   "fieldname": "late_after_minutes",
+   "fieldtype": "Int",
+   "label": "Rescheduled When Late By (Minutes)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "dock_notes_section",
+   "fieldtype": "Section Break",
+   "label": "Dock Notes for Drivers"
+  },
+  {
+   "fieldname": "dock_notes",
+   "fieldtype": "Small Text",
+   "label": "Dock Notes for Drivers"
+  },
+  {
+   "fieldname": "contact_section",
+   "fieldtype": "Section Break",
+   "label": "Contacts"
+  },
+  {
+   "fieldname": "contacts",
+   "fieldtype": "Table",
+   "label": "Contacts",
+   "options": "TMS Location Contact Detail"
   },
   {
    "fieldname": "notes_section",
@@ -225,10 +310,10 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-14 19:26:53.074713",
+ "modified": "2026-12-23 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
- "module": "Vecto",
+ "module": "Vecto Facility",
  "engine": "InnoDB",
  "doctype": "DocType",
  "sort_field": "modified",

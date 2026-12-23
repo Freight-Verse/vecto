@@ -14,3 +14,18 @@ def int_setting(field: str, default: int) -> int:
 	"""
 	value = frappe.db.get_singles_dict("TMS Settings").get(field)
 	return default if value in (None, "") else cint(value)
+
+
+DEFAULT_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"  # OpenFreeMap: OpenStreetMap data, no key
+
+
+def map_style() -> dict:
+	"""The map the SPA draws (brief 0035): {style_url, provider}. TMS Settings may name another MapLibre style; its
+	`{key}` is replaced by the Map API Key. The key reaches the browser, as every map provider's browser key does."""
+	url = (frappe.db.get_single_value("TMS Settings", "map_style_url") or "").strip()
+	if not url:
+		return {"style_url": DEFAULT_MAP_STYLE, "provider": "openfreemap"}
+	if "{key}" in url:
+		key = frappe.get_cached_doc("TMS Settings").get_password("map_api_key", raise_exception=False) or ""
+		url = url.replace("{key}", key)
+	return {"style_url": url, "provider": "custom"}

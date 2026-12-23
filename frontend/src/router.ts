@@ -11,6 +11,7 @@ export default createRouter({
 		{ path: "/loads", name: "loads", component: SpacePage, props: { legacyPath: "/loads" } },
 		{ path: "/customers", name: "customers", component: SpacePage, props: { legacyPath: "/customers" } },
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
+		{ path: "/facilities", name: "facilities", component: SpacePage, props: { legacyPath: "/facilities" } },
 		{
 			path: "/settings/compliance",
 			name: "settings-compliance",
@@ -28,6 +29,13 @@ export default createRouter({
 			path: "/carriers/:carrierId/:tab?",
 			name: "carrier",
 			component: () => import("@/pages/CarrierPage.vue"),
+			props: true,
+		},
+		// The Facility Form (brief 0035).
+		{
+			path: "/facilities/:facilityId",
+			name: "facility",
+			component: () => import("@/pages/FacilityPage.vue"),
 			props: true,
 		},
 		// The Customer Form; `tab` opens a tab directly: /customers/<id>/credit (brief 0021).

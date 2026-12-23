@@ -117,7 +117,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue"
-import { Button, DatePicker, Dialog, TabButtons, TextInput } from "frappe-ui"
+import { Button, DatePicker, Dialog, TabButtons, TextInput, toast } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import { ApiError, get, post } from "@/api"
 import { creditWarningText } from "@/modules/customers"
@@ -235,7 +235,7 @@ function invalid(key: string) {
 	return fieldErrors.value[key] ? "rounded-3 ring-1 ring-vecto-danger" : ""
 }
 
-type CreateResult = { ok: boolean; load: string; load_number: string }
+type CreateResult = { ok: boolean; load: string; load_number: string; warnings?: { message: string }[] }
 
 async function create(openForm: boolean) {
 	if (busy.value) return
@@ -251,6 +251,8 @@ async function create(openForm: boolean) {
 		})
 		pending = null
 		open.value = false
+		// Warn only (brief 0035): a pickup or delivery day when the facility is closed.
+		for (const w of created.warnings ?? []) toast.warning(w.message)
 		emit("created", { load: created.load, load_number: created.load_number }, openForm)
 	} catch (e) {
 		errors.value =

@@ -117,6 +117,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.customer"))
 		for method in ("search", "get", "credit", "create", "update"):
 			self.assertIn(f"vecto.api.customer.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.facility"))
+		for method in ("search", "get", "create", "update"):
+			self.assertIn(f"vecto.api.facility.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.search"))
 		self.assertIn("vecto.api.search.everything", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.transition_rule"))
@@ -305,6 +308,11 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(first["ok"], first["errors"])
 		self.assertTrue(again["replayed"])
 		self.assertTrue(frappe.db.get_value("Load Stop Detail", stop, "actual_datetime"))
+		left = self.call(
+			"vecto.api.load.record_stop_time", load=self.load.name, stop=stop, departure="2026-01-05 07:00:00"
+		)
+		self.assertEqual(left["errors"][0]["code"], "DEPARTURE_BEFORE_ARRIVAL")
+		self.assertEqual(set(left["errors"][0]), {"code", "message", "hint", "field"})
 
 	def test_tender_counter_preview_then_commit_once(self):
 		from vecto.services import tendering
@@ -379,6 +387,43 @@ class TestVectoToolsOverMcp(McpTestCase):
 			"vecto.api.transition_rule.delete", rule=name, dry_run=False, idempotency_key="mcp-rule-delete"
 		)
 		self.assertTrue(gone["ok"], gone["errors"])
+
+	def test_facility_tools_preview_commit_once_and_read(self):
+		values = {
+			"location_name": "_Test Facility MCP",
+			"time_zone": "America/Chicago",
+			"hours": [{"day": "Monday", "receiving_from": "06:00", "receiving_to": "18:00"}],
+			"contacts": [{"contact_name": "Dock office"}],
+		}
+		preview = self.call("vecto.api.facility.create", values=values)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		args = {"values": values, "dry_run": False, "idempotency_key": "mcp-facility"}
+		first = self.call("vecto.api.facility.create", **args)
+		again = self.call("vecto.api.facility.create", **args)
+		try:
+			self.assertTrue(first["ok"], first["errors"])
+			self.assertTrue(again["replayed"])
+			self.assertEqual(frappe.db.count("TMS Location", {"location_name": "_Test Facility MCP"}), 1)
+			found = self.call("vecto.api.facility.search", query="_Test Facility MCP")
+			self.assertEqual(
+				set(found),
+				{"items", "total", "next_cursor", "has_more"},
+			)
+			got = self.call("vecto.api.facility.get", facility_id=first["facility"])
+			self.assertEqual(got["hours"][0]["receiving_from"], "06:00")
+			self.assertTrue({"contacts", "holidays", "last_90_days", "modified", "editable"} <= set(got))
+			update = self.call(
+				"vecto.api.facility.update",
+				facility_id=first["facility"],
+				changes={"dock_notes": "Gate 3"},
+				modified="2020-01-01 00:00:00",
+			)
+			self.assertEqual(update["errors"][0]["code"], "FACILITY_CHANGED")
+			self.assertEqual(set(update["errors"][0]), {"code", "message", "hint", "field"})
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("TMS Location", {"location_name": "_Test Facility MCP"})
+			frappe.db.commit()  # nosemgrep: the MCP request committed it
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

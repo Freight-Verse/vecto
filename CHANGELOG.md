@@ -6,6 +6,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Facilities: a list and a form for pickup and delivery locations, with receiving and shipping hours for each day,
+  holidays, appointment rules, how to book, free time, dock notes for drivers, contacts and a map pin you place by
+  hand. The list and the form show the last 90 days there: stops, average wait, how often a truck waited past free
+  time and on-time arrivals. When a load's stop falls on a day the facility is closed, outside its hours or on a
+  holiday, the save preview and New Load say so; nothing is blocked. Record Actual Time takes the departure as well as
+  the arrival, and each stop's menu opens it from In Transit on, so the departure can follow the arrival. Maps use OpenFreeMap by default; TMS Settings can point to another map style. New tools
+  `vecto_facility_search`, `_get`, `_create`, `_update`. Existing phone numbers become a contact, and old hours text
+  moves into the notes.
 - Transition rules: decide who may move a load from one status to another and what it needs first: a reason, filled
   fields, or none of the chosen What's Missing items. Rules can apply to one customer or load type. Every path obeys
   them: the app, Desk, the API and the assistant; Vecto's own moves (tender answers, invoices) skip roles and reasons.

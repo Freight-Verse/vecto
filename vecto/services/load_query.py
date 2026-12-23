@@ -25,7 +25,7 @@ from vecto.exceptions import VectoError
 from vecto.services import billing, load_lifecycle
 from vecto.services import margin as margin_bands
 from vecto.services.guards import details_editable
-from vecto.services.load_edit import DISPATCH_LOCKED_FROM
+from vecto.services.load_edit import DISPATCH_LOCKED_FROM, STOP_TIME_FROM
 from vecto.services.status import STATUS_CATEGORIES, category_of, get_status
 from vecto.services.tendering import TENDERABLE_FROM, margin_at
 from vecto.services.time_zones import abbreviation, iso, location_zones, to_local
@@ -473,6 +473,8 @@ def get_load(name: str) -> dict:
 			else None,
 			"trailer_number": doc.trailer_number,
 			"pod_received": doc.pod_received,
+			# Record Actual Time on any stop (briefs 0032, 0035), also after the arrival, for the departure.
+			"can_record_stop_time": can_write and category_of(doc.status) in STOP_TIME_FROM,
 			# What this user can do on Tender and Dispatch now (brief 0017); the tools check again.
 			"can_tender": can_write
 			and bool(frappe.has_permission("Tender", "create"))
@@ -521,6 +523,9 @@ def get_load(name: str) -> dict:
 					"appointment_status": s.appointment_status,
 					"appointment_category": appointment.get(s.appointment_status),
 					"actual_datetime": iso(to_local(s.actual_datetime, zones.get(s.location) or system_zone)),
+					"actual_departure": iso(
+						to_local(s.actual_departure, zones.get(s.location) or system_zone)
+					),
 					"contact_name": s.contact_name,
 					"contact_phone": s.contact_phone,
 					"instructions": s.instructions,

@@ -4,6 +4,7 @@ import { dialog, toast } from "frappe-ui"
 import { ApiError, get } from "@/api"
 import { createRecordSave, errorsByField } from "@/loadEdit"
 import { draftChanges, draftOf, type DraftShape, type RecordDraft } from "@/recordDraft"
+import { useRecordTitle } from "@/recordTitle"
 import { __ } from "@/translate"
 
 // One record form (Carrier; brief 0022): load it, keep a draft of what the user edits, Save with a preview and one
@@ -27,6 +28,10 @@ export type RecordFormConfig<R> = {
 export function useRecordForm<R extends { modified: string }>(config: RecordFormConfig<R>) {
 	const router = useRouter()
 	const record = ref(null) as Ref<R | null>
+	useRecordTitle(
+		computed(() => (record.value ? config.title(record.value) : null)),
+		() => router.currentRoute.value.path,
+	)
 	const error = ref<ApiError | null>(null)
 	const original = ref<RecordDraft | null>(null)
 	const draft = ref<RecordDraft | null>(null)

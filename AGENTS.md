@@ -47,13 +47,16 @@ and `ui/` are plain Python packages, not modules. `vecto/tests/test_modules.py` 
 
 | Module | Folder | Holds | State |
 |---|---|---|---|
-| Vecto | `vecto/` | loads, tenders, trips, customers, locations, masters, settings, Spaces and layouts | exists |
+| Vecto | `vecto/` | loads, tenders, trips, customers, masters, settings, Spaces and layouts | exists |
 | Vecto Agent | `vecto_agent/` | tool-call audit and idempotency keys, shared by MCP and chat | exists |
 | Vecto AI | `vecto_ai/` | chat: providers, models, suggested actions, conversations, usage | exists, no DocTypes yet |
-| Vecto Carrier | `vecto_carrier/` | carriers, equipment, documents and compliance; later FMCSA checks, claims, scorecards | exists |
+| Vecto Carrier | `vecto_carrier/` | carriers, equipment, documents and compliance; later FMCSA checks, scorecards | exists |
+| Vecto Facility | `vecto_facility/` | facilities (TMS Location): hours, appointment rules, contacts; later dock scheduling | exists |
+| Vecto Dispatch | `vecto_dispatch/` | dispatch board, trips, rate confirmations | planned |
 | Vecto Rating | `vecto_rating/` | rates, quotes, accessorials | planned |
 | Vecto Tracking | `vecto_tracking/` | check calls, events, ETA | planned |
 | Vecto Billing | `vecto_billing/` | freight bills, carrier settlement, audit; invoices stay ERPNext's | planned |
+| Vecto Claims | `vecto_claims/` | OS&D and cargo claims | planned |
 | Vecto EDI | `vecto_edi/` | X12 204/990/214/210 and API connectors | planned |
 
 1. **The name starts with "Vecto".** A site has one list of module names for all its apps: ERPNext already has an

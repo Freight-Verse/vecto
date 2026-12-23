@@ -191,9 +191,30 @@
 					<td :class="[TD, APPOINTMENT_TONE[stop.appointment_category || 'Not Needed']]">
 						{{ stop.appointment_status ? __(stop.appointment_status) : "—" }}
 					</td>
+					<!-- Record Actual Time stays here after the arrival, for the departure (brief 0035). -->
+					<td v-if="load.can_record_stop_time" :class="TD" class="!px-1">
+						<Dropdown
+							:options="[
+								{
+									label: __('Record Actual Time'),
+									icon: 'lucide-clock',
+									onClick: () => emit('record-time', stop.name),
+								},
+							]"
+							placement="right"
+						>
+							<Button
+								variant="ghost"
+								icon="lucide-more-horizontal"
+								:aria-label="__('Stop {0} actions', [i + 1])"
+							/>
+						</Dropdown>
+					</td>
 				</tr>
 				<tr v-if="!load.stops.length">
-					<td :class="TD" colspan="6" class="text-vecto-ink-muted">{{ __("No stops yet.") }}</td>
+					<td :class="TD" :colspan="columns.length" class="text-vecto-ink-muted">
+						{{ __("No stops yet.") }}
+					</td>
 				</tr>
 			</tbody>
 		</table>
@@ -221,6 +242,7 @@ const props = defineProps<{
 // The editable copy; null when the load can't be edited.
 const draft = defineModel<Draft | null>("draft", { default: null })
 const titles = defineModel<Titles>("titles", { default: () => ({}) })
+const emit = defineEmits<{ "record-time": [stop: string] }>()
 
 const fieldErrors = computed(() => props.fieldErrors ?? {})
 const errorList = computed(() => [...Object.values(fieldErrors.value), ...(props.otherErrors ?? [])])
@@ -263,7 +285,9 @@ const columns = computed(() => [
 	},
 	{ label: __("Contact"), width: "w-[13%]" },
 	{ label: __("Appointment"), width: draft.value ? "w-[15%]" : "w-[14%]" },
-	...(draft.value ? [{ label: __("Actions"), width: "w-10", hidden: true }] : []),
+	...(draft.value || props.load.can_record_stop_time
+		? [{ label: __("Actions"), width: "w-10", hidden: true }]
+		: []),
 ])
 
 type Edit =

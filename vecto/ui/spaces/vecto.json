@@ -34,6 +34,12 @@
      "label": "Carriers",
      "icon": "carriers",
      "page": "carriers"
+    },
+    {
+     "id": "vecto.nav.facilities",
+     "label": "Facilities",
+     "icon": "facilities",
+     "page": "facilities"
     }
    ]
   },
@@ -138,6 +144,24 @@
     {
      "instance": "0b916197-cc9c-4b1a-bf9a-5dd13c47eb77",
      "component": "vecto.carrier.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "facilities",
+   "slug": "facilities",
+   "title": "Facilities",
+   "legacy_path": "/facilities",
+   "blocks": [
+    {
+     "instance": "019b4a6e-3c1f-7d2a-9b51-6f0e8a4c2d17",
+     "component": "vecto.facility.list",
      "version": "^1.0",
      "layout": {
       "x": 0,

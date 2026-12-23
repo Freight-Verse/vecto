@@ -42,6 +42,7 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-026 | Load documents (BOL, POD) | Vecto | P0 (M1) | Planned | — |
 | F-027 | Billing: Sales/Purchase Invoice, per-load margin | Billing | P0 (M1) | Partially Implemented | v0.1.0 |
 | F-028 | Composable UI: component registry, Spaces, Composer (ADR-0010) | UI | P0 | Partially Implemented | v0.1.0 |
+| F-029 | Facilities: hours, appointment rules, dock notes, contacts, map, wait times | Facility | P0 (M1) | Partially Implemented | v0.2.0 |
 
 M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
 `FEATURE_MAP.md` until it is planned.
@@ -59,8 +60,8 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
 ### F-002 Master data — Implemented
 - **Objective:** TMS profiles on top of ERPNext parties: Shipper (→ Customer), Carrier (→ Supplier) with
   equipment types, TMS Location, Commodity, TMS Driver, TMS Vehicle.
-- **Code:** `vecto/vecto/doctype/{shipper,tms_location,commodity,tms_driver,tms_vehicle}/`,
-  `vecto/vecto_carrier/doctype/carrier/`.
+- **Code:** `vecto/vecto/doctype/{shipper,commodity,tms_driver,tms_vehicle}/`,
+  `vecto/vecto_carrier/doctype/carrier/`, `vecto/vecto_facility/doctype/tms_location/` (F-029).
   **Tests:** creation only (`test_phase1.py`); duplicate names (`test_numbering.py`).
 - **Limitations:** `Shipper.erpnext_customer` / `Carrier.erpnext_supplier` optional, and are
   created with the first invoice (brief 0020). **Decisions:** ADR-0001, ADR-0008 (UUID IDs, name as title).
@@ -379,3 +380,18 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `test_compliance_policy.py`.
 - **Not yet:** registry correction (Q44), regions from the load's stops,
   insurance data and fraud signals; claims; scorecards; expiry reminders.
+
+### F-029 Facilities (brief 0035) — Partially Implemented
+- **Server:** TMS Location moved to the **Vecto Facility** module (`vecto/vecto_facility/`) with **TMS Location Hours
+  Detail** (receiving and shipping per weekday), **TMS Location Contact Detail**, Holiday List, appointment rules, free
+  time, dock notes; patch `vecto/patches/v0_2/facility_contacts_and_hours.py` (old phone and hours text). Stops have
+  Actual Departure. `vecto/services/facility.py` (validation, search with 90-day figures, get, create, update on
+  `record_edit.py`, stop warnings); load create and update return `warnings`; tools `vecto.api.facility.*`. TMS
+  Settings Map Style URL and Map API Key (`settings.map_style`). **Tests:** `test_facility.py`, `test_mcp_contract.py`,
+  `test_ui_registry.py`.
+- **UI:** Facilities in the manifest and the Vecto Space; `pages/Facilities.vue`, `pages/FacilityPage.vue`,
+  `components/facilities/*`, `components/map/VectoMap.vue` (MapLibre GL JS, OpenFreeMap by default), `facilityEdit.ts`,
+  `modules/facilities.ts`; stop warnings in the load save preview and after New Load; Actual Departure in Record
+  Actual Time. **Tests:** `modules/facilities.test.ts`, `facilityEdit.test.ts`.
+- **Not yet:** dated hours, geocoding, detention charges, dock notes on load stops and rate confirmations, facilities in
+  Search Everything, a dark map style.

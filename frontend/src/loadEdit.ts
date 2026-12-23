@@ -101,6 +101,8 @@ export type UpdateResult = {
 	customer?: string
 	modified: string
 	preview: { changes: PreviewChange[] } | null
+	// Warn only (brief 0035): a stop when its facility is closed. The save still goes ahead.
+	warnings?: { code: string; message: string; hint?: string | null; field?: string | null }[]
 }
 export type FieldError = VectoError & { field?: string | null }
 
@@ -198,4 +200,16 @@ function newKey(): string {
  * breadcrumb and a copied link read "L-00042". Null when the address already has it, or the load has no number. */
 export function loadNumberRef(ref: string, load: Pick<LoadSummary, "name" | "load_number">): string | null {
 	return load.load_number && ref !== load.load_number ? load.load_number : null
+}
+
+/** Record Actual Time's arguments: only the times that differ from the stored ones (brief 0035). Resending an
+ *  unchanged arrival would read it again, and one in the repeated daylight-saving hour can't be read back. */
+export function changedStopTimes(
+	edit: { actual: string; departure: string },
+	stored: { actual: string; departure: string },
+): { actual?: string; departure?: string } {
+	return {
+		actual: edit.actual && edit.actual !== stored.actual ? edit.actual : undefined,
+		departure: edit.departure && edit.departure !== stored.departure ? edit.departure : undefined,
+	}
 }
