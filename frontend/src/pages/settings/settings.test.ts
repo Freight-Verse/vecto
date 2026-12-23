@@ -1,0 +1,170 @@
+// @vitest-environment happy-dom
+// Settings (brief 0037): the section list, the values a save sends, and the Load Statuses screen.
+import { describe, expect, it, vi } from "vitest"
+import { flushPromises, mount } from "@vue/test-utils"
+import { createPinia, setActivePinia } from "pinia"
+import { createMemoryHistory, createRouter } from "vue-router"
+import { settingsGroups, shown } from "@/settings"
+import type { Space } from "@/types"
+import { newRow, statusChanges, statusDraft, type StatusRow } from "./statuses"
+import { formatChanges, formatOf, valueChanges } from "./vectoSettings"
+
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	const pass = dc({
+		setup:
+			(_p, { slots }) =>
+			() =>
+				h("div", slots.default?.()),
+	})
+	const input = dc({
+		props: { modelValue: [String, Number, Boolean], label: String, disabled: Boolean },
+		emits: ["update:modelValue"],
+		setup:
+			(p, { emit }) =>
+			() =>
+				h("input", {
+					"aria-label": p.label,
+					disabled: p.disabled,
+					value: p.modelValue,
+					onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
+				}),
+	})
+	return {
+		Button: dc({
+			props: { label: String, disabled: Boolean },
+			emits: ["click"],
+			setup:
+				(p, { emit }) =>
+				() =>
+					h("button", { disabled: p.disabled, onClick: () => emit("click") }, p.label),
+		}),
+		FormControl: input,
+		TextInput: input,
+		Switch: input,
+		Select: input,
+		Tooltip: pass,
+		Dialog: pass,
+		toast: { success: vi.fn() },
+	}
+})
+
+const STATUSES = {
+	categories: ["Draft", "In Transit", "Cancelled"],
+	can_edit: true,
+	statuses: [
+		{ ...newRow(), name: "Draft", status_name: "Draft", category: "Draft", sequence: 1, modified: "m1" },
+		{
+			...newRow(),
+			name: "Delayed",
+			status_name: "Delayed",
+			category: "In Transit",
+			color: "Orange",
+			sequence: 9,
+			loads: 4,
+			in_use: true,
+			modified: "m2",
+		},
+	],
+}
+vi.mock("@/api", async (orig) => ({
+	...(await orig<typeof import("@/api")>()),
+	get: vi.fn(async () => STATUSES),
+}))
+
+const space = (states: Record<string, "ok" | "no_access">): Space =>
+	({
+		id: "vecto",
+		pages: Object.entries(states).map(([id, state]) => ({
+			id,
+			slug: id,
+			title: id,
+			legacy_path: id === "settings" ? "/settings" : `/settings/${id.replace("settings-", "")}`,
+			blocks: [{ state }],
+		})),
+	}) as unknown as Space
+
+describe("settings helpers", () => {
+	it("lists the sections the user may open, grouped", () => {
+		const groups = settingsGroups(
+			space({
+				settings: "ok",
+				"settings-compliance": "ok",
+				"settings-vecto": "no_access",
+				"settings-layouts": "ok",
+			}),
+		)
+		expect(groups.map((g) => g.group)).toEqual(["Operations", "App"])
+		expect(groups[0].links.map((l) => l.to)).toEqual(["/settings", "/settings/compliance"])
+		expect(groups[1].links.map((l) => l.page)).toEqual(["settings-layouts"])
+		expect(settingsGroups(null)).toEqual([])
+	})
+
+	it("sends only what changed", () => {
+		const row = {
+			...newRow(),
+			name: "Delayed",
+			status_name: "Delayed",
+			category: "In Transit",
+			sequence: 9,
+		} as StatusRow
+		const draft = { ...statusDraft(row), status_name: "Running Late ", is_active: false }
+		expect(statusChanges(row, draft)).toEqual({ status_name: "Running Late", is_active: 0 })
+		const added = statusChanges(newRow(), {
+			...statusDraft(null),
+			status_name: "Rolled",
+			category: "In Transit",
+		})
+		expect(added).toEqual({ status_name: "Rolled", category: "In Transit", color: "Blue", is_active: 1 })
+		expect(
+			valueChanges(
+				{ refresh_interval: 60, map_style_url: null },
+				{ refresh_interval: 60, map_style_url: "" },
+			),
+		).toEqual({})
+		expect(valueChanges({ auto_invoice_on_delivery: 0 }, { auto_invoice_on_delivery: true })).toEqual({
+			auto_invoice_on_delivery: 1,
+		})
+		const rows = [
+			{ document_type: "Trip", prefix: "TR-", digits: 5, suffix: "", format: "TR-#####", next: "TR-00001" },
+		]
+		expect(
+			formatChanges(rows, [{ document_type: "Trip", prefix: "TR-", digits: "5", suffix: "" }]),
+		).toBeNull()
+		expect(formatOf({ document_type: "Trip", prefix: "TRP-", digits: "4", suffix: "" })).toBe("TRP-####")
+		expect([shown(true), shown(0), shown(null), shown(5)]).toEqual(["On", "Off", "—", "5"])
+	})
+})
+
+describe("SettingsStatuses", () => {
+	it("groups by category and keeps an in-use status's category", async () => {
+		setActivePinia(createPinia())
+		const { default: Page } = await import("./SettingsStatuses.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, ToneBadge: true, LinkValue: true } },
+		})
+		await flushPromises()
+		const rows = w.findAll('[data-part="vecto.settings.statuses.table"] tbody tr')
+		expect(rows).toHaveLength(2)
+		expect(rows[1].text()).toContain("In Transit")
+		await rows[1].trigger("click")
+		const form = w.find('[data-part="vecto.settings.statuses.form"]')
+		expect(form.text()).toContain("4 loads use it, so its category stays")
+		expect(form.find('input[aria-label="Category *"]').attributes("disabled")).toBeDefined()
+		expect(form.text()).not.toContain("Billable Cancellation")
+	})
+})
+
+describe("two sidebars", () => {
+	it("folds the app sidebar under a page sidebar unless the user opens it", async () => {
+		const { railed } = await import("@/secondaryNav")
+		expect(railed(false, 0, false)).toBe(false)
+		expect(railed(false, 1, false)).toBe(true)
+		expect(railed(false, 1, true)).toBe(false)
+		expect(railed(true, 0, false)).toBe(true)
+	})
+})

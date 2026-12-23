@@ -467,6 +467,74 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.db.delete("Carrier Capacity", {"name": first.get("capacity")})
 			frappe.db.commit()  # nosemgrep: the MCP request committed it
 
+	def _as_admin(self):
+		"""Settings are for TMS Admins (brief 0037): a Dispatcher is refused, then the test user gets the role."""
+		refused = self.call("vecto.api.settings.update", changes={"refresh_interval": 30})
+		self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")
+		frappe.get_doc("User", self.user).add_roles("TMS Admin")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		self.addCleanup(self._drop_admin)
+
+	def _drop_admin(self):
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", self.user).remove_roles("TMS Admin")
+		frappe.db.commit()  # nosemgrep
+
+	def test_settings_tools(self):
+		self._as_admin()
+		got = self.call("vecto.api.settings.get")
+		self.assertEqual(set(got), {"modified", "can_edit", "values", "titles", "keys", "number_formats"})
+		self.assertTrue(all(isinstance(v, bool) for v in got["keys"].values()))  # keys never leave the server
+		now = got["values"]["refresh_interval"]
+		new = 55 if now != 55 else 65
+		preview = self.call("vecto.api.settings.update", changes={"refresh_interval": new})
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		args = {"changes": {"refresh_interval": new}, "dry_run": False, "idempotency_key": "mcp-settings"}
+		try:
+			first = self.call("vecto.api.settings.update", **args)
+			again = self.call("vecto.api.settings.update", **args)
+			self.assertTrue(first["ok"], first["errors"])
+			self.assertTrue(again["replayed"])
+			bad = self.call("vecto.api.settings.update", changes={"vecto_settings": 1})
+			self.assertEqual(set(bad["errors"][0]), {"code", "message", "hint", "field"})
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_single_value("TMS Settings", "refresh_interval", now)
+			frappe.db.commit()  # nosemgrep: the MCP request committed it
+
+	def test_load_status_document_type_and_role_layout_tools(self):
+		self._as_admin()
+		statuses = self.call("vecto.api.load_status.search")
+		self.assertEqual(set(statuses), {"statuses", "categories", "can_edit"})
+		first = statuses["statuses"][0]
+		preview = self.call(
+			"vecto.api.load_status.save", status=first["name"], values={"customer_label": "_MCP"}
+		)
+		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])
+		moved = self.call("vecto.api.load_status.save", status=first["name"], values={"name": "x"})
+		self.assertEqual(moved["errors"][0]["code"], "FIELD_NOT_EDITABLE")
+
+		types = self.call("vecto.api.carrier_document_type.search")
+		self.assertEqual(set(types), {"document_types", "can_edit"})
+		added = self.call(
+			"vecto.api.carrier_document_type.save", values={"document_type_name": "_Test MCP Doc"}
+		)
+		self.assertTrue(added["ok"] and added["dry_run"], added["errors"])
+
+		view = self.call("vecto.api.role_layout.get", page="shell", scope="Role", role="Dispatcher")
+		self.assertEqual(
+			set(view),
+			{"page", "scope", "role", "priority", "modified", "settings", "own_layouts", "can_edit"},
+		)
+		dry = self.call(
+			"vecto.api.role_layout.save",
+			page="shell",
+			scope="Role",
+			role="Dispatcher",
+			values={"chat.open": not view["settings"][1]["value"]},
+		)
+		self.assertTrue(dry["ok"] and dry["dry_run"], dry["errors"])
+
 	def test_customer_create_commits_once_per_key(self):
 		args = {
 			"values": {"shipper_name": "_Test Customer MCP"},

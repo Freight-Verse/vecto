@@ -56,7 +56,7 @@
      "id": "vecto.nav.settings",
      "label": "Settings",
      "icon": "settings",
-     "page": "settings-compliance",
+     "page": "settings",
      "roles": [
       "TMS Admin",
       "System Manager",
@@ -196,6 +196,24 @@
    ]
   },
   {
+   "id": "settings",
+   "slug": "settings",
+   "title": "Load Statuses",
+   "legacy_path": "/settings",
+   "blocks": [
+    {
+     "instance": "d1ebefa4-d341-4ed7-afb0-cf0fa0bb2edd",
+     "component": "vecto.settings.statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-compliance",
    "slug": "settings-compliance",
    "title": "Carrier Compliance",
@@ -204,6 +222,78 @@
     {
      "instance": "5c0f3e1a-8d0b-4a8e-9a3f-2e7b6d4c9f10",
      "component": "vecto.settings.compliance",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-numbers",
+   "slug": "settings-numbers",
+   "title": "Number Formats",
+   "legacy_path": "/settings/numbers",
+   "blocks": [
+    {
+     "instance": "8d82989b-4d25-4bf9-ab19-2963dc255050",
+     "component": "vecto.settings.numbers",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-documents",
+   "slug": "settings-documents",
+   "title": "Document Requirements",
+   "legacy_path": "/settings/documents",
+   "blocks": [
+    {
+     "instance": "1749ffdd-4a16-42ae-a3e5-7c8fe26d1092",
+     "component": "vecto.settings.documents",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-layouts",
+   "slug": "settings-layouts",
+   "title": "Layouts and Locks",
+   "legacy_path": "/settings/layouts",
+   "blocks": [
+    {
+     "instance": "4fdbab24-daec-49f1-9c79-140d41ac93d6",
+     "component": "vecto.settings.layouts",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-vecto",
+   "slug": "settings-vecto",
+   "title": "Vecto Settings",
+   "legacy_path": "/settings/vecto",
+   "blocks": [
+    {
+     "instance": "b6f33001-b65d-4676-b63f-cfd9a46658b2",
+     "component": "vecto.settings.vecto",
      "version": "^1.0",
      "layout": {
       "x": 0,

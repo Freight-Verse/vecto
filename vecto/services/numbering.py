@@ -11,6 +11,7 @@ don't queue or deadlock. A rolled-back insert leaves a gap; numbers never repeat
 from uuid import uuid7
 
 import frappe
+from frappe import scrub
 from frappe.database.sequence import create_sequence, get_next_val
 from frappe.utils import cint, nowdate
 
@@ -66,6 +67,16 @@ def render(fmt: dict, value: int, today: str | None = None) -> str:
 		return text
 
 	return f"{fill(fmt['prefix'])}{value:0{fmt['digits']}d}{fill(fmt['suffix'])}"
+
+
+def peek(doctype: str) -> int:
+	"""The value the next record of `doctype` gets, without using it. The sequences have no cache (ADR-0008), so
+	`next_not_cached_value` is exactly the next one."""
+	if doctype not in DEFAULT_FORMATS:
+		raise ValueError(doctype)
+	# The table name comes from DEFAULT_FORMATS, never from input; a sequence name can't be a query parameter.
+	table = scrub(doctype + SEQUENCE_SLUG)
+	return cint(frappe.db.sql(f"select next_not_cached_value from `{table}`")[0][0])
 
 
 def _next_value(doctype: str) -> int:

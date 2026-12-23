@@ -1,0 +1,366 @@
+<template>
+	<!-- Settings · Vecto Settings (brief 0037, boards 102 and 204): company and accounting, automation, margin bands,
+	     operations, maps and API keys. One Save previews every change; keys are write-only (Set or Not Set). -->
+	<SettingsFrame
+		page="settings-vecto"
+		part="vecto.settings.vecto"
+		:title="__('Vecto Settings')"
+		:description="__('Company-wide settings. Changes apply to everyone from the next screen they open.')"
+	>
+		<template #actions>
+			<Button
+				v-if="data?.can_edit"
+				variant="solid"
+				:label="__('Save Settings')"
+				:disabled="!Object.keys(changes).length"
+				@click="saving = true"
+			/>
+		</template>
+
+		<div v-if="loading && !data" class="grid grid-cols-2 gap-3" aria-busy="true">
+			<div v-for="i in 4" :key="i" class="h-48 animate-pulse rounded-4 bg-vecto-line" />
+		</div>
+		<ErrorState v-else-if="error && !data" :error="error" @retry="load" />
+		<div v-else-if="data" class="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+			<section :class="CARD" aria-labelledby="vs-company" data-part="vecto.settings.vecto.company">
+				<h2 id="vs-company" :class="H2">{{ __("Company and Accounting") }}</h2>
+				<div class="grid grid-cols-2 gap-3">
+					<label v-for="f in LINKS" :key="f.field" class="flex min-w-0 flex-col gap-1">
+						<span :class="LBL">{{ f.label }}</span>
+						<LinkValue
+							:label="f.label"
+							:doctype="f.doctype"
+							:title-field="f.titleField"
+							:filters="f.filters"
+							:model-value="String(draft[f.field] ?? '')"
+							:title="data.titles[f.field]"
+							:class="{ 'pointer-events-none opacity-60': !data.can_edit }"
+							@update:model-value="(v: string) => (draft[f.field] = v || null)"
+						/>
+					</label>
+					<label class="flex flex-col gap-1">
+						<span :class="LBL">{{ __("Fuel Surcharge Update") }}</span>
+						<Select
+							:model-value="String(draft.fsc_update_frequency ?? 'Manual')"
+							:options="FSC_OPTIONS"
+							:disabled="!data.can_edit"
+							@update:model-value="(v) => (draft.fsc_update_frequency = String(v ?? 'Manual'))"
+						/>
+					</label>
+				</div>
+			</section>
+
+			<section :class="CARD" aria-labelledby="vs-auto" data-part="vecto.settings.vecto.automation">
+				<h2 id="vs-auto" :class="H2">{{ __("Automation") }}</h2>
+				<label class="flex items-start gap-2.5">
+					<Switch
+						:model-value="!!draft.auto_invoice_on_delivery"
+						:disabled="!data.can_edit"
+						@update:model-value="(v: boolean) => (draft.auto_invoice_on_delivery = v ? 1 : 0)"
+					/>
+					<span>
+						<span class="font-medium">{{ __("Invoice Automatically on Delivery") }}</span>
+						<span :class="HELP">
+							{{
+								__(
+									"Creates a draft Sales Invoice when the POD is in and the load is Delivered.",
+								)
+							}}
+						</span>
+					</span>
+				</label>
+				<NumberRow
+					v-model="draft.idempotency_retention_hours"
+					:label="__('Idempotency Retention')"
+					:unit="__('hours')"
+					:help="
+						__(
+							'How long a repeated write tool call returns its first answer instead of acting again.',
+						)
+					"
+					:disabled="!data.can_edit"
+				/>
+			</section>
+
+			<section :class="CARD" aria-labelledby="vs-bands" data-part="vecto.settings.vecto.margin">
+				<h2 id="vs-bands" :class="H2">{{ __("Margin Bands") }}</h2>
+				<p :class="HELP">
+					{{ __("Margin bands on carrier options, tenders and the load's totals.") }}
+				</p>
+				<div class="flex h-2 overflow-hidden rounded-full" aria-hidden="true">
+					<span class="bg-vecto-warning" :style="{ width: `${band(low)}%` }" />
+					<span
+						class="bg-vecto-line"
+						:style="{ width: `${Math.max(0, band(good) - band(low))}%` }"
+					/>
+					<span class="flex-1 bg-vecto-success" />
+				</div>
+				<div class="flex justify-between text-label text-vecto-ink-muted">
+					<span v-for="t in [0, 10, 20, 30, 40]" :key="t">{{ t }}%</span>
+				</div>
+				<div class="grid grid-cols-2 gap-3">
+					<NumberRow
+						v-model="draft.margin_low_below"
+						:label="__('Low Margin Below')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.margin_good_from"
+						:label="__('Good Margin From')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+				</div>
+				<p v-if="low > good" class="text-meta text-vecto-danger-ink">
+					{{ __("Low Margin Below can't be higher than Good Margin From.") }}
+				</p>
+				<p :class="HELP">
+					{{
+						__(
+							"Low below {0}% · Fair {0}% to under {1}% · Good from {1}%. Bands only inform; they never block a tender, counter or status change.",
+							[String(low), String(good)],
+						)
+					}}
+				</p>
+			</section>
+
+			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
+				<h2 id="vs-ops" :class="H2">{{ __("Operations") }}</h2>
+				<div class="grid grid-cols-2 gap-3">
+					<NumberRow
+						v-model="draft.credit_warning_percent"
+						:label="__('Credit Warning At')"
+						unit="%"
+						:help="__('A customer shows Near Limit from this share of its credit limit.')"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.refresh_interval"
+						:label="__('Refresh Interval')"
+						:unit="__('seconds')"
+						:help="__('When live updates are off, open screens read again this often.')"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.attention_pickup_hours"
+						:label="__('Flag Uncovered Loads')"
+						:unit="__('hours before pickup')"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.attention_uninvoiced_days"
+						:label="__('Flag Uninvoiced Loads')"
+						:unit="__('days after delivery')"
+						:disabled="!data.can_edit"
+					/>
+					<label class="flex min-w-0 flex-col gap-1">
+						<span :class="LBL">{{ __("Default Weight Unit") }}</span>
+						<LinkValue
+							:label="__('Default Weight Unit')"
+							doctype="UOM"
+							title-field="uom_name"
+							:model-value="String(draft.default_weight_uom ?? '')"
+							:class="{ 'pointer-events-none opacity-60': !data.can_edit }"
+							@update:model-value="(v: string) => (draft.default_weight_uom = v || null)"
+						/>
+					</label>
+				</div>
+			</section>
+
+			<section :class="CARD" aria-labelledby="vs-maps" data-part="vecto.settings.vecto.maps">
+				<h2 id="vs-maps" :class="H2">{{ __("Maps") }}</h2>
+				<label class="flex flex-col gap-1">
+					<span :class="LBL">{{ __("Map Style URL") }}</span>
+					<TextInput
+						:model-value="String(draft.map_style_url ?? '')"
+						:placeholder="__('Empty uses OpenFreeMap (OpenStreetMap data, no key)')"
+						:disabled="!data.can_edit"
+						@update:model-value="(v: string) => (draft.map_style_url = v)"
+					/>
+				</label>
+				<p :class="HELP">
+					{{ __("A MapLibre style. {key} in it becomes the Map API Key below.") }}
+				</p>
+			</section>
+
+			<section :class="CARD" aria-labelledby="vs-keys" data-part="vecto.settings.vecto.keys">
+				<h2 id="vs-keys" :class="H2">{{ __("API Keys") }}</h2>
+				<div v-for="k in KEYS" :key="k.field" class="flex items-center gap-3">
+					<span class="w-36 shrink-0">{{ k.label }}</span>
+					<template v-if="keyDraft[k.field] === undefined">
+						<span class="flex-1 font-mono text-meta text-vecto-ink-secondary">
+							{{ data.keys[k.field] ? "••••••••••••" : __("Not set") }}
+						</span>
+						<template v-if="data.can_edit">
+							<Button
+								:label="data.keys[k.field] ? __('Replace') : __('Add')"
+								@click="keyDraft[k.field] = ''"
+							/>
+							<Button
+								v-if="data.keys[k.field]"
+								:label="__('Clear')"
+								@click="keyDraft[k.field] = null"
+							/>
+						</template>
+					</template>
+					<template v-else-if="keyDraft[k.field] === null">
+						<span class="flex-1 text-vecto-warning-ink">{{ __("Cleared when you save") }}</span>
+						<Button :label="__('Undo')" @click="delete keyDraft[k.field]" />
+					</template>
+					<template v-else>
+						<TextInput
+							:model-value="keyDraft[k.field] ?? ''"
+							type="password"
+							class="flex-1"
+							autocomplete="off"
+							:aria-label="k.label"
+							:placeholder="__('Paste the new key')"
+							@update:model-value="(v: string) => (keyDraft[k.field] = v)"
+						/>
+						<Button :label="__('Cancel')" @click="delete keyDraft[k.field]" />
+					</template>
+				</div>
+				<p :class="HELP">
+					{{ __("Stored in encrypted Password fields. Never shown again after saving.") }}
+				</p>
+			</section>
+		</div>
+
+		<WritePreviewDialog
+			v-if="data"
+			v-model:open="saving"
+			:method="UPDATE_METHOD"
+			:args="{ changes, modified: data.modified }"
+			:title="__('Save Vecto Settings')"
+			:subtitle="__('Applies to everyone')"
+			:confirm-label="__('Save Settings')"
+			:label="(f: string) => LABELS[f] ?? f"
+			:show="(_f: string, v: unknown) => shown(v)"
+			@done="onSaved"
+		/>
+	</SettingsFrame>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue"
+import { Button, Select, Switch, TextInput, toast } from "frappe-ui"
+import ErrorState from "@/components/ErrorState.vue"
+import LinkValue from "@/components/list/LinkValue.vue"
+import SettingsFrame from "@/components/settings/SettingsFrame.vue"
+import NumberRow from "@/components/settings/NumberRow.vue"
+import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { get, type ApiError } from "@/api"
+import { shown } from "@/settings"
+import { __ } from "@/translate"
+import { GET_METHOD, UPDATE_METHOD, valueChanges, type VectoSettings } from "./vectoSettings"
+
+const CARD = "flex flex-col gap-3 rounded-4 border border-vecto-line bg-vecto-raised px-3.5 py-3"
+const H2 = "font-semibold"
+const LBL = "text-meta text-vecto-ink-secondary"
+const HELP = "block text-meta text-vecto-ink-muted"
+const FSC_OPTIONS = ["Daily", "Weekly", "Manual"].map((v) => ({ label: __(v), value: v }))
+type LinkField = {
+	field: string
+	label: string
+	doctype: string
+	titleField: string
+	filters?: Record<string, unknown>
+}
+const LINKS: LinkField[] = [
+	{
+		field: "default_company",
+		label: __("Default Company"),
+		doctype: "Company",
+		titleField: "company_name",
+	},
+	{
+		field: "default_currency",
+		label: __("Default Currency"),
+		doctype: "Currency",
+		titleField: "name",
+		filters: { enabled: 1 },
+	},
+	{
+		field: "default_freight_income_account",
+		label: __("Freight Income Account"),
+		doctype: "Account",
+		titleField: "account_name",
+		filters: { is_group: 0 },
+	},
+	{
+		field: "default_carrier_cost_account",
+		label: __("Carrier Cost Account"),
+		doctype: "Account",
+		titleField: "account_name",
+		filters: { is_group: 0 },
+	},
+	{ field: "linehaul_item", label: __("Linehaul Item"), doctype: "Item", titleField: "item_name" },
+	{ field: "fsc_item", label: __("Fuel Surcharge Item"), doctype: "Item", titleField: "item_name" },
+	{ field: "accessorial_item", label: __("Accessorial Item"), doctype: "Item", titleField: "item_name" },
+]
+const KEYS = [
+	{ field: "vecto_api_key", label: __("Vecto API Key") },
+	{ field: "dat_api_key", label: __("DAT API Key") },
+	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
+	{ field: "map_api_key", label: __("Map API Key") },
+]
+const LABELS: Record<string, string> = {
+	...Object.fromEntries(LINKS.map((l) => [l.field, l.label])),
+	...Object.fromEntries(KEYS.map((k) => [k.field, k.label])),
+	fsc_update_frequency: __("Fuel Surcharge Update"),
+	auto_invoice_on_delivery: __("Invoice Automatically on Delivery"),
+	idempotency_retention_hours: __("Idempotency Retention (Hours)"),
+	margin_low_below: __("Low Margin Below (%)"),
+	margin_good_from: __("Good Margin From (%)"),
+	credit_warning_percent: __("Credit Warning At (%)"),
+	refresh_interval: __("Refresh Interval (Seconds)"),
+	attention_pickup_hours: __("Flag Uncovered Loads (Hours Before Pickup)"),
+	attention_uninvoiced_days: __("Flag Uninvoiced Loads (Days After Delivery)"),
+	default_weight_uom: __("Default Weight Unit"),
+	map_style_url: __("Map Style URL"),
+}
+
+const data = ref<VectoSettings | null>(null)
+const draft = reactive<Record<string, string | number | null>>({})
+// A key being added or replaced (text), cleared (null); absent when untouched.
+const keyDraft = reactive<Record<string, string | null>>({})
+const loading = ref(false)
+const error = ref<ApiError | null>(null)
+const saving = ref(false)
+
+const low = computed(() => Number(draft.margin_low_below ?? 0))
+const good = computed(() => Number(draft.margin_good_from ?? 0))
+const band = (v: number) => Math.max(0, Math.min(100, (v / 40) * 100))
+const changes = computed(() => {
+	if (!data.value) return {}
+	const out = valueChanges(data.value.values, draft)
+	for (const [field, value] of Object.entries(keyDraft)) {
+		if (value === null) out[field] = ""
+		else if (value.trim()) out[field] = value.trim()
+	}
+	return out
+})
+
+async function load() {
+	loading.value = true
+	try {
+		data.value = await get<VectoSettings>(GET_METHOD)
+		Object.assign(draft, data.value.values)
+		for (const k of Object.keys(keyDraft)) delete keyDraft[k]
+		error.value = null
+	} catch (e) {
+		error.value = e as ApiError
+	} finally {
+		loading.value = false
+	}
+}
+
+async function onSaved() {
+	toast.success(__("Vecto Settings saved"))
+	await load()
+}
+
+// Read once, not live: a reload would replace what the admin is typing. Saving checks `modified`.
+onMounted(load)
+</script>

@@ -14,6 +14,7 @@ import re
 
 import frappe
 from frappe import _
+from frappe.utils import cint, get_datetime
 
 from vecto.exceptions import VectoError
 
@@ -279,3 +280,221 @@ def _loads(value) -> dict:
 	except ValueError:
 		return {}
 	return data if isinstance(data, dict) else {}
+
+
+# --- Settings: Layouts and Locks (brief 0037) ----------------------------------------------------------------------
+# The settings an admin sets per App or Role, by page: (dotted path, label). Values are on or off.
+ADMIN_SETTINGS = {
+	"shell": (
+		("nav.collapsed", "Sidebar Collapsed"),
+		("chat.open", "Vecto AI Open"),
+		("chat.fullScreen", "Vecto AI Full Screen"),
+	),
+}
+
+
+def admin_view(page: str, scope: str, role: str | None = None) -> dict:
+	"""The App or one Role layout of `page` as the screen edits it: {page, scope, role, priority, modified, settings:
+	[{path, label, value, locked}], own_layouts (users of the role with their own layout), can_edit}. A Role shows
+	its own values where it sets them and the App's elsewhere."""
+	page, scope, role = _admin_args(page, scope, role)
+	app = _row(layout_key("App", None, page))
+	base = merge(DEFAULT_APP_LAYOUTS.get(page, {}), app["layout"] if app else {})
+	row = _admin_row(page, scope, role)
+	layout = merge(base, row["layout"]) if row and scope == "Role" else (row["layout"] if row else base)
+	locks = set(row["locks"]) if row else set()
+	return {
+		"page": page,
+		"scope": scope,
+		"role": role,
+		"priority": row["priority"] if row else 0,
+		"modified": row["modified"] if row else None,
+		"settings": [
+			{"path": path, "label": _(label), "value": bool(_at(layout, path)), "locked": path in locks}
+			for path, label in ADMIN_SETTINGS[page]
+		],
+		"own_layouts": _own_layouts(page, role) if scope == "Role" else None,
+		"can_edit": is_layout_admin(frappe.session.user),
+	}
+
+
+def save_admin_layout(
+	page: str,
+	scope: str,
+	role: str | None,
+	values: dict,
+	*,
+	locks: list[str] | None = None,
+	priority: int | None = None,
+	modified: str | None = None,
+	dry_run: bool = True,
+) -> dict:
+	"""Set the App or a Role layout's values, and a Role's locks and priority, preview first. Returns {ok, dry_run,
+	replayed, layout (admin_view after a commit), preview, errors}."""
+	from vecto.services.load_edit import _error
+	from vecto.services.preview import field_change, preview
+
+	result = {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"layout": None,
+		"preview": None,
+		"errors": [],
+	}
+	if not is_layout_admin(frappe.session.user):
+		result["errors"] = [
+			_error(
+				"NOT_PERMITTED", _("You can't change role layouts."), _("Ask a TMS Admin or System Manager.")
+			)
+		]
+		return result
+	try:
+		page, scope, role = _admin_args(page, scope, role)
+	except VectoError as e:
+		result["errors"] = [e.as_dict()]
+		return result
+	paths = {p for p, _label in ADMIN_SETTINGS[page]}
+	values = values or {}
+	locks = [] if scope == "App" else list(locks or [])
+	unknown = [p for p in [*values, *locks] if p not in paths]
+	if unknown:
+		result["errors"] = [
+			_error(
+				"FIELD_NOT_EDITABLE",
+				_("{0} isn't a layout setting here.").format(unknown[0]),
+				field=unknown[0],
+			)
+		]
+		return result
+	view = admin_view(page, scope, role)
+	if modified and view["modified"] and get_datetime(modified) != get_datetime(view["modified"]):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("Someone changed this layout since you opened it."),
+				_("Reload it and make your change again."),
+			)
+		]
+		return result
+	name = (role or _("App")) if scope == "Role" else _("App")
+	diff = []
+	for s in view["settings"]:
+		if s["path"] in values and bool(values[s["path"]]) != s["value"]:
+			diff.append(field_change("Vecto Layout", name, s["path"], s["value"], bool(values[s["path"]])))
+		if scope == "Role" and (s["path"] in locks) != s["locked"]:
+			diff.append(
+				field_change("Vecto Layout", name, f"{s['path']} locked", s["locked"], s["path"] in locks)
+			)
+	if scope == "Role" and priority is not None and cint(priority) != view["priority"]:
+		diff.append(field_change("Vecto Layout", name, "priority", view["priority"], cint(priority)))
+	if not diff:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	notes = []
+	if (
+		scope == "Role"
+		and view["own_layouts"]
+		and set(locks) - {s["path"] for s in view["settings"] if s["locked"]}
+	):
+		notes.append(
+			_("{0} users with their own layout use the locked values from their next load.").format(
+				view["own_layouts"]
+			)
+		)
+	result["preview"] = preview(changes=diff, notifications=notes)
+
+	row = _admin_row(page, scope, role)
+	data = row["layout"] if row else {"version": LAYOUT_VERSION}
+	data = json.loads(json.dumps(data))
+	data["version"] = LAYOUT_VERSION
+	for path, value in values.items():
+		_put(data, path, bool(value))
+	for path in locks:  # a locked path needs a value in this row
+		if not has_path(data, path):
+			_put(data, path, next(s["value"] for s in view["settings"] if s["path"] == path))
+	doc = (
+		frappe.get_doc("Vecto Layout", row["name"])
+		if row
+		else frappe.get_doc({"doctype": "Vecto Layout", "scope": scope, "role": role, "page": page})
+	)
+	doc.layout_json = json.dumps(data)
+	if scope == "Role":
+		doc.set("locks", [{"path": p} for p in locks])
+		if priority is not None:
+			doc.priority = cint(priority)
+	frappe.db.savepoint("admin_layout")
+	try:
+		doc.save() if row else doc.insert()
+	except frappe.ValidationError as e:
+		frappe.db.rollback(save_point="admin_layout")
+		frappe.clear_last_message()
+		result["errors"] = [_error("VALIDATION", str(e))]
+		return result
+	if dry_run:
+		frappe.db.rollback(save_point="admin_layout")
+		result["ok"] = True
+		return result
+	result.update(ok=True, layout=admin_view(page, scope, role))
+	return result
+
+
+def _admin_args(page: str, scope: str, role: str | None) -> tuple:
+	page = check_page(page)
+	if page not in ADMIN_SETTINGS:
+		raise VectoError(
+			"INVALID_PAGE", f"No layout settings for {page!r}", f"Use one of {', '.join(ADMIN_SETTINGS)}."
+		)
+	if scope not in ("App", "Role"):
+		raise VectoError("INVALID_SCOPE", f"Scope must be App or Role, not {scope!r}")
+	if scope == "Role" and not (role and frappe.db.exists("Role", role)):
+		raise VectoError("ROLE_NOT_FOUND", f"Role {role!r} not found", "Pick a role, like Dispatcher.")
+	return page, scope, role if scope == "Role" else None
+
+
+def _admin_row(page: str, scope: str, role: str | None) -> dict | None:
+	rows = frappe.get_all(
+		"Vecto Layout",
+		filters={"layout_key": layout_key(scope, role, page)},
+		fields=["name", "layout_json", "priority", "modified"],
+		limit=1,
+	)
+	if not rows:
+		return None
+	locks = frappe.get_all(
+		"Vecto Layout Lock", filters={"parent": rows[0].name, "parenttype": "Vecto Layout"}, pluck="path"
+	)
+	return {
+		"name": rows[0].name,
+		"layout": _loads(rows[0].layout_json),
+		"locks": locks,
+		"priority": cint(rows[0].priority),
+		"modified": str(rows[0].modified),
+	}
+
+
+def _own_layouts(page: str, role: str) -> int:
+	"""Users who have `role` and their own layout of `page`."""
+	users = frappe.get_all("Has Role", filters={"role": role, "parenttype": "User"}, pluck="parent")
+	if not users:
+		return 0
+	return frappe.db.count("Vecto Layout", {"scope": "User", "page": page, "user": ["in", users]})
+
+
+def _at(data: dict, path: str):
+	node = data
+	for part in path.split("."):
+		if not isinstance(node, dict):
+			return None
+		node = node.get(part)
+	return node
+
+
+def _put(data: dict, path: str, value) -> None:
+	parts = path.split(".")
+	node = data
+	for part in parts[:-1]:
+		if not isinstance(node.get(part), dict):
+			node[part] = {}
+		node = node[part]
+	node[parts[-1]] = value

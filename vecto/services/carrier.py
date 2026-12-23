@@ -653,3 +653,79 @@ def create_carrier(values: dict, *, dry_run: bool = True) -> dict:
 def update_carrier(name: str, changes: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
 	"""Preview (dry run) or apply changes. Returns {ok, dry_run, replayed, carrier, modified, url, preview, errors}."""
 	return record_edit.update(SPEC, name, changes, modified=modified, dry_run=dry_run)
+
+
+# --- Settings: Document Requirements (brief 0037), carrier documents ------------------------------------------------
+DOCUMENT_TYPE_FIELDS = ("is_required", "has_expiry", "is_active", "description")
+DOCUMENT_TYPE_SPEC = RecordSpec(
+	doctype="Carrier Document Type",
+	key="document_type",
+	noun="document type",
+	title_field="document_type_name",
+	fields=("document_type_name", *DOCUMENT_TYPE_FIELDS),
+)
+# The name is the record's ID: set when it is added; turn a type off and add another to change it.
+DOCUMENT_TYPE_EDIT_SPEC = RecordSpec(
+	doctype="Carrier Document Type",
+	key="document_type",
+	noun="document type",
+	title_field="document_type_name",
+	fields=DOCUMENT_TYPE_FIELDS,
+)
+
+
+def document_types() -> dict:
+	"""{document_types: [{name, document_type_name, is_required, has_expiry, is_active, description, modified,
+	carriers (carriers with one on file)}], can_edit}."""
+	from vecto.services import settings
+
+	rows = frappe.get_list(
+		"Carrier Document Type",
+		fields=["name", "document_type_name", "modified", *DOCUMENT_TYPE_FIELDS],
+		order_by="document_type_name asc",
+		limit_page_length=0,
+	)
+	held = frappe.get_all(
+		"Carrier Document Detail",
+		filters={"parenttype": "Carrier", "document_type": ["in", [r.name for r in rows] or [""]]},
+		fields=["document_type", "parent"],
+		distinct=True,
+	)  # how many carriers hold each type: counts only, for the admin deciding whether to require it
+	counts: dict = {}
+	for h in held:
+		counts.setdefault(h.document_type, set()).add(h.parent)
+	return {
+		"document_types": [
+			{**r, "modified": str(r.modified), "carriers": len(counts.get(r.name, ()))} for r in rows
+		],
+		"can_edit": settings.can_manage() and bool(frappe.has_permission("Carrier Document Type", "write")),
+	}
+
+
+def save_document_type(
+	name: str | None, values: dict, *, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""Add a carrier document type (`name` empty) or change one, preview first. TMS Admin or System Manager."""
+	from vecto.services import settings
+	from vecto.services.load_edit import _error
+
+	if not settings.can_manage():
+		return {
+			"ok": False,
+			"dry_run": bool(dry_run),
+			"replayed": False,
+			"document_type": name or None,
+			"modified": None,
+			"url": None,
+			"preview": None,
+			"errors": [
+				_error(
+					"NOT_PERMITTED",
+					_("You can't change document requirements."),
+					_("Ask a TMS Admin or System Manager."),
+				)
+			],
+		}
+	if name:
+		return record_edit.update(DOCUMENT_TYPE_EDIT_SPEC, name, values, modified=modified, dry_run=dry_run)
+	return record_edit.create(DOCUMENT_TYPE_SPEC, values, dry_run=dry_run)

@@ -1,0 +1,49 @@
+// The Settings screen (brief 0037, board 29): its sections, in the canvas order. Each is a Space page; the section
+// list shows the ones the user may open (the Space marks the rest no_access), so no role names live here.
+import type { Space, SpacePage } from "@/types"
+import type { WriteResult } from "@/writeFlow"
+import { __ } from "@/translate"
+
+export type SettingsSection = { page: string; label: string; group: string }
+
+export const SETTINGS_SECTIONS: SettingsSection[] = [
+	{ page: "settings", label: __("Load Statuses"), group: __("Operations") },
+	{ page: "settings-numbers", label: __("Number Formats"), group: __("Operations") },
+	{ page: "settings-compliance", label: __("Carrier Compliance"), group: __("Operations") },
+	{ page: "settings-documents", label: __("Document Requirements"), group: __("Operations") },
+	{ page: "settings-layouts", label: __("Layouts and Locks"), group: __("App") },
+	{ page: "settings-vecto", label: __("Vecto Settings"), group: __("App") },
+]
+
+export type SettingsLink = SettingsSection & { to: string }
+
+const open = (page: SpacePage) => page.blocks.length > 0 && page.blocks.every((b) => b.state !== "no_access")
+
+/** The sections the user may open, grouped, with where each lives. */
+export function settingsGroups(space: Space | null): { group: string; links: SettingsLink[] }[] {
+	const pages = new Map((space?.pages ?? []).map((p) => [p.id, p]))
+	const groups: { group: string; links: SettingsLink[] }[] = []
+	for (const section of SETTINGS_SECTIONS) {
+		const page = pages.get(section.page)
+		if (!page || !open(page)) continue
+		const to = page.legacy_path || `/s/${space!.id}/p/${page.slug}`
+		let g = groups.find((x) => x.group === section.group)
+		if (!g) groups.push((g = { group: section.group, links: [] }))
+		g.links.push({ ...section, to })
+	}
+	return groups
+}
+
+/** A preview value as text: on or off, a number, or a dash. */
+export function shown(value: unknown): string {
+	if (value === true || value === 1) return __("On")
+	if (value === false || value === 0) return __("Off")
+	if (value === null || value === undefined || value === "") return "—"
+	return String(value)
+}
+
+/** What a write says it does besides the field changes (a rename moves N loads). */
+export function notesOf(result: WriteResult | null | undefined): string[] {
+	const notes = (result?.preview as { notifications?: unknown } | null | undefined)?.notifications
+	return Array.isArray(notes) ? notes.map(String) : []
+}
