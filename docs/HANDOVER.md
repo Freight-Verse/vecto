@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-23 · briefs 0033 (#239, #242) and 0034 part 1 (#243) merged · brief 0035 (facilities) in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-23 · brief 0035 (facilities, #248) merged · brief 0036 (Dispatch Board) in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -14,10 +14,13 @@ three fixes, released on 2026-12-19.
 3. FMCSA carrier check (brief 0027) is done (#214, #215). No FMCSA key yet: everything runs on recorded answers.
    When the key arrives, a TMS Admin enters it on the US Compliance Region and enables it; then check three real
    carriers on the dev site and answer Q42.
+4. Dispatch Board (brief 0036) is in review: truck posts entered by hand, own fleet and Plan Trip. Q46 (does an
+   own-fleet trip cover a load?) is open.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #248 | Facilities: hours, appointment rules, contacts, map, wait times; the Vecto Facility module (0035) |
 | #230, #232 | Realtime refresh: screens update on their own; notices, New marks, held list updates, connection status (0031) |
 | #234, #235 | Brief 0032 (what's missing); Lucide sidebar icons and folding groups (boards 196, 198) |
 | #233 | Compliance Policy screen, default region, policy changes in carrier history (0030 part 2) |

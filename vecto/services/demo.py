@@ -11,9 +11,9 @@ from datetime import date, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, flt, getdate, now_datetime, nowdate
+from frappe.utils import add_to_date, flt, get_datetime, getdate, now_datetime, nowdate
 
-from vecto.services import billing, tendering
+from vecto.services import billing, dispatch, tendering
 from vecto.services.load_edit import assign_dispatch, create_load, record_stop_time, update_load
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id
@@ -105,7 +105,23 @@ STAGES = [
 BEHIND = {12: "Covered", 14: "Planning"}
 IN_REVIEW = 17
 PATH = ["Dispatched", "In Transit", "Delivered", "Billing", "Closed"]
-LOADS = 30
+DAILY = 30  # one load a day, two weeks back to two weeks ahead
+# Today's Dispatch Board (brief 0036): more pickups today, one an hour, in every state it shows: (hour, stage, origin
+# facility index). The first two need a carrier, so the truck posts below have loads to match.
+TODAY_BOARD = [
+	(6, "Planning", 4),
+	(7, "Dispatched", 0),
+	(9, "Planning", 0),
+	(11, "Tendering", 2),
+	(13, "Covered", 5),
+	(15, "Dispatched", 7),
+]
+LOADS = DAILY + len(TODAY_BOARD)
+# Truck posts, entered as a carrier called them in: (carrier index, facility index for the empty city, hours from
+# 05:00 today until free, equipment). One fits a load's origin city, one is near (same state), one is Blocked.
+POSTS = [(0, 4, 0, "Dry Van"), (1, 1, 2, "Flatbed"), (2, 3, 1, "Reefer"), (4, 4, 0, "Dry Van")]
+# The company's own fleet: drivers with no carrier, their trucks, and a planned trip for the first open load.
+OWN_DRIVERS = [("Diego Ramirez", "Dry Van"), ("Hannah Kim", "Reefer")]
 
 
 class DemoError(frappe.ValidationError):
@@ -487,7 +503,7 @@ class _Run:
 			c for c, (_n, status, _e) in zip(self.carriers, CARRIERS, strict=True) if status == "Active"
 		]
 		on_trip = []
-		for i in range(LOADS):
+		for i in range(DAILY):
 			offset = -14 + i  # one load per day, two weeks back to two weeks ahead
 			stage = next(s for day, s in reversed(STAGES) if offset >= day)
 			stage = "Cancelled" if i in (9, 23) else stage
@@ -504,9 +520,63 @@ class _Run:
 			if stage in ("In Transit", "Dispatched"):
 				on_trip.append((name, carrier))
 		self.trips(on_trip, today)
+		self.today_board(today, load_types, active)
 
-	def load(self, i: int, pickup: date, sell: float, load_types: list) -> str:
-		origin = self.facilities[i % len(self.facilities)]
+	def today_board(self, today: date, load_types: list, active: list):
+		"""Today's Dispatch Board (brief 0036): pickups by the hour in every state, truck posts and the own fleet."""
+		open_loads = []
+		for n, (hour, stage, origin) in enumerate(TODAY_BOARD):
+			i = DAILY + n
+			sell = flt(1500 + (i * 211) % 2200, 0)
+			name = self.load(i, today, sell, load_types, hour=hour, origin=origin)
+			self.advance(name, i, stage, active[n % len(active)], sell, active)
+			if stage == "Planning":
+				open_loads.append(name)
+		start = get_datetime(f"{today} 05:00:00")
+		for carrier_index, place, hours, equipment in POSTS:
+			facility = frappe.db.get_value(
+				"TMS Location", self.facilities[place], ["city", "state"], as_dict=True
+			)
+			created = dispatch.create_capacity(
+				{
+					"carrier": self.carriers[carrier_index],
+					"equipment_type": self.equipment[equipment] if equipment else None,
+					"empty_city": facility.city,
+					"empty_state": facility.state,
+					"free_from": str(add_to_date(start, hours=hours)),
+					"notes": "Called in by dispatch",
+				},
+				dry_run=False,
+			)
+			_check(created)
+			self.log("Carrier Capacity", created["capacity"])
+		for n, (driver_name, kind) in enumerate(OWN_DRIVERS):
+			driver = self.insert(
+				{
+					"doctype": "TMS Driver",
+					"driver_name": driver_name,
+					"status": "Active",
+					"phone": f"+1 312 555 02{10 + n:02d}",
+					"cdl_class": "A",
+				}
+			)
+			vehicle = self.insert(
+				{
+					"doctype": "TMS Vehicle",
+					"plate_number": f"VEC-{210 + n}",
+					"status": "Active",
+					"vehicle_type": kind,
+				}
+			)
+			if n == 0 and open_loads:
+				planned = dispatch.plan_trip(open_loads[-1], driver, vehicle, dry_run=False)
+				_check(planned)
+				self.log("Trip", planned["trip"])
+
+	def load(
+		self, i: int, pickup: date, sell: float, load_types: list, hour: int = 8, origin: int | None = None
+	) -> str:
+		origin = self.facilities[(i if origin is None else origin) % len(self.facilities)]
 		destination = self.facilities[(i * 3 + 4) % len(self.facilities)]
 		if destination == origin:
 			destination = self.facilities[(i + 1) % len(self.facilities)]
@@ -538,8 +608,8 @@ class _Run:
 				"name": pickup_stop.name,
 				"stop_type": pickup_stop.stop_type,
 				"location": pickup_stop.location,
-				"window_start": f"{pickup} 08:00:00",
-				"window_end": f"{pickup} 10:00:00",
+				"window_start": f"{pickup} {hour:02d}:00:00",
+				"window_end": f"{pickup} {hour + 2:02d}:00:00",
 				"contact_name": "Shipping Desk",
 				"appointment_status": requested if future and i % 2 else confirmed,
 			},

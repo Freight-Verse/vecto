@@ -172,14 +172,16 @@ class TestSpaces(FrappeTestCase):
 		with patch.object(ui_spaces.registry, "read_json", return_value=space):
 			ui_spaces.sync_standard_spaces()
 		items = [i["page"] for g in ui_api.space()["navigation"] for i in g["items"]]
-		self.assertEqual(items, ["home", "loads", "carriers", "facilities", "settings-compliance"])
+		self.assertEqual(
+			items, ["home", "loads", "dispatch", "carriers", "facilities", "settings-compliance"]
+		)
 
 	def test_space_for_user_filters_navigation_and_marks_blocks(self):
 		ui_spaces.sync_standard_spaces()
 		got = ui_api.space()
 		self.assertEqual(
 			[i["page"] for g in got["navigation"] for i in g["items"]],
-			["home", "loads", "customers", "carriers", "facilities", "settings-compliance"],
+			["home", "loads", "dispatch", "customers", "carriers", "facilities", "settings-compliance"],
 		)
 		self.assertEqual({b["state"] for p in got["pages"] for b in p["blocks"]}, {"ok"})
 
@@ -197,6 +199,7 @@ class TestSpaces(FrappeTestCase):
 			{
 				"home": "no_access",
 				"loads": "no_access",
+				"dispatch": "no_access",
 				"customers": "no_access",
 				"carriers": "no_access",
 				"facilities": "no_access",

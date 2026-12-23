@@ -12,6 +12,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.customer.list": () => import("@/pages/Customers.vue"),
 	"vecto.carrier.list": () => import("@/pages/Carriers.vue"),
 	"vecto.facility.list": () => import("@/pages/Facilities.vue"),
+	"vecto.dispatch.board": () => import("@/pages/DispatchBoard.vue"),
 	"vecto.settings.compliance": () => import("@/pages/SettingsCompliance.vue"),
 }
 

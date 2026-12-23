@@ -71,7 +71,7 @@ frappe.pages["dispatch"].on_page_load = function (wrapper) {
 
 	page.vecto_refresh = function () {
 		frappe.call({
-			method: "vecto.vecto.page.dispatch.dispatch.get_dispatch_board",
+			method: "vecto.vecto_dispatch.page.dispatch.dispatch.get_dispatch_board",
 			args: page.vecto_filters,
 			callback(r) {
 				render_board(page, r.message || { columns: [] });

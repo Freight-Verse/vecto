@@ -212,6 +212,7 @@
 			v-model:open="dialogOpen"
 			:load="load"
 			:initial-status="initialStatus"
+			:preview="statusPreview"
 			@done="onStatusDone"
 		/>
 	</div>
@@ -248,7 +249,7 @@ import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
 import MissingSummary from "@/components/loads/MissingSummary.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
-import { fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
+import { dispatchMove, fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
 import { ApiError, get } from "@/api"
 import {
 	changesBetween,
@@ -311,6 +312,7 @@ onBeforeUnmount(() => {
 const error = ref<ApiError | null>(null)
 const dialogOpen = ref(false)
 const initialStatus = ref<string | null>(null)
+const statusPreview = ref(false)
 
 const route = useRoute()
 const router = useRouter()
@@ -435,8 +437,9 @@ function refreshActivity() {
 		.catch(() => {})
 }
 
-function openDialog(status?: string) {
+function openDialog(status?: string, preview = false) {
 	initialStatus.value = status ?? null
+	statusPreview.value = preview
 	dialogOpen.value = true
 }
 
@@ -461,6 +464,12 @@ async function goFix(item: MissingItem) {
 	}
 	if (item.fix.action === "stop_time" && item.fix.stop) {
 		openStopTime(item.fix.stop)
+		return
+	}
+	// Not dispatched (#241): Change Status at Dispatched, at its preview; saving the Dispatch section can't clear it.
+	const dispatched = item.fix.action === "dispatch" ? dispatchMove(l.allowed_transitions) : null
+	if (dispatched) {
+		openDialog(dispatched, true)
 		return
 	}
 	tab.value = item.fix.tab

@@ -90,7 +90,7 @@ export type NewRecordField = {
 	label: string
 	required?: boolean
 	wide?: boolean
-	type?: "text" | "tel" | "email"
+	type?: "text" | "tel" | "email" | "number" | "datetime-local"
 	placeholder?: string
 	link?: { doctype: string; titleField: string }
 }

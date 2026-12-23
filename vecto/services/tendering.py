@@ -45,87 +45,102 @@ def margin_at(load, offer: float) -> tuple[float, float, float]:
 def carrier_options(load_name: str) -> list[dict]:
 	"""Carriers for this load, best first: not blocked, has the load's equipment, most loads on this lane."""
 	load = _load(load_name, "read")
+	return carrier_options_many([load])[load.name]
+
+
+def carrier_options_many(loads: list) -> dict:
+	"""{load name: carrier options} for Load Order docs the caller has read, in a fixed number of queries (the Dispatch
+	Board, brief 0036). Each list is as `carrier_options` gives it."""
 	carriers = frappe.get_list(
 		"Carrier", fields=["name", "carrier_name", "status"], limit_page_length=0, order_by="carrier_name asc"
 	)
-	if not carriers:
-		return []
+	if not carriers or not loads:
+		return {load.name: [] for load in loads}
 	ids = [c.name for c in carriers]
-	equipped = set()
-	if load.equipment_type:
-		equipped = set(
-			frappe.get_all(
-				"Carrier Equipment Type Detail",
-				filters={
-					"parent": ["in", ids],
-					"parenttype": "Carrier",
-					"equipment_type": load.equipment_type,
-				},
-				pluck="parent",
-			)
-		)
+	equipped: dict = {}  # equipment type -> carriers with it
+	kinds = {load.equipment_type for load in loads if load.equipment_type}
+	if kinds:
+		for row in frappe.get_all(
+			"Carrier Equipment Type Detail",
+			filters={"parent": ["in", ids], "parenttype": "Carrier", "equipment_type": ["in", list(kinds)]},
+			fields=["parent", "equipment_type"],
+		):
+			equipped.setdefault(row.equipment_type, set()).add(row.parent)
 	# Lane history only from loads and tenders this user may read (get_list applies record permissions).
-	lane_loads_rows = frappe.get_list(
+	lane_rows = frappe.get_list(
 		"Load Order",
-		filters={"origin": load.origin, "destination": load.destination},
-		fields=["name", "assigned_carrier"],
+		filters={
+			"origin": ["in", list({load.origin for load in loads})],
+			"destination": ["in", list({load.destination for load in loads})],
+		},
+		fields=["name", "origin", "destination", "assigned_carrier"],
 		limit_page_length=0,
 	)
-	lane_loads = {}
-	for row in lane_loads_rows:
-		if row.assigned_carrier and row.name != load.name:
-			lane_loads[row.assigned_carrier] = lane_loads.get(row.assigned_carrier, 0) + 1
-	last_offer = {}
-	if lane_loads_rows:
+	lanes: dict = {}  # (origin, destination) -> rows
+	for row in lane_rows:
+		lanes.setdefault((row.origin, row.destination), []).append(row)
+	offers: dict = {}  # (origin, destination, currency) -> {carrier: last offer}
+	if lane_rows:
+		lane_of = {row.name: (row.origin, row.destination) for row in lane_rows}
 		for t in frappe.get_list(
 			"Tender",
 			filters={
-				"load_order": ["in", [row.name for row in lane_loads_rows]],
+				"load_order": ["in", list(lane_of)],
 				"carrier": ["in", ids],
 				"offered_rate": [">", 0],
-				# An offer in another currency isn't comparable; never converted (brief 0018).
-				"currency": load.currency,
 			},
-			fields=["carrier", "offered_rate"],
+			fields=["carrier", "offered_rate", "currency", "load_order"],
 			order_by="creation desc",
 			limit_page_length=0,
 		):
-			last_offer.setdefault(t.carrier, flt(t.offered_rate))
+			offers.setdefault((*lane_of[t.load_order], t.currency), {}).setdefault(
+				t.carrier, flt(t.offered_rate)
+			)
 
 	states = carrier_service.compliance_map(ids)  # carriers read through get_list above
 	bounds = margin_bands.limits()
-	out = []
-	for c in carriers:
-		state = states[c.name]
-		offer = last_offer.get(c.name)
-		margin = margin_at(load, offer)[1:] if offer else (None, None)
-		out.append(
-			{
-				"carrier": c.name,
-				"carrier_title": c.carrier_name,
-				"status": c.status,
-				# compliant, warning, review (tender needs an override) or blocked (brief 0022)
-				"compliance": state["state"],
-				"compliance_reasons": [r["message"] for r in state["reasons"]],
-				"blocked_reason": _blocked_reason(state),
-				"has_equipment": c.name in equipped,
-				"lane_loads": lane_loads.get(c.name, 0),
-				"last_offer": offer,
-				"margin": margin[0],
-				"margin_pct": margin[1],
-				"margin_band": margin_bands.band(margin[0], load.total_sell, bounds) if offer else None,
-			}
+	out = {}
+	for load in loads:
+		lane_loads: dict = {}
+		for row in lanes.get((load.origin, load.destination), []):
+			if row.assigned_carrier and row.name != load.name:
+				lane_loads[row.assigned_carrier] = lane_loads.get(row.assigned_carrier, 0) + 1
+		# An offer in another currency isn't comparable; never converted (brief 0018).
+		last_offer = offers.get((load.origin, load.destination, load.currency), {})
+		has = equipped.get(load.equipment_type, set()) if load.equipment_type else set()
+		options = []
+		for c in carriers:
+			state = states[c.name]
+			offer = last_offer.get(c.name)
+			margin = margin_at(load, offer)[1:] if offer else (None, None)
+			options.append(
+				{
+					"carrier": c.name,
+					"carrier_title": c.carrier_name,
+					"status": c.status,
+					# compliant, warning, review (tender needs an override) or blocked (brief 0022)
+					"compliance": state["state"],
+					"compliance_reasons": [r["message"] for r in state["reasons"]],
+					"blocked_reason": _blocked_reason(state),
+					"has_equipment": c.name in has,
+					"lane_loads": lane_loads.get(c.name, 0),
+					"last_offer": offer,
+					"margin": margin[0],
+					"margin_pct": margin[1],
+					"margin_band": margin_bands.band(margin[0], load.total_sell, bounds) if offer else None,
+				}
+			)
+		options.sort(
+			key=lambda o: (
+				carrier_service.STATES.index(o["compliance"]) >= carrier_service.STATES.index("review"),
+				o["compliance"] == "blocked",
+				not o["has_equipment"],
+				-o["lane_loads"],
+				o["carrier_title"],
+			)
 		)
-	out.sort(
-		key=lambda o: (
-			carrier_service.STATES.index(o["compliance"]) >= carrier_service.STATES.index("review"),
-			o["compliance"] == "blocked",
-			not o["has_equipment"],
-			-o["lane_loads"],
-			o["carrier_title"],
-		)
-	)
-	return out[:MAX_OPTIONS]
+		out[load.name] = options[:MAX_OPTIONS]
+	return out
 
 
 def _result(**extra) -> dict:
