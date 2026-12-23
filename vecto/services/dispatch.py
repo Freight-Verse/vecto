@@ -61,8 +61,11 @@ def category_of(status: str | None) -> str | None:
 
 # --- the board --------------------------------------------------------------------------------------------------
 def board(day: str | date | None = None, mine: bool = False) -> dict:
-	"""{day, days, counts, needs_carrier, timeline, can_tender} for loads picking up on `day` (default today)."""
+	"""{day, days, counts, shown, truncated, needs_carrier, timeline, can_tender} for loads picking up on `day`
+	(default today). Counts cover the whole day; the cards and rows, the first MAX_LOADS by load number (`truncated`).
+	Problems are counted among the loads shown, since What's Missing is worked out for those."""
 	day = _day(day)
+	statuses = _day_statuses(day, mine)
 	loads = _loads(day, mine)
 	names = [row.name for row in loads]
 	first = _first_pickups(names)
@@ -78,11 +81,13 @@ def board(day: str | date | None = None, mine: bool = False) -> dict:
 		"day": str(day),
 		"days": [str(add_days(nowdate(), i)) for i in range(DAYS_AHEAD + 1)],
 		"counts": {
-			"pickups": len(loads),
-			"needs_carrier": len(needs),
-			"not_dispatched": sum(1 for row in loads if category_of(row.status) in COVERED),
+			"pickups": len(statuses),
+			"needs_carrier": sum(1 for s in statuses if category_of(s) in NEEDS_CARRIER),
+			"not_dispatched": sum(1 for s in statuses if category_of(s) in COVERED),
 			"problems": sum(1 for c in cards if c["state"] == "problem"),
 		},
+		"shown": len(loads),
+		"truncated": len(statuses) > len(loads),
 		"needs_carrier": _needs_carrier(needs, first, tenders),
 		"timeline": _timeline(cards),
 		"can_tender": bool(frappe.has_permission("Tender", "create")),
@@ -100,18 +105,34 @@ def _day(value) -> date:
 		) from None
 
 
-def _loads(day: date, mine: bool) -> list:
+def _filters(day: date, mine: bool, categories: tuple | None = None) -> dict:
+	"""The day's loads the user may read: Cancelled left out, or only the statuses of `categories`."""
 	if not frappe.has_permission("Load Order", "read"):
 		raise frappe.PermissionError(_("Not permitted to read loads"))
-	left_out = frappe.get_all("Load Status", filters={"category": ["in", LEFT_OUT]}, pluck="name")
 	filters = {"pickup_date": day}
-	if left_out:
-		filters["status"] = ["not in", left_out]
+	if categories:
+		filters["status"] = [
+			"in",
+			frappe.get_all("Load Status", filters={"category": ["in", categories]}, pluck="name") or [""],
+		]
+	else:
+		left_out = frappe.get_all("Load Status", filters={"category": ["in", LEFT_OUT]}, pluck="name")
+		if left_out:
+			filters["status"] = ["not in", left_out]
 	if mine:
 		filters["dispatcher"] = frappe.session.user
+	return filters
+
+
+def _day_statuses(day: date, mine: bool) -> list[str]:
+	"""Every load's status on the day, uncapped, for the counts: one column, so a busy day stays cheap."""
+	return frappe.get_list("Load Order", filters=_filters(day, mine), pluck="status", limit_page_length=0)
+
+
+def _loads(day: date, mine: bool, categories: tuple | None = None) -> list:
 	rows = frappe.get_list(
 		"Load Order",
-		filters=filters,
+		filters=_filters(day, mine, categories),
 		fields=LOAD_FIELDS,
 		order_by="load_number asc",
 		limit_page_length=MAX_LOADS,
@@ -243,7 +264,8 @@ def target_buy(sell) -> float | None:
 def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 	docs = [frappe.get_doc("Load Order", row.name) for row in rows]  # read through get_list above
 	options = tendering.carrier_options_many(docs) if docs else {}
-	best = {name: _best(opts) for name, opts in options.items()}
+	equipment = {row.name: row.equipment_type for row in rows}
+	best = {name: _best(opts, equipment.get(name)) for name, opts in options.items()}
 	figures = carrier_service.figures([b["carrier"] for b in best.values() if b])
 	now = now_datetime()
 	out = []
@@ -298,10 +320,12 @@ def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 	return out
 
 
-def _best(options: list[dict]) -> dict | None:
-	"""The first carrier that may take the load: not blocked and, when the load names equipment, has it."""
-	return next((o for o in options if o["compliance"] != "blocked" and o["has_equipment"]), None) or next(
-		(o for o in options if o["compliance"] != "blocked" and o["lane_loads"]), None
+def _best(options: list[dict], equipment: str | None) -> dict | None:
+	"""The first carrier that may take the load: not blocked and with the load's equipment. A load that names no
+	equipment falls back to a carrier that has run the lane; one that names it never gets a carrier without it."""
+	open_ = [o for o in options if o["compliance"] != "blocked"]
+	return next((o for o in open_ if o["has_equipment"]), None) or (
+		None if equipment else next((o for o in open_ if o["lane_loads"]), None)
 	)
 
 
@@ -335,7 +359,9 @@ def fleet(day: str | date | None = None) -> dict:
 		rows = add_titles(
 			frappe.get_list(
 				"Trip",
-				filters={"trip_date": day, "driver": ["in", [d.name for d in drivers]]},
+				# The day's trips, and trips from earlier days still on the road (In Progress).
+				filters={"trip_date": ["<=", day], "driver": ["in", [d.name for d in drivers]]},
+				or_filters={"trip_date": day, "status": "In Progress"},
 				fields=["name", "trip_number", "status", "driver", "vehicle"],
 				order_by="creation asc",
 				limit_page_length=0,
@@ -554,7 +580,7 @@ def search_capacity(day: str | date | None = None, mine: bool = False) -> dict:
 
 def _open_loads(day: date, mine: bool) -> list[dict]:
 	"""The day's loads that need a carrier, with their origin's city and state and first pickup time."""
-	rows = [row for row in _loads(day, mine) if category_of(row.status) in NEEDS_CARRIER]
+	rows = _loads(day, mine, NEEDS_CARRIER)  # only these, so the cap counts loads that need a carrier
 	if not rows:
 		return []
 	places = {

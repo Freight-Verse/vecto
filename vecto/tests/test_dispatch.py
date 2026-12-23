@@ -141,6 +141,33 @@ class TestBoard(DispatchCase):
 		self.assertEqual(board["counts"]["problems"], 1)
 		self.assertEqual([n["load"] for n in dispatch.board(DAY, mine=True)["needs_carrier"]], [mine])
 
+	def test_no_match_without_the_loads_equipment(self):
+		"""A carrier that ran the lane but lacks the load's equipment is never the match (Codex, #250)."""
+		lane_only = carrier("_Test Carrier DB Lane Only")
+		ran = self.load(7, "Covered", carrier=lane_only)
+		frappe.db.set_value("Load Order", ran, "pickup_date", add_days(DAY, -7))  # the lane's history
+		other = ensure(
+			"Equipment Type",
+			"_Test ET Dispatch Other",
+			{"equipment_name": "_Test ET Dispatch Other", "is_active": 1},
+		).name
+		needs_kit = self.load(8, equipment_type=other)
+		any_kit = self.load(9, equipment_type=None)
+		rows = {n["load"]: n for n in dispatch.board(DAY)["needs_carrier"]}
+		self.assertIsNone(rows[needs_kit]["match"])
+		self.assertEqual(rows[any_kit]["match"]["carrier"], lane_only)
+
+	def test_counts_cover_the_whole_day_when_the_cards_are_capped(self):
+		self.load(8)
+		self.load(9, "Covered", carrier=self.good)
+		self.load(10)
+		with patch.object(dispatch, "MAX_LOADS", 1):
+			board = dispatch.board(DAY)
+		self.assertEqual((board["counts"]["pickups"], board["counts"]["needs_carrier"]), (3, 2))
+		self.assertEqual(board["counts"]["not_dispatched"], 1)
+		self.assertEqual((board["shown"], board["truncated"]), (1, True))
+		self.assertFalse(dispatch.board(DAY)["truncated"])
+
 	def test_a_bad_day_is_refused_with_a_code(self):
 		from vecto.exceptions import VectoError
 
@@ -225,7 +252,7 @@ class TestFleet(DispatchCase):
 			"_TDB-214",
 			{"plate_number": "_TDB-214", "status": "Active", "vehicle_type": "Truck"},
 		).name
-		for trip in frappe.get_all("Trip", filters={"trip_date": DAY}, pluck="name"):
+		for trip in frappe.get_all("Trip", filters={"driver": self.own}, pluck="name"):
 			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
 
 	def test_own_drivers_and_plan_trip(self):
@@ -257,6 +284,13 @@ class TestFleet(DispatchCase):
 		frappe.db.set_value("Trip", trip.name, "status", "In Progress")
 		self.assertEqual(
 			{d["driver"]: d for d in dispatch.fleet(DAY)["drivers"]}[self.own]["state"], "on_trip"
+		)
+		# Still on the road the next day: the driver isn't free to plan (Codex, #250).
+		tomorrow = {d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]
+		self.assertEqual((tomorrow["state"], tomorrow["trip"]["trip"]), ("on_trip", trip.name))
+		frappe.db.set_value("Trip", trip.name, "status", "Completed")
+		self.assertIsNone(
+			{d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]["trip"]
 		)
 
 

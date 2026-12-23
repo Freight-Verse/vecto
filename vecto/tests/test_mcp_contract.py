@@ -433,12 +433,18 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 	def test_dispatch_and_capacity_tools(self):
 		board = self.call("vecto.api.dispatch.board")
-		self.assertEqual(set(board), {"day", "days", "counts", "needs_carrier", "timeline", "can_tender"})
+		self.assertEqual(
+			set(board),
+			{"day", "days", "counts", "needs_carrier", "timeline", "can_tender", "shown", "truncated"},
+		)
 		self.assertEqual(set(board["counts"]), {"pickups", "needs_carrier", "not_dispatched", "problems"})
 		self.assertEqual(
 			set(self.call("vecto.api.dispatch.fleet")), {"day", "drivers", "vehicles", "can_plan"}
 		)
-		carrier = frappe.get_all("Carrier", pluck="name", limit=1)[0]
+		from vecto.tests.test_tendering import carrier as make_carrier
+
+		carrier = make_carrier("_Test Carrier MCP Capacity")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
 		values = {"carrier": carrier, "empty_state": "TX", "free_from": f"{frappe.utils.nowdate()} 06:00:00"}
 		preview = self.call("vecto.api.capacity.create", values=values)
 		self.assertTrue(preview["ok"] and preview["dry_run"], preview["errors"])

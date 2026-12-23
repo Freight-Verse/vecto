@@ -52,6 +52,8 @@ const BOARD = {
 	day: "2026-12-23",
 	days: ["2026-12-23", "2026-12-24"],
 	counts: { pickups: 3, needs_carrier: 2, not_dispatched: 1, problems: 0 },
+	shown: 3,
+	truncated: false,
 	can_tender: true,
 	needs_carrier: [
 		{
@@ -212,6 +214,16 @@ describe("DispatchBoard", () => {
 		await w.find('[data-tab="mine"]').trigger("click")
 		await flushPromises()
 		expect(get).toHaveBeenCalledWith("vecto.api.dispatch.board", { day: "2026-12-24", mine: 1 })
+		w.unmount()
+	})
+
+	it("says when it lists only the first loads of a busy day", async () => {
+		Object.assign(BOARD, { shown: 2, truncated: true })
+		const { w } = await mountBoard()
+		expect(w.find('[data-part="vecto.dispatch.truncated"]').text()).toContain(
+			"Showing the first 2 of 3 pickups",
+		)
+		Object.assign(BOARD, { shown: 3, truncated: false })
 		w.unmount()
 	})
 

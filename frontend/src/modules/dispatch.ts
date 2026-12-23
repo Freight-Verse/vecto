@@ -65,6 +65,8 @@ export type Board = {
 	day: string
 	days: string[]
 	counts: { pickups: number; needs_carrier: number; not_dispatched: number; problems: number }
+	shown: number // cards and rows cover the first `shown` loads by load number; counts cover the whole day
+	truncated: boolean
 	needs_carrier: NeedsCarrier[]
 	timeline: { hour: string | null; cards: BoardCard[] }[]
 	can_tender: boolean

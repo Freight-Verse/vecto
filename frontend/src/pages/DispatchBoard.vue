@@ -70,6 +70,19 @@
 				</div>
 
 				<template v-else>
+					<p
+						v-if="board.truncated"
+						role="note"
+						class="rounded-4 bg-vecto-warning-tint px-3 py-2 text-meta text-vecto-warning-ink"
+						data-part="vecto.dispatch.truncated"
+					>
+						{{
+							__(
+								"Showing the first {0} of {1} pickups by load number. The totals above count them all; use My Loads to narrow the board.",
+								[String(board.shown), String(board.counts.pickups)],
+							)
+						}}
+					</p>
 					<!-- Needs a Carrier (boards 43, 44) -->
 					<section
 						v-if="board.needs_carrier.length"

@@ -22,7 +22,8 @@ def board(day: str | None = None, mine: bool | str = False) -> dict:
 		mine: Only loads whose dispatcher is the user. Defaults to false.
 
 	Returns:
-		{day, days (today and the next five), counts {pickups, needs_carrier, not_dispatched, problems},
+		{day, days (today and the next five), counts {pickups, needs_carrier, not_dispatched (whole day), problems
+		(among the loads shown)}, shown, truncated (only the first 200 loads by load number are listed),
 		needs_carrier [{load, load_number, status, origin_title, destination_title, origin_place, destination_place
 		("Dallas, TX"), shipper_title, equipment_type,
 		miles, pickup_local, pickup_abbr (facility-local first pickup), due_minutes (from now), currency, total_sell,
