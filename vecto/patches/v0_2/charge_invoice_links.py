@@ -27,8 +27,8 @@ def execute():
 		for inv in invoices:
 			first.setdefault(inv.vecto_load_order, inv.name)
 		for load, invoice in first.items():
-			side = detail.billable_to.isin([s for s in sides if s])
-			if None in sides:  # an empty Billable To was the customer's
+			side = detail.billable_to.isin([s for s in sides if s is not None])
+			if None in sides:  # an empty Billable To ("" or NULL) was the customer's
 				side = side | detail.billable_to.isnull()
 			(
 				frappe.qb.update(detail)

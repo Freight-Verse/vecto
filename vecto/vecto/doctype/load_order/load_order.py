@@ -57,6 +57,9 @@ class LoadOrder(Document):
 		if self.is_new() or self.has_value_changed("status"):
 			append_status_log(self)
 
+	def on_update(self):
+		charges.sync_approved(self)
+
 	def guard_status(self):
 		"""New loads start in the Draft category; later changes must come from the lifecycle service."""
 		if self.flags.via_lifecycle:

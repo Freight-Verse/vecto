@@ -199,12 +199,39 @@ class TestCharges(FrappeTestCase):
 		invoice = billing.sales_invoice(load.name, dry_run=False)["invoice"]
 		frappe.get_doc("Sales Invoice", invoice).submit()
 		row = self.reload(load).accessorials[0].name
-		frappe.db.set_value("Load Accessorial Detail", row, "sales_invoice", None)  # as before the upgrade
+		# As before the upgrade: no link, and an empty Billable To, which was the customer's.
+		frappe.db.set_value("Load Accessorial Detail", row, {"sales_invoice": None, "billable_to": ""})
 		charge_invoice_links.execute()
 		self.assertEqual(frappe.db.get_value("Load Accessorial Detail", row, "sales_invoice"), invoice)
 		self.assertEqual(
 			billing.supplemental_invoice(load.name, "sales")["errors"][0]["code"], "NOTHING_TO_BILL"
 		)
+
+	def test_desk_needs_a_real_receipt_and_joins_a_draft(self):
+		frappe.db.set_value("Accessorial", "_Test Hourly", "auto_approve_limit", 200)
+		self.addCleanup(frappe.db.set_value, "Accessorial", "_Test Hourly", "auto_approve_limit", 0)
+		load = self.delivered("_TCHG-19")
+		draft = billing.purchase_invoice(load.name, dry_run=False)["invoice"]
+		load.append(
+			"accessorials",
+			{
+				"accessorial": "Lumper",
+				"quantity": 1,
+				"rate": 50,
+				"billable_to": "Carrier",
+				"receipt": "/files/none.pdf",
+			},
+		)
+		load.append(
+			"accessorials",
+			{"accessorial": "_Test Hourly", "quantity": 1, "rate": 60, "billable_to": "Carrier"},
+		)
+		load.save()
+		rows = {r.accessorial: r for r in self.reload(load).accessorials}
+		self.assertEqual(rows["Lumper"].approval, "Pending")  # a receipt URL that isn't an uploaded file
+		self.assertEqual(rows["_Test Hourly"].approval, "Approved")  # within the automatic approval
+		self.assertEqual(rows["_Test Hourly"].purchase_invoice, draft)
+		self.assertEqual(float(frappe.db.get_value("Purchase Invoice", draft, "net_total")), 910)
 
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")

@@ -93,11 +93,16 @@ def on_side(row, side: str) -> bool:
 
 
 def auto_approved(code, total: float, receipt: str | None) -> bool:
-	"""An unplanned charge is approved at once when its code allows the amount and its receipt is there."""
+	"""An unplanned charge is approved at once when its code allows the amount and its receipt, a file uploaded to
+	Vecto, is there."""
 	limit = flt(code.auto_approve_limit) if code else 0
 	if limit <= 0 or flt(total) > limit:
 		return False
-	return bool(receipt) or not (code and code.needs_receipt)
+	return not (code and code.needs_receipt) or is_receipt(receipt)
+
+
+def is_receipt(url: str | None) -> bool:
+	return bool(url) and bool(frappe.db.exists("File", {"file_url": url}))
 
 
 def planned_now(status: str | None) -> bool:
@@ -115,6 +120,7 @@ def classify(doc) -> None:
 	before = doc.get_doc_before_save()
 	saved = {r.name: r for r in (before.get("accessorials") if before else []) or []}
 	status = before.status if before else doc.status
+	doc.flags.charges_approved = []  # approved here, after delivery: on_update adds them to a draft invoice
 	for row in doc.get("accessorials") or []:
 		old = saved.get(row.name)
 		if old:
@@ -141,6 +147,18 @@ def classify(doc) -> None:
 			row.approval = (
 				"Approved" if auto_approved(_code(row.accessorial), total, row.receipt) else "Pending"
 			)
+			if row.approval == "Approved":
+				doc.flags.charges_approved.append(row)
+
+
+def sync_approved(doc) -> None:
+	"""Load Order on_update: charges approved by `classify` (saved outside this service) join a draft invoice of
+	their side, as approvals through this service do."""
+	from vecto.services import billing
+
+	for row in doc.flags.get("charges_approved") or []:
+		billing.charge_approved(doc, row)
+	doc.flags.charges_approved = []
 
 
 def _terms_changed(row, old) -> bool:
@@ -268,7 +286,7 @@ def add(
 	if quantity <= 0 or rate < 0:
 		result["errors"] = [error("INVALID_VALUE", _("The quantity must be above 0 and the rate 0 or more."))]
 		return result
-	if receipt and not frappe.db.exists("File", {"file_url": receipt}):
+	if receipt and not is_receipt(receipt):
 		result["errors"] = [
 			error("INVALID_VALUE", _("The receipt must be a file uploaded to Vecto."), _("Upload it first."))
 		]
