@@ -36,4 +36,4 @@ Q37–Q41 came out of the canvas mockups (boards 13 and 36). Each line gives a p
 ## Known gaps (verified in code)
 | # | Gap | Where | Next step |
 |---|---|---|---|
-| G3 | Configurable transition rows (roles, required fields, conditions) | — | #6 (transition-rows brief, F-006) |
+| G3 | Transition rules have no conditions as expressions or auto-actions (roles, reasons, required fields, missing items and scope are built, brief 0034) | `vecto/services/transition_rules.py` | a later brief under #6, when a business needs one |

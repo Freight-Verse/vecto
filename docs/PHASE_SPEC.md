@@ -85,9 +85,9 @@ Fixed guards (enforced even when a transition row allows otherwise):
 1. A forward move may skip at most one category. Billing is reachable only from Delivered (or from Cancelled for a `billable_cancellation` status such as TONU); Closed is reachable only from Billing.
 2. Backward moves are allowed only Tendering → Planning (tender rejected/expired) and Covered → Planning (carrier fell off).
 3. Cancelled is reachable only before In Transit; nothing leaves Cancelled except to Billing via TONU.
-4. A move within the same category is allowed if a transition row exists.
+4. A move within the same category is allowed (a transition rule can limit it, like any other move).
 
-All status changes go through `vecto/services/load_lifecycle.py`: `allowed_transitions(load)` and `transition(load, to_status, *, reason=None, dry_run=False, idempotency_key=None, source="User")`. Transition rows (`Load Status Transition`: from/to, allowed roles, required fields, requires reason, condition, scoped by mode → customer) come with #6. Until then the service enforces the category guards alone. Business rules say "category is Delivered", never `status == "Delivered"`.
+All status changes go through `vecto/services/load_lifecycle.py`: `allowed_transitions(load)` and `transition(load, to_status, *, reason=None, dry_run=False, idempotency_key=None, source="User")`. Transition rules (`Load Status Transition`, brief 0034, #6) add limits on top of the guards and never open a move the guards forbid: from status (or any) → to status, allowed roles, requires reason, required fields and blocking What's Missing items, scoped by customer → load type → all loads; the most specific rule applies. A move with no rule follows the guards alone. Vecto's own moves (source System) skip roles and reasons but not fields or missing items. Conditions as expressions and auto-actions are not built. Business rules say "category is Delivered", never `status == "Delivered"`.
 
 ---
 
@@ -1086,7 +1086,8 @@ status names, `services/` package, lifecycle service and status guard, patches, 
 failure paths, plus the guards and naming from 0005–0007 and ADR-0008.
 
 Still open:
-- Load Status Transition rows (roles, required fields, conditions) are not built (G3, #6).
+- Transition rules have no conditions as expressions or auto-actions yet (G3, #6; roles, reasons, required fields,
+  missing items and scope are built, brief 0034).
 
 ---
 
