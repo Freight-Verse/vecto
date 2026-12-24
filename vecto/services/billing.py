@@ -530,13 +530,28 @@ def charge_approved(load, row) -> list[str]:
 				"Load Accessorial Detail", row.name, LINK[side], doc.name, update_modified=False
 			)
 			notes.append(_("Added to draft {0} {1}.").format(_(doctype), doc.name))
-		elif invoices:
+		elif invoices and not draft:
 			notes.append(
 				_("{0} {1} is submitted: this goes on a supplemental invoice.").format(
 					_(doctype), invoices[0]
 				)
 			)
 	return notes
+
+
+def locked_draft(load_name: str, row) -> str | None:
+	"""A draft invoice of the charge's side that this user can't edit. An approval then can't add the charge to it, so
+	the charge waits for finance instead of being approved past the draft (brief 0038)."""
+	for side in ("sales", "purchase"):
+		if not charges.on_side(row, side) or row.get(LINK[side]):
+			continue
+		doctype = DOCTYPE[side]
+		for name in open_invoices(doctype, load_name, supplemental=None):
+			if frappe.db.get_value(doctype, name, "docstatus") == 0 and not frappe.has_permission(
+				doctype, "write", name
+			):
+				return name
+	return None
 
 
 def clear_charge_links(doc, method=None) -> None:

@@ -158,6 +158,8 @@ def classify(doc) -> None:
 			row.approval = (
 				"Approved" if auto_approved(_code(row.accessorial), total, row.receipt) else "Pending"
 			)
+			if row.approval == "Approved" and not doc.is_new() and _held_by_draft(doc.name, row.billable_to):
+				row.approval = "Pending"  # finance adds it to the draft this user can't edit
 			if row.approval == "Approved":
 				doc.flags.charges_approved.append(row)
 
@@ -315,6 +317,9 @@ def add(
 	total = flt(quantity * rate, 2)
 	planned = planned_now(load.status) and not locked
 	approval = "Approved" if planned or auto_approved(code, total, receipt) else "Pending"
+	held = _held_by_draft(load.name, billable_to) if approval == "Approved" and not planned else None
+	if held:
+		approval = "Pending"
 	row = load.append(
 		"accessorials",
 		{
@@ -333,7 +338,11 @@ def add(
 		},
 	)
 	notes = []
-	if approval == "Pending":
+	if held:
+		notes.append(
+			_("It waits for approval: you can't edit the draft invoice {0} it would join.").format(held)
+		)
+	elif approval == "Pending":
 		notes.append(_why_pending(code, total, receipt))
 	return _save(load, row, result, dry_run, notes, action=_("added"))
 
@@ -373,12 +382,31 @@ def _decide(load_name: str, charge: str, approval: str, note: str | None, dry_ru
 			error("NOT_PENDING", _("The charge is already {0}.").format(_(row.approval or "Approved")))
 		]
 		return result
+	if approval == "Approved":
+		from vecto.services import billing
+
+		draft = billing.locked_draft(load.name, row)
+		if draft:
+			result["errors"] = [
+				error(
+					"NOT_PERMITTED",
+					_("Approving adds the charge to draft invoice {0}, which you can't edit.").format(draft),
+					_("Ask someone who edits invoices in ERPNext."),
+				)
+			]
+			return result
 	row.approval, row.approved_by, row.approval_note = (
 		approval,
 		frappe.session.user,
 		cstr(note).strip() or None,
 	)
 	return _save(load, row, result, dry_run, [], action=_(approval.lower()))
+
+
+def _held_by_draft(load_name: str, billable_to: str | None) -> str | None:
+	from vecto.services import billing
+
+	return billing.locked_draft(load_name, frappe._dict(billable_to=billable_to))
 
 
 def _why_pending(code, total: float, receipt: str | None) -> str:

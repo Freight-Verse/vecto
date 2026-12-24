@@ -353,6 +353,27 @@ class TestCharges(FrappeTestCase):
 			)
 		)
 
+	def test_a_draft_the_user_cant_edit_holds_the_automatic_approval(self):
+		frappe.db.set_value("Accessorial", "_Test Hourly", "auto_approve_limit", 200)
+		self.addCleanup(frappe.db.set_value, "Accessorial", "_Test Hourly", "auto_approve_limit", 0)
+		load = self.delivered("_TCHG-26")
+		draft = billing.purchase_invoice(load.name, dry_run=False)["invoice"]
+		frappe.set_user(user_with("Dispatcher"))  # no ERPNext invoice permissions
+		added = charges.add(load.name, "_Test Hourly", quantity=1, billable_to="Carrier", dry_run=False)
+		self.assertTrue(added["ok"], added["errors"])
+		self.assertEqual(added["approval"], "Pending")
+		self.assertIn(draft, " ".join(added["preview"]["notifications"]))
+		doc = frappe.get_doc("Load Order", load.name)
+		doc.append(
+			"accessorials",
+			{"accessorial": "_Test Hourly", "quantity": 1, "rate": 60, "billable_to": "Carrier"},
+		)
+		doc.save()  # Desk or the generic update API
+		self.assertEqual([r.approval for r in self.reload(load).accessorials], ["Pending", "Pending"])
+		frappe.set_user("Administrator")
+		self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		self.assertEqual(float(frappe.db.get_value("Purchase Invoice", draft, "net_total")), 910)
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)

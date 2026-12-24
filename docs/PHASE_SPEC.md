@@ -719,6 +719,8 @@ Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own 
   cancelled load) is **unplanned**: approved at once when the amount is within its code's `auto_approve_limit` and
   its receipt is there if the code needs one, otherwise **Pending** until TMS Finance or a TMS Admin approves or
   rejects it (a reason is required). Rejected charges stay on the load as disputed lines.
+  An automatic approval that would have to change a draft invoice the user can't edit waits for approval instead,
+  and an approver who can't edit that draft is refused.
 - Only approved charges count in `total_sell`, `total_buy`, the margin and the invoices.
 - In Billing or Closed only TMS Finance and TMS Admins add charges; nothing else changes the load's money.
 - Approval and invoice fields are set by the service and billing only, through every door (Desk, REST, MCP).
