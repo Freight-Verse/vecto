@@ -293,10 +293,8 @@ def validate_bill(doc) -> None:
 			),
 			FreightBillError,
 		)
-	if doc.is_new() or not doc.name:  # not saved yet: an insert, or create's dry run
-		# A bill is in its load's currency (no conversion): a new one takes it, whatever default a form filled in.
-		doc.currency = load.currency
-	if doc.currency != load.currency:
+	doc.currency = doc.currency or load.currency
+	if doc.currency != load.currency:  # no conversion: a currency given that isn't the load's is refused
 		frappe.throw(
 			_("{0} is in {1}: enter its freight bill in {1}.").format(load.load_number, load.currency),
 			FreightBillError,
@@ -879,6 +877,7 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 			"doctype": "Freight Bill",
 			"carrier": carrier,
 			"load_order": load.name,
+			"currency": load.currency,  # set, so a site default currency doesn't fill it in
 			"carrier_invoice": invoice,
 			"bill_date": getdate(values.get("bill_date")),
 			"due_date": getdate(values["due_date"]) if values.get("due_date") else None,

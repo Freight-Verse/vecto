@@ -326,6 +326,19 @@ class TestFreightBill(FrappeTestCase):
 		doc.currency = other
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()  # no conversion: it stays in the load's currency
+		given = frappe.get_doc(
+			{
+				"doctype": "Freight Bill",
+				"carrier": self.carrier,
+				"load_order": load.name,
+				"carrier_invoice": "RF-19b",
+				"bill_date": "2026-12-12",
+				"currency": other,
+				"lines": [{"line_type": "Linehaul", "billed": 1250}],
+			}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			given.insert()  # a currency given that isn't the load's is refused, not converted
 
 	def test_the_purchase_invoice_is_due_when_the_bill_is(self):
 		load = self.load("20", charges_=())
