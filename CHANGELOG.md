@@ -14,7 +14,7 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ### Changed
 - A delivered load's customer invoice now needs its POD received and a customer rate. The load's Billing tab says
   what is missing and offers Mark POD Received. A customer invoice made in ERPNext Desk for such a load is refused
-  too.
+  too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
 - Previewing a customer or carrier invoice no longer tells open lists that the load changed.
