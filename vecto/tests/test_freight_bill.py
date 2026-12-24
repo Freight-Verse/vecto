@@ -686,6 +686,50 @@ class TestFreightBill(FrappeTestCase):
 		self.assertEqual([(r["billed"], r["agreed"]) for r in detention], [(160, 100), (200, 200)])
 		self.assertEqual(bill["approved"], 1750)  # 1,250 + 200 + 100 + 200, whatever the row order
 
+	def test_a_charge_agreed_after_entry_is_paid_by_approve_matched(self):
+		load = self.load("45", charges_=())
+		bill = self.enter(
+			load, "RF-45", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		self.assertEqual(self.by_charge(bill)["_Test FB Detention"]["approved"], 0)  # not agreed yet
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		run = freight_bill.approve_matched([bill["name"]], dry_run=False)
+		self.assertEqual([r["ok"] for r in run["results"]], [True], run)
+		invoice = freight_bill.get(bill["name"])["purchase_invoice"]
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "net_total"), 1600)
+
+	def test_a_bill_needs_its_loads_read_permission(self):
+		from unittest.mock import patch
+
+		load = self.load("46", charges_=())
+		bill = self.enter(load, "RF-46", [("Linehaul", 1250)])
+		real = frappe.has_permission
+
+		def has_permission(doctype=None, ptype="read", doc=None, *args, **kwargs):
+			if doctype == "Load Order":
+				return False  # say, a User Permission on another load
+			return real(doctype, ptype, doc, *args, **kwargs)
+
+		with patch.object(frappe, "has_permission", has_permission):
+			with self.assertRaises(frappe.PermissionError):
+				freight_bill.get(bill["name"])
+
+	def test_amounts_that_arent_numbers_are_refused(self):
+		load = self.load("47", charges_=())
+		bad = freight_bill.create(self.values(load, "RF-47", [("Linehaul", "invalid")]), dry_run=True)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_VALUE")
+		bill = self.enter(load, "RF-47", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		line = self.by_charge(bill)["Linehaul"]
+		edit = freight_bill.approve(bill["name"], [{"line": line["name"], "approved": "abc"}])
+		self.assertEqual(edit["errors"][0]["code"], "INVALID_VALUE")
+		self.assertEqual(
+			freight_bill.dispute(bill["name"], "Why", "lots")["errors"][0]["code"], "INVALID_VALUE"
+		)
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

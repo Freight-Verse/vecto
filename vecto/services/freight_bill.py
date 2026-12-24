@@ -11,6 +11,8 @@ charge to the load, or Cut. Statuses are configurable; the rules use their fixed
 nothing to the carrier.
 """
 
+import math
+
 import frappe
 from frappe import _
 from frappe.utils import cint, cstr, flt, fmt_money, get_url_to_form, getdate
@@ -244,8 +246,11 @@ def audit(doc, load=None) -> None:
 			row.check = None  # billed since: checked again below
 		match = matches.get(i)
 		if match:
+			was_unmatched = row.check in (None, "Not Agreed") and not row.load_charge
 			row.agreed, row.load_charge = match["agreed"], match["load_charge"]
 			row.check, row.decision = check_line(row.billed, row.agreed), None
+			if was_unmatched:
+				row.approved = None  # agreed since it was entered: starts at its default, below
 		elif row.decision == "Accepted" and row.load_charge in own:
 			row.check = "Not Agreed"  # accepted on this bill: the load's charge came from it
 		else:
@@ -523,7 +528,7 @@ def search(
 
 def _items(rows) -> list[dict]:
 	loads = dict(
-		frappe.get_all(
+		frappe.get_list(  # load numbers only for loads the user may read
 			"Load Order",
 			filters={"name": ["in", list({r.load_order for r in rows}) or [""]]},
 			fields=["name", "load_number"],
@@ -760,6 +765,17 @@ def _not_permitted(result: dict, what: str) -> dict:
 	return result
 
 
+def money(value) -> float | None:
+	"""An amount as sent, or None when it isn't a finite number (flt would read it as 0)."""
+	if isinstance(value, bool):
+		return None
+	try:
+		amount = float(value)
+	except TypeError, ValueError:
+		return None
+	return flt(amount, 2) if math.isfinite(amount) else None
+
+
 def parse_lines(lines: list[dict] | None) -> tuple[list[dict], list[dict]]:
 	"""[{charge, billed, description}] as entered (charge Linehaul, Fuel Surcharge or a charge code) into bill rows,
 	and the errors."""
@@ -770,7 +786,7 @@ def parse_lines(lines: list[dict] | None) -> tuple[list[dict], list[dict]]:
 		if not charge:
 			errors.append(_error("INVALID_VALUE", _("Line {0}: pick the charge.").format(i), field="lines"))
 			continue
-		if billed in (None, "") or flt(billed) < 0:
+		if billed in (None, "") or money(billed) is None or money(billed) < 0:
 			errors.append(
 				_error("INVALID_VALUE", _("Line {0}: the amount is 0 or more.").format(i), field="lines")
 			)
@@ -1020,9 +1036,14 @@ def _apply_edits(doc, lines: list[dict] | None) -> list[dict]:
 		if "reason" in edit:
 			row.reason = cstr(edit.get("reason")).strip() or None
 		if edit.get("approved") not in (None, ""):
+			if money(edit.get("approved")) is None:
+				errors.append(
+					_error("INVALID_VALUE", _("The approved amount is a number."), field="approved")
+				)
+				continue
 			if row.check == "Not Agreed" and row.decision != "Accepted":
 				continue  # a cut or undecided line pays nothing
-			row.approved = flt(edit.get("approved"), 2)
+			row.approved = money(edit.get("approved"))
 	for row in doc.lines:
 		if flt(row.approved) < 0 or flt(row.approved) > flt(row.billed):
 			errors.append(
@@ -1212,8 +1233,8 @@ def dispute(name: str, reason: str, pay_amount: float | None = None, *, dry_run:
 		return result
 	load = frappe.get_doc("Load Order", doc.load_order)
 	audit(doc, load)
-	pay = doc.approved_total if pay_amount in (None, "") else flt(pay_amount, 2)
-	if pay < 0 or pay > flt(doc.billed_total):
+	pay = doc.approved_total if pay_amount in (None, "") else money(pay_amount)
+	if pay is None or pay < 0 or pay > flt(doc.billed_total):
 		result["errors"] = [
 			_error(
 				"INVALID_VALUE",
@@ -1516,7 +1537,11 @@ def _doc(ref: str, ptype: str):
 		raise frappe.DoesNotExistError(_("Freight bill {0} not found").format(ref))
 	if not frappe.has_permission("Freight Bill", ptype, name):
 		raise frappe.PermissionError(_("Not permitted to {0} freight bill {1}").format(ptype, ref))
-	return frappe.get_doc("Freight Bill", name)
+	doc = frappe.get_doc("Freight Bill", name)
+	# A bill is audited against its load (lane, POD, rates): no bill without the load's read permission.
+	if not frappe.has_permission("Load Order", "read", doc.load_order):
+		raise frappe.PermissionError(_("Not permitted to read the load of freight bill {0}").format(ref))
+	return doc
 
 
 def _lane(load) -> str | None:
