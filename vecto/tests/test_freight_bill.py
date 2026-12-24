@@ -348,6 +348,40 @@ class TestFreightBill(FrappeTestCase):
 			done["bill"]["purchase_invoice"],
 		)  # on the invoice, so no supplemental one bills it again
 
+	def test_an_agreed_charge_approved_at_zero_is_not_billed_again(self):
+		load = self.load("22", charges_=(("_Test FB Lumper", 85),))
+		lumper = frappe.get_doc("Load Order", load.name).accessorials[0].name
+		bill = self.enter(
+			load, "RF-22", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Lumper", 85)]
+		)
+		line = self.by_charge(bill)["_Test FB Lumper"]
+		done = freight_bill.approve(bill["name"], [{"line": line["name"], "approved": 0}], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Load Accessorial Detail", lumper, "purchase_invoice"),
+			done["bill"]["purchase_invoice"],
+		)
+		self.assertEqual(billing.uninvoiced_charges(frappe.get_doc("Load Order", load.name), "purchase"), [])
+
+	def test_accept_as_billed_sees_a_charge_agreed_during_the_dispute(self):
+		load = self.load("23", charges_=())
+		bill = self.enter(
+			load, "RF-23", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		self.assertTrue(freight_bill.dispute(bill["name"], "Detention wasn't agreed.", dry_run=False)["ok"])
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		self.assertTrue(added["ok"], added["errors"])
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		done = freight_bill.resolve(bill["name"], "accept_as_billed", dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(self.by_charge(done["bill"])["_Test FB Detention"]["check"], "Matches")
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1600
+		)
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

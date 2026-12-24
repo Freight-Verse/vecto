@@ -1006,6 +1006,13 @@ def _invoice_lines(doc, load) -> list[dict]:
 		if load.rate_override
 		else []
 	)
+	# An agreed charge Finance approved at 0 was reviewed on this bill: it is linked to the invoice too, so no
+	# supplemental invoice pays it later. A Missing From Bill charge stays open for a later bill.
+	reviewed = [
+		row.load_charge
+		for row in doc.lines
+		if row.load_charge and flt(row.approved) <= 0 and row.check != "Missing From Bill"
+	]
 	out = []
 	for row in doc.lines:
 		if flt(row.approved) <= 0:
@@ -1028,6 +1035,8 @@ def _invoice_lines(doc, load) -> list[dict]:
 				else (included if row.line_type == "Linehaul" else []),
 			}
 		)
+	if out and reviewed:
+		out[0]["charges"] = [*out[0]["charges"], *reviewed]
 	return out
 
 
@@ -1100,6 +1109,7 @@ def resolve(
 		]
 		return result
 	if action == "accept_as_billed":
+		audit(doc)  # in memory: the load may have agreed a charge since the dispute, as approve() will see
 		reason = doc.dispute_reason or _("Accepted as billed")
 		edits = []
 		for r in doc.lines:
