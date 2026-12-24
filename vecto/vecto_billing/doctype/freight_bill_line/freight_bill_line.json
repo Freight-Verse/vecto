@@ -1,0 +1,117 @@
+{
+ "actions": [],
+ "creation": "2026-12-24 21:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "line_type",
+  "accessorial",
+  "description",
+  "billed",
+  "agreed",
+  "approved",
+  "check",
+  "decision",
+  "reason",
+  "load_charge",
+  "currency"
+ ],
+ "fields": [
+  {
+   "fieldname": "line_type",
+   "fieldtype": "Select",
+   "label": "Charge",
+   "options": "Linehaul\nFuel Surcharge\nCharge",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "accessorial",
+   "fieldtype": "Link",
+   "label": "Charge Code",
+   "options": "Accessorial",
+   "in_list_view": 1,
+   "columns": 2,
+   "mandatory_depends_on": "eval:doc.line_type=='Charge'",
+   "depends_on": "eval:doc.line_type=='Charge'"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "Description"
+  },
+  {
+   "fieldname": "billed",
+   "fieldtype": "Currency",
+   "label": "Billed",
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "agreed",
+   "fieldtype": "Currency",
+   "label": "Agreed",
+   "options": "currency",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "From the load's carrier side; empty when the load has no such charge."
+  },
+  {
+   "fieldname": "approved",
+   "fieldtype": "Currency",
+   "label": "Approve",
+   "options": "currency",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "check",
+   "fieldtype": "Select",
+   "label": "Check",
+   "options": "\nMatches\nWithin Tolerance\nOver Agreed\nUnder Agreed\nNot Agreed\nMissing From Bill",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "decision",
+   "fieldtype": "Select",
+   "label": "Decision",
+   "options": "\nAccepted\nCut",
+   "description": "For a Not Agreed line: Accepted adds an approved carrier charge to the load; Cut pays nothing."
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "description": "Why more than the agreed amount is approved."
+  },
+  {
+   "fieldname": "load_charge",
+   "fieldtype": "Data",
+   "label": "Load Charge",
+   "read_only": 1,
+   "description": "The load's charge row this line is checked against."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "hidden": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-24 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Billing",
+ "name": "Freight Bill Line",
+ "owner": "Administrator",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": []
+}

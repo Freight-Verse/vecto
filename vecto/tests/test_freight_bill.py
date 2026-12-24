@@ -1,0 +1,365 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Freight bills (brief 0040 part 2): entry, the per-line audit, approve into the Purchase Invoice, dispute, resolve,
+Approve Matched, the ERPNext events and permissions."""
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.api import freight_bill as api
+from vecto.services import billing, charges, freight_bill
+from vecto.services.status import default_status
+from vecto.tests.test_billing import charge_code, ensure_company
+from vecto.tests.test_load_lifecycle import make_load
+from vecto.tests.test_roles import user_with
+from vecto.tests.test_tendering import carrier
+
+PO = "_TFB-"
+
+
+class TestFreightBill(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		from vecto.install import create_default_freight_bill_statuses, setup_billing
+
+		setup_billing()
+		create_default_freight_bill_statuses()
+		frappe.db.set_single_value(
+			"TMS Settings",
+			{
+				"default_company": ensure_company(),
+				"invoice_submit": "Save as Draft",
+				"bill_tolerance_amount": 25,
+				"bill_tolerance_percent": 2,
+			},
+		)
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		cls.carrier = carrier("_Test Carrier FB")
+		cls.other_carrier = carrier("_Test Carrier FB Other")
+		for code in ("_Test FB Lumper", "_Test FB Stop Off", "_Test FB Detention"):
+			charge_code(code, charge_type="Flat", billable_to="Both", needs_receipt=0, is_active=1)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def load(
+		self, po, *, charges_=(("_Test FB Lumper", 85), ("_Test FB Stop Off", 50)), pod=True, carrier_=None
+	):
+		"""A delivered load like board 206a: linehaul 1,250, fuel 200 and planned (approved) carrier charges."""
+		load = make_load(po_number=PO + po, sell_rate=2000, fsc_sell=0, currency="USD")
+		for code, amount in charges_:
+			added = charges.add(load.name, code, carrier_rate=amount, billable_to="Carrier", dry_run=False)
+			self.assertTrue(added["ok"], added["errors"])
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{
+				"status": default_status("Delivered"),
+				"pod_received": 1 if pod else 0,
+				"assigned_carrier": carrier_ or self.carrier,
+				"buy_rate": 1250,
+				"fsc_buy": 200,
+			},
+		)
+		doc = frappe.get_doc("Load Order", load.name)
+		doc.flags.via_tender = True
+		doc.save()  # recompute totals with the buy side
+		return frappe.get_doc("Load Order", load.name)
+
+	def values(self, load, invoice, lines, **extra):
+		return {
+			"carrier": self.carrier,
+			"load": load.load_number,
+			"carrier_invoice": invoice,
+			"bill_date": "2026-12-12",
+			"lines": [{"charge": c, "billed": b} for c, b in lines],
+			**extra,
+		}
+
+	def enter(self, load, invoice, lines, **extra):
+		done = freight_bill.create(self.values(load, invoice, lines, **extra), dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		return done["bill"]
+
+	@staticmethod
+	def by_charge(bill) -> dict:
+		return {line["charge"]: line for line in bill["lines"]}
+
+	def test_each_line_is_checked_against_the_load_with_the_tolerance_per_line(self):
+		load = self.load("1")
+		lines = [("Linehaul", 1250), ("Fuel Surcharge", 240), ("_Test FB Lumper", 92)]
+		dry = freight_bill.create(self.values(load, "RF-1", lines), dry_run=True)
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertIsNone(dry["bill"]["name"])  # a preview inserts nothing and uses no number (ADR-0008)
+		self.assertFalse(frappe.db.exists("Freight Bill", {"load_order": load.name}))
+		bill = self.enter(load, "RF-1", lines)
+		self.assertRegex(bill["bill_number"], r"^FB-\d{4}$")
+		rows = self.by_charge(bill)
+		self.assertEqual(
+			{c: (r["check"], r["agreed"], r["approved"]) for c, r in rows.items()},
+			{
+				"Linehaul": ("Matches", 1250, 1250),
+				"Fuel Surcharge": ("Over Agreed", 200, 200),  # +40: more than 25 or 2%
+				"_Test FB Lumper": ("Within Tolerance", 85, 85),  # +7
+				"_Test FB Stop Off": ("Missing From Bill", 50, 0),  # agreed, not billed: nothing to pay
+			},
+		)
+		self.assertEqual((bill["billed"], bill["agreed"], bill["approved"]), (1582, 1585, 1535))  # board 206a
+		self.assertEqual(bill["audit"], "Over Agreed")
+		self.assertEqual(bill["status_category"], "Received")
+		self.assertEqual(
+			{c["key"]: c["ok"] for c in bill["checks"]},
+			{"pod_received": True, "duplicate_invoice": True, "within_tolerance": False},
+		)
+
+	def test_the_same_invoice_number_from_a_carrier_is_refused_also_in_desk(self):
+		load = self.load("2")
+		self.enter(load, "RF-2", [("Linehaul", 1250)])
+		again = freight_bill.create(self.values(load, "RF-2", [("Linehaul", 1250)]), dry_run=True)
+		self.assertEqual(again["errors"][0]["code"], "DUPLICATE_INVOICE")  # board 205a
+		doc = frappe.get_doc(
+			{
+				"doctype": "Freight Bill",
+				"carrier": self.carrier,
+				"load_order": load.name,
+				"carrier_invoice": "RF-2",
+				"bill_date": "2026-12-12",
+				"lines": [{"line_type": "Linehaul", "billed": 1250}],
+			}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			doc.insert()  # a plain save, as Desk and the generic tools do
+		second = freight_bill.create(self.values(load, "RF-2b", [("Linehaul", 1250)]), dry_run=True)
+		self.assertTrue(second["ok"], second["errors"])
+		self.assertEqual(len(second["other_bills"]), 1)  # warned, not refused (205b)
+
+	def test_entry_refuses_the_wrong_carrier_and_unknown_charges(self):
+		load = self.load("3")
+		wrong = freight_bill.create(
+			{**self.values(load, "RF-3", [("Linehaul", 1)]), "carrier": self.other_carrier}, dry_run=True
+		)
+		self.assertEqual(wrong["errors"][0]["code"], "WRONG_CARRIER")
+		unknown = freight_bill.create(self.values(load, "RF-3", [("Nope", 1)]), dry_run=True)
+		self.assertEqual(unknown["errors"][0]["code"], "UNKNOWN_CHARGE")
+		empty = freight_bill.create(self.values(load, "RF-3", []), dry_run=True)
+		self.assertEqual(empty["errors"][0]["code"], "NO_LINES")
+
+	def test_a_not_agreed_line_is_accepted_into_an_approved_carrier_charge(self):
+		load = self.load("4", charges_=(("_Test FB Lumper", 85),))
+		lines = [
+			("Linehaul", 1250),
+			("Fuel Surcharge", 200),
+			("_Test FB Lumper", 85),
+			("_Test FB Detention", 150),
+		]
+		bill = self.enter(load, "RF-4", lines)
+		detention = self.by_charge(bill)["_Test FB Detention"]
+		self.assertEqual(
+			(detention["check"], detention["agreed"], detention["approved"]), ("Not Agreed", None, 0)
+		)
+		self.assertFalse(bill["can_approve"])  # board 206b: accept or cut first
+		refused = freight_bill.approve(bill["name"], dry_run=True)
+		self.assertEqual(refused["errors"][0]["code"], "NOT_DECIDED")
+		accept = [{"line": detention["name"], "decision": "Accepted"}]
+		dry = freight_bill.approve(bill["name"], accept, dry_run=True)
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertFalse(
+			frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice")
+		)  # nothing stays
+		self.assertEqual(len(frappe.get_doc("Load Order", load.name).accessorials), 1)
+		done = api.approve(bill["name"], accept, dry_run=False, idempotency_key="fb-approve-4")
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(done["bill"]["status_category"], "Approved")
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		self.assertEqual((invoice.docstatus, invoice.bill_no, invoice.net_total), (0, "RF-4", 1685))
+		after = frappe.get_doc("Load Order", load.name)
+		added = next(r for r in after.accessorials if r.accessorial == "_Test FB Detention")
+		self.assertEqual(
+			(added.approval, added.billable_to, charges.side_amount(added, "purchase")),
+			("Approved", "Carrier", 150),
+		)
+		self.assertEqual(added.purchase_invoice, invoice.name)  # on the invoice, as the bill's other lines
+		again = api.approve(bill["name"], accept, dry_run=False, idempotency_key="fb-approve-4")
+		self.assertTrue(again["replayed"])  # the same approval is answered, not repeated
+		self.assertEqual(frappe.db.count("Purchase Invoice", {"bill_no": "RF-4", "docstatus": ["<", 2]}), 1)
+
+	def test_a_cut_line_pays_nothing_and_more_than_agreed_needs_a_reason(self):
+		load = self.load("5", charges_=(("_Test FB Lumper", 85),))
+		bill = self.enter(
+			load,
+			"RF-5",
+			[
+				("Linehaul", 1250),
+				("Fuel Surcharge", 240),
+				("_Test FB Lumper", 85),
+				("_Test FB Detention", 150),
+			],
+		)
+		rows = self.by_charge(bill)
+		cut = [{"line": rows["_Test FB Detention"]["name"], "decision": "Cut"}]
+		more = [*cut, {"line": rows["Fuel Surcharge"]["name"], "approved": 240}]
+		self.assertEqual(freight_bill.approve(bill["name"], more)["errors"][0]["code"], "REASON_REQUIRED")
+		over = [*cut, {"line": rows["Fuel Surcharge"]["name"], "approved": 300}]
+		self.assertEqual(freight_bill.approve(bill["name"], over)["errors"][0]["code"], "INVALID_VALUE")
+		reasoned = [
+			*cut,
+			{"line": rows["Fuel Surcharge"]["name"], "approved": 240, "reason": "Fuel index rose"},
+		]
+		done = freight_bill.approve(bill["name"], reasoned, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(done["bill"]["approved"], 1575)  # 1250 + 240 + 85, detention cut
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1575
+		)
+
+	def test_approved_only_through_approve_also_in_desk(self):
+		load = self.load("12", charges_=())
+		bill = self.enter(load, "RF-12", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.status = freight_bill.default_status("Approved")
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()  # no Purchase Invoice: a plain save can't approve it
+		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Received")
+
+	def test_the_bill_follows_its_purchase_invoice(self):
+		load = self.load("6", charges_=())
+		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		with self.assertRaises(frappe.ValidationError):  # approved: the lines are on the invoice
+			doc = frappe.get_doc("Freight Bill", bill["name"])
+			doc.lines[0].billed = 1
+			doc.save()
+		invoice.submit()
+		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Posted")
+		self.assertEqual(freight_bill.get(bill["name"])["payment"]["status"], "Unpaid")
+		invoice.reload()
+		invoice.cancel()
+		again = freight_bill.get(bill["name"])
+		self.assertEqual((again["status_category"], again["purchase_invoice"]), ("Received", None))
+
+	def test_a_dispute_sends_nothing_then_a_corrected_bill_or_accept_as_billed(self):
+		load = self.load("7", charges_=())
+		bill = self.enter(load, "RF-7", [("Linehaul", 1250), ("Fuel Surcharge", 240)])
+		self.assertEqual(freight_bill.dispute(bill["name"], "  ")["errors"][0]["code"], "REASON_REQUIRED")
+		dry = freight_bill.dispute(bill["name"], "Fuel is agreed at 200.")
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertIn("Vecto sends nothing", " ".join(dry["preview"]["notifications"]))
+		done = freight_bill.dispute(bill["name"], "Fuel is agreed at 200.", dry_run=False)
+		self.assertEqual((done["bill"]["status_category"], done["bill"]["pay_amount"]), ("Disputed", 1450))
+		self.assertIn("RF-7", done["message"])
+		self.assertEqual(
+			freight_bill.approve(bill["name"], dry_run=True)["ok"], True
+		)  # a disputed bill can be approved
+		corrected = freight_bill.resolve(
+			bill["name"],
+			"corrected",
+			lines=[{"charge": "Linehaul", "billed": 1250}, {"charge": "Fuel Surcharge", "billed": 200}],
+			carrier_invoice="RF-7-C",
+			dry_run=False,
+		)
+		self.assertTrue(corrected["ok"], corrected["errors"])
+		self.assertEqual(
+			(
+				corrected["bill"]["status_category"],
+				corrected["bill"]["audit"],
+				corrected["bill"]["carrier_invoice"],
+			),
+			("Received", "Matches", "RF-7-C"),
+		)
+		freight_bill.dispute(bill["name"], "Second look.", dry_run=False)
+		accepted = freight_bill.resolve(bill["name"], "accept_as_billed", dry_run=False)
+		self.assertTrue(accepted["ok"], accepted["errors"])
+		self.assertEqual(
+			(accepted["bill"]["status_category"], accepted["bill"]["approved"]), ("Approved", 1450)
+		)
+
+	def test_approve_matched_approves_only_the_matched_bills(self):
+		good = self.enter(self.load("8", charges_=()), "RF-8", [("Linehaul", 1250), ("Fuel Surcharge", 210)])
+		bad = self.enter(self.load("9", charges_=()), "RF-9", [("Linehaul", 1250), ("Fuel Surcharge", 300)])
+		run = api.approve_matched([good["bill_number"], bad["name"], "FB-NOPE"])
+		self.assertTrue(run["ok"], run["errors"])
+		self.assertEqual([r["bill"] for r in run["preview"]["approve"]], [good["name"]])
+		self.assertEqual(
+			{s["bill_number"]: s["code"] for s in run["preview"]["skip"]},
+			{bad["bill_number"]: "NOT_MATCHED", "FB-NOPE": "NOT_FOUND"},
+		)
+		done = api.approve_matched([good["name"], bad["name"]], dry_run=False, idempotency_key="fb-run-1")
+		self.assertEqual([(r["bill"], r["ok"]) for r in done["results"]], [(good["name"], True)])
+		self.assertEqual(freight_bill.get(bad["name"])["status_category"], "Received")
+		self.assertEqual(api.approve_matched([], dry_run=True)["errors"][0]["code"], "NO_BILLS")
+
+	def test_the_to_review_view_and_who_may_do_what(self):
+		load = self.load("10", charges_=())
+		bill = self.enter(load, "RF-10", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		numbers = [i["bill_number"] for i in freight_bill.search(query="RF-10")["items"]]
+		self.assertEqual(numbers, [bill["bill_number"]])
+		freight_bill.approve(bill["name"], dry_run=False)
+		self.assertEqual(freight_bill.search(query="RF-10")["items"], [])  # approved: out of To Review
+		self.assertEqual(len(freight_bill.search(query="RF-10", view="all")["items"]), 1)
+		with self.assertRaises(frappe.ValidationError):
+			freight_bill.search(sort=[{"field": "secret"}])
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(len(freight_bill.search(query="RF-10", view="all")["items"]), 1)  # Dispatcher reads
+		denied = freight_bill.create(self.values(load, "RF-10b", [("Linehaul", 1)]), dry_run=True)
+		self.assertEqual(denied["errors"][0]["code"], "NOT_PERMITTED")
+		frappe.set_user("Administrator")
+		portal = "_test_fb_portal@example.com"
+		if not frappe.db.exists("User", portal):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": portal,
+					"first_name": "Portal",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			).insert(ignore_permissions=True)
+		frappe.set_user(portal)
+		with self.assertRaises(frappe.PermissionError):
+			freight_bill.search()
+		with self.assertRaises(frappe.PermissionError):
+			freight_bill.get(bill["name"])
+
+	def test_the_due_date_comes_from_the_carriers_payment_terms(self):
+		terms_carrier = carrier("_Test Carrier FB Terms")
+		load = self.load("11", charges_=(), carrier_=terms_carrier)
+
+		def values(invoice):
+			return {
+				**self.values(load, invoice, [("Linehaul", 1250)]),
+				"carrier": terms_carrier,
+			}
+
+		first = freight_bill.create(values("RF-11"), dry_run=False)
+		self.assertIsNone(first["bill"]["due_date"])  # no terms: left empty
+		if not frappe.db.exists("Payment Term", "_Test Net 30"):
+			frappe.get_doc(
+				{
+					"doctype": "Payment Term",
+					"payment_term_name": "_Test Net 30",
+					"invoice_portion": 100,
+					"due_date_based_on": "Day(s) after invoice date",
+					"credit_days": 30,
+				}
+			).insert()
+		if not frappe.db.exists("Payment Terms Template", "_Test Net 30"):
+			frappe.get_doc(
+				{
+					"doctype": "Payment Terms Template",
+					"template_name": "_Test Net 30",
+					"terms": [{"payment_term": "_Test Net 30", "invoice_portion": 100, "credit_days": 30}],
+				}
+			).insert()
+		supplier, _created = billing.ensure_supplier(load, terms_carrier)
+		frappe.db.set_value("Carrier", terms_carrier, "erpnext_supplier", supplier)
+		frappe.db.set_value("Supplier", supplier, "payment_terms", "_Test Net 30")
+		second = freight_bill.create(values("RF-11b"), dry_run=False)
+		self.assertEqual(second["bill"]["due_date"], "2027-01-11")  # 12 Dec + 30 days

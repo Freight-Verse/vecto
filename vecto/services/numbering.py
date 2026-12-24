@@ -20,6 +20,7 @@ DEFAULT_FORMATS = {
 	"Load Order": {"prefix": "L-", "digits": 5, "suffix": ""},
 	"Tender": {"prefix": "T-", "digits": 5, "suffix": ""},
 	"Trip": {"prefix": "TR-", "digits": 5, "suffix": ""},
+	"Freight Bill": {"prefix": "FB-", "digits": 4, "suffix": ""},
 }
 
 

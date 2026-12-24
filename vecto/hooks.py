@@ -93,8 +93,15 @@ doc_events = {
 		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
 	},
 	"Purchase Invoice": {
-		"on_cancel": "vecto.services.billing.clear_charge_links",
-		"on_trash": "vecto.services.billing.clear_charge_links",
+		"on_submit": "vecto.services.freight_bill.on_purchase_invoice_submit",
+		"on_cancel": [
+			"vecto.services.billing.clear_charge_links",
+			"vecto.services.freight_bill.on_purchase_invoice_gone",
+		],
+		"on_trash": [
+			"vecto.services.billing.clear_charge_links",
+			"vecto.services.freight_bill.on_purchase_invoice_gone",
+		],
 	},
 }
 

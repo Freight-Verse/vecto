@@ -108,6 +108,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.billing"))
 		for method in ("queue", "create_invoices"):
 			self.assertIn(f"vecto.api.billing.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.freight_bill"))
+		for method in ("search", "get", "create", "approve", "dispute", "resolve", "approve_matched"):
+			self.assertIn(f"vecto.api.freight_bill.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.charge"))
 		for method in ("search", "suggest_quantity", "pending", "save_code", "add", "approve", "reject"):
 			self.assertIn(f"vecto.api.charge.{method}", found)
@@ -592,6 +595,27 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(run["dry_run"])
 		self.assertEqual(set(run["errors"][0]), {"code", "message", "hint", "field"})
 		self.assertEqual(run["errors"][0]["code"], "NO_LOADS")
+
+	def test_freight_bill_tools(self):
+		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)
+		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})
+		self.assertFalse(found["can_create"])  # the MCP user is a Dispatcher: reads, doesn't enter
+		entry = self.call(
+			"vecto.api.freight_bill.create",
+			carrier="_Test Nope",
+			load="L-NOPE",
+			carrier_invoice="X-1",
+			bill_date="2026-12-12",
+			lines=[{"charge": "Linehaul", "billed": 100}],
+		)
+		self.assertEqual(set(entry), {"ok", "dry_run", "replayed", "preview", "errors", "bill"})
+		self.assertTrue(entry["dry_run"])
+		self.assertEqual(set(entry["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(entry["errors"][0]["code"], "NOT_PERMITTED")
+		run = self.call("vecto.api.freight_bill.approve_matched", bills=[])
+		self.assertEqual(set(run), {"ok", "dry_run", "replayed", "preview", "results", "errors"})
+		self.assertEqual(run["errors"][0]["code"], "NO_BILLS")
+		self.assertEqual(set(run["errors"][0]), {"code", "message", "hint", "field"})
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

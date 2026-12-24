@@ -246,10 +246,13 @@ def purchase_invoice(
 	bill_date: str | None = None,
 	bill_amount: float | None = None,
 	submit: bool | None = None,
+	lines: list[dict] | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create the carrier's Purchase Invoice. No status change. With `bill_amount` (the carrier's bill
-	total), a bill further from the approved cost than the tolerance in TMS Settings is refused.
+	total), a bill further from the approved cost than the tolerance in TMS Settings is refused. With `lines`
+	([{item_code, description, qty, rate, charges}], from an approved freight bill, brief 0040) the invoice has those
+	lines and amounts instead of the load's carrier side.
 
 	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, VALIDATION.
 	"""
@@ -283,6 +286,7 @@ def purchase_invoice(
 		bill_amount=bill_amount,
 		bill_no=bill_no,
 		bill_date=bill_date,
+		given_lines=lines,
 	)
 
 
@@ -340,6 +344,7 @@ def _create(
 	submit: bool | None = None,
 	bill_amount: float | None = None,
 	supplemental: bool = False,
+	given_lines: list[dict] | None = None,
 	**extra,
 ) -> dict:
 	"""Build, check and insert the invoice. `submit` None follows TMS Settings → New Invoices; an explicit submit
@@ -355,11 +360,13 @@ def _create(
 			notes.append(_("Saved as a draft: you can't submit a {0}.").format(_(doctype)))
 	elif submit and not frappe.has_permission(doctype, "submit"):
 		raise frappe.PermissionError(_("Not permitted to submit a {0}").format(_(doctype)))
-	lines = invoice_lines(load, side, supplemental=supplemental)
+	lines = given_lines if given_lines is not None else invoice_lines(load, side, supplemental=supplemental)
 	if not sales and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items"):
 		lines = merge_same_items(lines)
 	expected = (
-		flt(sum(flt(line["qty"] * line["rate"]) for line in lines)) if supplemental else _expected(load, side)
+		flt(sum(flt(line["qty"] * line["rate"]) for line in lines))
+		if supplemental or given_lines is not None
+		else _expected(load, side)
 	)
 	if bill_amount not in (None, ""):
 		mismatch = bill_mismatch(flt(bill_amount), expected, load.currency)
@@ -511,13 +518,8 @@ def _expected(load, side: str) -> float:
 def bill_mismatch(bill_amount: float, approved: float, currency: str | None) -> dict | None:
 	"""BILL_MISMATCH when the carrier's bill is further from the approved cost than both tolerances in TMS Settings
 	(an amount and a percent of the approved cost; a bill within either passes)."""
-	settings = frappe.get_cached_doc("TMS Settings")
 	difference = flt(bill_amount - approved, 2)
-	allowed = max(
-		flt(settings.get("bill_tolerance_amount")),
-		flt(approved) * flt(settings.get("bill_tolerance_percent")) / 100,
-	)
-	if abs(difference) <= flt(allowed, 2):
+	if within_tolerance(bill_amount, approved):
 		return None
 	return error(
 		"BILL_MISMATCH",
@@ -528,6 +530,23 @@ def bill_mismatch(bill_amount: float, approved: float, currency: str | None) -> 
 			"Add the missing charges (unplanned ones wait for approval), or ask the carrier to correct the bill."
 		),
 	)
+
+
+def tolerance(agreed: float) -> float:
+	"""How far a billed amount may be from `agreed`: the larger of the amount and the percent of `agreed` in TMS
+	Settings → Billing. The same rule for a whole bill and for each line of a freight bill (brief 0040)."""
+	settings = frappe.get_cached_doc("TMS Settings")
+	return flt(
+		max(
+			flt(settings.get("bill_tolerance_amount")),
+			flt(agreed) * flt(settings.get("bill_tolerance_percent")) / 100,
+		),
+		2,
+	)
+
+
+def within_tolerance(billed: float, agreed: float) -> bool:
+	return abs(flt(flt(billed) - flt(agreed), 2)) <= tolerance(agreed)
 
 
 def charge_approved(load, row) -> list[str]:
