@@ -407,6 +407,29 @@ class TestFreightBill(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
 
+	def test_one_code_twice_is_matched_by_amount_not_order(self):
+		load = self.load("27", charges_=(("_Test FB Detention", 120), ("_Test FB Detention", 180)))
+		bill = self.enter(
+			load,
+			"RF-27",
+			[
+				("Linehaul", 1250),
+				("Fuel Surcharge", 200),
+				("_Test FB Detention", 180),
+				("_Test FB Detention", 120),
+			],
+		)
+		detention = [r for r in bill["lines"] if r["charge"] == "_Test FB Detention"]
+		self.assertEqual(
+			[(r["billed"], r["agreed"], r["check"]) for r in detention],
+			[(180, 180, "Matches"), (120, 120, "Matches")],
+		)
+		self.assertEqual((bill["audit"], bill["approved"]), ("Matches", 1750))
+		again = freight_bill.get(bill["name"])  # audited again: each line keeps its charge
+		self.assertEqual(
+			[r["load_charge"] for r in again["lines"]], [r["load_charge"] for r in bill["lines"]]
+		)
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

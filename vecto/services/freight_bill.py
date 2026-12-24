@@ -107,6 +107,18 @@ def _agreed(line_type: str, accessorial: str | None, amount, load_charge: str | 
 	}
 
 
+def _pick(pool: list[dict], row) -> dict | None:
+	"""The agreed line a billed line is checked against. With one code on the load twice, the line keeps the charge
+	it was matched to before, else takes the one with the same amount, else the closest: never by row order."""
+	same = [a for a in pool if _key(a) == _key(row)]
+	if not same:
+		return None
+	kept = next((a for a in same if a["load_charge"] and a["load_charge"] == row.get("load_charge")), None)
+	if kept:
+		return kept
+	return min(same, key=lambda a: abs(flt(a["agreed"]) - flt(row.get("billed"))))
+
+
 def _key(row) -> tuple:
 	return (row.get("line_type"), row.get("accessorial") if row.get("line_type") == "Charge" else None)
 
@@ -146,7 +158,7 @@ def audit(doc, load=None) -> None:
 	for row in kept:
 		if row.check == "Missing From Bill":
 			row.check = None  # billed since: checked again below
-		match = next((a for a in pool if _key(a) == _key(row)), None)
+		match = _pick(pool, row)
 		if match:
 			pool.remove(match)
 			row.agreed, row.load_charge = match["agreed"], match["load_charge"]
