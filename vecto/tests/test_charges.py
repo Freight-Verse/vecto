@@ -390,6 +390,176 @@ class TestCharges(FrappeTestCase):
 		self.assertEqual((float(line.qty), float(line.amount)), (1, 135))
 		self.assertIn("2.25", line.description)
 
+	def test_a_charge_bills_and_pays_its_own_rates(self):
+		charge_code("_Test Two Rates", charge_type="Per Unit", default_amount=60, default_carrier_amount=50)
+		load = self.delivered("_TCHG-30")
+		done = charges.add(load.name, "_Test Two Rates", quantity=2.25, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		charges.approve(load.name, done["charge"], dry_run=False)
+		load = self.reload(load)
+		row = load.accessorials[0]
+		self.assertEqual((float(row.rate), float(row.carrier_rate)), (60, 50))
+		self.assertEqual((float(row.total), float(row.carrier_total)), (135, 112.5))
+		self.assertEqual((float(load.total_sell), float(load.total_buy)), (1235, 962.5))
+		pi = billing.purchase_invoice(load.name)
+		self.assertTrue(pi["ok"], pi["errors"])
+		self.assertEqual(pi["net_total"], 962.5)
+		si = billing.sales_invoice(load.name)
+		self.assertEqual(si["net_total"], 1235)
+		# A carrier charge given one rate pays it; a customer one pays the carrier nothing.
+		charges.add(load.name, "_Test Two Rates", rate=200, billable_to="Carrier", dry_run=False)
+		charges.add(
+			load.name, "_Test Two Rates", rate=30, carrier_rate=99, billable_to="Customer", dry_run=False
+		)
+		rows = self.reload(load).accessorials
+		self.assertEqual((float(rows[1].rate), float(rows[1].carrier_rate)), (0, 200))
+		self.assertEqual((float(rows[2].rate), float(rows[2].carrier_rate)), (30, 0))
+
+	def test_the_automatic_limit_checks_the_larger_side(self):
+		charge_code("_Test Limit", default_amount=50, default_carrier_amount=120, auto_approve_limit=100)
+		load = self.delivered("_TCHG-31")
+		self.assertEqual(charges.add(load.name, "_Test Limit")["approval"], "Pending")  # carrier 120 > 100
+		self.assertEqual(charges.add(load.name, "_Test Limit", carrier_rate=90)["approval"], "Approved")
+
+	def test_a_direct_save_takes_one_rate_for_both_sides(self):
+		load = self.delivered("_TCHG-32")
+		doc = self.reload(load)
+		doc.append(
+			"accessorials", {"accessorial": "_Test Hourly", "quantity": 1, "rate": 40, "billable_to": "Both"}
+		)
+		doc.append(
+			"accessorials",
+			{"accessorial": "_Test Hourly", "quantity": 1, "rate": 25, "billable_to": "Carrier"},
+		)
+		doc.save()  # Desk or the generic update API, without carrier_rate
+		rows = self.reload(load).accessorials
+		self.assertEqual([(float(r.rate), float(r.carrier_rate)) for r in rows], [(40, 40), (0, 25)])
+		doc = self.reload(load)
+		doc.accessorials[0].carrier_rate = -1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+
+	def test_billing_tab_charges(self):
+		load = self.delivered("_TCHG-33")
+		charge_code("_Test Two Rates", charge_type="Per Unit", default_amount=60, default_carrier_amount=50)
+		pending = charges.add(load.name, "_Test Hourly", quantity=1, dry_run=False)["charge"]
+		approved = charges.add(
+			load.name, "_Test Two Rates", quantity=1, billable_to="Customer", dry_run=False
+		)
+		charges.approve(load.name, approved["charge"], dry_run=False)
+		main = frappe.get_doc("Sales Invoice", billing.sales_invoice(load.name, dry_run=False)["invoice"])
+		main.submit()
+		late = charges.add(load.name, "_Test Two Rates", quantity=2, billable_to="Customer", dry_run=False)
+		charges.approve(load.name, late["charge"], dry_run=False)
+		out = charges.load_charges(self.reload(load))
+		rows = {r["name"]: r for r in out["rows"]}
+		self.assertEqual(rows[pending]["why_pending"], "always")
+		self.assertEqual((rows[pending]["sell"], rows[pending]["buy"]), (60, 60))
+		self.assertEqual(rows[approved["charge"]]["sales_invoice"], main.name)
+		self.assertEqual(out["pending"], {"count": 1, "sell": 60, "buy": 60})
+		self.assertEqual(
+			out["uninvoiced"]["sales"],
+			{"count": 1, "amount": 120, "invoice": main.name, "submitted": True, "can_supplement": True},
+		)
+		self.assertTrue(out["can_approve"] and out["can_add"])
+		frappe.set_user(user_with("Dispatcher"))
+		out = charges.load_charges(self.reload(load))
+		self.assertFalse(out["can_approve"])
+
+	def test_charges_to_approve(self):
+		load = self.delivered("_TCHG-34")
+		receipt_code = charge_code(
+			"_Test Receipt", needs_receipt=1, auto_approve_limit=500, default_amount=20
+		)
+		charges.add(load.name, "_Test Hourly", quantity=1, description="_tchg34 wait", dry_run=False)
+		charges.add(load.name, receipt_code, dry_run=False)
+		self.assertEqual(charges.pending_list(search="_TCHG-34")["total"], 0)  # the load number, not the PO
+		mine = charges.pending_list(search=load.load_number)
+		self.assertEqual(mine["total"], 2)
+		self.assertEqual({r["why_pending"] for r in mine["items"]}, {"always", "receipt"})
+		row = mine["items"][0]
+		self.assertEqual(
+			(row["load"], row["carrier"], row["carrier_title"]),
+			(load.name, self.carrier, "_Test Carrier CHG"),
+		)
+		only = charges.pending_list(search=load.load_number, reason="receipt")
+		self.assertEqual([r["accessorial"] for r in only["items"]], [receipt_code])
+		self.assertEqual(charges.pending_list(search="_tchg34 wait")["total"], 1)
+		first = charges.pending_list(search=load.load_number, limit=1)
+		self.assertEqual((len(first["items"]), first["has_more"], first["next_cursor"]), (1, True, "1"))
+		second = charges.pending_list(search=load.load_number, limit=1, cursor=first["next_cursor"])
+		self.assertNotEqual(second["items"][0]["name"], first["items"][0]["name"])
+		by_amount = charges.pending_list(search=load.load_number, sort=[{"field": "amount", "dir": "desc"}])
+		self.assertEqual([r["amount"] for r in by_amount["items"]], [60, 20])
+		with self.assertRaises(frappe.ValidationError):
+			charges.pending_list(sort=[{"field": "owner"}])
+		frappe.set_user(self.portal_user())
+		with self.assertRaises(frappe.PermissionError):
+			charges.pending_list()
+
+	def test_saving_charge_codes(self):
+		dry = charges.save_code(
+			None,
+			{
+				"accessorial_name": "_Test New Code",
+				"charge_type": "Flat",
+				"default_amount": 40,
+				"billable_to": "Both",
+			},
+		)
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertFalse(frappe.db.exists("Accessorial", "_Test New Code"))
+		done = charges.save_code(
+			None,
+			{
+				"accessorial_name": "_Test New Code",
+				"charge_type": "Flat",
+				"default_amount": 40,
+				"billable_to": "Both",
+			},
+			dry_run=False,
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		code = next(c for c in charges.codes()["codes"] if c["name"] == "_Test New Code")
+		changed = charges.save_code(
+			"_Test New Code", {"default_carrier_amount": 30}, modified=code["modified"], dry_run=False
+		)
+		self.assertTrue(changed["ok"], changed["errors"])
+		self.assertEqual(
+			float(frappe.db.get_value("Accessorial", "_Test New Code", "default_carrier_amount")), 30
+		)
+		stale = charges.save_code("_Test New Code", {"default_amount": 1}, modified=code["modified"])
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(
+			charges.save_code("_Test New Code", {"default_amount": 1})["errors"][0]["code"], "NOT_PERMITTED"
+		)
+
+	def test_carrier_rate_patch(self):
+		from vecto.patches.v0_2 import charge_carrier_rate
+
+		load = self.delivered("_TCHG-35")
+		doc = self.reload(load)
+		for side, rate in (("Both", 40), ("Carrier", 25), ("Customer", 10)):
+			doc.append(
+				"accessorials",
+				{"accessorial": "_Test Hourly", "quantity": 2, "rate": rate, "billable_to": side},
+			)
+		doc.save()
+		# As before part 2: one rate for both sides.
+		for r in doc.accessorials:
+			frappe.db.set_value(
+				"Load Accessorial Detail",
+				r.name,
+				{"carrier_rate": 0, "rate": {"Carrier": 25}.get(r.billable_to, r.rate)},
+			)
+		charge_carrier_rate.execute()
+		rows = self.reload(load).accessorials
+		self.assertEqual(
+			[(float(r.rate), float(r.carrier_rate), float(r.total), float(r.carrier_total)) for r in rows],
+			[(40, 40, 80, 80), (0, 25, 0, 50), (10, 0, 20, 0)],
+		)
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)
@@ -507,7 +677,7 @@ class TestCharges(FrappeTestCase):
 		load = self.delivered("_TCHG-14")
 		self.assertEqual(charges.add(load.name, "_No Such Charge")["errors"][0]["code"], "UNKNOWN_CHARGE")
 
-	def test_a_website_user_cant_read_charge_codes(self):
+	def portal_user(self) -> str:
 		email = "_test_charges_portal@example.com"
 		if not frappe.db.exists("User", email):
 			frappe.get_doc(
@@ -519,7 +689,10 @@ class TestCharges(FrappeTestCase):
 					"send_welcome_email": 0,
 				}
 			).insert(ignore_permissions=True)
-		frappe.set_user(email)
+		return email
+
+	def test_a_website_user_cant_read_charge_codes(self):
+		frappe.set_user(self.portal_user())
 		with self.assertRaises(frappe.PermissionError):
 			charges.codes()
 

@@ -22,7 +22,7 @@ from frappe.utils import (
 )
 
 from vecto.exceptions import VectoError
-from vecto.services import billing, load_lifecycle
+from vecto.services import billing, charges, load_lifecycle
 from vecto.services import margin as margin_bands
 from vecto.services.guards import details_editable
 from vecto.services.load_edit import DISPATCH_LOCKED_FROM, STOP_TIME_FROM
@@ -483,6 +483,8 @@ def get_load(name: str) -> dict:
 			"can_invoice": _can_bill(doc, "Sales Invoice"),
 			"can_bill_carrier": _can_bill(doc, "Purchase Invoice"),
 			"invoices": billing.load_invoices(doc.name),
+			# Charges, approval and what's not invoiced yet (brief 0038 part 2).
+			"charges": charges.load_charges(doc),
 			# The customer's credit (brief 0021): warn only, nothing is blocked.
 			"customer_credit": _customer_credit(doc.shipper),
 			"can_submit_invoice": bool(frappe.has_permission("Sales Invoice", "submit")),

@@ -106,7 +106,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("for_load", "create_sales", "create_purchase", "create_supplemental"):
 			self.assertIn(f"vecto.api.invoice.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.charge"))
-		for method in ("search", "suggest_quantity", "add", "approve", "reject"):
+		for method in ("search", "suggest_quantity", "pending", "save_code", "add", "approve", "reject"):
 			self.assertIn(f"vecto.api.charge.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.carrier"))
 		for method in ("search", "get", "compliance", "create", "update", "compliance_events"):
@@ -570,6 +570,16 @@ class TestVectoToolsOverMcp(McpTestCase):
 			stop=1,
 		)
 		self.assertEqual(hours["errors"][0]["code"], "NOT_HOURLY")
+		waiting = self.call("vecto.api.charge.pending")
+		self.assertEqual(set(waiting), {"items", "total", "next_cursor", "has_more", "can_approve"})
+		self.assertFalse(waiting["can_approve"])
+		code = self.call(
+			"vecto.api.charge.save_code", values={"accessorial_name": "_Test MCP Code", "billable_to": "Both"}
+		)
+		self.assertEqual(code["errors"][0]["code"], "NOT_PERMITTED")  # a Dispatcher doesn't change codes
+		self.assertEqual(
+			set(code), {"ok", "dry_run", "replayed", "charge_code", "modified", "url", "preview", "errors"}
+		)
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

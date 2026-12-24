@@ -365,7 +365,11 @@ def get(load: str) -> dict:
 		weight_uom, url, modified, creation, editable (details and stops can change now), can_tender, can_dispatch,
 		trailer_number, assigned_driver_phone, customer_credit (as vecto.api.customer.credit, or null), can_record_stop_time, can_invoice, can_bill_carrier, can_open_invoices, invoices [{doctype, name,
 		status, docstatus, party, posting_date, grand_total, outstanding_amount, currency, url, summary_only}]
-		(party and url are null with summary_only, for users without invoice access), dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
+		(party and url are null with summary_only, for users without invoice access), charges {base {sell_rate, buy_rate, fsc_sell, fsc_buy, rate_override}, rows [{name, accessorial, description, quantity, unit, rate (customer),
+		carrier_rate, sell, buy, billable_to, planned, approval, approval_note, approved_by, added_by, receipt,
+		receipt_name, sales_invoice, purchase_invoice, why_pending}], pending {count, sell, buy}, uninvoiced {sales,
+		purchase: {count, amount, invoice, submitted, can_supplement}}, planned_now, can_add, can_approve,
+		invoice_submit}, dispatcher (+_title), assigned_driver (+_title), assigned_vehicle
 		(+_title), load_type, commodity, pieces, po_number, stops [{name, sequence, stop_type, location
 		(+_title), location_place ("City, ST"), time_zone, time_zone_abbr, scheduled_datetime, window_start,
 		window_end, appointment_status, appointment_category, actual_datetime (arrival), actual_departure,

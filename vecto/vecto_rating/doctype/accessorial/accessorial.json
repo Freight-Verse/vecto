@@ -18,6 +18,7 @@
   "free_quantity",
   "column_break_1",
   "default_amount",
+  "default_carrier_amount",
   "billable_to",
   "needs_receipt",
   "auto_approve_limit",
@@ -81,6 +82,13 @@
    "fieldtype": "Currency",
    "label": "Default Amount",
    "description": "The rate per unit, or the percent for Percent of Linehaul."
+  },
+  {
+   "fieldname": "default_carrier_amount",
+   "fieldtype": "Currency",
+   "label": "Default Carrier Amount",
+   "description": "What the carrier is paid per unit; empty: the default amount",
+   "depends_on": "eval:doc.charge_type!='Percent of Linehaul' && doc.billable_to!='Customer'"
   },
   {
    "fieldname": "billable_to",
@@ -169,5 +177,5 @@
  "creation": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
- "modified": "2026-12-24 10:00:00.000000"
+ "modified": "2026-12-24 14:36:06.000000"
 }
