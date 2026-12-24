@@ -102,10 +102,10 @@ class TestBillingQueue(FrappeTestCase):
 	def test_delivered_is_the_last_delivery_time_with_the_facility_offset(self):
 		load = self.load("6")
 		pickup = load.stops[0]
-		for idx, at in (
-			(2, "2026-12-16 09:00:00"),
-			(3, "2026-12-17 15:30:00"),
-		):  # two drops: the last one counts
+		for idx, sequence, at in (
+			(2, 3, "2026-12-17 15:30:00"),
+			(3, 2, "2026-12-16 09:00:00"),
+		):  # two drops: the last in route order counts, not the last row
 			frappe.get_doc(
 				{
 					"doctype": "Load Stop Detail",
@@ -113,7 +113,7 @@ class TestBillingQueue(FrappeTestCase):
 					"parenttype": "Load Order",
 					"parentfield": "stops",
 					"idx": idx,
-					"sequence": idx,
+					"sequence": sequence,
 					"stop_type": "Delivery",
 					"location": pickup.location,
 					"actual_datetime": at,

@@ -313,18 +313,18 @@ def _invoices(doctype: str, loads: list[str]) -> dict:
 
 
 def _delivered(loads: list[str]) -> dict:
-	"""When each load arrived at its last delivery stop, in that facility's time zone, in one query."""
+	"""When each load arrived at its last delivery stop in route order (sequence, then row), in that facility's time
+	zone, in one query."""
 	if not loads:
 		return {}
 	stops = frappe.get_all(
 		"Load Stop Detail",
 		filters={"parent": ["in", loads], "parenttype": "Load Order", "stop_type": "Delivery"},
-		fields=["parent", "location", "actual_datetime", "idx"],
-		order_by="idx asc",
+		fields=["parent", "location", "actual_datetime", "idx", "sequence"],
 	)
 	zones = location_zones([s.location for s in stops if s.location])
 	out = {}
-	for s in stops:
+	for s in sorted(stops, key=lambda s: (s.parent, s.sequence or 0, s.idx or 0)):  # as the load's route
 		if s.actual_datetime:  # the last delivery with a time wins
 			out[s.parent] = _at(s.actual_datetime, zones.get(s.location))
 	return out
