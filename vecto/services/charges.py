@@ -433,6 +433,9 @@ def _load(load_name: str, ptype: str):
 		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
 	if not frappe.has_permission("Load Order", ptype, load_name):
 		raise frappe.PermissionError(_("Not permitted to change charges on Load Order {0}").format(load_name))
+	if ptype == "write":
+		# The row lock billing._load takes: an invoice being made can't link charges this save would then overwrite.
+		frappe.db.get_value("Load Order", load_name, "name", for_update=True)
 	return frappe.get_doc("Load Order", load_name)
 
 

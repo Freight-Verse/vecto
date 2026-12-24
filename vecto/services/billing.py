@@ -44,8 +44,10 @@ def invoice_lines(load, side: str, *, supplemental: bool = False) -> list[dict]:
 	if supplemental:
 		return [_charge_line(load, row, items) for row in open_charges]
 	if load.rate_override:
-		total = load.total_sell if side == "sales" else load.total_buy
-		line = _line(items["linehaul_item"], _("Freight for {0}").format(load.load_number), 1, total)
+		# The typed total, less the charges still on another invoice of this side (a supplemental one).
+		line = _line(
+			items["linehaul_item"], _("Freight for {0}").format(load.load_number), 1, _expected(load, side)
+		)
 		return [{**line, "charges": [r.name for r in open_charges]}]
 	base, fsc = ("sell_rate", "fsc_sell") if side == "sales" else ("buy_rate", "fsc_buy")
 	lines = []
@@ -458,10 +460,8 @@ def set_line_accounts(doc, rows) -> None:
 def _expected(load, side: str) -> float:
 	"""The side's total less the approved charges already on an invoice of that side."""
 	total = flt(load.total_sell if side == "sales" else load.total_buy)
-	if load.rate_override:
-		return total
 	invoiced = sum(
-		flt(r.total)
+		flt(flt(r.quantity or 1) * flt(r.rate))  # row totals aren't computed on an overridden load
 		for r in load.get("accessorials") or []
 		if charges.counts(r) and charges.on_side(r, side) and r.get(LINK[side])
 	)

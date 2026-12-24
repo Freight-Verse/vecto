@@ -323,6 +323,36 @@ class TestCharges(FrappeTestCase):
 		)
 		self.assertEqual(float(frappe.db.get_value("Purchase Invoice", draft, "net_total")), 1100)
 
+	def test_a_replacement_overridden_invoice_leaves_out_supplemental_charges(self):
+		load = self.delivered("_TCHG-24")
+		frappe.db.set_value(
+			"Load Order", load.name, {"rate_override": 1, "total_sell": 1500, "total_buy": 1000}
+		)
+		main = frappe.get_doc(
+			"Purchase Invoice", billing.purchase_invoice(load.name, dry_run=False)["invoice"]
+		)
+		main.submit()
+		charge = charges.add(
+			load.name, "_Test Hourly", quantity=1, rate=100, billable_to="Carrier", dry_run=False
+		)
+		charges.approve(load.name, charge["charge"], dry_run=False)
+		self.assertTrue(billing.supplemental_invoice(load.name, "purchase", dry_run=False)["ok"])
+		main.cancel()
+		again = billing.purchase_invoice(load.name)
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertEqual(again["net_total"], 1000)  # 1,100 less the 100 on the supplemental invoice
+
+	def test_charge_writes_take_the_load_lock(self):
+		load = self.delivered("_TCHG-25")
+		with patch.object(charges.frappe.db, "get_value", wraps=frappe.db.get_value) as spy:
+			charges.add(load.name, "_Test Hourly", quantity=1)
+		self.assertTrue(
+			any(
+				c.args[:3] == ("Load Order", load.name, "name") and c.kwargs.get("for_update")
+				for c in spy.call_args_list
+			)
+		)
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)
