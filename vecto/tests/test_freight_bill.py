@@ -644,6 +644,48 @@ class TestFreightBill(FrappeTestCase):
 			frappe.delete_doc("Freight Bill", bill["name"])
 		self.assertTrue(frappe.db.exists("Freight Bill", bill["name"]))
 
+	def test_an_invoice_moved_to_another_supplier_isnt_posted(self):
+		load = self.load("41", charges_=())
+		bill = self.enter(load, "RF-41", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		other, _created = billing.ensure_supplier(load, self.other_carrier)
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		invoice.supplier = other
+		invoice.save()
+		with self.assertRaises(frappe.ValidationError):
+			invoice.submit()
+
+	def test_approve_uses_the_load_the_locked_bill_names(self):
+		from unittest.mock import patch
+
+		first, second = self.load("42", charges_=()), self.load("43", charges_=())
+		bill = self.enter(first, "RF-42", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		stale = frappe.get_doc("Freight Bill", bill["name"])  # read before someone moved the bill
+		frappe.db.set_value("Freight Bill", bill["name"], "load_order", second.name)
+		with patch.object(freight_bill, "_doc", lambda *args, **kwargs: stale):
+			done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "vecto_load_order"),
+			second.name,
+		)
+
+	def test_an_exact_amount_is_matched_before_the_closest(self):
+		load = self.load("44", charges_=(("_Test FB Detention", 100), ("_Test FB Detention", 200)))
+		bill = self.enter(
+			load,
+			"RF-44",
+			[
+				("Linehaul", 1250),
+				("Fuel Surcharge", 200),
+				("_Test FB Detention", 160),
+				("_Test FB Detention", 200),
+			],
+		)
+		detention = [r for r in bill["lines"] if r["charge"] == "_Test FB Detention"]
+		self.assertEqual([(r["billed"], r["agreed"]) for r in detention], [(160, 100), (200, 200)])
+		self.assertEqual(bill["approved"], 1750)  # 1,250 + 200 + 100 + 200, whatever the row order
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

@@ -161,16 +161,45 @@ def _agreed(line_type: str, accessorial: str | None, amount, load_charge: str | 
 	}
 
 
-def _pick(pool: list[dict], row) -> dict | None:
-	"""The agreed line a billed line is checked against. With one code on the load twice, the line keeps the charge
-	it was matched to before, else takes the one with the same amount, else the closest: never by row order."""
-	same = [a for a in pool if _key(a) == _key(row)]
-	if not same:
-		return None
-	kept = next((a for a in same if a["load_charge"] and a["load_charge"] == row.get("load_charge")), None)
-	if kept:
-		return kept
-	return min(same, key=lambda a: abs(flt(a["agreed"]) - flt(row.get("billed"))))
+def _assign(pool: list[dict], rows: list) -> dict:
+	"""{row index: agreed line}. With one code on the load more than once, matching never depends on row order: first
+	each line keeps the charge it was matched to before, then exact amounts pair up, then the rest take the closest.
+	What is matched leaves `pool`."""
+	matched: dict = {}
+
+	def take(i, agreed):
+		matched[i] = agreed
+		pool.remove(agreed)
+
+	for i, row in enumerate(rows):  # 1: the saved link
+		kept = next(
+			(
+				a
+				for a in pool
+				if _key(a) == _key(row) and a["load_charge"] and a["load_charge"] == row.get("load_charge")
+			),
+			None,
+		)
+		if kept:
+			take(i, kept)
+	for i, row in enumerate(rows):  # 2: the same amount
+		if i not in matched:
+			exact = next(
+				(
+					a
+					for a in pool
+					if _key(a) == _key(row) and flt(a["agreed"], 2) == flt(row.get("billed"), 2)
+				),
+				None,
+			)
+			if exact:
+				take(i, exact)
+	for i, row in enumerate(rows):  # 3: the closest amount
+		if i not in matched:
+			same = [a for a in pool if _key(a) == _key(row)]
+			if same:
+				take(i, min(same, key=lambda a: abs(flt(a["agreed"]) - flt(row.get("billed")))))
+	return matched
 
 
 def _key(row) -> tuple:
@@ -209,12 +238,12 @@ def audit(doc, load=None) -> None:
 		if row.load_charge == c.name and row.accessorial == c.accessorial
 	}
 	kept = [r for r in doc.get("lines") or [] if r.check != "Missing From Bill" or flt(r.billed)]
-	for row in kept:
+	matches = _assign(pool, kept)
+	for i, row in enumerate(kept):
 		if row.check == "Missing From Bill":
 			row.check = None  # billed since: checked again below
-		match = _pick(pool, row)
+		match = matches.get(i)
 		if match:
-			pool.remove(match)
 			row.agreed, row.load_charge = match["agreed"], match["load_charge"]
 			row.check, row.decision = check_line(row.billed, row.agreed), None
 		elif row.decision == "Accepted" and row.load_charge in own:
@@ -902,10 +931,10 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 	doc = _doc(name, "write")
 	if not can_manage():
 		return _not_permitted(result, _("approve"))
-	# Row locks on the load, then the bill, until the transaction ends. Locking reads (FOR UPDATE) see the latest
+	# Row locks on the bill, then its load, until the transaction ends. Locking reads (FOR UPDATE) see the latest
 	# committed rows, not this transaction's snapshot, so two approvals can't both read the same balance to pay.
+	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)  # the bill first: its load can't move now
 	load = frappe.get_doc("Load Order", doc.load_order, for_update=True)
-	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)
 	category = category_of(doc.status)
 	if category not in OPEN:
 		result["errors"] = [
@@ -1418,9 +1447,23 @@ def check_purchase_invoice(doc, method=None) -> None:
 	if not frappe.db.exists("DocType", "Freight Bill"):
 		return
 	bill = frappe.db.get_value(
-		"Freight Bill", {"purchase_invoice": doc.name}, ["bill_number", "approved_total"], as_dict=True
+		"Freight Bill",
+		{"purchase_invoice": doc.name},
+		["bill_number", "approved_total", "carrier", "currency"],
+		as_dict=True,
 	)
-	if bill and flt(doc.net_total, 2) != flt(bill.approved_total, 2):
+	if not bill:
+		return
+	supplier = frappe.db.get_value("Carrier", bill.carrier, "erpnext_supplier")
+	if doc.supplier != supplier or doc.currency != bill.currency:
+		frappe.throw(
+			_("{0} is for freight bill {1}: its supplier is {2} and its currency {3}.").format(
+				doc.name, bill.bill_number, supplier, bill.currency
+			),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+	if flt(doc.net_total, 2) != flt(bill.approved_total, 2):
 		frappe.throw(
 			_("{0} is for freight bill {1}, approved at {2}; it now comes to {3}.").format(
 				doc.name, bill.bill_number, flt(bill.approved_total, 2), flt(doc.net_total, 2)
