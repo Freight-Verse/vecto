@@ -109,6 +109,39 @@ describe("CreateInvoicesDialog", () => {
 		expect(w.emitted("done")?.[0]).toEqual([1])
 	})
 
+	it("lists a load skipped by the run itself, such as one invoiced since the preview", async () => {
+		vi.mocked(post)
+			.mockResolvedValueOnce(preview)
+			.mockResolvedValueOnce({
+				...preview,
+				dry_run: false,
+				preview: {
+					create: [preview.preview.create[0]],
+					skip: [
+						{
+							load: "b",
+							load_number: "L-00048",
+							code: "ALREADY_INVOICED",
+							reason: "x",
+							invoice: "SINV-0420",
+						},
+						...preview.preview.skip,
+					],
+				},
+				results: [{ load: "a", load_number: "L-00110", ok: true, invoice: "SINV-0413", errors: [] }],
+			})
+		const w = mount(CreateInvoicesDialog, { props: { open: true, loads: ["a", "b", "c"] } })
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Create 2 Invoices")!
+			.trigger("click")
+		await flushPromises()
+		const text = w.text().replace(/\s+/g, " ")
+		expect(text).toContain("1 created, 2 skipped")
+		expect(text).toContain("Already invoiced · SINV-0420")
+	})
+
 	it("asks again when reopened for other loads before the last preview came back", async () => {
 		let answer: (v: unknown) => void = () => {}
 		vi.mocked(post)

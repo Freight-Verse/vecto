@@ -17,7 +17,9 @@ from vecto.services.load import resolve_loads
 @vecto_tool(read_only=True)
 def queue(
 	query: str | None = None,
-	invoice_status: Literal["waiting_for_pod", "no_customer_rate", "ready", "draft", "submitted"]
+	invoice_status: Literal[
+		"to_invoice", "all", "waiting_for_pod", "no_customer_rate", "ready", "draft", "submitted"
+	]
 	| None = None,
 	customer: str | None = None,
 	carrier: str | None = None,
@@ -34,7 +36,8 @@ def queue(
 
 	Args:
 		query: Part of a load number, PO number or customer name.
-		invoice_status: Only loads in this invoice state.
+		invoice_status: Only loads in this invoice state. Defaults to to_invoice (waiting_for_pod, no_customer_rate
+			and ready: no open customer invoice); all lists every state.
 		customer: Only loads of this Shipper ID.
 		carrier: Only loads of this Carrier ID.
 		sort: List of {field, dir}; field one of load_number, customer, delivered, customer_rate, carrier_cost,

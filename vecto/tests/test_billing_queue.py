@@ -67,7 +67,7 @@ class TestBillingQueue(FrappeTestCase):
 		drafted = self.load("4")
 		billing.sales_invoice(drafted.name, dry_run=False)
 		moving = self.load("5", category="In Transit")
-		rows = self.rows()
+		rows = self.rows(invoice_status="all")
 		self.assertNotIn(moving.load_number, rows)  # only Delivered and Billing
 		self.assertEqual(rows[waiting.load_number]["invoice_status"], "waiting_for_pod")
 		self.assertEqual(rows[no_rate.load_number]["invoice_status"], "no_customer_rate")
@@ -84,7 +84,20 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertIn(ready.load_number, only_ready)
 		self.assertNotIn(waiting.load_number, only_ready)
 		frappe.get_doc("Sales Invoice", rows[drafted.load_number]["invoice"]).submit()
-		self.assertEqual(self.rows()[drafted.load_number]["invoice_status"], "submitted")
+		self.assertEqual(self.rows(invoice_status="all")[drafted.load_number]["invoice_status"], "submitted")
+		# Ready to Invoice, the default view (brief 0040): only loads with no open customer invoice.
+		default = self.rows()
+		self.assertEqual(
+			{
+				default[n]["invoice_status"]
+				for n in (waiting.load_number, ready.load_number, no_rate.load_number)
+			},
+			{"waiting_for_pod", "ready", "no_customer_rate"},
+		)
+		self.assertNotIn(drafted.load_number, default)
+		self.assertEqual(self.rows(invoice_status="to_invoice").keys(), default.keys())
+		with self.assertRaises(frappe.ValidationError):
+			billing_queue.queue(invoice_status="sent")
 
 	def test_delivered_is_the_last_delivery_time_with_the_facility_offset(self):
 		load = self.load("6")
@@ -126,6 +139,14 @@ class TestBillingQueue(FrappeTestCase):
 		no_rate = self.load("10", sell=0)
 		codes = [e["code"] for e in billing.sales_invoice(no_rate.name)["errors"]]
 		self.assertIn("NO_CUSTOMER_RATE", codes)
+
+	def test_the_pod_can_be_marked_through_the_rest_api(self):
+		load = self.load("22", pod=False)
+		from frappe.client import set_value
+
+		set_value("Load Order", load.name, "pod_received", 1)  # PUT /api/resource/Load Order/<name>
+		self.assertEqual(frappe.db.get_value("Load Order", load.name, "pod_received"), 1)
+		self.assertEqual(self.rows()[load.load_number]["invoice_status"], "ready")
 
 	def test_no_pod_also_holds_for_an_invoice_made_in_desk(self):
 		load = self.load("21", pod=False)
@@ -186,6 +207,26 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertTrue(by_load[second.name]["ok"])
 		self.assertFalse(billing.open_invoices("Sales Invoice", first.name))
 		self.assertTrue(billing.open_invoices("Sales Invoice", second.name))
+
+	def test_a_load_failing_in_the_preview_is_skipped_alone(self):
+		ok, refused = self.load("31"), self.load("32")
+		real = billing.sales_invoice
+
+		def sales_invoice(name, **kwargs):  # as ensure_customer does without Customer create permission
+			if name == refused.name:
+				raise frappe.PermissionError("Not permitted to create a Customer")
+			return real(name, **kwargs)
+
+		with patch.object(billing, "sales_invoice", sales_invoice):
+			run = billing_queue.create_invoices([ok.name, refused.name], dry_run=True)
+			self.assertTrue(run["ok"], run["errors"])
+			self.assertEqual([c["load"] for c in run["preview"]["create"]], [ok.name])
+			self.assertEqual(
+				[(s["load"], s["code"]) for s in run["preview"]["skip"]], [(refused.name, "NOT_PERMITTED")]
+			)
+			done = billing_queue.create_invoices([ok.name, refused.name], dry_run=False)
+		self.assertEqual([(r["load"], r["ok"]) for r in done["results"]], [(ok.name, True)])
+		self.assertEqual(len(billing.open_invoices("Sales Invoice", ok.name)), 1)
 
 	def test_a_run_needs_loads_and_has_a_cap(self):
 		self.assertEqual(billing_queue.create_invoices([])["errors"][0]["code"], "NO_LOADS")

@@ -170,8 +170,12 @@ export function queueFilterFields(): FilterField[] {
 			ops: ["Is"],
 			input: {
 				kind: "select",
-				options: INVOICE_STATES,
-				labels: Object.fromEntries(INVOICE_STATES.map((s) => [s, invoiceLabel(s)])),
+				// No condition is Ready to Invoice (no open customer invoice, brief 0040); Any State lists every state.
+				options: ["all", ...INVOICE_STATES],
+				labels: {
+					all: __("Any State"),
+					...Object.fromEntries(INVOICE_STATES.map((s) => [s, invoiceLabel(s)])),
+				},
 			},
 		},
 		{

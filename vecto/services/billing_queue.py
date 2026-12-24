@@ -18,6 +18,8 @@ from vecto.services.time_zones import location_zones
 QUEUE_CATEGORIES = ("Delivered", "Billing")
 # Computed from the load and its ERPNext invoices; not configurable vocabulary (ADR-0006 covers stored statuses).
 INVOICE_STATES = ("waiting_for_pod", "no_customer_rate", "ready", "draft", "submitted")
+TO_INVOICE = ("waiting_for_pod", "no_customer_rate", "ready")  # no open customer invoice: the default view
+INVOICE_FILTERS = ("to_invoice", "all", *INVOICE_STATES)
 CARRIER_STATES = ("waiting", "draft", "submitted")
 QUEUE_SORTS = {
 	"load_number": "load_number",
@@ -52,9 +54,12 @@ def queue(
 	"""The loads in the Billing Queue that this user may read. Returns {items: [{name, load_number, customer,
 	customer_title, carrier, carrier_title, delivered (ISO with the facility's offset), pod_received, customer_rate,
 	carrier_cost, margin, margin_percent, currency, invoice_status, invoice, carrier_bill, purchase_invoice}], total,
-	next_cursor, has_more, can_invoice}."""
-	if invoice_status and invoice_status not in INVOICE_STATES:
-		raise frappe.ValidationError(_("invoice_status is one of {0}").format(", ".join(INVOICE_STATES)))
+	next_cursor, has_more, can_invoice}. With no invoice_status (or to_invoice) only loads with no open customer
+	invoice are listed (brief 0040, Ready to Invoice); all lists every state."""
+	invoice_status = invoice_status or "to_invoice"
+	if invoice_status not in INVOICE_FILTERS:
+		raise frappe.ValidationError(_("invoice_status is one of {0}").format(", ".join(INVOICE_FILTERS)))
+	wanted = {"to_invoice": TO_INVOICE, "all": INVOICE_STATES}.get(invoice_status, (invoice_status,))
 	if not frappe.has_permission("Load Order", "read"):
 		raise frappe.PermissionError(_("Not permitted to read loads"))
 	statuses = frappe.get_all("Load Status", filters={"category": ["in", QUEUE_CATEGORIES]}, pluck="name")
@@ -97,7 +102,7 @@ def queue(
 	for r in found:
 		invoice = sales.get(r.name)
 		state = _invoice_state(r, invoice)
-		if invoice_status and state != invoice_status:
+		if state not in wanted:
 			continue
 		bill = purchases.get(r.name)
 		sell, buy = flt(r.total_sell), flt(r.total_buy)
@@ -200,7 +205,25 @@ def create_invoices(loads: list[str], *, dry_run: bool = True) -> dict:
 				}
 			)
 			continue
-		check = billing.sales_invoice(name, dry_run=True)
+		mark = realtime_mark()
+		frappe.db.savepoint("billing_queue_check")
+		try:
+			check = billing.sales_invoice(name, dry_run=True)
+		except (
+			Exception
+		) as e:  # one load failing (a missing ERPNext Customer it may not create) skips only that load
+			rollback_quietly("billing_queue_check", mark)
+			frappe.clear_last_message()
+			denied = isinstance(e, frappe.PermissionError)
+			check = {
+				"ok": False,
+				"errors": [
+					_error(
+						"NOT_PERMITTED" if denied else "VALIDATION",
+						cstr(e) or _("This load can't be invoiced."),
+					)
+				],
+			}
 		if check["ok"]:
 			create.append(
 				{

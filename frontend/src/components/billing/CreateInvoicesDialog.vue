@@ -156,14 +156,27 @@ const willCreate = computed<Line[]>(() =>
 		text: createLine(r),
 	})),
 )
+// After the run, its own answer says what was skipped: a load invoiced by someone else since the preview is
+// skipped then, not listed among the results.
+const shown = computed(() =>
+	flow.state.step === "done" && result.value?.preview ? result.value : preview.value,
+)
 const skipped = computed<Line[]>(() =>
-	(preview.value?.preview?.skip ?? []).map((r: SkipRow) => ({
+	(shown.value?.preview?.skip ?? []).map((r: SkipRow) => ({
 		key: r.load,
 		number: r.load_number,
 		text: skipLine(r),
 	})),
 )
-const byLoad = computed(() => new Map((preview.value?.preview?.create ?? []).map((r) => [r.load, r])))
+const byLoad = computed(
+	() =>
+		new Map(
+			[...(preview.value?.preview?.create ?? []), ...(result.value?.preview?.create ?? [])].map((r) => [
+				r.load,
+				r,
+			]),
+		),
+)
 // "Acme Retail · $1,090 · SINV-0413 Draft" (board 210a): the preview's customer and amount, the new invoice.
 const created = computed<Line[]>(() =>
 	(result.value?.results ?? [])
