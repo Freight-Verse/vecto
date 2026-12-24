@@ -9,8 +9,10 @@ from frappe.utils import flt, get_datetime, now_datetime
 
 
 def compute_load_totals(doc):
-	"""Set total_sell, total_buy, margin, margin_pct unless rate_override is set."""
+	"""Set total_sell, total_buy, margin, margin_pct. With rate_override the totals are typed in; only unplanned
+	charges approved since (brief 0038) move them, by their amount, so the load agrees with its invoices."""
 	if doc.rate_override:
+		_add_late_charges(doc)
 		return
 
 	customer_accessorials = 0
@@ -32,6 +34,34 @@ def compute_load_totals(doc):
 		doc.margin_pct = flt(doc.margin) / flt(doc.total_sell) * 100
 	else:
 		doc.margin_pct = 0
+
+
+def _late_charges(doc) -> tuple[float, float]:
+	"""(customer, carrier) totals of the approved unplanned charges: those a typed-in total can't have included."""
+	sell = buy = 0.0
+	for row in (doc.get("accessorials") if doc else None) or []:
+		planned = row.get("planned")
+		if (planned is None or planned) or (row.get("approval") or "Approved") != "Approved":
+			continue
+		amount = flt(row.quantity or 1) * flt(row.rate)
+		if row.billable_to in (None, "", "Customer", "Both"):
+			sell += amount
+		if row.billable_to in ("Carrier", "Both"):
+			buy += amount
+	return sell, buy
+
+
+def _add_late_charges(doc) -> None:
+	before = doc.get_doc_before_save()
+	if not before or not before.get("rate_override"):
+		return  # the override was just set: the typed totals stand
+	now, then = _late_charges(doc), _late_charges(before)
+	if now == then:
+		return
+	doc.total_sell = flt(doc.total_sell) + now[0] - then[0]
+	doc.total_buy = flt(doc.total_buy) + now[1] - then[1]
+	doc.margin = flt(doc.total_sell) - flt(doc.total_buy)
+	doc.margin_pct = flt(doc.margin) / flt(doc.total_sell) * 100 if flt(doc.total_sell) else 0
 
 
 def status_log_row(doc) -> dict:

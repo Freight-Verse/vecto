@@ -539,7 +539,7 @@ Used as the **Link** target for `Load Order.status` (and `Load Status Log.status
 | total_buy | Currency | computed: buy_rate + fsc_buy + approved carrier charges |
 | margin | Currency | total_sell − total_buy |
 | margin_pct | Percent | margin / total_sell |
-| rate_override | Check | if checked: skip auto-rating via `get_rate()` **and** skip total/margin recompute (dispatcher owns all rate fields) |
+| rate_override | Check | if checked: skip auto-rating via `get_rate()` **and** skip total/margin recompute (dispatcher owns all rate fields); an unplanned charge approved later adds its amount to the typed totals (brief 0038) |
 | dispatcher | Link | User | assigned dispatcher |
 | pickup_date | Date | |
 | delivery_date | Date | |
