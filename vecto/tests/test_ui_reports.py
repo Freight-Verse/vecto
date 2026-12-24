@@ -99,6 +99,23 @@ class TestReportProblem(FrappeTestCase):
 			with patch("vecto.services.ui_reports.time.time", return_value=time.time() + 3600):
 				self.report()
 
+	def test_reports_sent_at_the_same_moment_cant_pass_the_limit_together(self):
+		# A second report arrives while the first is still writing its log: the first has already taken its slot.
+		inner = []
+
+		def concurrent(*args):
+			if not inner:
+				inner.append(True)
+				with self.assertRaises(frappe.ValidationError):
+					ui_reports.report_problem(DETAILS)
+
+		with (
+			patch.object(ui_reports, "HOURLY_LIMIT", 1),
+			patch.object(ui_reports, "_notify", side_effect=concurrent),
+		):
+			self.report()
+		self.assertEqual(inner, [True])
+
 	def test_the_build_comes_from_the_served_page(self):
 		page = '<script type="module" src="/assets/vecto/frontend/assets/index-Cc7VAe_oB.js"></script>'
 		ui_reports._build.clear()

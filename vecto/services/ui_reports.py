@@ -10,7 +10,7 @@ import time
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr
+from frappe.utils import cstr
 
 # The only keys a report keeps, each trimmed; anything else the caller sends is dropped.
 DETAIL_KEYS = (
@@ -44,9 +44,10 @@ def report_problem(details: dict | None, note: str | None = None) -> dict:
 	) != ("System User"):
 		raise frappe.PermissionError(_("Only signed-in Vecto users can report a problem."))
 	# Counted per clock hour: the key names the hour, so a report never extends the window.
-	key = f"{_LIMIT_KEY}{frappe.session.user}:{int(time.time() // 3600)}"
-	count = cint(frappe.cache.get_value(key))
-	if count >= HOURLY_LIMIT:
+	# The slot is reserved atomically before anything is written, so reports sent at the same moment can't all pass.
+	key = frappe.cache.make_key(f"{_LIMIT_KEY}{frappe.session.user}:{int(time.time() // 3600)}")
+	frappe.cache.set(key, 0, ex=3600, nx=True)  # starts the hour's count with its expiry; incr keeps it
+	if frappe.cache.incr(key) > HOURLY_LIMIT:
 		raise frappe.ValidationError(
 			_("You've sent {0} reports this hour. Try again later.").format(HOURLY_LIMIT)
 		)
@@ -61,7 +62,6 @@ def report_problem(details: dict | None, note: str | None = None) -> dict:
 	# frappe.log_error inserts the Error Log itself (Frappe's own permission bypass for logging).
 	log = frappe.log_error(title=f"Vecto block: {component}"[:140], message=text)
 	_notify(log.name, component, text)
-	frappe.cache.set_value(key, count + 1, expires_in_sec=3600)
 	return {"reference": log.name}
 
 
