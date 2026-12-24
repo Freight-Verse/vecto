@@ -324,6 +324,15 @@ class TestFreightBill(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.insert()
 
+	def test_the_purchase_invoice_is_due_when_the_bill_is(self):
+		load = self.load("20", charges_=())
+		bill = self.enter(load, "RF-20", [("Linehaul", 1250), ("Fuel Surcharge", 200)], due_date="2027-02-15")
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		self.assertEqual(str(invoice.due_date), "2027-02-15")
+		self.assertEqual([str(r.due_date) for r in invoice.payment_schedule], ["2027-02-15"])
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

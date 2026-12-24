@@ -247,12 +247,13 @@ def purchase_invoice(
 	bill_amount: float | None = None,
 	submit: bool | None = None,
 	lines: list[dict] | None = None,
+	due_date: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create the carrier's Purchase Invoice. No status change. With `bill_amount` (the carrier's bill
 	total), a bill further from the approved cost than the tolerance in TMS Settings is refused. With `lines`
 	([{item_code, description, qty, rate, charges}], from an approved freight bill, brief 0040) the invoice has those
-	lines and amounts instead of the load's carrier side.
+	lines and amounts instead of the load's carrier side, and `due_date` (the carrier's) is the invoice's.
 
 	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, VALIDATION.
 	"""
@@ -286,6 +287,7 @@ def purchase_invoice(
 		bill_amount=bill_amount,
 		bill_no=bill_no,
 		bill_date=bill_date,
+		due_date=due_date,
 		given_lines=lines,
 	)
 
@@ -444,7 +446,14 @@ def _create(
 
 
 def _build(
-	doctype: str, load, party: str, lines: list[dict], bill_no=None, bill_date=None, supplemental=False
+	doctype: str,
+	load,
+	party: str,
+	lines: list[dict],
+	bill_no=None,
+	bill_date=None,
+	supplemental=False,
+	due_date=None,
 ):
 	settings = frappe.get_cached_doc("TMS Settings")
 	sales = doctype == "Sales Invoice"
@@ -471,6 +480,11 @@ def _build(
 		doc.append("items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")})
 	set_line_accounts(doc, doc.items)
 	doc.set_missing_values()
+	if due_date:
+		# The carrier's invoice says when it is due: one payment on that date, not the Supplier's terms.
+		doc.payment_terms_template = None
+		doc.set("payment_schedule", [])
+		doc.due_date = getdate(due_date)
 	doc.calculate_taxes_and_totals()
 	return doc
 

@@ -958,6 +958,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 		load.name,
 		bill_no=doc.carrier_invoice,
 		bill_date=cstr(doc.bill_date),
+		due_date=cstr(doc.due_date) if doc.due_date else None,
 		lines=_invoice_lines(doc, load),
 		dry_run=False,
 	)
