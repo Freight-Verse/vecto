@@ -11,6 +11,7 @@ charges count in the load's totals, its margin and its invoices. Rules read the 
 """
 
 import math
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe import _
@@ -195,6 +196,14 @@ def is_receipt(url: str | None) -> bool:
 
 def planned_now(status: str | None) -> bool:
 	return category_of(status) in PLANNED_CATEGORIES
+
+
+def moment(value) -> str | None:
+	"""A stored (system time) datetime as ISO 8601 with its offset, so a browser in another zone reads the same
+	moment (AGENTS §4)."""
+	if not value:
+		return None
+	return get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat()
 
 
 def stamp_added(doc, saved: dict) -> None:
@@ -467,7 +476,7 @@ def load_charges(doc) -> dict:
 
 
 PENDING_SORTS = {
-	"added": "added",
+	"added": "added_at",
 	"load_number": "load_number",
 	"accessorial": "accessorial",
 	"amount": "amount",
@@ -562,7 +571,8 @@ def pending_list(
 				"billable_to": r.billable_to or "Customer",
 				"why_pending": why,
 				"owner": r.added_by,
-				"added": str(r.added_on) if r.added_on else None,
+				"added": moment(r.added_on),
+				"added_at": get_datetime(r.added_on) if r.added_on else None,  # the sort key; not returned
 				"currency": r.currency,
 			}
 		)
@@ -570,7 +580,11 @@ def pending_list(
 		field = PENDING_SORTS.get((spec or {}).get("field"))
 		if not field:
 			raise frappe.ValidationError(_("sort field is one of {0}").format(", ".join(PENDING_SORTS)))
-		rows.sort(key=lambda r, f=field: (r[f] is None, r[f]), reverse=(spec.get("dir") == "desc"))
+		# Empty values last, compared among themselves as equal (None can't be ordered).
+		rows.sort(
+			key=lambda r, f=field: (r[f] is None, 0 if r[f] is None else r[f]),
+			reverse=(spec.get("dir") == "desc"),
+		)
 	start = cint(cursor)
 	size = max(1, min(cint(limit) or 30, 50))
 	page = rows[start : start + size]
@@ -579,6 +593,7 @@ def pending_list(
 	for r in page:
 		r["customer_title"] = titles["Shipper"].get(r["customer"])
 		r["carrier_title"] = titles["Carrier"].get(r["carrier"])
+		r.pop("added_at")
 		owner = r.pop("owner")
 		r["added_by"] = people.get(owner) if owner else None
 	more = start + size < len(rows)

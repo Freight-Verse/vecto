@@ -4,11 +4,13 @@
 """Charges beyond linehaul and fuel (brief 0038): charge codes, planned and unplanned charges, approval, supplemental
 invoices and the carrier bill tolerance."""
 
+from datetime import datetime
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, get_system_timezone, now_datetime
 
 from vecto.services import billing, charges
 from vecto.services.status import category_of, default_status
@@ -483,6 +485,13 @@ class TestCharges(FrappeTestCase):
 		self.assertEqual((row.added_by, str(row.added_on)), first)
 		listed = charges.pending_list(search=load.load_number)["items"]
 		self.assertEqual(sorted(r["added"][:10] for r in listed), [str(now_datetime().date())] * 2)
+		# With its offset: a browser in another zone reads the same moment.
+		for r in listed:
+			added = datetime.fromisoformat(r["added"])
+			self.assertIsNotNone(added.tzinfo)
+			self.assertEqual(
+				added.utcoffset(), ZoneInfo(get_system_timezone()).utcoffset(added.replace(tzinfo=None))
+			)
 
 	def test_billing_tab_charges(self):
 		load = self.delivered("_TCHG-33")

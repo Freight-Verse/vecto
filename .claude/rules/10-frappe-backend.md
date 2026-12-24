@@ -26,7 +26,8 @@ paths:
 - Reads check permission too: every read service calls frappe.has_permission (Website Users have no Desk User role),
   and `can_edit: false` doesn't hide data. A blocking rule must not depend on what the user is allowed to see.
 - Edge data: ties in ordering, midnight and overnight times, opening equal to closing, missing first values,
-  rounding before classifying, mixed currencies, list caps, spans that cross the selected day.
+  rounding before classifying, mixed currencies, list caps, spans that cross the selected day, a load whose totals
+  are entered by hand (`rate_override`) with no lines.
 - Upgrades: a new setting or a rename gets a patch, including saved filters and old records that use the old value.
 - Every door: a rule the service applies (validation, approval, permission, a side effect such as updating an
   invoice) also holds when the record is saved directly through Desk, REST or the generic MCP tools. Put it in the

@@ -82,7 +82,7 @@ def pending(
 	Returns:
 		{items: [{name (the charge's row id), load, load_number, customer, customer_title, carrier, carrier_title,
 		accessorial, description, quantity, unit, rate, carrier_rate, sell, buy, amount, billable_to, why_pending,
-		added_by, added, currency}], total, next_cursor, has_more, can_approve}.
+		added_by, added (ISO 8601 with its offset), currency}], total, next_cursor, has_more, can_approve}.
 	"""
 	if isinstance(sort, str):
 		sort = frappe.parse_json(sort) if sort else None

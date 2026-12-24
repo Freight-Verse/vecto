@@ -118,9 +118,11 @@ describe("charges", () => {
 		expect(quantityText(2, "Stop")).toBe("2 stops")
 		expect(hoursText(4 + 10 / 60)).toBe("4h 10m")
 		expect(hoursText(2)).toBe("2h")
-		const now = new Date("2026-12-24T12:00:00")
-		expect(ageText("2026-12-20 12:00:00", now)).toBe("4d")
-		expect(ageText("2026-12-24 10:00:00", now)).toBe("2h")
+		// The server sends the moment with its offset, so the browser's own zone doesn't matter.
+		const now = new Date("2026-12-24T18:00:00Z")
+		expect(ageText("2026-12-20T12:00:00-06:00", now)).toBe("4d")
+		expect(ageText("2026-12-24T10:00:00-06:00", now)).toBe("2h")
+		expect(ageText("2026-12-24T17:30:00+00:00", now)).toBe("30m")
 	})
 
 	it("shows Charges to Approve amounts and turns filters into arguments", () => {

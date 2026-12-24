@@ -172,6 +172,19 @@ describe("LoadBillingTab", () => {
 		expect(w.findAll("[data-charge]")).toHaveLength(0)
 	})
 
+	it("shows totals entered by hand even with no charge lines", () => {
+		const w = render({
+			total_sell: 1800,
+			total_buy: 1500,
+			charges: charges({ base: { sell_rate: 0, buy_rate: 0, fsc_sell: 0, fsc_buy: 0, rate_override: true } }),
+		})
+		expect(w.findAll("[data-charge]")).toHaveLength(0)
+		const totals = w.find('[data-part="vecto.load.billing.totals"]')
+		expect(totals.exists()).toBe(true)
+		expect(totals.text()).toContain("$1,800.00")
+		expect(text(w)).toContain("The load's totals are entered by hand")
+	})
+
 	it("lists invoices with side, kind and payment; the summary has no links", () => {
 		const w = render({
 			invoices: [

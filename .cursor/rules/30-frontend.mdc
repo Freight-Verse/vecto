@@ -20,3 +20,5 @@ alwaysApply: false
 - After a write, refresh every shared store and view that depends on it (for example `session.statuses`). Watch
   identities (names, ids), not counts.
 - The UI applies the server's rule, not its own reading of it; options come from DocType metadata.
+- A load's totals entered by hand (`rate_override`) show and count even with no lines. Datetimes the server sends
+  carry their offset (or are read in the system time zone); never parse a naive time as the browser's.

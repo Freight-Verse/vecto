@@ -42,9 +42,13 @@
 			<div class="font-semibold">{{ __("No charges yet") }}</div>
 			<div class="mt-0.5 text-meta text-vecto-ink-muted">
 				{{
-					__(
-						"Linehaul and fuel come from the customer rate and the accepted tender. Add detention, lumper and other charges with Add Charge.",
-					)
+					charges.base.rate_override
+						? __(
+								"The load's totals are entered by hand, without linehaul or fuel lines. Add detention, lumper and other charges with Add Charge.",
+							)
+						: __(
+								"Linehaul and fuel come from the customer rate and the accepted tender. Add detention, lumper and other charges with Add Charge.",
+							)
 				}}
 			</div>
 		</div>
@@ -157,7 +161,7 @@
 		</table>
 
 		<div
-			v-if="lines.length"
+			v-if="showTotals"
 			class="grid grid-cols-[repeat(4,minmax(0,1fr))_auto] items-start gap-3 border-t border-vecto-line px-3.5 py-2.5"
 			data-part="vecto.load.billing.totals"
 		>
@@ -184,7 +188,7 @@
 				</div>
 			</div>
 		</div>
-		<p v-if="lines.length" class="px-3.5 pb-2.5 text-label text-vecto-ink-muted">
+		<p v-if="showTotals" class="px-3.5 pb-2.5 text-label text-vecto-ink-muted">
 			{{
 				charges.base.rate_override
 					? __(
@@ -472,6 +476,8 @@ const lines = computed<Line[]>(() => {
 	return out
 })
 
+// Totals show with any line, and always for totals entered by hand: they are invoiced without lines here.
+const showTotals = computed(() => lines.value.length > 0 || charges.value.base.rate_override)
 const stats = computed(() => [
 	{ label: __("Approved Sell"), value: money(props.load.total_sell) },
 	{ label: __("Approved Buy"), value: props.load.total_buy ? money(props.load.total_buy) : "—" },
