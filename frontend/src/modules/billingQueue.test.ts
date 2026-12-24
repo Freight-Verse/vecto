@@ -79,7 +79,17 @@ describe("billing queue", () => {
 				currency: "USD",
 				submit: false,
 			}),
-		).toBe("Acme Retail · $1,090 · new draft Sales Invoice")
+		).toBe("Acme Retail · $1,090.00 · new draft Sales Invoice")
+		expect(
+			createLine({
+				load: "id",
+				load_number: "L-1",
+				customer_title: "Acme Retail",
+				amount: 0.49,
+				currency: "USD",
+				submit: true,
+			}),
+		).toBe("Acme Retail · $0.49 · new submitted Sales Invoice")
 		expect(skipLine({ load: "id", load_number: "L-1", code: "NO_POD", reason: "x", invoice: null })).toBe(
 			"No POD received",
 		)

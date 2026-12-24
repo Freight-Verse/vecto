@@ -87,7 +87,7 @@ describe("CreateInvoicesDialog", () => {
 				.text()
 		expect(text()).toContain("preview, nothing has changed yet")
 		expect(text()).toContain("Will Create · 2")
-		expect(row("L-00110")).toBe("Acme Retail · $1,090 · new draft Sales Invoice")
+		expect(row("L-00110")).toBe("Acme Retail · $1,090.00 · new draft Sales Invoice")
 		expect(text()).toContain("Will Skip · 1")
 		expect(row("L-00086")).toBe("No POD received")
 		expect(vi.mocked(post).mock.calls[0]).toEqual([
@@ -100,10 +100,10 @@ describe("CreateInvoicesDialog", () => {
 			.trigger("click")
 		await flushPromises()
 		const commit = vi.mocked(post).mock.calls[1][1] as Record<string, unknown>
-		expect(commit).toMatchObject({ loads: ["a", "b", "c"], dry_run: false })
+		expect(commit).toMatchObject({ loads: ["a", "b"], dry_run: false }) // only what the preview will create
 		expect(commit.idempotency_key).toBeTruthy()
 		expect(text()).toContain("1 created, 2 skipped")
-		expect(row("L-00110")).toBe("Acme Retail · $1,090 · SINV-0413 Draft")
+		expect(row("L-00110")).toBe("Acme Retail · $1,090.00 · SINV-0413 Draft")
 		expect(text()).toContain("Couldn't Create · 1")
 		expect(text()).toContain("ERPNext refused it")
 		expect(w.emitted("done")?.[0]).toEqual([1])
@@ -140,6 +140,31 @@ describe("CreateInvoicesDialog", () => {
 		const text = w.text().replace(/\s+/g, " ")
 		expect(text).toContain("1 created, 2 skipped")
 		expect(text).toContain("Already invoiced · SINV-0420")
+	})
+
+	it("creates only what the preview listed, even if a skipped load became ready since", async () => {
+		vi.mocked(post)
+			.mockResolvedValueOnce(preview)
+			.mockResolvedValueOnce({
+				...preview,
+				dry_run: false,
+				preview: { create: preview.preview.create, skip: [] },
+				results: [
+					{ load: "a", load_number: "L-00110", ok: true, invoice: "SINV-0413", errors: [] },
+					{ load: "b", load_number: "L-00048", ok: true, invoice: "SINV-0414", errors: [] },
+				],
+			})
+		const w = mount(CreateInvoicesDialog, { props: { open: true, loads: ["a", "b", "c"] } })
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Create 2 Invoices")!
+			.trigger("click")
+		await flushPromises()
+		expect((vi.mocked(post).mock.calls[1][1] as { loads: string[] }).loads).toEqual(["a", "b"])
+		const text = w.text().replace(/\s+/g, " ")
+		expect(text).toContain("2 created, 1 skipped") // c, skipped in the preview, is still reported
+		expect(text).toContain("No POD received")
 	})
 
 	it("asks again when reopened for other loads before the last preview came back", async () => {

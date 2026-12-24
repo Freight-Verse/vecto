@@ -57,7 +57,7 @@
 						variant="solid"
 						:disabled="!willCreate.length || !current"
 						:loading="flow.state.busy && !!preview"
-						@click="flow.confirm"
+						@click="confirmRun"
 					>
 						{{
 							willCreate.length === 1
@@ -72,9 +72,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, watch } from "vue"
+import { computed, defineComponent, h, ref, watch } from "vue"
 import { Button, Dialog } from "frappe-ui"
-import { formatMoney } from "@/list/format"
+import { formatAmount } from "@/list/format"
 import {
 	createLine,
 	skipLine,
@@ -142,10 +142,24 @@ watch(
 		previewNow()
 	},
 )
-const current = computed(() => {
-	const asked = (flow.state.args.loads as string[] | undefined) ?? []
-	return asked.length === props.loads.length && asked.every((l, i) => l === props.loads[i])
-})
+// The loads the preview on screen was asked for; Confirm then sends only the ones it said it would create.
+const previewedFor = ref<string[]>([])
+watch(
+	() => flow.state.preview,
+	(p) => {
+		if (p) previewedFor.value = [...((flow.state.args.loads as string[] | undefined) ?? [])]
+	},
+)
+const current = computed(
+	() =>
+		previewedFor.value.length === props.loads.length &&
+		previewedFor.value.every((l, i) => l === props.loads[i]),
+)
+// A load the preview skipped is never invoiced by this run, even if it became ready since.
+function confirmRun() {
+	flow.state.args = { loads: (preview.value?.preview?.create ?? []).map((r) => r.load) }
+	void flow.confirm()
+}
 
 const preview = computed(() => flow.state.preview as unknown as CreateRun | null)
 const result = computed(() => flow.state.result as unknown as CreateRun | null)
@@ -158,11 +172,13 @@ const willCreate = computed<Line[]>(() =>
 )
 // After the run, its own answer says what was skipped: a load invoiced by someone else since the preview is
 // skipped then, not listed among the results.
-const shown = computed(() =>
-	flow.state.step === "done" && result.value?.preview ? result.value : preview.value,
-)
+const skipRows = computed<SkipRow[]>(() => {
+	const rows = new Map((preview.value?.preview?.skip ?? []).map((r) => [r.load, r]))
+	if (flow.state.step === "done") for (const r of result.value?.preview?.skip ?? []) rows.set(r.load, r)
+	return [...rows.values()]
+})
 const skipped = computed<Line[]>(() =>
-	(shown.value?.preview?.skip ?? []).map((r: SkipRow) => ({
+	skipRows.value.map((r: SkipRow) => ({
 		key: r.load,
 		number: r.load_number,
 		text: skipLine(r),
@@ -186,7 +202,7 @@ const created = computed<Line[]>(() =>
 			const state = p?.submit ? __("Submitted") : __("Draft")
 			const parts = [
 				p?.customer_title,
-				p ? formatMoney(p.amount, p.currency) : null,
+				p ? formatAmount(p.amount, p.currency) : null,
 				`${r.invoice} ${state}`,
 			]
 			return { key: r.load, number: r.load_number, text: parts.filter(Boolean).join(" · ") }

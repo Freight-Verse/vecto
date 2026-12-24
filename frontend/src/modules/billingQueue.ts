@@ -1,7 +1,7 @@
 // The Billing Queue (brief 0040 part 1, boards 28, 210–210b): delivered loads to invoice. Pure logic for the list
 // and the Create Invoices dialog; the server decides each load's invoice state and what can be invoiced.
 import type { Column } from "@/list/columns"
-import { formatDay, formatMoney, formatPercent } from "@/list/format"
+import { formatAmount, formatDay, formatMoney, formatPercent } from "@/list/format"
 import { isComplete, type Condition, type FilterField } from "@/list/filters"
 import type { Tone } from "@/list/tones"
 import { __ } from "@/translate"
@@ -276,7 +276,8 @@ export type CreateRun = {
 /** "Acme Retail · $1,090 · new draft Sales Invoice" (board 210b). */
 export function createLine(r: CreateRow): string {
 	const kind = r.submit ? __("new submitted Sales Invoice") : __("new draft Sales Invoice")
-	return [r.customer_title, formatMoney(r.amount, r.currency), kind].filter(Boolean).join(" · ")
+	// The invoice's exact amount, cents included: what is approved here is what ERPNext gets.
+	return [r.customer_title, formatAmount(r.amount, r.currency), kind].filter(Boolean).join(" · ")
 }
 
 /** "No POD received", "Already invoiced · SINV-0398" (board 210b). */
