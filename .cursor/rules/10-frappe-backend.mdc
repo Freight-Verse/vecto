@@ -30,6 +30,9 @@ alwaysApply: false
 - Every door: a rule the service applies (validation, approval, permission, a side effect such as updating an
   invoice) also holds when the record is saved directly through Desk, REST or the generic MCP tools. Put it in the
   DocType's validate or on_update through a service function, and test it with a plain `doc.save()`.
+- Service-owned fields: `read_only` in the DocType JSON doesn't stop Desk, REST or the generic tools writing a
+  field. A link or value only the service sets (an invoice link, a charge link, a number) is refused or kept as saved
+  on a plain save, and a link a caller can send is checked to belong to the same record.
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
 - A dry run that saves inside a savepoint takes `mark = realtime_mark()` before the savepoint and rolls back with
   `rollback_quietly(name, mark)` (`services/preview.py`), not `frappe.db.rollback(save_point=…)`: a savepoint

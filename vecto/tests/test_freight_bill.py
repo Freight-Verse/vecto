@@ -382,6 +382,31 @@ class TestFreightBill(FrappeTestCase):
 			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1600
 		)
 
+	def test_a_plain_save_cant_link_another_loads_charge(self):
+		other = self.load("24", charges_=(("_Test FB Detention", 150),))
+		theirs = frappe.get_doc("Load Order", other.name).accessorials[0].name
+		load = self.load("25", charges_=())
+		bill = self.enter(
+			load, "RF-25", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
+		row.decision, row.load_charge = "Accepted", theirs
+		doc.save()  # the generic API doesn't enforce read_only
+		self.assertIsNone(frappe.db.get_value("Freight Bill Line", row.name, "load_charge"))
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertIsNone(frappe.db.get_value("Load Accessorial Detail", theirs, "purchase_invoice"))
+
+	def test_a_plain_save_keeps_the_purchase_invoice_link(self):
+		load = self.load("26", charges_=())
+		bill = self.enter(load, "RF-26", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.purchase_invoice = None
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

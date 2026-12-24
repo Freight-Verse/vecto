@@ -134,6 +134,14 @@ def audit(doc, load=None) -> None:
 	didn't bill. A line the user already approved keeps its amount; a new one starts at `default_approved`."""
 	load = load or frappe.get_doc("Load Order", doc.load_order)
 	pool = agreed_lines(load)
+	# An accepted line keeps its link only to a carrier charge of this load with the same code.
+	own = {
+		c.name
+		for c in load.get("accessorials") or []
+		if c.billable_to in ("Carrier", "Both")
+		for row in doc.get("lines") or []
+		if row.load_charge == c.name and row.accessorial == c.accessorial
+	}
 	kept = [r for r in doc.get("lines") or [] if r.check != "Missing From Bill" or flt(r.billed)]
 	for row in kept:
 		if row.check == "Missing From Bill":
@@ -143,7 +151,7 @@ def audit(doc, load=None) -> None:
 			pool.remove(match)
 			row.agreed, row.load_charge = match["agreed"], match["load_charge"]
 			row.check, row.decision = check_line(row.billed, row.agreed), None
-		elif row.decision == "Accepted" and row.load_charge:
+		elif row.decision == "Accepted" and row.load_charge in own:
 			row.check = "Not Agreed"  # accepted on this bill: the load's charge came from it
 		else:
 			row.agreed, row.load_charge, row.check = None, None, "Not Agreed"
@@ -199,6 +207,16 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	if not doc.flags.vecto_freight_bill:
+		# Approve and the invoice's own events set these; a plain save (Desk, REST, generic tools) keeps them.
+		if cstr(doc.purchase_invoice) != cstr(before.purchase_invoice if before else None):
+			frappe.throw(
+				_("The Purchase Invoice is set by Approve and cleared by cancelling the invoice in ERPNext."),
+				FreightBillError,
+			)
+		saved = {r.name: r.load_charge for r in (before.get("lines") if before else None) or []}
+		for row in doc.get("lines") or []:
+			row.load_charge = saved.get(row.name)
 	moved_to = category_of(doc.status)
 	if moved_to in DONE and (not before or before.status != doc.status) and not doc.flags.vecto_freight_bill:
 		frappe.throw(
