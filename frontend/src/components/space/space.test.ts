@@ -8,13 +8,24 @@ vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h: hh } = await import("vue")
 	return {
 		Button: dc({
-			props: { label: String },
+			props: { label: String, variant: String },
 			emits: ["click"],
 			setup:
-				(p, { emit }) =>
+				(p, { emit, slots, attrs }) =>
 				() =>
-					hh("button", { onClick: () => emit("click") }, p.label),
+					hh(
+						"button",
+						{ onClick: () => emit("click"), "data-variant": p.variant, "data-action": attrs["data-action"] },
+						slots.default?.() ?? p.label,
+					),
 		}),
+		Tooltip: dc({
+			setup:
+				(_p, { slots }) =>
+				() =>
+					slots.default?.(),
+		}),
+		toast: { success: vi.fn(), error: vi.fn() },
 	}
 })
 let explode = true
@@ -54,6 +65,7 @@ const block = (component: string, extra: Partial<SpaceBlock> = {}): SpaceBlock =
 describe("BlockHost", () => {
 	beforeEach(() => {
 		explode = true
+		setActivePinia(createPinia())
 	})
 
 	it("renders the registered component with its block configuration", async () => {
@@ -63,35 +75,73 @@ describe("BlockHost", () => {
 		expect(w.find("[data-component]").attributes("data-component")).toBe("vecto.ok")
 	})
 
-	it("shows the server's states as placeholders, never nothing", () => {
-		const cases: [Partial<SpaceBlock>, string][] = [
-			[{ state: "no_access" }, "No Access"],
-			[{ state: "needs_update", component_version: "2.0.0" }, "Needs an update"],
-			[{ state: "unavailable" }, "Component unavailable"],
+	it("shows the server's states in words, never nothing (boards 217, 217a)", () => {
+		const cases: [Partial<SpaceBlock>, string, string][] = [
+			[{ state: "no_access" }, "no_access", "No access to A Component"],
+			[{ state: "needs_update", component_version: "2.0.0" }, "needs_update", "A Component needs an update"],
+			[
+				{ state: "unavailable", title: "Live Map", app: "roadwatch" },
+				"not_installed",
+				"Live Map isn't installed",
+			],
 		]
-		for (const [extra, title] of cases) {
+		for (const [extra, state, title] of cases) {
 			const w = mount(BlockHost, { props: { block: block("vecto.ok", extra) } })
-			expect(w.find('[role="status"]').text()).toContain(title)
+			const box = w.find(`[data-state="${state}"]`)
+			expect(box.attributes("role")).toBe("status")
+			expect(box.text()).toContain(title)
+			expect(box.find('[data-action="retry"]').exists()).toBe(false) // nothing to try again
 		}
-		// Registered on the server but with no frontend here yet (another app's bundle): unavailable too.
-		const other = mount(BlockHost, { props: { block: block("acme.lane.insights") } })
-		expect(other.text()).toContain("It comes from acme")
+		const missing = mount(BlockHost, {
+			props: { block: block("vecto.ok", { state: "unavailable", app: "roadwatch" }) },
+		})
+		expect(missing.text()).toContain("comes from the roadwatch app")
 	})
 
-	it("keeps a failure inside its block, with Retry", async () => {
+	it("says Vecto was updated when the server knows a component this page's code doesn't (board 213)", () => {
+		const w = mount(BlockHost, { props: { block: block("vecto.newer") } })
+		const box = w.find('[data-state="updated"]')
+		expect(box.attributes("role")).toBe("status")
+		expect(box.text()).toContain("Vecto was updated")
+		expect(box.find('[data-action="reload"]').attributes("data-variant")).toBe("solid")
+	})
+
+	it("keeps a failure inside its block; Try Again, then Report Problem first after two (214, 216)", async () => {
 		const page = mount({
 			render: () => [
-				h(BlockHost, { block: block("vecto.boom") }),
+				h(BlockHost, { block: block("vecto.boom", { title: "Loads" }) }),
 				h(BlockHost, { block: block("vecto.ok") }),
 			],
 		})
 		await flushPromises()
-		expect(page.find('[role="alert"]').text()).toContain("kaboom")
+		const alert = () => page.find('[role="alert"]')
+		expect(alert().text()).toContain("Loads couldn't load")
+		// The raw error only inside Technical Details, folded until opened.
+		expect(alert().find("p").text()).not.toContain("kaboom")
+		const details = page.find('[data-part="block-state.details"]')
+		expect(details.text()).toContain("kaboom")
+		expect((details.element as HTMLElement).style.display).toBe("none")
 		expect(page.text()).toContain("works") // the other block still renders
+		const primary = () => alert().find('[data-variant="solid"]').attributes("data-action")
+		expect(primary()).toBe("retry")
+		await alert().find('[data-action="retry"]').trigger("click")
+		await flushPromises()
+		expect(alert().attributes("data-state")).toBe("repeated")
+		expect(alert().text()).toContain("Still not working")
+		expect(primary()).toBe("report")
+		expect(page.find('[data-part="block-state.details"]').text()).toContain("2") // attempts
 		explode = false
-		await page.find('[role="alert"] button').trigger("click")
+		await alert().find('[data-action="retry"]').trigger("click")
 		await flushPromises()
 		expect(page.text()).toContain("recovered")
+	})
+
+	it("shows a state as a card that keeps the block's title on a page of cards (board 218)", () => {
+		const w = mount(BlockHost, {
+			props: { block: block("vecto.ok", { state: "no_access", title: "Carrier Pay" }), card: true },
+		})
+		expect(w.text()).toContain("Carrier Pay")
+		expect(w.find('[data-part="block-state.details"]').exists()).toBe(false)
 	})
 })
 

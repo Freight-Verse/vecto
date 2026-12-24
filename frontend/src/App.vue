@@ -17,6 +17,7 @@ import { useSession } from "@/stores/session"
 import { useLive } from "@/realtime"
 import { useSpace } from "@/stores/space"
 import { ApiError } from "@/api"
+import { startBuildCheck } from "@/build"
 
 const session = useSession()
 const layout = useLayout()
@@ -37,6 +38,8 @@ onMounted(async () => {
 			return
 		}
 		// The Space (sidebar and pages) loads alongside; its own error state shows in the page if it fails.
+		// Brief 0039: a newer build deployed while this page is open offers a reload.
+		startBuildCheck(session.boot?.build)
 		await Promise.all([layout.load(), space.load(session.boot?.default_space || "vecto")])
 		ready.value = true
 	} catch (e) {

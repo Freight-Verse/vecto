@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Block states: a block that can't show now says why, inside the block, and the rest of the page keeps working.
+  "Vecto was updated" offers Reload Page when a new version replaced its code (one bar for the whole page when the
+  deployed version changed), and names unsaved edits a reload would discard. "Couldn't load" offers Try Again, Report
+  Problem and Copy Details, with the technical details folded away. Report Problem sends only those details and an
+  optional note to the site's TMS Admins and System Managers (an Error Log and a notification); no record data.
+  "Isn't installed" names the missing app, and "No access" names the role and who to ask.
 - Billing screens: the load's Billing tab lists every charge with its customer and carrier amounts, its approval and
   why it waits, its receipt and invoices, with Approve and Reject for TMS Finance and TMS Admins, approved totals apart
   from pending ones, and a banner offering a supplemental invoice once an invoice is submitted. Add Charge suggests

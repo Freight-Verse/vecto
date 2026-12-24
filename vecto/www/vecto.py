@@ -10,7 +10,7 @@ import frappe.translate
 
 import vecto
 from vecto.mcp import registry
-from vecto.services import compliance_check, customer, settings
+from vecto.services import compliance_check, customer, settings, ui_reports
 from vecto.services.access import can_use_vecto
 
 no_cache = 1
@@ -52,6 +52,8 @@ def get_boot() -> dict:
 		"roles": frappe.get_roles(user),
 		"site_name": frappe.local.site,
 		"vecto_version": vecto.__version__,
+		# Brief 0039: the deployed SPA build; an open page compares it with its own to offer a reload.
+		"build": ui_reports.build_id(),
 		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
 		"currency": frappe.db.get_default("currency"),

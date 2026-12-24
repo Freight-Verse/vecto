@@ -17,11 +17,14 @@ three fixes, released on 2026-12-19.
 4. Settings (brief 0037) is merged (#251). Transition Rules (brief 0034 part 2) follows when its board exists.
 5. Billing charges (brief 0038): part 1 (service and tools) is merged (#254); part 2 (customer and carrier rates
    per charge, the Billing tab, Charges to Approve, Settings · Charge Codes and the Billing card, boards 219–226b)
-   is in review. Next: the Billing Queue and Freight Bills. Q46 (does an own-fleet trip cover a load?) is open.
+   is merged (#258). Next: the Billing Queue and Freight Bills. Q46 (does an own-fleet trip cover a load?) is open.
+6. Block states (brief 0039, boards 213–218) are in review: what a block shows when it can't, Report Problem, and the
+   new-version bar.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #258 | Billing screens (0038 part 2): two rates per charge, the Billing tab, Charges to Approve, Charge Codes |
 | #253, #254 | Billing charges part 1 (0038): charge codes, approval, supplemental invoices; the vecto-backend-tool skill |
 | #251, #252 | Settings screen (0037); repeated review findings became scoped rules |
 | #250 | Dispatch Board: truck posts, own fleet, Plan Trip; the Vecto Dispatch module (0036) |

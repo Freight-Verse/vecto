@@ -300,6 +300,7 @@ import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
 import { shown } from "@/settings"
 import { __ } from "@/translate"
+import { useUnsaved } from "@/unsaved"
 import {
 	bandScale,
 	GET_METHOD,
@@ -409,6 +410,9 @@ const changes = computed(() => {
 	}
 	return out
 })
+
+// Brief 0039 (board 213a): "Vecto was updated" says a reload would discard these.
+useUnsaved(() => ({ label: __("Vecto Settings"), count: Object.keys(changes.value).length }))
 
 async function load() {
 	loading.value = true
