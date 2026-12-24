@@ -300,10 +300,13 @@ def supplemental_invoice(
 	bill_date: str | None = None,
 	bill_amount: float | None = None,
 	submit: bool | None = None,
+	lines: list[dict] | None = None,
+	due_date: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create a supplemental invoice (brief 0038): approved charges of `side` that came after its invoice
-	was submitted, on a second invoice for the same load. No status change.
+	was submitted, on a second invoice for the same load. No status change. With `lines` (a later freight bill's
+	approved lines, brief 0040) and `due_date`, the invoice has those, as purchase_invoice does.
 
 	Codes: INVALID_SIDE, NOT_SUBMITTED, NOTHING_TO_BILL, BILLING_SETUP, BILL_MISMATCH, VALIDATION.
 	"""
@@ -321,7 +324,7 @@ def supplemental_invoice(
 				_("Approved charges go on the first invoice, or on its draft."),
 			)
 		)
-	elif not uninvoiced_charges(load, side):
+	elif lines is None and not uninvoiced_charges(load, side):
 		errors.append(
 			error(
 				"NOTHING_TO_BILL", _("{0} has no approved charges left to invoice.").format(load.load_number)
@@ -331,9 +334,17 @@ def supplemental_invoice(
 	if errors:
 		result["errors"] = errors
 		return result
-	extra = {"bill_no": bill_no, "bill_date": bill_date} if side == "purchase" else {}
+	extra = {"bill_no": bill_no, "bill_date": bill_date, "due_date": due_date} if side == "purchase" else {}
 	return _create(
-		load, side, result, dry_run, submit=submit, bill_amount=bill_amount, supplemental=True, **extra
+		load,
+		side,
+		result,
+		dry_run,
+		submit=submit,
+		bill_amount=bill_amount,
+		supplemental=True,
+		given_lines=lines,
+		**extra,
 	)
 
 

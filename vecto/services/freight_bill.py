@@ -83,19 +83,45 @@ def can_manage(user: str | None = None) -> bool:
 
 
 # --- the audit ----------------------------------------------------------------------------------------------------
-def agreed_lines(load) -> list[dict]:
-	"""What the load agreed to pay the carrier, by line: [{line_type, accessorial, agreed, load_charge}]. A load whose
-	totals are entered by hand has one Linehaul line for its carrier total."""
+def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
+	"""What the load agreed to pay the carrier, by line: [{line_type, accessorial, agreed, load_charge}], less what
+	the load's other approved bills already paid. A load whose totals are entered by hand has one Linehaul line for
+	its carrier total."""
+	paid = _paid_on_other_bills(load.name, exclude_bill)
 	if load.rate_override:
-		return [_agreed("Linehaul", None, billing._expected(load, "purchase"))]
+		if not paid:
+			return [_agreed("Linehaul", None, billing._expected(load, "purchase"))]
+		left = flt(flt(load.total_buy) - sum(paid.values()), 2)
+		return [_agreed("Linehaul", None, left)] if left > 0 else []
 	out = []
-	if flt(load.buy_rate):
-		out.append(_agreed("Linehaul", None, load.buy_rate))
-	if flt(load.fsc_buy):
-		out.append(_agreed("Fuel Surcharge", None, load.fsc_buy))
+	linehaul = flt(flt(load.buy_rate) - paid.get("Linehaul", 0), 2)
+	if linehaul > 0:
+		out.append(_agreed("Linehaul", None, linehaul))
+	fuel = flt(flt(load.fsc_buy) - paid.get("Fuel Surcharge", 0), 2)
+	if fuel > 0:
+		out.append(_agreed("Fuel Surcharge", None, fuel))
 	for row in billing.uninvoiced_charges(load, "purchase"):
 		out.append(_agreed("Charge", row.accessorial, charges.side_amount(row, "purchase"), row.name))
 	return out
+
+
+def _paid_on_other_bills(load_name: str, exclude_bill: str | None) -> dict:
+	"""What the load's other Approved and Posted bills approved, by line type. Not limited to what the user may read:
+	it decides what is still owed."""
+	filters = {"load_order": load_name, "status": ["in", statuses_in(DONE)]}
+	if exclude_bill:
+		filters["name"] = ["!=", exclude_bill]
+	bills = frappe.get_all("Freight Bill", filters=filters, pluck="name")
+	paid: dict = {}
+	if not bills:
+		return paid
+	for line in frappe.get_all(
+		"Freight Bill Line",
+		filters={"parenttype": "Freight Bill", "parent": ["in", bills]},
+		fields=["line_type", "approved"],
+	):
+		paid[line.line_type] = flt(paid.get(line.line_type, 0) + flt(line.approved), 2)
+	return paid
 
 
 def _agreed(line_type: str, accessorial: str | None, amount, load_charge: str | None = None) -> dict:
@@ -145,7 +171,7 @@ def audit(doc, load=None) -> None:
 	"""Check every billed line against the load and add a Missing From Bill line for each agreed one the carrier
 	didn't bill. A line the user already approved keeps its amount; a new one starts at `default_approved`."""
 	load = load or frappe.get_doc("Load Order", doc.load_order)
-	pool = agreed_lines(load)
+	pool = agreed_lines(load, None if doc.is_new() else doc.name)
 	# An accepted line keeps its link only to a carrier charge of this load with the same code.
 	own = {
 		c.name
@@ -169,6 +195,8 @@ def audit(doc, load=None) -> None:
 			row.agreed, row.load_charge, row.check = None, None, "Not Agreed"
 		if row.approved is None:
 			row.approved = default_approved(row)
+		if row.decision == "Cut":
+			row.approved = 0  # before the totals below
 	doc.set("lines", [])
 	for row in kept:
 		doc.append("lines", row)
@@ -987,14 +1015,29 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 			)
 		)
 	load = frappe.get_doc("Load Order", load.name)
-	invoice = billing.purchase_invoice(
-		load.name,
-		bill_no=doc.carrier_invoice,
-		bill_date=cstr(doc.bill_date),
-		due_date=cstr(doc.due_date) if doc.due_date else None,
-		lines=_invoice_lines(doc, load),
-		dry_run=False,
-	)
+	main = billing.open_invoices("Purchase Invoice", load.name)
+	args = {
+		"bill_no": doc.carrier_invoice,
+		"bill_date": cstr(doc.bill_date),
+		"due_date": cstr(doc.due_date) if doc.due_date else None,
+		"lines": _invoice_lines(doc, load),
+		"dry_run": False,
+	}
+	if not main:
+		invoice = billing.purchase_invoice(load.name, **args)
+	elif frappe.db.get_value("Purchase Invoice", main[0], "docstatus") == 0:
+		raise FreightBillError(
+			[
+				_error(
+					"FIRST_INVOICE_DRAFT",
+					_("{0}'s carrier invoice {1} is still a draft.").format(load.load_number, main[0]),
+					_("Submit it in ERPNext first; this bill then goes on a supplemental invoice."),
+				)
+			]
+		)
+	else:
+		# A later bill for the load (an extra charge): its own supplemental Purchase Invoice.
+		invoice = billing.supplemental_invoice(load.name, "purchase", **args)
 	if not invoice["ok"]:
 		raise FreightBillError(invoice["errors"])
 	before_status = doc.status

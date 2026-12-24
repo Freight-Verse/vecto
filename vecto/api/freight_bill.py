@@ -164,8 +164,9 @@ def approve(
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes, notifications}, bill, errors}. Codes: NOT_PERMITTED, NOT_OPEN,
-		NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, NOT_BILLABLE, ALREADY_BILLED,
-		BILLING_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
+		NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, FIRST_INVOICE_DRAFT (a later
+		bill waits for the load's first carrier invoice to be submitted, then goes on a supplemental invoice),
+		NOT_BILLABLE, BILLING_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return freight_bill.approve(name, _list(lines) if lines else None, dry_run=sbool(dry_run))
 

@@ -453,6 +453,43 @@ class TestFreightBill(FrappeTestCase):
 		)
 		self.assertFalse(row.purchase_invoice)  # open for the carrier's next bill
 
+	def test_a_later_bill_goes_on_a_supplemental_invoice_for_what_is_left(self):
+		load = self.load("29", charges_=())
+		first = self.enter(load, "RF-29", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		approved = freight_bill.approve(first["name"], dry_run=False)
+		self.assertTrue(approved["ok"], approved["errors"])
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		later = self.enter(load, "RF-29b", [("_Test FB Detention", 150), ("Linehaul", 1250)])
+		rows = self.by_charge(later)
+		self.assertEqual(rows["_Test FB Detention"]["check"], "Matches")
+		self.assertEqual(
+			(rows["Linehaul"]["check"], rows["Linehaul"]["approved"]), ("Not Agreed", 0)
+		)  # paid already
+		self.assertNotIn("Fuel Surcharge", rows)  # nothing left to bill
+		cut = [{"line": rows["Linehaul"]["name"], "decision": "Cut"}]
+		draft = freight_bill.approve(later["name"], cut, dry_run=True)
+		self.assertEqual(draft["errors"][0]["code"], "FIRST_INVOICE_DRAFT")
+		frappe.get_doc("Purchase Invoice", approved["bill"]["purchase_invoice"]).submit()
+		done = freight_bill.approve(later["name"], cut, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		self.assertEqual((invoice.vecto_supplemental, invoice.bill_no, invoice.net_total), (1, "RF-29b", 150))
+
+	def test_a_cut_line_isnt_in_the_saved_total(self):
+		load = self.load("30", charges_=())
+		bill = self.enter(
+			load, "RF-30", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
+		row.decision, row.approved = "Cut", 150
+		doc.save()
+		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "approved_total"), 1450)
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
