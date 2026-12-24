@@ -113,6 +113,8 @@ export type LoadSummary = LoadItem & {
 	can_dispatch: boolean
 	can_record_stop_time: boolean // In Transit on: arrival and departure per stop
 	can_invoice: boolean
+	/** Why Create Sales Invoice is held: NO_POD, NO_CUSTOMER_RATE (brief 0040); empty when it isn't. */
+	invoice_blocked?: { code: string; message: string; hint?: string | null }[]
 	can_bill_carrier: boolean
 	can_open_invoices: boolean
 	can_submit_invoice: boolean

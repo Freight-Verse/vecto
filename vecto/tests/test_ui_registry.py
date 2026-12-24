@@ -173,7 +173,17 @@ class TestSpaces(FrappeTestCase):
 			ui_spaces.sync_standard_spaces()
 		items = [i["page"] for g in ui_api.space()["navigation"] for i in g["items"]]
 		self.assertEqual(
-			items, ["home", "loads", "dispatch", "carriers", "facilities", "charges-to-approve", "settings"]
+			items,
+			[
+				"home",
+				"loads",
+				"dispatch",
+				"carriers",
+				"facilities",
+				"billing-queue",
+				"charges-to-approve",
+				"settings",
+			],
 		)
 
 	def test_space_for_user_filters_navigation_and_marks_blocks(self):
@@ -188,6 +198,7 @@ class TestSpaces(FrappeTestCase):
 				"customers",
 				"carriers",
 				"facilities",
+				"billing-queue",
 				"charges-to-approve",
 				"settings",
 			],
@@ -212,6 +223,7 @@ class TestSpaces(FrappeTestCase):
 				"customers": "no_access",
 				"carriers": "no_access",
 				"facilities": "no_access",
+				"billing-queue": "no_access",
 				"charges-to-approve": "no_access",
 				"settings": "no_access",
 				"settings-compliance": "no_access",

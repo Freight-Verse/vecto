@@ -61,6 +61,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	const query = ref(String(route.query.q || ""))
 	const rows = ref([]) as Ref<Row[]>
 	const total = ref(0)
+	// The whole last answer: a page reads its own extra keys (the Billing Queue's can_invoice).
+	const last = ref<SearchResult<Row> & Record<string, unknown>>()
 	const page = ref(0)
 	const cursors = ref<(string | null)[]>([null])
 	const hasMore = ref(false)
@@ -95,7 +97,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			...layout.state.value.sort.filter((s) => s.field !== group.value?.field),
 		]
 		try {
-			const result = await get<SearchResult<Row>>(config.method, {
+			const result = await get<SearchResult<Row> & Record<string, unknown>>(config.method, {
 				query: query.value,
 				...config.searchArgs(layout.state.value.filters),
 				sort: sort.length ? sort : undefined,
@@ -104,6 +106,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			})
 			if (mine !== latest) return
 			rows.value = result.items
+			last.value = result
 			// The open preview shows the refetched row.
 			const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
 			if (fresh) previewRow.value = fresh
@@ -259,6 +262,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 
 	return {
 		pageSize,
+		last,
 		stale: live.stale,
 		/** Records changed while the list waits (board 194), and reading them now; the selection stays. */
 		held: live.held,

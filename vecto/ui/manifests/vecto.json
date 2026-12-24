@@ -141,6 +141,21 @@
    ]
   },
   {
+   "id": "vecto.billing.queue",
+   "version": "1.0.0",
+   "title": "Billing Queue",
+   "description": "Delivered loads to invoice, with their POD, totals and invoice state; Create Invoices for several.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.charge.pending",
    "version": "1.0.0",
    "title": "Charges to Approve",

@@ -6,6 +6,18 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Billing Queue (under Finance): delivered loads still to invoice, with their POD, customer rate, carrier cost, margin,
+  and the customer invoice's state from ERPNext (Waiting for POD, No Customer Rate, Ready to Invoice, Draft,
+  Submitted). Select loads and Create Invoices: a preview of what will be created and what is skipped and why, then
+  the result for each load. New tools `vecto_billing_queue` and `vecto_billing_create_invoices`.
+
+### Changed
+- A delivered load's customer invoice now needs its POD received and a customer rate. The load's Billing tab says
+  what is missing and offers Mark POD Received. A customer invoice made in ERPNext Desk for such a load is refused
+  too. POD Received can now also be set in Desk and through the REST API.
+
+### Fixed
+- Previewing a customer or carrier invoice no longer tells open lists that the load changed.
 - Block states: a block that can't show now says why, inside the block, and the rest of the page keeps working.
   "Vecto was updated" offers Reload Page when a new version replaced its code (one bar for the whole page when the
   deployed version changed), and names unsaved edits a reload would discard. "Couldn't load" offers Try Again, Report

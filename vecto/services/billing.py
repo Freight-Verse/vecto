@@ -15,7 +15,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services import charges
 from vecto.services.load_lifecycle import move_to_category, transition
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.status import default_status, error, get_status
 
 SALES_FROM = ("Delivered",)  # plus a billable cancellation
@@ -182,7 +182,8 @@ def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool =
 	"""Preview or create the customer's draft Sales Invoice; the load moves to Billing.
 
 	Returns {ok, dry_run, replayed, load, invoice, invoice_url, lines, net_total, currency, party_created, preview,
-	errors}. Codes: NOT_BILLABLE, ALREADY_INVOICED, BILLING_SETUP, TOTALS_MISMATCH, VALIDATION.
+	errors}. Codes: NOT_BILLABLE, NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, BILLING_SETUP, TOTALS_MISMATCH,
+	VALIDATION.
 	"""
 	load = _load(load_name, "Sales Invoice")
 	result = _result(load, dry_run)
@@ -199,6 +200,7 @@ def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool =
 				),
 			)
 		)
+	errors += sales_blockers(load, status)
 	if open_invoices("Sales Invoice", load.name):
 		errors.append(
 			error("ALREADY_INVOICED", _("{0} already has a customer invoice.").format(load.load_number))
@@ -208,6 +210,33 @@ def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool =
 		result["errors"] = errors
 		return result
 	return _create(load, "sales", result, dry_run, submit=submit)
+
+
+def sales_blockers(load, status=None) -> list[dict]:
+	"""What keeps a load that may be invoiced from its customer invoice (brief 0040, boards 209, 209a, 210b): the
+	POD, then the customer rate. The Billing tab shows the same list, so the screen and the rule agree."""
+	status = status or get_status(load.status)
+	out = []
+	if status and status.category in SALES_FROM and not load.pod_received:
+		# A billable cancellation has no delivery, so it needs no POD.
+		out.append(
+			error(
+				"NO_POD",
+				_("{0} has no POD yet: a customer invoice is made once the POD is received.").format(
+					load.load_number
+				),
+				_("Mark the POD received on the load first."),
+			)
+		)
+	if flt(load.total_sell) <= 0:
+		out.append(
+			error(
+				"NO_CUSTOMER_RATE",
+				_("{0} has no customer rate: there is nothing to invoice.").format(load.load_number),
+				_("Enter the customer rate on the load first."),
+			)
+		)
+	return out
 
 
 def purchase_invoice(
@@ -350,6 +379,7 @@ def _create(
 		],
 		currency=load.currency,
 	)
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_billing")
 	try:
 		party, created = (
@@ -383,12 +413,12 @@ def _create(
 			after = frappe.db.get_value("Load Order", load.name, "status")
 			changes.append(field_change("Load Order", load.name, "status", before, after))
 	except BillingError as e:
-		frappe.db.rollback(save_point="vecto_billing")
+		rollback_quietly("vecto_billing", mark)
 		code = "TOTALS_MISMATCH" if isinstance(e, TotalsMismatch) else "VALIDATION"
 		result["errors"] = [error(code, cstr(e))]
 		return result
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="vecto_billing")
+		rollback_quietly("vecto_billing", mark)
 		clear_last_message()
 		result["errors"] = [error("VALIDATION", cstr(e) or _("ERPNext refused the invoice."))]
 		return result
@@ -400,7 +430,7 @@ def _create(
 		preview=preview(changes=changes, notifications=notes),
 	)
 	if dry_run:
-		frappe.db.rollback(save_point="vecto_billing")  # everything ran; nothing stays
+		rollback_quietly("vecto_billing", mark)  # everything ran; nothing stays
 		return result
 	result.update(invoice=doc.name, invoice_url=get_url_to_form(doctype, doc.name))
 	return result
@@ -653,6 +683,23 @@ def _leaf(doctype: str, settings: str, field: str) -> str | None:
 
 
 # --- undo billing when the customer invoice goes --------------------------------------------------------------
+def check_sales_invoice_pod(doc, method=None) -> None:
+	"""Sales Invoice before_insert: a delivered load's customer invoice needs its POD, also when it is made in Desk
+	or through the generic tools (brief 0040). Supplemental invoices and credit notes are left alone, and so are
+	invoices saved before the rule."""
+	name = doc.get("vecto_load_order")
+	if not name or doc.get("vecto_supplemental") or doc.get("is_return"):
+		return
+	load = frappe.db.get_value(
+		"Load Order", name, ["load_number", "status", "pod_received", "total_sell"], as_dict=True
+	)
+	if not load:
+		return
+	no_pod = next((e for e in sales_blockers(load) if e["code"] == "NO_POD"), None)
+	if no_pod:
+		frappe.throw(no_pod["message"], frappe.ValidationError, title=_("No POD"))
+
+
 def on_sales_invoice_gone(doc, method=None) -> None:
 	"""Sales Invoice on_cancel / on_trash: with no other open customer invoice, the load goes back to the status it
 	had before Billing. A user who may not change the load gets a comment on it instead; the cancel still goes
