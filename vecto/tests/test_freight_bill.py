@@ -315,19 +315,17 @@ class TestFreightBill(FrappeTestCase):
 	def test_the_bill_is_in_the_loads_currency(self):
 		load = self.load("19", charges_=())
 		other = "EUR" if load.currency != "EUR" else "USD"
-		doc = frappe.get_doc(
-			{
-				"doctype": "Freight Bill",
-				"carrier": self.carrier,
-				"load_order": load.name,
-				"carrier_invoice": "RF-19",
-				"bill_date": "2026-12-12",
-				"currency": other,
-				"lines": [{"line_type": "Linehaul", "billed": 1250}],
-			}
-		)
+		before = frappe.defaults.get_user_default("currency")
+		frappe.defaults.set_user_default("currency", other)  # a site whose default isn't the load's, as on CI
+		try:
+			bill = self.enter(load, "RF-19", [("Linehaul", 1250)])
+		finally:
+			frappe.defaults.set_user_default("currency", before)
+		self.assertEqual(bill["currency"], load.currency)
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.currency = other
 		with self.assertRaises(frappe.ValidationError):
-			doc.insert()
+			doc.save()  # no conversion: it stays in the load's currency
 
 	def test_the_purchase_invoice_is_due_when_the_bill_is(self):
 		load = self.load("20", charges_=())

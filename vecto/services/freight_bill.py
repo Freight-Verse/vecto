@@ -293,7 +293,9 @@ def validate_bill(doc) -> None:
 			),
 			FreightBillError,
 		)
-	doc.currency = doc.currency or load.currency
+	if doc.is_new() or not doc.name:  # not saved yet: an insert, or create's dry run
+		# A bill is in its load's currency (no conversion): a new one takes it, whatever default a form filled in.
+		doc.currency = load.currency
 	if doc.currency != load.currency:
 		frappe.throw(
 			_("{0} is in {1}: enter its freight bill in {1}.").format(load.load_number, load.currency),
