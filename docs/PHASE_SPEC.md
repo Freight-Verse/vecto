@@ -688,10 +688,11 @@ scheduler_events = {
 | unit | Link | UOM, for Per Unit (hours, stops, days) |
 | quantity_from | Select | Entered\nHours at Stop (needs Per Unit): the quantity is suggested from the stop's actual times |
 | free_quantity | Float | units not charged, e.g. the first 2 hours at a stop |
-| default_amount | Currency | the rate per unit, or the percent for Percent of Linehaul |
+| default_amount | Currency | the customer rate per unit, or the percent for Percent of Linehaul |
+| default_carrier_amount | Currency | the carrier rate per unit (not for Percent of Linehaul or Customer codes); empty: `default_amount` (part 2) |
 | billable_to | Select | Customer\nCarrier\nBoth; Percent of Linehaul goes to one side |
 | needs_receipt | Check | an unplanned charge without its receipt always waits for approval |
-| auto_approve_limit | Currency | an unplanned charge up to this amount is approved at once; 0: always ask |
+| auto_approve_limit | Currency | an unplanned charge up to this amount is approved at once; 0: always ask. The larger side's total is checked (part 2) |
 | is_active | Check | default 1 |
 | description | Small Text | |
 
@@ -705,13 +706,16 @@ Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own 
 | accessorial | Link | Accessorial |
 | description | Data | shown on the invoice line |
 | quantity | Float | default 1 |
-| rate | Currency | |
-| total | Currency | qty × rate |
+| rate | Currency | label Customer Rate; 0 on a Carrier charge |
+| carrier_rate | Currency | what the carrier is paid per unit; 0 on a Customer charge; empty on a carrier-side charge saved without it: `rate` (part 2) |
+| total | Currency | label Customer Total; qty × rate |
+| carrier_total | Currency | read-only; qty × carrier_rate (part 2) |
 | billable_to | Select | Customer\nCarrier\nBoth |
 | receipt | Attach | e.g. a lumper receipt |
 | planned | Check | read-only; added before the load was delivered, as part of the agreed rate |
 | approval | Select | read-only; Approved\nPending\nRejected |
 | approved_by, approval_note | Link User, Small Text | read-only; who decided, and the note or the reason |
+| added_by, added_on | Link User, Datetime | read-only; who added the charge and when, set on every door (Frappe gives child rows the load's own creation and owner) (part 2) |
 | sales_invoice, purchase_invoice | Link | read-only; the invoice of each side the charge is on |
 
 **Charge rules** (`services/charges.py`, brief 0038):
@@ -721,7 +725,8 @@ Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own 
   rejects it (a reason is required). Rejected charges stay on the load as disputed lines.
   An automatic approval that would have to change a draft invoice the user can't edit waits for approval instead,
   and an approver who can't edit that draft is refused.
-- Only approved charges count in `total_sell`, `total_buy`, the margin and the invoices.
+- Only approved charges count in `total_sell`, `total_buy`, the margin and the invoices: a charge adds `total` to the
+  sell side and `carrier_total` to the buy side, and each invoice line uses its side's rate (part 2).
 - In Billing or Closed only TMS Finance and TMS Admins add charges; nothing else changes the load's money.
 - Approval and invoice fields are set by the service and billing only, through every door (Desk, REST, MCP).
 - From Delivered on, changing a saved charge's code, quantity, rate, side or receipt makes it unplanned and runs the

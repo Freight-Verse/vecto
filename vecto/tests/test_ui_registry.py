@@ -172,14 +172,25 @@ class TestSpaces(FrappeTestCase):
 		with patch.object(ui_spaces.registry, "read_json", return_value=space):
 			ui_spaces.sync_standard_spaces()
 		items = [i["page"] for g in ui_api.space()["navigation"] for i in g["items"]]
-		self.assertEqual(items, ["home", "loads", "dispatch", "carriers", "facilities", "settings"])
+		self.assertEqual(
+			items, ["home", "loads", "dispatch", "carriers", "facilities", "charges-to-approve", "settings"]
+		)
 
 	def test_space_for_user_filters_navigation_and_marks_blocks(self):
 		ui_spaces.sync_standard_spaces()
 		got = ui_api.space()
 		self.assertEqual(
 			[i["page"] for g in got["navigation"] for i in g["items"]],
-			["home", "loads", "dispatch", "customers", "carriers", "facilities", "settings"],
+			[
+				"home",
+				"loads",
+				"dispatch",
+				"customers",
+				"carriers",
+				"facilities",
+				"charges-to-approve",
+				"settings",
+			],
 		)
 		self.assertEqual({b["state"] for p in got["pages"] for b in p["blocks"]}, {"ok"})
 
@@ -201,10 +212,12 @@ class TestSpaces(FrappeTestCase):
 				"customers": "no_access",
 				"carriers": "no_access",
 				"facilities": "no_access",
+				"charges-to-approve": "no_access",
 				"settings": "no_access",
 				"settings-compliance": "no_access",
 				"settings-numbers": "no_access",
 				"settings-documents": "no_access",
+				"settings-charge-codes": "no_access",
 				"settings-layouts": "no_access",
 				"settings-vecto": "no_access",
 			},

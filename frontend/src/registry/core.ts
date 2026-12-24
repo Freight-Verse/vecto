@@ -13,10 +13,12 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.carrier.list": () => import("@/pages/Carriers.vue"),
 	"vecto.facility.list": () => import("@/pages/Facilities.vue"),
 	"vecto.dispatch.board": () => import("@/pages/DispatchBoard.vue"),
+	"vecto.charge.pending": () => import("@/pages/ChargesToApprove.vue"),
 	"vecto.settings.compliance": () => import("@/pages/SettingsCompliance.vue"),
 	"vecto.settings.statuses": () => import("@/pages/settings/SettingsStatuses.vue"),
 	"vecto.settings.numbers": () => import("@/pages/settings/SettingsNumbers.vue"),
 	"vecto.settings.documents": () => import("@/pages/settings/SettingsDocuments.vue"),
+	"vecto.settings.charge_codes": () => import("@/pages/settings/SettingsChargeCodes.vue"),
 	"vecto.settings.layouts": () => import("@/pages/settings/SettingsLayouts.vue"),
 	"vecto.settings.vecto": () => import("@/pages/settings/SettingsVecto.vue"),
 }

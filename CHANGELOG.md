@@ -6,6 +6,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Billing screens: the load's Billing tab lists every charge with its customer and carrier amounts, its approval and
+  why it waits, its receipt and invoices, with Approve and Reject for TMS Finance and TMS Admins, approved totals apart
+  from pending ones, and a banner offering a supplemental invoice once an invoice is submitted. Add Charge suggests
+  detention hours from the stop's times; invoices are previewed line by line, saved as drafts or submitted. Charges to
+  Approve (under Finance) lists pending charges across loads. Settings gets Charge Codes and a Billing card (new
+  invoices as drafts or submitted, carrier bill tolerance). A charge now has its own carrier rate, and the automatic
+  approval limit checks the larger side. New tools `vecto_charge_pending` and `vecto_charge_save_code`.
 - Billing charges: detention, layover, lumper and other charges are charge codes, each its own line on the invoices.
   A charge added before delivery is part of the agreed rate; one added after waits for TMS Finance or a TMS Admin
   unless its code approves it automatically up to an amount and its receipt is there. Only approved charges count in
@@ -149,6 +156,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   site's System Settings date format instead of 2026-12-20.
 
 ### Fixed
+- A load's activity names a charge by its code ("Charge Added: Detention", "Charge Detention Approval") instead of
+  calling every row a stop.
 - A load that is covered but not dispatched: the Missing list's Dispatch opens Change Status at Dispatched, at
   its preview (#241).
 

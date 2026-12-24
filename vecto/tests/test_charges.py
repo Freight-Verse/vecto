@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import get_datetime, now_datetime
 
 from vecto.services import billing, charges
 from vecto.services.status import category_of, default_status
@@ -28,7 +29,17 @@ class TestCharges(FrappeTestCase):
 		frappe.db.set_single_value("TMS Settings", "default_company", ensure_company())
 		frappe.clear_document_cache("TMS Settings", "TMS Settings")
 		cls.carrier = carrier("_Test Carrier CHG")
-		charge_code("Lumper", needs_receipt=1, auto_approve_limit=100, is_active=1)
+		# Every value the tests rely on, so a site's own Lumper (another default amount) can't change them.
+		charge_code(
+			"Lumper",
+			charge_type="Flat",
+			billable_to="Both",
+			default_amount=0,
+			default_carrier_amount=0,
+			needs_receipt=1,
+			auto_approve_limit=100,
+			is_active=1,
+		)
 		charge_code(
 			"_Test Hourly",
 			charge_type="Per Unit",
@@ -439,6 +450,40 @@ class TestCharges(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
 
+	def test_a_charge_keeps_who_added_it_and_when(self):
+		# Frappe gives child rows the load's creation and owner: a charge needs its own, through every door.
+		load = self.delivered("_TCHG-38")
+		frappe.db.set_value("Load Order", load.name, "creation", "2026-01-01 08:00:00")
+		doc = self.reload(load)
+		doc.append(
+			"accessorials",
+			{
+				"accessorial": "_Test Hourly",
+				"quantity": 1,
+				"rate": 40,
+				"added_by": "Guest",
+				"added_on": "2020-01-01",
+			},
+		)
+		doc.save()
+		finance = user_with("TMS Finance")
+		frappe.set_user(finance)
+		added = charges.add(load.name, "_Test Hourly", quantity=1, rate=30, dry_run=False)
+		self.assertTrue(added["ok"], added["errors"])
+		frappe.set_user("Administrator")
+		rows = self.reload(load).accessorials
+		self.assertEqual([r.added_by for r in rows], ["Administrator", finance])
+		self.assertTrue(all(get_datetime(r.added_on).date() == now_datetime().date() for r in rows))
+		first = (rows[0].added_by, str(rows[0].added_on))
+		doc = self.reload(load)
+		doc.accessorials[0].description = "Dock 4"
+		doc.accessorials[0].added_by, doc.accessorials[0].added_on = finance, "2020-01-01"
+		doc.save()
+		row = self.reload(load).accessorials[0]
+		self.assertEqual((row.added_by, str(row.added_on)), first)
+		listed = charges.pending_list(search=load.load_number)["items"]
+		self.assertEqual(sorted(r["added"][:10] for r in listed), [str(now_datetime().date())] * 2)
+
 	def test_billing_tab_charges(self):
 		load = self.delivered("_TCHG-33")
 		charge_code("_Test Two Rates", charge_type="Per Unit", default_amount=60, default_carrier_amount=50)
@@ -496,6 +541,12 @@ class TestCharges(FrappeTestCase):
 		frappe.set_user(self.portal_user())
 		with self.assertRaises(frappe.PermissionError):
 			charges.pending_list()
+
+	def test_charge_code_options_come_from_the_doctype(self):
+		options = charges.codes()["options"]
+		self.assertEqual(options["charge_type"], ["Flat", "Per Unit", "Percent of Linehaul"])
+		self.assertEqual(options["billable_to"], ["Customer", "Carrier", "Both"])
+		self.assertIn("Hours at Stop", options["quantity_from"])
 
 	def test_saving_charge_codes(self):
 		dry = charges.save_code(

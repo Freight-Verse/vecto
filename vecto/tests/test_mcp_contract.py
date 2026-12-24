@@ -550,7 +550,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		charge_code("_Test MCP Charge", default_amount=25)
 		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
 		codes = self.call("vecto.api.charge.search")
-		self.assertEqual(set(codes), {"codes", "can_edit"})
+		self.assertEqual(set(codes), {"codes", "can_edit", "options"})
 		self.assertIn("_Test MCP Charge", [c["name"] for c in codes["codes"]])
 		added = self.call("vecto.api.charge.add", load=self.load.load_number, accessorial="_Test MCP Charge")
 		self.assertTrue(added["ok"] and added["dry_run"], added["errors"])

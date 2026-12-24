@@ -28,7 +28,8 @@ def search(include_inactive: bool | str = False) -> dict:
 	Returns:
 		{codes: [{name, accessorial_name, item, charge_type, unit, quantity_from, free_quantity, default_amount
 		(customer), default_carrier_amount (carrier; 0 means the default amount), billable_to, needs_receipt,
-		auto_approve_limit, is_active, description, modified}], can_edit}.
+		auto_approve_limit, is_active, description, modified}], can_edit, options: {charge_type, quantity_from,
+		billable_to}: the values each field accepts}.
 	"""
 	return charges.codes(include_inactive=sbool(include_inactive))
 
@@ -81,7 +82,7 @@ def pending(
 	Returns:
 		{items: [{name (the charge's row id), load, load_number, customer, customer_title, carrier, carrier_title,
 		accessorial, description, quantity, unit, rate, carrier_rate, sell, buy, amount, billable_to, why_pending,
-		added_by, added}], total, next_cursor, has_more, can_approve}.
+		added_by, added, currency}], total, next_cursor, has_more, can_approve}.
 	"""
 	if isinstance(sort, str):
 		sort = frappe.parse_json(sort) if sort else None

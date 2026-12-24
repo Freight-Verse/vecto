@@ -1,7 +1,7 @@
 import { computed, ref, type Ref } from "vue"
 import { formatClock } from "@/list/format"
 import { __ } from "@/translate"
-import type { ActivityEvent } from "@/types"
+import type { ActivityChange, ActivityEvent } from "@/types"
 
 // What a record page shows about other people's work while it's open (brief 0031 part 2):
 // - New marks (board 193): entries that arrived while the page was open, by someone else, until the user sees them.
@@ -12,6 +12,15 @@ import type { ActivityEvent } from "@/types"
 export function eventKey(e: ActivityEvent): string {
 	const what = e.kind === "status" ? e.status : e.kind === "comment" ? e.text : JSON.stringify(e.changes)
 	return `${e.at}|${e.by ?? ""}|${e.kind}|${what}`
+}
+
+/** "Stop 2 Contact", "Charge Added: Detention", or the field's label. */
+export function changeLabel(c: ActivityChange): string {
+	if (c.event === "added")
+		return c.name ? __("{0} Added: {1}", [c.label, c.name]) : __("{0} Added", [c.label])
+	if (c.event === "removed")
+		return c.name ? __("{0} Removed: {1}", [c.label, c.name]) : __("{0} Removed", [c.label])
+	return c.row ? __("Stop {0} {1}", [c.row, c.label]) : c.label
 }
 
 /** "Status Covering → Covered, Carrier Ridgeline Freight" for the notice, oldest change first. */
@@ -26,8 +35,8 @@ export function summarise(events: ActivityEvent[], statusOnScreen?: string | nul
 			status = e.status
 		} else if (e.kind === "change") {
 			for (const c of e.changes) {
-				const label = c.row ? __("Stop {0} {1}", [c.row, c.label]) : c.label
-				parts.push(c.row ? label : `${label} ${String(c.to || "—")}`)
+				const label = changeLabel(c)
+				parts.push(c.row || c.event ? label : `${label} ${String(c.to || "—")}`)
 			}
 		}
 	}

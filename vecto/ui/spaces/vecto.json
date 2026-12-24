@@ -50,6 +50,17 @@
    ]
   },
   {
+   "section": "Finance",
+   "items": [
+    {
+     "id": "vecto.nav.charges_to_approve",
+     "label": "Charges to Approve",
+     "icon": "chargesToApprove",
+     "page": "charges-to-approve"
+    }
+   ]
+  },
+  {
    "section": "Admin",
    "items": [
     {
@@ -196,6 +207,24 @@
    ]
   },
   {
+   "id": "charges-to-approve",
+   "slug": "charges-to-approve",
+   "title": "Charges to Approve",
+   "legacy_path": "/charges",
+   "blocks": [
+    {
+     "instance": "5344f0b3-f606-47eb-8d74-799cb8afe5e9",
+     "component": "vecto.charge.pending",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings",
    "slug": "settings",
    "title": "Load Statuses",
@@ -258,6 +287,24 @@
     {
      "instance": "1749ffdd-4a16-42ae-a3e5-7c8fe26d1092",
      "component": "vecto.settings.documents",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-charge-codes",
+   "slug": "settings-charge-codes",
+   "title": "Charge Codes",
+   "legacy_path": "/settings/charge-codes",
+   "blocks": [
+    {
+     "instance": "00d13671-2618-4ec5-9a94-10300e1d7110",
+     "component": "vecto.settings.charge_codes",
      "version": "^1.0",
      "layout": {
       "x": 0,

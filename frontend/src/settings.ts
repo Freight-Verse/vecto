@@ -19,6 +19,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	{ page: "settings-numbers", label: __("Number Formats"), group: __("Operations") },
 	{ page: "settings-compliance", label: __("Carrier Compliance"), group: __("Operations") },
 	{ page: "settings-documents", label: __("Document Requirements"), group: __("Operations") },
+	{ page: "settings-charge-codes", label: __("Charge Codes"), group: __("Finance") },
 	{ page: "settings-layouts", label: __("Layouts and Locks"), group: __("App") },
 	{ page: "settings-vecto", label: __("Vecto Settings"), group: __("App") },
 ]

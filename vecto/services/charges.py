@@ -14,7 +14,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_datetime, get_system_timezone
+from frappe.utils import cint, cstr, flt, get_datetime, get_system_timezone, now_datetime
 from frappe.utils.messages import clear_last_message
 
 from vecto.services import record_edit
@@ -66,7 +66,8 @@ def check_code(doc) -> None:
 
 
 def codes(include_inactive: bool = False) -> dict:
-	"""{codes: [charge code], can_edit}. Charge codes are configuration every load user reads."""
+	"""{codes: [charge code], can_edit, options: {charge_type, quantity_from, billable_to}}. Charge codes are
+	configuration every load user reads."""
 	if not frappe.has_permission("Accessorial", "read"):
 		raise frappe.PermissionError(_("Not permitted to read charge codes"))
 	filters = {} if include_inactive else {"is_active": 1}
@@ -77,9 +78,15 @@ def codes(include_inactive: bool = False) -> dict:
 		order_by="accessorial_name asc",
 		limit=0,
 	)
+	meta = frappe.get_meta("Accessorial")
 	return {
 		"codes": [{**r, "modified": str(r.modified)} for r in rows],
 		"can_edit": bool(frappe.has_permission("Accessorial", "write")),
+		# The Select options, from the DocType, so the screens offer what the server accepts.
+		"options": {
+			f: [o for o in (meta.get_field(f).options or "").split("\n") if o]
+			for f in ("charge_type", "quantity_from", "billable_to")
+		},
 	}
 
 
@@ -190,16 +197,28 @@ def planned_now(status: str | None) -> bool:
 	return category_of(status) in PLANNED_CATEGORIES
 
 
+def stamp_added(doc, saved: dict) -> None:
+	"""Who added each charge and when. Frappe gives child rows the load's own creation and owner, so a charge keeps
+	its own: a new row gets the session user and now; a saved row keeps what it had, whatever the caller posts."""
+	for row in doc.get("accessorials") or []:
+		old = saved.get(row.name)
+		if old:
+			row.added_by, row.added_on = old.get("added_by"), old.get("added_on")
+		else:
+			row.added_by, row.added_on = frappe.session.user, now_datetime()
+
+
 def classify(doc) -> None:
 	"""Load Order validate. New charges added outside this service (Desk, REST, the generic tools) get planned and
 	approval by the rule; saved charges keep the approval and invoice fields this service and billing set, whatever
 	the caller posts (a form opened before an invoice was made posts the old empty links). From delivery on, a
 	saved charge whose terms change is unplanned and goes through the approval rule again; one already on an
 	invoice can't change or be removed."""
-	if doc.flags.get("vecto_charges"):
-		return
 	before = doc.get_doc_before_save()
 	saved = {r.name: r for r in (before.get("accessorials") if before else []) or []}
+	stamp_added(doc, saved)
+	if doc.flags.get("vecto_charges"):
+		return
 	status = before.status if before else doc.status
 	doc.flags.charges_approved = []  # approved here, after delivery: on_update adds them to a draft invoice
 	posted = {r.name for r in doc.get("accessorials") or []}
@@ -377,7 +396,7 @@ def load_charges(doc) -> dict:
 		)
 	}
 	receipts = _receipts([r.receipt for r in rows])
-	people = _people({r.owner for r in rows} | {r.approved_by for r in rows})
+	people = _people({r.added_by for r in rows} | {r.approved_by for r in rows})
 	out_rows, pending = [], {"count": 0, "sell": 0.0, "buy": 0.0}
 	for r in sorted(rows, key=lambda r: r.idx):
 		code = codes_by_name.get(r.accessorial)
@@ -402,7 +421,7 @@ def load_charges(doc) -> dict:
 				"approval": r.approval or "Approved",
 				"approval_note": r.approval_note,
 				"approved_by": people.get(r.approved_by) if r.approved_by else None,
-				"added_by": people.get(r.owner),
+				"added_by": people.get(r.added_by) if r.added_by else None,
 				"receipt": r.receipt,
 				"receipt_name": (r.receipt or "").rsplit("/", 1)[-1] or None,
 				"sales_invoice": r.sales_invoice,
@@ -467,7 +486,7 @@ def pending_list(
 	"""Charges to Approve (board 222): pending charges on the loads this user may read, oldest first. Returns
 	{items: [{name (the charge's row id), load, load_number, customer, customer_title, carrier, carrier_title,
 	accessorial, description, quantity, unit, rate, carrier_rate, sell, buy, amount (the larger side), billable_to,
-	why_pending, added_by, added}], total, next_cursor, has_more, can_approve}."""
+	why_pending, added_by, added, currency}], total, next_cursor, has_more, can_approve}."""
 	if reason and reason not in PENDING_REASONS:
 		raise frappe.ValidationError(_("reason is one of {0}").format(", ".join(PENDING_REASONS)))
 	if not frappe.has_permission("Load Order", "read"):
@@ -493,6 +512,7 @@ def pending_list(
 			"load_number",
 			"shipper",
 			"assigned_carrier",
+			"currency",
 			f"{detail}.name as charge",
 			f"{detail}.accessorial",
 			f"{detail}.description",
@@ -502,11 +522,11 @@ def pending_list(
 			f"{detail}.billable_to",
 			f"{detail}.receipt",
 			f"{detail}.approval",
-			f"{detail}.owner",
-			f"{detail}.creation",
+			f"{detail}.added_by",
+			f"{detail}.added_on",
 		],
-		order_by=f"{detail}.creation asc",
-		limit=500,  # the queue of one team; the reason filter and paging run on it below
+		order_by=f"{detail}.added_on asc, {detail}.name asc",  # ties keep one order across pages
+		limit=0,  # every pending charge: the reason filter, sort and paging run on them below, so a cap would hide some
 	)
 	code_names = list({r.accessorial for r in found if r.accessorial})
 	codes_by_name = {
@@ -541,8 +561,9 @@ def pending_list(
 				"amount": max(sell, buy),
 				"billable_to": r.billable_to or "Customer",
 				"why_pending": why,
-				"owner": r.owner,
-				"added": str(r.creation),
+				"owner": r.added_by,
+				"added": str(r.added_on) if r.added_on else None,
+				"currency": r.currency,
 			}
 		)
 	for spec in reversed(sort or []):
@@ -554,11 +575,12 @@ def pending_list(
 	size = max(1, min(cint(limit) or 30, 50))
 	page = rows[start : start + size]
 	titles = _titles(page)
-	people = _people({r["owner"] for r in page})
+	people = _people({r["owner"] for r in page if r["owner"]})
 	for r in page:
 		r["customer_title"] = titles["Shipper"].get(r["customer"])
 		r["carrier_title"] = titles["Carrier"].get(r["carrier"])
-		r["added_by"] = people.get(r.pop("owner"))
+		owner = r.pop("owner")
+		r["added_by"] = people.get(owner) if owner else None
 	more = start + size < len(rows)
 	return {
 		"items": page,
@@ -722,7 +744,7 @@ def add(
 		)
 	elif approval == "Pending":
 		notes.append(_why_pending(code, total, receipt))
-	return _save(load, row, result, dry_run, notes, action=_("added"))
+	return _save(load, row, result, dry_run, notes, adding=True)
 
 
 def approve(load_name: str, charge: str, *, note: str | None = None, dry_run: bool = True) -> dict:
@@ -778,7 +800,7 @@ def _decide(load_name: str, charge: str, approval: str, note: str | None, dry_ru
 		frappe.session.user,
 		cstr(note).strip() or None,
 	)
-	return _save(load, row, result, dry_run, [], action=_(approval.lower()))
+	return _save(load, row, result, dry_run, [], adding=False)
 
 
 def _held_by_draft(load_name: str, billable_to: str | None) -> str | None:
@@ -795,19 +817,18 @@ def _why_pending(code, total: float, receipt: str | None) -> str:
 	return _("It waits for approval by TMS Finance or a TMS Admin.")
 
 
-def _save(load, row, result: dict, dry_run: bool, notes: list, *, action: str) -> dict:
+def _save(load, row, result: dict, dry_run: bool, notes: list, *, adding: bool) -> dict:
 	from vecto.services import billing
 
 	before = {f: flt(load.get(f)) for f in ("total_sell", "total_buy", "margin")}
-	changes = [
+	changes = []
+	if adding:
+		changes.append(field_change("Load Order", load.name, "charge", None, _charge_text(row)))
+	changes.append(
 		field_change(
-			"Load Order",
-			load.name,
-			"charge",
-			None,
-			_charge_text(row, action),
+			"Load Order", load.name, "approval", None if adding else "Pending", _(row.approval or "Approved")
 		)
-	]
+	)
 	frappe.db.savepoint("vecto_charges")
 	try:
 		load.flags.vecto_charges = True
@@ -834,14 +855,18 @@ def _save(load, row, result: dict, dry_run: bool, notes: list, *, action: str) -
 	return result
 
 
-def _charge_text(row, action: str) -> str:
+def _charge_text(row) -> str:
+	""" "Detention · 2.25 Hour: customer 135.0, carrier 112.5"."""
 	sell, buy = amounts(row)
+	unit = frappe.db.get_value("Accessorial", row.accessorial, "unit") if row.accessorial else None
 	sides = [
 		_("customer {0}").format(sell) if on_side(row, "sales") else None,
 		_("carrier {0}").format(buy) if on_side(row, "purchase") else None,
 	]
-	return _("{0}: {1} at {2}, {3}").format(
-		row.accessorial, flt(row.quantity), ", ".join(filter(None, sides)), action
+	return _("{0} · {1}: {2}").format(
+		row.accessorial,
+		" ".join(filter(None, [str(flt(row.quantity)), unit])),
+		", ".join(filter(None, sides)),
 	)
 
 

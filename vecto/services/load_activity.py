@@ -97,6 +97,15 @@ def _change_events(doctype: str, docname: str, limit: int) -> list[dict]:
 		limit=limit * 2,  # some versions only touch skipped fields
 	)
 	meta = frappe.get_meta(doctype)
+	# A charge row is named by its code in the activity (Detention Approval), read in one query.
+	codes = dict(
+		frappe.get_all(
+			"Load Accessorial Detail",
+			filters={"parent": docname, "parenttype": doctype},
+			fields=["name", "accessorial"],
+			as_list=True,
+		)
+	)
 	events = []
 	for version in versions:
 		data = json.loads(version.data or "{}")
@@ -105,18 +114,49 @@ def _change_events(doctype: str, docname: str, limit: int) -> list[dict]:
 			for field, old, new in data.get("changed") or []
 			if field not in SKIP_FIELDS
 		]
-		for table, idx, _name, fields in data.get("row_changed") or []:
+		for table, idx, row_name, fields in data.get("row_changed") or []:
 			if table in SKIP_TABLES:
 				continue
 			row_meta = frappe.get_meta(meta.get_field(table).options) if meta.get_field(table) else None
-			changes += [_change(row_meta, f, old, new, row=cint(idx) + 1) for f, old, new in fields]
-		for key, label in (("added", "Added"), ("removed", "Removed")):
-			for table, _row in data.get(key) or []:
-				if table not in SKIP_TABLES:
-					changes.append({"field": table, "label": _(label), "from": None, "to": None, "row": None})
+			for f, old, new in fields:
+				change = _change(row_meta, f, old, new, row=cint(idx) + 1)
+				if table != "stops":
+					# `row` numbers a stop; another table's row is named in the label: Charge Detention Approval.
+					what = codes.get(row_name) if table == "accessorials" else None
+					change["label"] = _("{0} {1} {2}").format(
+						_row_noun(meta, table), what or change["row"], change["label"]
+					)
+					change["row"] = None
+				changes.append(change)
+		for key in ("added", "removed"):
+			for table, row in data.get(key) or []:
+				if table in SKIP_TABLES:
+					continue
+				changes.append(
+					{
+						"field": table,
+						"label": _row_noun(meta, table),
+						"from": None,
+						"to": None,
+						"row": None,
+						# What the row is: the charge code, or the stop's type; the rail says "added Charge Detention".
+						"event": key,
+						"name": (row or {}).get("accessorial") or (row or {}).get("stop_type"),
+					}
+				)
 		if changes:
 			events.append({"at": version.creation, "kind": "change", "by": version.owner, "changes": changes})
 	return events
+
+
+def _row_noun(meta, table: str) -> str:
+	"""What one row of a load table is called in the activity: Stop, Charge, or the table's label."""
+	if table == "stops":
+		return _("Stop")
+	if table == "accessorials":
+		return _("Charge")
+	df = meta.get_field(table)
+	return _(df.label) if df else table
 
 
 def _change(meta, field: str, old, new, row: int | None = None) -> dict:
