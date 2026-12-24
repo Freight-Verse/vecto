@@ -785,7 +785,8 @@ class TestFreightBill(FrappeTestCase):
 
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
-		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		# Due in the future, so ERPNext reads Unpaid (not Overdue) on any site and day.
+		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)], due_date="2099-12-31")
 		done = freight_bill.approve(bill["name"], dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
 		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
