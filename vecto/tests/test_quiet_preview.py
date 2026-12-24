@@ -11,7 +11,7 @@ from vecto.services import charges, settings
 from vecto.services.load_edit import update_load
 from vecto.services.load_lifecycle import transition
 from vecto.services.preview import realtime_mark, rollback_quietly
-from vecto.tests.test_billing import ensure_company
+from vecto.tests.test_billing import charge_code, ensure_company
 from vecto.tests.test_load_lifecycle import make_load, status_in
 
 
@@ -27,6 +27,8 @@ class TestQuietPreview(FrappeTestCase):
 
 		setup_billing()
 		frappe.db.set_single_value("TMS Settings", "default_company", ensure_company())
+		# Its own code, so the site's charge codes (none on a fresh site) can't change the result.
+		charge_code("_Test Quiet Flat", charge_type="Flat", billable_to="Both", needs_receipt=0, is_active=1)
 
 	def assertQuiet(self, run):
 		before = queued()
@@ -56,7 +58,7 @@ class TestQuietPreview(FrappeTestCase):
 
 	def test_a_charge_preview_is_quiet(self):
 		load = make_load(po_number="_TQP-3", sell_rate=1000, currency="USD")
-		self.assertQuiet(lambda: charges.add(load.name, "Lumper", rate=40, billable_to="Customer"))
+		self.assertQuiet(lambda: charges.add(load.name, "_Test Quiet Flat", rate=40, billable_to="Customer"))
 
 	def test_a_settings_preview_is_quiet(self):
 		new = 45 if frappe.db.get_single_value("TMS Settings", "refresh_interval") != 45 else 50
