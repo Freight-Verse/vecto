@@ -572,8 +572,17 @@ def charge_approved(load, row) -> list[str]:
 			continue
 		doctype = DOCTYPE[side]
 		invoices = open_invoices(doctype, load.name, supplemental=None)
+		reviewed = [n for n in invoices if side == "purchase" and from_freight_bill(n)]
+		invoices = [n for n in invoices if n not in reviewed]
 		draft = next((n for n in invoices if frappe.db.get_value(doctype, n, "docstatus") == 0), None)
-		if draft and frappe.has_permission(doctype, "write", draft):
+		if reviewed and not invoices:
+			# The invoice holds what Finance approved on the carrier's bill: a later charge goes on the next bill.
+			notes.append(
+				_("{0} {1} is from freight bill {2}: this goes on the carrier's next bill.").format(
+					_(doctype), reviewed[0], from_freight_bill(reviewed[0])
+				)
+			)
+		elif draft and frappe.has_permission(doctype, "write", draft):
 			doc = frappe.get_doc(doctype, draft)
 			line = _charge_line(load, row, _items(), side)
 			values = {k: v for k, v in line.items() if k != "charges"}
@@ -612,6 +621,13 @@ def charge_approved(load, row) -> list[str]:
 	return notes
 
 
+def from_freight_bill(purchase_invoice: str) -> str | None:
+	"""The freight bill (its number) approved into this Purchase Invoice, if any (brief 0040)."""
+	if not frappe.db.exists("DocType", "Freight Bill"):
+		return None
+	return frappe.db.get_value("Freight Bill", {"purchase_invoice": purchase_invoice}, "bill_number")
+
+
 def locked_draft(load_name: str, row) -> str | None:
 	"""A draft invoice of the charge's side that this user can't edit. An approval then can't add the charge to it, so
 	the charge waits for finance instead of being approved past the draft (brief 0038)."""
@@ -620,6 +636,8 @@ def locked_draft(load_name: str, row) -> str | None:
 			continue
 		doctype = DOCTYPE[side]
 		for name in open_invoices(doctype, load_name, supplemental=None):
+			if side == "purchase" and from_freight_bill(name):
+				continue  # an approval doesn't join it (charge_approved)
 			if frappe.db.get_value(doctype, name, "docstatus") == 0 and not frappe.has_permission(
 				doctype, "write", name
 			):

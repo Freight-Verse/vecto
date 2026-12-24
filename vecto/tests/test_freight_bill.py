@@ -430,6 +430,24 @@ class TestFreightBill(FrappeTestCase):
 			[r["load_charge"] for r in again["lines"]], [r["load_charge"] for r in bill["lines"]]
 		)
 
+	def test_a_charge_approved_later_doesnt_join_the_bills_invoice(self):
+		load = self.load("28", charges_=())
+		bill = self.enter(load, "RF-28", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		self.assertTrue(added["ok"], added["errors"])
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		invoice = done["bill"]["purchase_invoice"]
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "net_total"), 1450)
+		row = next(
+			r for r in frappe.get_doc("Load Order", load.name).accessorials if r.name == added["charge"]
+		)
+		self.assertFalse(row.purchase_invoice)  # open for the carrier's next bill
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
