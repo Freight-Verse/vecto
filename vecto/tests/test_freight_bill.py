@@ -227,6 +227,49 @@ class TestFreightBill(FrappeTestCase):
 			doc.save()  # no Purchase Invoice: a plain save can't approve it
 		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Received")
 
+	def test_a_cut_line_is_never_paid_also_when_saved_in_desk(self):
+		load = self.load("13", charges_=())
+		bill = self.enter(
+			load, "RF-13", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
+		row.decision, row.approved = "Cut", 150
+		doc.save()  # a plain save, as Desk and the generic tools do
+		self.assertEqual(frappe.db.get_value("Freight Bill Line", row.name, "approved"), 0)
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1450
+		)
+
+	def test_an_invoice_submitted_on_approve_makes_the_bill_posted(self):
+		load = self.load("14", charges_=())
+		bill = self.enter(load, "RF-14", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		frappe.db.set_single_value("TMS Settings", "invoice_submit", "Submit")
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		try:
+			done = freight_bill.approve(bill["name"], dry_run=False)
+		finally:
+			frappe.db.set_single_value("TMS Settings", "invoice_submit", "Save as Draft")
+			frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "docstatus"), 1
+		)
+		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Posted")
+
+	def test_an_approved_bill_keeps_its_load(self):
+		load = self.load("15", charges_=())
+		other = self.load("16", charges_=())
+		bill = self.enter(load, "RF-15", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.load_order = other.name
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()  # its Purchase Invoice is for the first load
+		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "load_order"), load.name)
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

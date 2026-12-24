@@ -203,6 +203,17 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	if before and category_of(before.status) in DONE and not doc.flags.vecto_freight_bill:
+		moved = [f for f in FIXED_ONCE_INVOICED if cstr(before.get(f)) != cstr(doc.get(f))]
+		if moved:
+			frappe.throw(
+				_("{0} is {1}: its {2} can't change, as its Purchase Invoice {3} is for them.").format(
+					doc.bill_number,
+					before.status,
+					", ".join(_(doc.meta.get_label(f)) for f in moved),
+					before.purchase_invoice,
+				),
+				FreightBillError,
+			)
 		if _lines_signature(before) != _lines_signature(doc):
 			frappe.throw(
 				_("{0} is {1}: its lines are on Purchase Invoice {2}.").format(
@@ -220,6 +231,8 @@ def validate_bill(doc) -> None:
 	if category_of(doc.status) not in DONE or doc.is_new():
 		audit(doc)
 	for row in doc.lines:
+		if row.decision == "Cut":
+			row.approved = 0  # Finance rejected it: never paid, whatever a save sends
 		if flt(row.approved) > flt(row.billed):
 			frappe.throw(
 				_("Row {0}: {1} is more than the {2} billed.").format(row.idx, row.approved, row.billed),
@@ -232,6 +245,9 @@ def validate_bill(doc) -> None:
 				),
 				FreightBillError,
 			)
+
+
+FIXED_ONCE_INVOICED = ("load_order", "carrier", "carrier_invoice", "currency")
 
 
 def _lines_signature(doc) -> list:
@@ -929,7 +945,8 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 	if not invoice["ok"]:
 		raise FreightBillError(invoice["errors"])
 	before_status = doc.status
-	doc.status = default_status("Approved")
+	# A submitted invoice fired its on_submit before the bill linked it, so the bill is Posted here.
+	doc.status = default_status("Posted" if invoice.get("submitted") else "Approved")
 	doc.purchase_invoice = invoice["invoice"]
 	doc.flags.vecto_freight_bill = True
 	doc.save()
