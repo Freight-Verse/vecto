@@ -74,7 +74,17 @@ def uninvoiced_charges(load, side: str) -> list:
 def _charge_line(load, row, items: dict) -> dict:
 	item = _charge_items(load).get(row.accessorial) or items["accessorial_item"]
 	text = " · ".join(filter(None, [row.accessorial, row.description])) or _("Accessorial")
-	return {**_line(item, text, flt(row.quantity or 1), row.rate), "charges": [row.name]}
+	qty, rate = flt(row.quantity or 1), flt(row.rate)
+	if qty != int(qty) and _whole_numbers_only(item):
+		# The Item's unit takes whole numbers only (Nos): one line for the amount, the quantity in the description.
+		text = _("{0} ({1} at {2})").format(text, qty, rate)
+		qty, rate = 1, flt(qty * rate)
+	return {**_line(item, text, qty, rate), "charges": [row.name]}
+
+
+def _whole_numbers_only(item: str) -> bool:
+	uom = frappe.db.get_value("Item", item, "stock_uom")
+	return bool(uom and frappe.db.get_value("UOM", uom, "must_be_whole_number"))
 
 
 def _charge_items(load) -> dict:

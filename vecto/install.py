@@ -215,6 +215,7 @@ def create_default_charge_codes(uom: str | None, group: str | None) -> None:
 		return
 	for row in DEFAULT_CHARGE_CODES:
 		name = row["accessorial_name"]
+		unit = row.get("unit") if row.get("unit") and frappe.db.exists("UOM", row["unit"]) else None
 		if not frappe.db.exists("Item", name):
 			frappe.get_doc(
 				{
@@ -223,17 +224,16 @@ def create_default_charge_codes(uom: str | None, group: str | None) -> None:
 					"item_name": name,
 					"description": f"{name} charge for a load",
 					"item_group": group,
-					"stock_uom": uom,
+					"stock_uom": unit or uom,  # Hour takes 2.25 hours; Nos takes whole numbers only
 					"is_stock_item": 0,
 					"include_item_in_manufacturing": 0,
 				}
 			).insert(ignore_permissions=True)  # installer runs as Administrator; config, not user data
-		unit = row.get("unit")
 		frappe.get_doc(
 			{
 				"doctype": "Accessorial",
 				**row,
-				"unit": unit if unit and frappe.db.exists("UOM", unit) else None,
+				"unit": unit,
 				"item": name,
 				"billable_to": "Both",
 				"is_active": 1,

@@ -374,6 +374,22 @@ class TestCharges(FrappeTestCase):
 		self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
 		self.assertEqual(float(frappe.db.get_value("Purchase Invoice", draft, "net_total")), 910)
 
+	def test_fractional_hours_invoice_on_a_whole_number_item(self):
+		load = self.delivered("_TCHG-27")
+		item = frappe.db.get_single_value(
+			"TMS Settings", "accessorial_item"
+		)  # _Test Hourly has no Item of its own
+		self.assertTrue(
+			frappe.db.get_value("UOM", frappe.db.get_value("Item", item, "stock_uom"), "must_be_whole_number")
+		)
+		charge = charges.add(load.name, "_Test Hourly", quantity=2.25, billable_to="Customer", dry_run=False)
+		charges.approve(load.name, charge["charge"], dry_run=False)
+		done = billing.sales_invoice(load.name, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		line = next(i for i in frappe.get_doc("Sales Invoice", done["invoice"]).items if i.item_code == item)
+		self.assertEqual((float(line.qty), float(line.amount)), (1, 135))
+		self.assertIn("2.25", line.description)
+
 	def test_each_charge_is_a_line_on_its_own_item(self):
 		load = self.delivered("_TCHG-7")
 		charges.add(load.name, "Lumper", rate=40, billable_to="Customer", receipt=None, dry_run=False)
