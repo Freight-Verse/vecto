@@ -11,6 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, now_datetime
 
+from vecto.services.preview import realtime_mark, rollback_quietly
 from vecto.services.status import error
 
 MAX_KEY_LENGTH = 140
@@ -37,6 +38,7 @@ def run_once(scope: str, key: str, payload: dict, fn: Callable[[], dict]) -> dic
 	if prior:
 		return _replay(prior, digest)
 
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_idempotency")
 	result = fn()
 	if not succeeded(result):
@@ -58,7 +60,7 @@ def run_once(scope: str, key: str, payload: dict, fn: Callable[[], dict]) -> dic
 		doc.insert(ignore_permissions=True)
 	except frappe.UniqueValidationError:
 		# A concurrent call with the same key committed first: undo this call's writes and replay theirs.
-		frappe.db.rollback(save_point="vecto_idempotency")
+		rollback_quietly("vecto_idempotency", mark)
 		return _replay(_find(scope, key), digest)
 	return result
 

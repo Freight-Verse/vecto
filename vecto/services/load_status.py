@@ -15,7 +15,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services import settings
 from vecto.services.load_edit import _check_value, _error
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.record_edit import _same
 from vecto.services.status import STATUS_CATEGORIES as CATEGORIES
 
@@ -121,6 +121,7 @@ def save(status: str | None, values: dict, *, modified: str | None = None, dry_r
 	notes = [_("{0} loads move to the new name; their history keeps it too.").format(loads)] if loads else []
 	result["preview"] = preview(changes=diff, notifications=notes)
 
+	mark = realtime_mark()
 	frappe.db.savepoint("load_status_save")
 	try:
 		doc.insert() if not status else doc.save()
@@ -128,12 +129,12 @@ def save(status: str | None, values: dict, *, modified: str | None = None, dry_r
 			# Frappe's rename updates every link: loads, the status log and transition rules.
 			frappe.rename_doc("Load Status", status, new_name, force=False, merge=False, show_alert=False)
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="load_status_save")
+		rollback_quietly("load_status_save", mark)
 		clear_last_message()
 		result["errors"] = [_error("VALIDATION", cstr(e) or _("The status couldn't be saved."))]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="load_status_save")
+		rollback_quietly("load_status_save", mark)
 		result["ok"] = True
 		return result
 	name = new_name if (renaming or not status) else status
@@ -189,6 +190,7 @@ def reorder(order: list[str], *, dry_run: bool = True) -> dict:
 			_("Loads keep their status; lists, the Status field and Change Status show the new order.")
 		],
 	)
+	mark = realtime_mark()
 	frappe.db.savepoint("load_status_reorder")
 	try:
 		for r in changed:
@@ -196,12 +198,12 @@ def reorder(order: list[str], *, dry_run: bool = True) -> dict:
 			doc.sequence = new_sequence[r.name]
 			doc.save()
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="load_status_reorder")
+		rollback_quietly("load_status_reorder", mark)
 		clear_last_message()
 		result["errors"] = [_error("VALIDATION", cstr(e) or _("The order couldn't be saved."))]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="load_status_reorder")
+		rollback_quietly("load_status_reorder", mark)
 	result["ok"] = True
 	return result
 

@@ -42,21 +42,24 @@ def do_thing(name: str, values: dict, *, modified: str | None = None, dry_run: b
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
 	result["preview"] = preview(changes=diff, notifications=[…])
+	mark = realtime_mark()
 	frappe.db.savepoint("x_do_thing")
 	try:
 		doc.save()                                              # the real save runs in the dry run too…
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="x_do_thing")
+		rollback_quietly("x_do_thing", mark)
 		frappe.clear_last_message()
 		result["errors"] = [_error("VALIDATION", str(e))]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="x_do_thing")             # …so the preview shows what validation would refuse
+		rollback_quietly("x_do_thing", mark)                    # …so the preview shows what validation would refuse
 	result["ok"] = True
 	return result
 ```
 
-- `_error` comes from `vecto.services.load_edit`, `preview` and `field_change` from `vecto.services.preview`.
+- `_error` comes from `vecto.services.load_edit`; `preview`, `field_change`, `realtime_mark` and `rollback_quietly`
+  from `vecto.services.preview`. A savepoint rollback keeps the live updates queued for after the commit;
+  `rollback_quietly` drops them, so a dry run doesn't tell open lists that a record changed.
   Error dicts are `{code, message, hint, field}`; codes are UPPER_SNAKE and listed in the tool docstring.
 - Raise `VectoError(code, message, hint)` for bad arguments (unknown page, scope, record); the registry turns it
   into an error result for writes and a ValidationError for reads.

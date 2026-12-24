@@ -17,6 +17,7 @@ from frappe import _
 from frappe.utils import cint, get_datetime
 
 from vecto.exceptions import VectoError
+from vecto.services.preview import realtime_mark, rollback_quietly
 
 LAYOUT_VERSION = 1
 MAX_LAYOUT_BYTES = 64 * 1024
@@ -427,16 +428,17 @@ def save_admin_layout(
 		doc.set("locks", [{"path": p} for p in [*kept, *locks]])
 		if priority is not None:
 			doc.priority = cint(priority)
+	mark = realtime_mark()
 	frappe.db.savepoint("admin_layout")
 	try:
 		doc.save() if row else doc.insert()
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="admin_layout")
+		rollback_quietly("admin_layout", mark)
 		frappe.clear_last_message()
 		result["errors"] = [_error("VALIDATION", str(e))]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="admin_layout")
+		rollback_quietly("admin_layout", mark)
 		result["ok"] = True
 		return result
 	result.update(ok=True, layout=admin_view(page, scope, role))

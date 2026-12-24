@@ -23,6 +23,7 @@ from vecto.services.load_edit import (
 )
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id
+from vecto.services.preview import realtime_mark, rollback_quietly
 from vecto.services.time_zones import location_zones, to_local
 
 ADMIN_ROLES = ("System Manager", "TMS Admin")
@@ -151,12 +152,13 @@ def load_demo(*, today: date | str | None = None) -> dict:
 	except Exception as e:
 		frappe.clear_last_message()
 		return _fail("DEMO_FAILED", _("The demo company couldn't be set up. {0}").format(e))
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_demo")
 	try:
 		run.masters()
 		run.loads(today)
 	except Exception as e:
-		frappe.db.rollback(save_point="vecto_demo")
+		rollback_quietly("vecto_demo", mark)
 		frappe.clear_last_message()
 		return _fail("DEMO_FAILED", _("Demo data couldn't be loaded; nothing was kept. {0}").format(e))
 	return {"ok": True, "batch": run.batch, "counts": run.counts, "errors": []}
@@ -196,6 +198,7 @@ def clear_demo() -> dict:
 
 def _delete_logged(row) -> str | None:
 	"""Delete one logged record and its log row. Returns DELETED, None (already gone), LINKED or NO_PERMISSION."""
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_demo_clear")
 	# The log row links to the record (Dynamic Link), so it goes first; a refused delete restores both.
 	frappe.delete_doc("Vecto Demo Record", row.name)
@@ -208,7 +211,7 @@ def _delete_logged(row) -> str | None:
 	try:
 		frappe.delete_doc(row.reference_doctype, row.reference_name)
 	except (frappe.LinkExistsError, frappe.PermissionError) as e:
-		frappe.db.rollback(save_point="vecto_demo_clear")
+		rollback_quietly("vecto_demo_clear", mark)
 		frappe.clear_last_message()
 		return "LINKED" if isinstance(e, frappe.LinkExistsError) else "NO_PERMISSION"
 	return "DELETED"

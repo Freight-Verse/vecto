@@ -10,7 +10,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services import numbering
 from vecto.services.load_edit import _check_value, _error
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.record_edit import _same
 
 
@@ -181,16 +181,17 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
 	result["preview"] = preview(changes=diff)
+	mark = realtime_mark()
 	frappe.db.savepoint("settings_update")
 	try:
 		doc.save()  # write permission and the role rule were checked above
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="settings_update")
+		rollback_quietly("settings_update", mark)
 		clear_last_message()
 		result["errors"] = [_error("VALIDATION", cstr(e))]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="settings_update")
+		rollback_quietly("settings_update", mark)
 		result["ok"] = True
 		return result
 	frappe.clear_document_cache("TMS Settings", "TMS Settings")

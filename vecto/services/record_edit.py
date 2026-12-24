@@ -19,7 +19,7 @@ from frappe.utils import cstr, flt, get_datetime, get_url_to_form
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.load_edit import _check_value, _error
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 
 NUMERIC = ("Currency", "Float", "Int", "Check", "Percent")
 
@@ -285,18 +285,19 @@ def _clock(value) -> str | None:
 
 
 def _save(spec: RecordSpec, doc, result: dict, dry_run: bool, insert: bool = False) -> dict:
+	mark = realtime_mark()
 	frappe.db.savepoint("record_edit")
 	try:
 		doc.insert() if insert else doc.save()
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="record_edit")
+		rollback_quietly("record_edit", mark)
 		clear_last_message()  # the error goes back in `errors`, not as a server message
 		result["errors"] = [
 			_error("VALIDATION", cstr(e) or _("The {0} couldn't be saved.").format(_(spec.noun)))
 		]
 		return result
 	if dry_run:
-		frappe.db.rollback(save_point="record_edit")
+		rollback_quietly("record_edit", mark)
 		result["ok"] = True
 		return result
 	result.update(
