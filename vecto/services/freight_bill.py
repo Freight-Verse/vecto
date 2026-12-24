@@ -114,27 +114,41 @@ def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
 
 def _invoiced_without_a_bill(load_name: str) -> bool:
 	"""The load has a main carrier invoice (draft or submitted) that no freight bill approved into."""
-	return any(
-		not billing.from_freight_bill(name) for name in billing.open_invoices("Purchase Invoice", load_name)
+	invoice = frappe.qb.DocType("Purchase Invoice")
+	names = (
+		frappe.qb.from_(invoice)
+		.select(invoice.name)
+		.where(
+			(invoice.vecto_load_order == load_name)
+			& (invoice.docstatus < 2)
+			& (invoice.vecto_supplemental == 0)
+		)
+		.for_update()  # the latest committed invoices, as in _paid_on_other_bills
+		.run(pluck=True)
 	)
+	return any(not billing.from_freight_bill(name) for name in names)
 
 
 def _paid_on_other_bills(load_name: str, exclude_bill: str | None) -> dict:
 	"""What the load's other Approved and Posted bills approved, by line type. Not limited to what the user may read:
 	it decides what is still owed."""
-	filters = {"load_order": load_name, "status": ["in", statuses_in(DONE)]}
-	if exclude_bill:
-		filters["name"] = ["!=", exclude_bill]
-	bills = frappe.get_all("Freight Bill", filters=filters, pluck="name")
+	done = statuses_in(DONE)
 	paid: dict = {}
-	if not bills:
+	if not done:
 		return paid
-	for line in frappe.get_all(
-		"Freight Bill Line",
-		filters={"parenttype": "Freight Bill", "parent": ["in", bills]},
-		fields=["line_type", "approved"],
-	):
-		paid[line.line_type] = flt(paid.get(line.line_type, 0) + flt(line.approved), 2)
+	bill, line = frappe.qb.DocType("Freight Bill"), frappe.qb.DocType("Freight Bill Line")
+	query = (
+		frappe.qb.from_(line)
+		.join(bill)
+		.on(line.parent == bill.name)
+		.select(line.line_type, line.approved)
+		.where((line.parenttype == "Freight Bill") & (bill.load_order == load_name) & bill.status.isin(done))
+	)
+	if exclude_bill:
+		query = query.where(bill.name != exclude_bill)
+	# A locking read: the latest committed bills, as approve holds the load's lock (see approve).
+	for row in query.for_update().run(as_dict=True):
+		paid[row.line_type] = flt(paid.get(row.line_type, 0) + flt(row.approved), 2)
 	return paid
 
 
@@ -369,7 +383,9 @@ def duplicate_of(carrier: str, carrier_invoice: str, exclude: str | None = None)
 		filters["status"] = ["not in", cancelled]
 	if exclude:
 		filters["name"] = ["!=", exclude]
-	return frappe.db.get_value("Freight Bill", filters, "bill_number")
+	# A locking read: under the carrier's row lock (validate_bill) it sees bills committed since this transaction
+	# began, so two people can't both enter the same invoice number.
+	return frappe.db.get_value("Freight Bill", filters, "bill_number", for_update=True)
 
 
 def bills_for_load(load: str, carrier: str, exclude: str | None = None) -> list[str]:
@@ -886,6 +902,10 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 	doc = _doc(name, "write")
 	if not can_manage():
 		return _not_permitted(result, _("approve"))
+	# Row locks on the load, then the bill, until the transaction ends. Locking reads (FOR UPDATE) see the latest
+	# committed rows, not this transaction's snapshot, so two approvals can't both read the same balance to pay.
+	load = frappe.get_doc("Load Order", doc.load_order, for_update=True)
+	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)
 	category = category_of(doc.status)
 	if category not in OPEN:
 		result["errors"] = [
@@ -897,9 +917,6 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 			)
 		]
 		return result
-	# Row lock on the load until the transaction ends: two approvals can't both read the same balance left to pay.
-	frappe.db.get_value("Load Order", doc.load_order, "name", for_update=True)
-	load = frappe.get_doc("Load Order", doc.load_order)
 	audit(doc, load)
 	errors = _apply_edits(doc, lines)
 	if errors:
@@ -1013,26 +1030,31 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 	for row in doc.lines:
 		if row.decision != "Accepted" or row.load_charge:
 			continue
-		added = charges.add(
-			load.name,
-			row.accessorial,
-			carrier_rate=flt(row.billed),
-			billable_to="Carrier",
-			as_amount=True,  # the money the carrier billed, not the code's percent
-			description=_("Freight bill {0}").format(doc.bill_number),
-			dry_run=False,
-		)
-		if not added["ok"]:
-			raise FreightBillError(added["errors"])
-		if added["approval"] != "Approved":
-			approved = charges.approve(
+		# This bill's invoice takes the charge: charge_approved doesn't add it to another draft (billing.py).
+		frappe.flags.vecto_charge_for_freight_bill = True
+		try:
+			added = charges.add(
 				load.name,
-				added["charge"],
-				note=_("Accepted on freight bill {0}").format(doc.bill_number),
+				row.accessorial,
+				carrier_rate=flt(row.billed),
+				billable_to="Carrier",
+				as_amount=True,  # the money the carrier billed, not the code's percent
+				description=_("Freight bill {0}").format(doc.bill_number),
 				dry_run=False,
 			)
-			if not approved["ok"]:
-				raise FreightBillError(approved["errors"])
+			if not added["ok"]:
+				raise FreightBillError(added["errors"])
+			if added["approval"] != "Approved":
+				approved = charges.approve(
+					load.name,
+					added["charge"],
+					note=_("Accepted on freight bill {0}").format(doc.bill_number),
+					dry_run=False,
+				)
+				if not approved["ok"]:
+					raise FreightBillError(approved["errors"])
+		finally:
+			frappe.flags.vecto_charge_for_freight_bill = False
 		row.load_charge = added["charge"]
 		notes.append(
 			_("{0} {1} is added to {2} as an approved carrier charge.").format(
@@ -1240,8 +1262,13 @@ def resolve(
 	load = frappe.get_doc("Load Order", doc.load_order)
 	before = {"status": doc.status, "billed_total": doc.billed_total, "carrier_invoice": doc.carrier_invoice}
 	doc.carrier_invoice = invoice
-	if bill_date:
+	if bill_date and getdate(bill_date) != getdate(doc.bill_date):
+		from_terms = doc.due_date and cstr(doc.due_date) == cstr(due_from_terms(doc.carrier, doc.bill_date))
 		doc.bill_date = getdate(bill_date)
+		if from_terms:
+			doc.due_date = (
+				None  # came from the carrier's terms: worked out again from the new date (validate_bill)
+			)
 	doc.status = default_status("Received")
 	doc.set("lines", rows)
 	audit(doc, load)

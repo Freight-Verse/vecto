@@ -581,6 +581,8 @@ def charge_approved(load, row) -> list[str]:
 	for side in ("sales", "purchase"):
 		if row.get(LINK[side]) or not charges.side_amount(row, side):
 			continue
+		if side == "purchase" and frappe.flags.vecto_charge_for_freight_bill:
+			continue  # accepted on a freight bill: that bill's own invoice takes it (freight_bill._approve)
 		doctype = DOCTYPE[side]
 		invoices = open_invoices(doctype, load.name, supplemental=None)
 		reviewed = [n for n in invoices if side == "purchase" and from_freight_bill(n)]

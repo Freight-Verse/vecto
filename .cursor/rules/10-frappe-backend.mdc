@@ -34,6 +34,9 @@ alwaysApply: false
   field. A link or value only the service sets (an invoice link, a charge link, a number) is refused or kept as saved
   on a plain save, and a link a caller can send is checked to belong to the same record.
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
+- A check made under a row lock reads with `for_update` (`frappe.get_doc(..., for_update=True)`, `frappe.db.get_value(...,
+  for_update=True)`, `frappe.qb … .for_update()`): MariaDB's REPEATABLE READ keeps the transaction's first snapshot, so a
+  plain read after the lock can miss what another request committed while this one waited.
 - A dry run that saves inside a savepoint takes `mark = realtime_mark()` before the savepoint and rolls back with
   `rollback_quietly(name, mark)` (`services/preview.py`), not `frappe.db.rollback(save_point=…)`: a savepoint
   rollback keeps the live updates Frappe queued for after the commit.

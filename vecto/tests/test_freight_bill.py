@@ -501,25 +501,62 @@ class TestFreightBill(FrappeTestCase):
 		)
 		self.assertEqual(bill["agreed"], 0)  # already on that invoice: not paid twice
 
-	def test_approve_locks_the_load_before_reading_the_balance(self):
+	def test_approve_reads_the_balance_with_locking_reads(self):
+		"""Two approvals of bills for one load: each locks the load first, and reads the other bills and invoices
+		with FOR UPDATE, which sees the latest committed rows rather than the transaction's snapshot."""
 		from unittest.mock import patch
 
 		load = self.load("32", charges_=())
 		bill = self.enter(load, "RF-32", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
-		locked = []
-		real_get_value, real_audit = frappe.db.get_value, freight_bill.audit
+		locked, queries = [], []
+		real_get_doc, real_sql, real_audit = frappe.get_doc, frappe.db.sql, freight_bill.audit
 
-		def get_value(doctype, *args, **kwargs):
-			if doctype == "Load Order" and kwargs.get("for_update"):
-				locked.append(args[0])
-			return real_get_value(doctype, *args, **kwargs)
+		def get_doc(*args, **kwargs):
+			if args[:1] == ("Load Order",) and kwargs.get("for_update"):
+				locked.append(args[1])
+			return real_get_doc(*args, **kwargs)
+
+		def sql(query, *args, **kwargs):
+			queries.append(str(query))
+			return real_sql(query, *args, **kwargs)
 
 		def audit(doc, load=None):
 			self.assertIn(doc.load_order, locked, "audited before the load was locked")
 			return real_audit(doc, load)
 
-		with patch.object(frappe.db, "get_value", get_value), patch.object(freight_bill, "audit", audit):
+		with (
+			patch.object(frappe, "get_doc", get_doc),
+			patch.object(frappe.db, "sql", sql),
+			patch.object(freight_bill, "audit", audit),
+		):
 			self.assertTrue(freight_bill.approve(bill["name"], dry_run=True)["ok"])
+		balance = [q for q in queries if "`tabFreight Bill Line`" in q and "JOIN" in q.upper()]
+		invoices = [q for q in queries if "`tabPurchase Invoice`" in q and "vecto_supplemental" in q]
+		self.assertTrue(balance and all("FOR UPDATE" in q.upper() for q in balance), "other bills")
+		self.assertTrue(invoices and any("FOR UPDATE" in q.upper() for q in invoices), "open invoices")
+
+	def test_a_corrected_bill_date_moves_a_due_date_from_the_terms(self):
+		terms_carrier = carrier("_Test Carrier FB Net 30")
+		load = self.load("35", charges_=(), carrier_=terms_carrier)
+		self.net_30(load, terms_carrier)
+		bill = freight_bill.create(
+			{
+				**self.values(load, "RF-35", [("Linehaul", 1250), ("Fuel Surcharge", 200)]),
+				"carrier": terms_carrier,
+			},
+			dry_run=False,
+		)["bill"]
+		self.assertEqual(bill["due_date"], "2027-01-11")
+		freight_bill.dispute(bill["name"], "Wrong date", dry_run=False)
+		done = freight_bill.resolve(
+			bill["name"],
+			"corrected",
+			lines=[{"charge": "Linehaul", "billed": 1250}, {"charge": "Fuel Surcharge", "billed": 200}],
+			bill_date="2026-12-20",
+			dry_run=False,
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(done["bill"]["due_date"], "2027-01-19")  # 20 Dec + 30 days
 
 	def test_approve_matched_skips_a_bill_missing_an_agreed_line(self):
 		bill = self.enter(
@@ -539,6 +576,31 @@ class TestFreightBill(FrappeTestCase):
 			doc.lines[0].set(field, value)
 			with self.assertRaises(frappe.ValidationError, msg=field):
 				doc.save()
+
+	def test_an_accepted_charge_is_on_one_invoice_only(self):
+		load = self.load("36", charges_=())
+		main = billing.purchase_invoice(load.name, dry_run=False)
+		self.assertTrue(main["ok"], main["errors"])
+		frappe.get_doc("Purchase Invoice", main["invoice"]).submit()
+		lumper = charges.add(
+			load.name, "_Test FB Lumper", carrier_rate=85, billable_to="Carrier", dry_run=False
+		)
+		if lumper["approval"] != "Approved":
+			charges.approve(load.name, lumper["charge"], dry_run=False)
+		extra = billing.supplemental_invoice(load.name, "purchase", dry_run=False)  # a draft, not from a bill
+		self.assertTrue(extra["ok"], extra["errors"])
+		bill = self.enter(load, "RF-36", [("_Test FB Detention", 150)])
+		line = self.by_charge(bill)["_Test FB Detention"]
+		done = freight_bill.approve(
+			bill["name"], [{"line": line["name"], "decision": "Accepted"}], dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", extra["invoice"], "net_total"), 85
+		)  # unchanged
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 150
+		)
 
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
@@ -641,18 +703,9 @@ class TestFreightBill(FrappeTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			freight_bill.get(bill["name"])
 
-	def test_the_due_date_comes_from_the_carriers_payment_terms(self):
-		terms_carrier = carrier("_Test Carrier FB Terms")
-		load = self.load("11", charges_=(), carrier_=terms_carrier)
-
-		def values(invoice):
-			return {
-				**self.values(load, invoice, [("Linehaul", 1250)]),
-				"carrier": terms_carrier,
-			}
-
-		first = freight_bill.create(values("RF-11"), dry_run=False)
-		self.assertIsNone(first["bill"]["due_date"])  # no terms: left empty
+	@staticmethod
+	def net_30(load, terms_carrier):
+		"""Net 30 payment terms on the carrier's Supplier."""
 		if not frappe.db.exists("Payment Term", "_Test Net 30"):
 			frappe.get_doc(
 				{
@@ -674,5 +727,19 @@ class TestFreightBill(FrappeTestCase):
 		supplier, _created = billing.ensure_supplier(load, terms_carrier)
 		frappe.db.set_value("Carrier", terms_carrier, "erpnext_supplier", supplier)
 		frappe.db.set_value("Supplier", supplier, "payment_terms", "_Test Net 30")
+
+	def test_the_due_date_comes_from_the_carriers_payment_terms(self):
+		terms_carrier = carrier("_Test Carrier FB Terms")
+		load = self.load("11", charges_=(), carrier_=terms_carrier)
+
+		def values(invoice):
+			return {
+				**self.values(load, invoice, [("Linehaul", 1250)]),
+				"carrier": terms_carrier,
+			}
+
+		first = freight_bill.create(values("RF-11"), dry_run=False)
+		self.assertIsNone(first["bill"]["due_date"])  # no terms: left empty
+		self.net_30(load, terms_carrier)
 		second = freight_bill.create(values("RF-11b"), dry_run=False)
 		self.assertEqual(second["bill"]["due_date"], "2027-01-11")  # 12 Dec + 30 days
