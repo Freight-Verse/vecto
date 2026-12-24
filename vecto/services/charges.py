@@ -650,11 +650,13 @@ def add(
 	description: str | None = None,
 	receipt: str | None = None,
 	stop: int | None = None,
+	as_amount: bool = False,
 	dry_run: bool = True,
 ) -> dict:
 	"""Add a charge to a load, preview first. `rate` bills the customer and `carrier_rate` pays the carrier; defaults
 	come from the charge code, and a Carrier charge given only `rate` pays that. An Hours at Stop code with `stop`
-	suggests the quantity. Returns {ok, dry_run, replayed, load, charge, approval, preview, errors}."""
+	suggests the quantity. `as_amount` takes the rates as money even for a Percent of Linehaul code (an amount a
+	carrier billed and Finance accepted). Returns {ok, dry_run, replayed, load, charge, approval, preview, errors}."""
 	result = _result(load_name, dry_run)
 	load = _load(load_name, "write")
 	locked = category_of(load.status) in LOCKED_CATEGORIES
@@ -682,7 +684,7 @@ def add(
 	if billable_to not in ("Customer", "Carrier", "Both"):
 		result["errors"] = [error("INVALID_VALUE", _("Billable To is Customer, Carrier or Both."))]
 		return result
-	if code.charge_type == "Percent of Linehaul":
+	if code.charge_type == "Percent of Linehaul" and not as_amount:
 		if billable_to == "Both":
 			result["errors"] = [
 				error("INVALID_VALUE", _("A Percent of Linehaul charge goes to the customer or the carrier."))

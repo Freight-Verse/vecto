@@ -41,6 +41,13 @@ class TestFreightBill(FrappeTestCase):
 		cls.other_carrier = carrier("_Test Carrier FB Other")
 		for code in ("_Test FB Lumper", "_Test FB Stop Off", "_Test FB Detention"):
 			charge_code(code, charge_type="Flat", billable_to="Both", needs_receipt=0, is_active=1)
+		charge_code(
+			"_Test FB Percent",
+			charge_type="Percent of Linehaul",
+			billable_to="Carrier",
+			default_amount=5,
+			is_active=1,
+		)
 
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -269,6 +276,53 @@ class TestFreightBill(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()  # its Purchase Invoice is for the first load
 		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "load_order"), load.name)
+
+	def test_an_accepted_percent_charge_keeps_the_billed_amount(self):
+		load = self.load("17", charges_=())
+		bill = self.enter(
+			load, "RF-17", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Percent", 150)]
+		)
+		line = self.by_charge(bill)["_Test FB Percent"]
+		done = freight_bill.approve(
+			bill["name"], [{"line": line["name"], "decision": "Accepted"}], dry_run=False
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		added = next(
+			r
+			for r in frappe.get_doc("Load Order", load.name).accessorials
+			if r.accessorial == "_Test FB Percent"
+		)
+		self.assertEqual(charges.side_amount(added, "purchase"), 150)  # not 5% of 1,250
+		self.assertEqual(
+			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1600
+		)
+
+	def test_an_invoiced_bill_is_reopened_only_by_cancelling_the_invoice(self):
+		load = self.load("18", charges_=())
+		bill = self.enter(load, "RF-18", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.status = freight_bill.default_status("Received")
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()  # its Purchase Invoice is still there
+		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
+
+	def test_the_bill_is_in_the_loads_currency(self):
+		load = self.load("19", charges_=())
+		other = "EUR" if load.currency != "EUR" else "USD"
+		doc = frappe.get_doc(
+			{
+				"doctype": "Freight Bill",
+				"carrier": self.carrier,
+				"load_order": load.name,
+				"carrier_invoice": "RF-19",
+				"bill_date": "2026-12-12",
+				"currency": other,
+				"lines": [{"line_type": "Linehaul", "billed": 1250}],
+			}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			doc.insert()
 
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())

@@ -181,6 +181,11 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	doc.currency = doc.currency or load.currency
+	if doc.currency != load.currency:
+		frappe.throw(
+			_("{0} is in {1}: enter its freight bill in {1}.").format(load.load_number, load.currency),
+			FreightBillError,
+		)
 	doc.status = doc.status or default_status("Received")
 	doc.carrier_invoice = cstr(doc.carrier_invoice).strip()
 	# Row lock on the carrier until the transaction ends, so two people can't both enter the same invoice number.
@@ -200,6 +205,19 @@ def validate_bill(doc) -> None:
 			_("A bill is {0} through Approve in Vecto, which creates its Purchase Invoice.").format(
 				_(moved_to)
 			),
+			FreightBillError,
+		)
+	if (
+		before
+		and category_of(before.status) in DONE
+		and moved_to not in DONE
+		and before.purchase_invoice
+		and not doc.flags.vecto_freight_bill
+	):
+		frappe.throw(
+			_(
+				"{0} is on Purchase Invoice {1}: cancel the invoice in ERPNext to review the bill again."
+			).format(doc.bill_number, before.purchase_invoice),
 			FreightBillError,
 		)
 	if before and category_of(before.status) in DONE and not doc.flags.vecto_freight_bill:
@@ -914,6 +932,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 			row.accessorial,
 			carrier_rate=flt(row.billed),
 			billable_to="Carrier",
+			as_amount=True,  # the money the carrier billed, not the code's percent
 			description=_("Freight bill {0}").format(doc.bill_number),
 			dry_run=False,
 		)
