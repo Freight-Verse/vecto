@@ -42,7 +42,7 @@ def invoice_lines(load, side: str, *, supplemental: bool = False) -> list[dict]:
 	items = _items()
 	open_charges = uninvoiced_charges(load, side)
 	if supplemental:
-		return [_charge_line(load, row, items) for row in open_charges]
+		return [_charge_line(load, row, items, side) for row in open_charges]
 	if load.rate_override:
 		# The typed total, less the charges still on another invoice of this side (a supplemental one).
 		line = _line(
@@ -59,22 +59,22 @@ def invoice_lines(load, side: str, *, supplemental: bool = False) -> list[dict]:
 		lines.append(
 			_line(items["fsc_item"], _("Fuel surcharge {0}").format(load.load_number), 1, load.get(fsc))
 		)
-	return lines + [_charge_line(load, row, items) for row in open_charges]
+	return lines + [_charge_line(load, row, items, side) for row in open_charges]
 
 
 def uninvoiced_charges(load, side: str) -> list:
-	"""The load's approved charges of `side` with a rate, not yet on an invoice of that side."""
+	"""The load's approved charges with an amount on `side`, not yet on an invoice of that side."""
 	return [
 		r
 		for r in load.get("accessorials") or []
-		if charges.counts(r) and charges.on_side(r, side) and flt(r.rate) and not r.get(LINK[side])
+		if charges.counts(r) and charges.side_amount(r, side) and not r.get(LINK[side])
 	]
 
 
-def _charge_line(load, row, items: dict) -> dict:
+def _charge_line(load, row, items: dict, side: str) -> dict:
 	item = _charge_items(load).get(row.accessorial) or items["accessorial_item"]
 	text = " · ".join(filter(None, [row.accessorial, row.description])) or _("Accessorial")
-	qty, rate = flt(row.quantity or 1), flt(row.rate)
+	qty, rate = flt(row.quantity or 1), charges.side_rate(row, side)
 	if qty != int(qty) and _whole_numbers_only(item):
 		# The Item's unit takes whole numbers only (Nos): one line for the amount, the quantity in the description.
 		text = _("{0} ({1} at {2})").format(text, qty, rate)
@@ -471,9 +471,9 @@ def _expected(load, side: str) -> float:
 	"""The side's total less the approved charges already on an invoice of that side."""
 	total = flt(load.total_sell if side == "sales" else load.total_buy)
 	invoiced = sum(
-		flt(flt(r.quantity or 1) * flt(r.rate))  # row totals aren't computed on an overridden load
+		charges.side_amount(r, side)
 		for r in load.get("accessorials") or []
-		if charges.counts(r) and charges.on_side(r, side) and r.get(LINK[side])
+		if charges.counts(r) and r.get(LINK[side])
 	)
 	return flt(total - invoiced)
 
@@ -505,14 +505,14 @@ def charge_approved(load, row) -> list[str]:
 	submitted one it waits for a supplemental invoice. Returns the notes for the preview."""
 	notes = []
 	for side in ("sales", "purchase"):
-		if not charges.on_side(row, side) or row.get(LINK[side]) or not flt(row.rate):
+		if row.get(LINK[side]) or not charges.side_amount(row, side):
 			continue
 		doctype = DOCTYPE[side]
 		invoices = open_invoices(doctype, load.name, supplemental=None)
 		draft = next((n for n in invoices if frappe.db.get_value(doctype, n, "docstatus") == 0), None)
 		if draft and frappe.has_permission(doctype, "write", draft):
 			doc = frappe.get_doc(doctype, draft)
-			line = _charge_line(load, row, _items())
+			line = _charge_line(load, row, _items(), side)
 			values = {k: v for k, v in line.items() if k != "charges"}
 			same = next((i for i in doc.items if i.item_code == line["item_code"]), None)
 			if (

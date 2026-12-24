@@ -1,5 +1,5 @@
 <template>
-	<!-- Settings · Vecto Settings (brief 0037, boards 102 and 204): company and accounting, automation, margin bands,
+	<!-- Settings · Vecto Settings (brief 0037, boards 102, 204 and 226b): billing, company and accounting, automation, margin bands,
 	     operations, maps and API keys. One Save previews every change; keys are write-only (Set or Not Set). -->
 	<SettingsFrame
 		page="settings-vecto"
@@ -22,6 +22,51 @@
 		</div>
 		<ErrorState v-else-if="error && !data" :error="error" @retry="load" />
 		<div v-else-if="data" class="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+			<!-- Billing (brief 0038, board 226b): where new invoices start, and the carrier bill tolerance. -->
+			<section :class="CARD" aria-labelledby="vs-billing" data-part="vecto.settings.vecto.billing">
+				<h2 id="vs-billing" :class="H2">{{ __("Billing") }}</h2>
+				<div class="flex flex-col gap-1">
+					<span :class="LBL">{{ __("New Invoices") }}</span>
+					<TabButtons
+						:model-value="String(draft.invoice_submit || 'Save as Draft')"
+						:options="INVOICE_START"
+						:aria-label="__('New Invoices')"
+						:class="{ 'pointer-events-none opacity-60': !data.can_edit }"
+						@update:model-value="(v) => (draft.invoice_submit = String(v))"
+					/>
+					<span :class="HELP">
+						{{
+							__(
+								"Where Create Sales Invoice and Create Carrier Invoice start. People without submit permission can only save drafts.",
+							)
+						}}
+					</span>
+				</div>
+				<div class="grid grid-cols-2 gap-3">
+					<NumberRow
+						v-model="draft.bill_tolerance_amount"
+						:label="__('Carrier Bill Tolerance · Amount')"
+						:unit="
+							data.values.default_currency ? String(data.values.default_currency) : undefined
+						"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.bill_tolerance_percent"
+						:label="__('Carrier Bill Tolerance · Percent')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+				</div>
+				<p :class="HELP">
+					{{
+						__(
+							"A carrier bill within either matches, and the invoice is for the approved carrier charges. Outside it, the carrier invoice can't be created until the charges or the bill are corrected.",
+						)
+					}}
+				</p>
+			</section>
+
 			<section :class="CARD" aria-labelledby="vs-company" data-part="vecto.settings.vecto.company">
 				<h2 id="vs-company" :class="H2">{{ __("Company and Accounting") }}</h2>
 				<div class="grid grid-cols-2 gap-3">
@@ -246,7 +291,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue"
-import { Button, Select, Switch, TextInput, toast } from "frappe-ui"
+import { Button, Select, Switch, TabButtons, TextInput, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
@@ -314,7 +359,14 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
+const INVOICE_START = [
+	{ label: __("Save as Draft"), value: "Save as Draft" },
+	{ label: __("Submit"), value: "Submit" },
+]
 const LABELS: Record<string, string> = {
+	invoice_submit: __("New Invoices"),
+	bill_tolerance_amount: __("Carrier Bill Tolerance · Amount"),
+	bill_tolerance_percent: __("Carrier Bill Tolerance · Percent"),
 	...Object.fromEntries(LINKS.map((l) => [l.field, l.label])),
 	...Object.fromEntries(KEYS.map((k) => [k.field, k.label])),
 	fsc_update_frequency: __("Fuel Surcharge Update"),

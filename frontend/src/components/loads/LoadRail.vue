@@ -116,6 +116,7 @@ import { ApiError, post } from "@/api"
 import { __ } from "@/translate"
 import { formatMoney, formatPercent, formatShortTime } from "@/list/format"
 import { eventKey } from "@/record/liveActivity"
+import { changeLabel } from "@/record/liveActivity"
 import type { ActivityEvent, LoadSummary } from "@/types"
 
 const props = defineProps<{
@@ -216,7 +217,8 @@ function describe(event: ActivityEvent): string {
 			: __("{0} set the status to {1}", [who, __(event.status)])
 	}
 	if (event.kind === "comment") return `${who}: ${event.text}`
-	const labels = event.changes.map((c) => (c.row ? __("Stop {0} {1}", [c.row, c.label]) : c.label))
+	const labels = event.changes.map(changeLabel)
+	if (event.changes.length === 1 && event.changes[0].event) return __("{0}: {1}", [who, labels[0]])
 	if (event.changes.length === 1 && !event.changes[0].row) {
 		const c = event.changes[0]
 		return __("{0} changed {1}: {2} → {3}", [who, c.label, String(c.from || "—"), String(c.to || "—")])

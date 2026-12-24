@@ -16,7 +16,7 @@ from vecto.services.status import category_of
 MONEY_FIELDS = ("sell_rate", "buy_rate", "fsc_sell", "fsc_buy")
 # Typed in, not computed, when the load has a rate override.
 OVERRIDE_FIELDS = ("total_sell", "total_buy", "margin", "margin_pct")
-ACCESSORIAL_FIELDS = ("accessorial", "description", "quantity", "rate", "billable_to")
+ACCESSORIAL_FIELDS = ("accessorial", "description", "quantity", "rate", "carrier_rate", "billable_to")
 STATUS_LOG_FIELDS = ("timestamp", "status", "updated_by", "notes", "source", "idempotency_key")
 MONEY_LOCKED_CATEGORIES = ("Billing", "Closed")
 # Details and stops can be edited until the load is dispatched (ADR-0009).

@@ -27,7 +27,9 @@ Kinds of finding that came back on several PRs. The full rules are in `.claude/r
 - [ ] Shared stores and dependent views refresh after a write; watchers key on identities, not counts.
 - [ ] Read services check permission; Website Users are refused.
 - [ ] Rules the service applies also hold on a direct save (Desk, REST, generic MCP tools), with a `doc.save()` test.
-- [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps.
+- [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps,
+  and a load with totals entered by hand (`rate_override`) and no lines.
+- [ ] Datetimes sent to the SPA carry their offset, or the SPA reads them in the system time zone, not the browser's.
 - [ ] Renames and new settings come with patches for saved filters and old records.
 - [ ] A fix found in review has a test that fails without it.
 

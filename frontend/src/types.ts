@@ -1,3 +1,4 @@
+import type { LoadCharges } from "@/modules/charges"
 // Shapes returned by vecto.api.load.* (see their docstrings).
 import type { Missing } from "@/loadMissing"
 import type { MarginBand, TenderCounter } from "@/marginBand"
@@ -118,6 +119,7 @@ export type LoadSummary = LoadItem & {
 	can_submit_bill: boolean
 	customer_credit: CustomerCredit | null // the customer's credit, to warn near or over the limit (brief 0021)
 	invoices: LoadInvoice[]
+	charges: LoadCharges // brief 0038 part 2
 	trailer_number: string | null
 	assigned_driver_phone: string | null
 	dispatcher: string | null
@@ -146,12 +148,22 @@ export type LoadSummary = LoadItem & {
 	margin_band: MarginBand | null // brief 0033; null without a carrier cost or a sell rate
 }
 
+// One change in a version: a field, a stop's field (`row`), or a row added or removed (`event`, `name`: what it is).
+export type ActivityChange = {
+	field: string
+	label: string
+	from: unknown
+	to: unknown
+	row: number | null
+	event?: "added" | "removed"
+	name?: string | null
+}
 // vecto.api.load.activity, newest first.
 export type ActivityEvent = { at: string; by: string | null; by_title: string | null } & (
 	| { kind: "status"; status: string; source: string | null; notes: string | null }
 	| {
 			kind: "change"
-			changes: { field: string; label: string; from: unknown; to: unknown; row: number | null }[]
+			changes: ActivityChange[]
 	  }
 	| { kind: "comment"; text: string }
 )
@@ -196,6 +208,7 @@ export type LoadInvoice = {
 	currency: string
 	url: string | null // null for a summary (no invoice access)
 	summary_only?: boolean
+	vecto_supplemental?: 0 | 1 // charges approved after the main invoice was submitted (brief 0038)
 }
 
 // `vecto.api.customer.search` rows (brief 0021). Money is in `currency`, the customer's billing currency.

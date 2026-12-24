@@ -1,36 +1,58 @@
 <template>
-	<!-- Billing (canvas board 26, brief 0020): the load's ERPNext invoices and the two drafts finance makes from it.
-	     Invoices stay drafts; finance submits them in ERPNext. What this user can do comes from the server. -->
-	<div class="grid grid-cols-4 gap-2.5">
-		<div
-			v-for="stat in stats"
-			:key="stat.label"
-			class="rounded-4 border border-vecto-line bg-vecto-raised px-3 py-2.5"
-		>
-			<div class="text-label text-vecto-ink-muted">{{ stat.label }}</div>
-			<div class="mt-0.5 truncate text-base font-semibold">{{ stat.value }}</div>
-		</div>
-	</div>
-
+	<!-- Billing (brief 0038 part 2, boards 219–225; earlier board 26): the load's charges with their approval, the
+	     approved totals and the pending amounts apart, then the ERPNext invoices. What this user can do comes from
+	     the server; the tools check again. -->
 	<section
-		v-for="side in SIDES"
-		:key="side.doctype"
-		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised"
-		:aria-labelledby="side.id"
+		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised text-shell"
+		aria-labelledby="billing-charges"
+		data-part="vecto.load.billing.charges"
 	>
-		<div class="flex items-center justify-between px-3.5 py-2.5">
-			<h2 :id="side.id" class="font-semibold">{{ side.title }}</h2>
-			<!-- The header names the invoice; the button says what it makes. Screen readers get the full name. -->
-			<!-- Text in the slot, not `label`: Frappe UI's Button names itself from `label` and would hide the
-				     full accessible name. -->
-			<Button v-if="side.can()" :aria-label="side.action" @click="open(side.doctype)">
-				{{ __("Create") }}
-			</Button>
-			<span v-else-if="!invoicesOf(side.doctype).length" class="text-label text-vecto-ink-muted">
-				{{ side.waiting() }}
-			</span>
+		<div class="flex items-center gap-2 px-3.5 py-2.5">
+			<h2 id="billing-charges" class="flex-1 font-semibold">{{ __("Charges") }}</h2>
+			<ToneBadge
+				v-if="charges.pending.count"
+				:label="__('{0} Pending', [charges.pending.count])"
+				tone="warning"
+			/>
+			<Button
+				v-if="charges.can_add"
+				variant="solid"
+				:label="__('Add Charge')"
+				@click="addOpen = true"
+			/>
 		</div>
-		<table class="w-full table-fixed border-separate border-spacing-0">
+
+		<!-- A submitted invoice isn't changed: approved charges after it go on a supplemental invoice (board 223). -->
+		<div
+			v-for="b in banners"
+			:key="b.side"
+			role="status"
+			class="mx-3.5 mb-2.5 flex items-center gap-3 rounded-4 bg-vecto-info-tint px-3 py-2 text-vecto-info-ink"
+		>
+			<span class="flex-1">
+				<b>{{ b.headline }}</b> {{ b.detail }}
+			</span>
+			<!-- Text in the slot, not `label`: Frappe UI's Button names itself from `label`, hiding which side. -->
+			<Button v-if="b.can" :aria-label="b.action" @click="openSupplemental(b.side)">
+				{{ __("Create Supplemental Invoice") }}
+			</Button>
+		</div>
+
+		<div v-if="!lines.length" class="border-t border-vecto-line px-3.5 py-6 text-center">
+			<div class="font-semibold">{{ __("No charges yet") }}</div>
+			<div class="mt-0.5 text-meta text-vecto-ink-muted">
+				{{
+					charges.base.rate_override
+						? __(
+								"The load's totals are entered by hand, without linehaul or fuel lines. Add detention, lumper and other charges with Add Charge.",
+							)
+						: __(
+								"Linehaul and fuel come from the customer rate and the accepted tender. Add detention, lumper and other charges with Add Charge.",
+							)
+				}}
+			</div>
+		</div>
+		<table v-else class="w-full table-fixed border-separate border-spacing-0">
 			<thead>
 				<tr>
 					<th
@@ -41,264 +63,499 @@
 					>
 						{{ col.label }}
 					</th>
+					<th scope="col" :class="[TH, 'w-16']">
+						<span class="sr-only">{{ __("Actions") }}</span>
+					</th>
 				</tr>
 			</thead>
 			<tbody>
-				<tr v-for="inv in invoicesOf(side.doctype)" :key="inv.name">
+				<tr v-for="line in lines" :key="line.key" :data-charge="line.key">
 					<td :class="TD">
-						<span v-if="!inv.url" class="font-mono">{{ inv.name }}</span>
+						<div class="truncate font-medium">{{ line.title }}</div>
+						<div v-if="line.note" class="line-clamp-2 text-label text-vecto-ink-muted">
+							{{ line.note }}
+						</div>
+					</td>
+					<td :class="TD" class="tabular-nums">
+						<div>{{ line.rate.first }}</div>
+						<div
+							v-if="line.rate.second"
+							class="whitespace-nowrap text-label text-vecto-ink-muted"
+						>
+							{{ line.rate.second }}
+						</div>
+					</td>
+					<td :class="TD" class="text-right tabular-nums">
+						<div :class="line.counted ? '' : 'text-vecto-ink-muted'">{{ line.total.first }}</div>
+						<div class="whitespace-nowrap text-label text-vecto-ink-muted">
+							{{ line.total.second }}
+						</div>
+					</td>
+					<td :class="TD">{{ __(line.billableTo) }}</td>
+					<td :class="TD">{{ line.planned ? __("Planned") : __("Unplanned") }}</td>
+					<td :class="TD">
+						<ToneBadge :label="__(line.approval)" :tone="APPROVAL_TONE[line.approval]" />
+						<div
+							v-if="line.reason"
+							class="mt-0.5 text-label text-vecto-ink-muted"
+							:title="line.reasonTitle || undefined"
+						>
+							{{ line.reason }}
+						</div>
+					</td>
+					<td :class="TD">
 						<a
-							v-else
-							:href="inv.url"
+							v-if="line.receipt"
+							:href="line.receipt"
 							target="_blank"
 							rel="noopener"
-							class="font-mono text-vecto-signal-text hover:underline"
+							class="block truncate text-vecto-signal-text hover:underline"
+							:title="line.receiptName || undefined"
 						>
-							{{ inv.name }}
+							{{ line.receiptName }}
 						</a>
-					</td>
-					<td :class="TD">{{ inv.party || "—" }}</td>
-					<td :class="TD">{{ formatDay(inv.posting_date) }}</td>
-					<td :class="TD">
-						<span
-							class="inline-flex h-5 items-center gap-1.25 rounded-2 px-1.75 text-meta font-medium"
-							:class="tone(inv)"
-						>
-							{{ __(inv.status) }}
+						<span v-else-if="line.missingReceipt" class="text-vecto-warning-ink">
+							{{ __("Missing") }}
 						</span>
+						<span v-else class="text-vecto-ink-muted">—</span>
 					</td>
-					<td :class="[TD, 'text-right tabular-nums']">
-						{{ formatAmount(inv.grand_total, inv.currency) }}
+					<td :class="TD">
+						<div v-for="inv in line.invoices" :key="inv.side" class="leading-4">
+							<a
+								v-if="inv.name && invoiceUrl(inv.name)"
+								:href="invoiceUrl(inv.name)!"
+								target="_blank"
+								rel="noopener"
+								class="block truncate font-mono text-vecto-signal-text hover:underline"
+								>{{ inv.name }}</a
+							>
+							<span v-else-if="inv.name" class="block truncate font-mono">{{ inv.name }}</span>
+							<span v-else class="text-label text-vecto-ink-muted">{{ inv.empty }}</span>
+						</div>
 					</td>
-					<td :class="[TD, 'text-right tabular-nums']">
-						{{ inv.docstatus === 1 ? formatAmount(inv.outstanding_amount, inv.currency) : "—" }}
+					<td :class="TD" class="text-right">
+						<div
+							v-if="line.charge && line.approval === 'Pending' && charges.can_approve"
+							class="flex justify-end gap-1"
+						>
+							<IconButton
+								:label="__('Approve {0}', [line.title])"
+								:tooltip="__('Approve')"
+								class="!size-6 shadow-inset-line"
+								@click="decide(line.charge, 'approve')"
+							>
+								<VIcon name="check" :size="14" :stroke-width="2" />
+							</IconButton>
+							<IconButton
+								:label="__('Reject {0}', [line.title])"
+								:tooltip="__('Reject')"
+								class="!size-6 shadow-inset-line"
+								@click="decide(line.charge, 'reject')"
+							>
+								<VIcon name="close" :size="14" :stroke-width="2" />
+							</IconButton>
+						</div>
 					</td>
-				</tr>
-				<tr v-if="!invoicesOf(side.doctype).length">
-					<td :class="TD" colspan="6" class="text-vecto-ink-muted">{{ side.empty }}</td>
 				</tr>
 			</tbody>
 		</table>
-	</section>
-	<p v-if="!load.can_open_invoices" class="text-label text-vecto-ink-muted">
-		{{ __("A summary of this load's invoices. Finance opens and changes them in ERPNext.") }}
-	</p>
-	<p v-else class="text-label text-vecto-ink-muted">
-		{{
-			__(
-				"Drafts are reviewed and submitted in ERPNext. Cancelling the customer invoice there moves the load back out of Billing.",
-			)
-		}}
-	</p>
 
-	<!-- Create a draft: lines, total and status change previewed first (board 36). -->
-	<WritePreviewDialog
-		v-if="dialogFor"
-		v-model:open="dialogOpen"
-		:method="
-			dialogFor === 'Sales Invoice'
-				? 'vecto.api.invoice.create_sales'
-				: 'vecto.api.invoice.create_purchase'
-		"
-		:args="dialogArgs"
-		:title="
-			dialogFor === 'Sales Invoice'
-				? __('Customer Invoice for {0}', [load.load_number])
-				: __('Carrier Bill for {0}', [load.load_number])
-		"
-		:subtitle="__('Saved in ERPNext as a draft, or submitted now.')"
-		:confirm-label="submitNow ? __('Save and Submit') : __('Save Draft')"
-		:label="label"
-		:show="show"
-		@done="done"
-	>
-		<template v-if="dialogFor === 'Purchase Invoice' || canSubmit" #default>
-			<div v-if="dialogFor === 'Purchase Invoice'" class="grid grid-cols-2 gap-3">
-				<label class="flex flex-col gap-0.75">
-					<span class="text-meta text-vecto-ink-muted">{{ __("Carrier's Invoice Number") }}</span>
-					<TextInput v-model="billNo" :placeholder="__('e.g. 88213')" />
-				</label>
-				<label class="flex flex-col gap-0.75">
-					<span class="text-meta text-vecto-ink-muted">{{ __("Carrier's Invoice Date") }}</span>
-					<DatePicker v-model="billDate" :placeholder="__('Choose a date')" />
-				</label>
+		<div
+			v-if="showTotals"
+			class="grid grid-cols-[repeat(4,minmax(0,1fr))_auto] items-start gap-3 border-t border-vecto-line px-3.5 py-2.5"
+			data-part="vecto.load.billing.totals"
+		>
+			<div v-for="stat in stats" :key="stat.label">
+				<div class="text-label text-vecto-ink-muted">{{ stat.label }}</div>
+				<div class="font-semibold tabular-nums">{{ stat.value }}</div>
 			</div>
-			<!-- Finance may submit when saving (maintainer, 2026-12-15); only offered with ERPNext submit permission. -->
-			<div v-if="canSubmit" class="flex flex-col gap-0.75">
-				<span class="text-meta text-vecto-ink-muted">{{ __("When Saved") }}</span>
-				<TabButtons v-model="saveAs" :options="SAVE_AS" :aria-label="__('When Saved')" />
-				<span class="text-label text-vecto-ink-muted">
+			<div
+				:class="
+					charges.pending.count
+						? 'rounded-3 bg-vecto-warning-tint px-2 py-1 text-vecto-warning-ink'
+						: ''
+				"
+			>
+				<div class="text-label" :class="charges.pending.count ? '' : 'text-vecto-ink-muted'">
 					{{
-						saveAs === "submit"
-							? __(
-									"Submitting posts it to the ledger. To change it later, cancel it in ERPNext.",
-								)
-							: __("Finance can review the draft and submit it in ERPNext.")
+						charges.pending.count
+							? __("Pending · {0} charges, not counted", [charges.pending.count])
+							: __("Pending")
 					}}
-				</span>
+				</div>
+				<div class="whitespace-nowrap font-semibold tabular-nums">
+					{{ charges.pending.count ? pendingText(charges.pending, load.currency) : __("None") }}
+				</div>
 			</div>
+		</div>
+		<p v-if="showTotals" class="px-3.5 pb-2.5 text-label text-vecto-ink-muted">
+			{{
+				charges.base.rate_override
+					? __(
+							"Only approved charges count in totals, margin and invoices. The load's totals are entered by hand; charges approved after delivery add to them.",
+						)
+					: __(
+							"Only approved charges count in totals, margin and invoices. Approve and Reject show for TMS Finance and TMS Admin.",
+						)
+			}}
+		</p>
+	</section>
+
+	<section
+		class="overflow-clip rounded-4 border border-vecto-line bg-vecto-raised text-shell"
+		aria-labelledby="billing-invoices"
+		data-part="vecto.load.billing.invoices"
+	>
+		<div class="flex items-center gap-2 px-3.5 py-2.5">
+			<h2 id="billing-invoices" class="flex-1 font-semibold">{{ __("Invoices") }}</h2>
+			<Button
+				v-if="load.can_invoice"
+				:label="__('Create Sales Invoice')"
+				@click="openInvoice('sales')"
+			/>
+			<Button
+				v-if="load.can_bill_carrier"
+				:label="__('Create Carrier Invoice')"
+				@click="openInvoice('purchase')"
+			/>
+		</div>
+		<template v-if="(load.invoices ?? []).length">
+			<table class="w-full table-fixed border-separate border-spacing-0">
+				<thead>
+					<tr>
+						<th
+							v-for="col in INVOICE_COLUMNS"
+							:key="col.label"
+							scope="col"
+							:class="[TH, col.width, col.right ? 'text-right' : '']"
+						>
+							{{ col.label }}
+						</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr v-for="inv in load.invoices" :key="inv.name">
+						<td :class="TD">
+							<a
+								v-if="inv.url"
+								:href="inv.url"
+								target="_blank"
+								rel="noopener"
+								class="font-mono text-vecto-signal-text hover:underline"
+								>{{ inv.name }}</a
+							>
+							<span v-else class="font-mono">{{ inv.name }}</span>
+						</td>
+						<td :class="TD">
+							{{ inv.doctype === "Sales Invoice" ? __("Customer") : __("Carrier") }}
+						</td>
+						<td :class="TD">{{ inv.vecto_supplemental ? __("Supplemental") : __("Invoice") }}</td>
+						<td :class="TD">
+							<ToneBadge :label="__(inv.status)" :tone="invoiceTone(inv)" />
+						</td>
+						<td :class="TD" class="text-right tabular-nums">
+							{{ formatAmount(inv.grand_total, inv.currency) }}
+						</td>
+						<td :class="TD">{{ paymentText(inv) }}</td>
+					</tr>
+				</tbody>
+			</table>
+			<p class="border-t border-vecto-line px-3.5 py-2.5 text-label text-vecto-ink-muted">
+				{{
+					load.can_open_invoices
+						? __(
+								"Status and payment come from ERPNext. A submitted invoice isn't changed: charges approved after it go on a supplemental invoice.",
+							)
+						: __("A summary of this load's invoices. Finance opens and changes them in ERPNext.")
+				}}
+			</p>
 		</template>
-		<template #preview="{ result }">
-			<div v-if="linesOf(result).length" class="overflow-clip rounded-4 border border-vecto-line">
-				<table class="w-full table-fixed border-collapse">
-					<thead>
-						<tr>
-							<th scope="col" :class="[PTH, 'w-[60%]']">{{ __("Line") }}</th>
-							<th scope="col" :class="[PTH, 'w-[12%] text-right']">{{ __("Qty") }}</th>
-							<th scope="col" :class="[PTH, 'w-[28%] text-right']">{{ __("Amount") }}</th>
-						</tr>
-					</thead>
-					<tbody>
-						<tr v-for="(line, i) in linesOf(result)" :key="i">
-							<td :class="PTD">{{ line.description }}</td>
-							<td :class="[PTD, 'text-right tabular-nums']">{{ line.qty }}</td>
-							<td :class="[PTD, 'text-right tabular-nums']">{{ money(line.amount) }}</td>
-						</tr>
-						<tr>
-							<td :class="[PTD, 'font-semibold']" colspan="2">{{ __("Total") }}</td>
-							<td :class="[PTD, 'text-right font-semibold tabular-nums']">
-								{{ money(totalOf(result)) }}
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
-		</template>
-	</WritePreviewDialog>
+		<p v-else class="border-t border-vecto-line px-3.5 py-2.5 text-label text-vecto-ink-muted">
+			{{
+				__(
+					"No invoices yet. Create Sales Invoice uses the approved customer charges; Create Carrier Invoice checks the carrier's bill against the approved carrier charges.",
+				)
+			}}
+		</p>
+	</section>
+
+	<AddChargeDialog
+		v-if="charges.can_add"
+		v-model:open="addOpen"
+		:load="load"
+		@done="changed(__('Charge added'))"
+	/>
+	<ChargeDecisionDialog
+		v-if="deciding"
+		v-model:open="decisionOpen"
+		:load="load"
+		:charge="deciding.charge"
+		:action="deciding.action"
+		@done="changed(deciding.action === 'approve' ? __('Charge approved') : __('Charge rejected'))"
+	/>
+	<InvoiceDialog
+		v-if="invoiceSide"
+		v-model:open="invoiceOpen"
+		:load="load"
+		:side="invoiceSide"
+		:supplemental="supplemental"
+		@done="invoiceDone"
+	/>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { Button, DatePicker, TabButtons, TextInput, toast } from "frappe-ui"
-import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
-import { formatAmount, formatDay } from "@/list/format"
+import { Button, toast } from "frappe-ui"
+import IconButton from "@/components/IconButton.vue"
+import ToneBadge from "@/components/ToneBadge.vue"
+import VIcon from "@/components/VIcon.vue"
+import AddChargeDialog from "@/components/loads/AddChargeDialog.vue"
+import ChargeDecisionDialog from "@/components/loads/ChargeDecisionDialog.vue"
+import InvoiceDialog, { type InvoiceSide } from "@/components/loads/InvoiceDialog.vue"
+import { formatAmount, formatPercent } from "@/list/format"
+import type { Tone } from "@/list/tones"
+import {
+	APPROVAL_TONE,
+	pendingText,
+	rateLines,
+	reasonLabel,
+	totalLines,
+	type Approval,
+	type BillableTo,
+	type LoadCharge,
+	type LoadCharges,
+} from "@/modules/charges"
 import { __ } from "@/translate"
 import type { LoadInvoice, LoadSummary } from "@/types"
-import type { WriteResult } from "@/writeFlow"
-
-type Side = "Sales Invoice" | "Purchase Invoice"
 
 const props = defineProps<{ load: LoadSummary }>()
 const emit = defineEmits<{ changed: [] }>()
 
 const TH =
-	"h-row border-b border-t border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted first:pl-3.5 last:pr-3.5"
+	"h-8 border-b border-t border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted first:pl-3.5 last:pr-3.5"
 const TD =
-	"h-row truncate border-b border-vecto-line px-2 py-0 first:pl-3.5 last:pr-3.5 [tr:last-child>&]:border-b-0"
-const PTH =
-	"border-b border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
-const PTD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
+	"border-b border-vecto-line px-2 py-1.75 align-top first:pl-3.5 last:pr-3.5 [tr:last-child>&]:border-b-0"
 const COLUMNS = [
-	{ label: __("Invoice"), width: "w-[20%]" },
-	{ label: __("Party"), width: "w-[24%]" },
-	{ label: __("Date"), width: "w-[13%]" },
-	{ label: __("Status"), width: "w-[13%]" },
-	{ label: __("Total"), width: "w-[15%]", right: true },
-	{ label: __("Outstanding"), width: "w-[15%]", right: true },
+	{ label: __("Charge"), width: "w-[18%]" },
+	{ label: __("Qty × Rate"), width: "w-[15%]" },
+	{ label: __("Total"), width: "w-[14%]", right: true },
+	{ label: __("Billable To"), width: "w-[9%]" },
+	{ label: __("Added"), width: "w-[9%]" },
+	{ label: __("Approval"), width: "w-[12%]" },
+	{ label: __("Receipt"), width: "w-[9%]" },
+	{ label: __("Invoice"), width: "w-[9%]" },
+]
+const INVOICE_COLUMNS = [
+	{ label: __("Invoice"), width: "w-[17%]" },
+	{ label: __("Side"), width: "w-[13%]" },
+	{ label: __("Kind"), width: "w-[13%]" },
+	{ label: __("ERPNext Status"), width: "w-[18%]" },
+	{ label: __("Amount"), width: "w-[15%]", right: true },
+	{ label: __("Payment"), width: "w-[24%]" },
 ]
 
-// Exact amounts on this tab (invoices, balances, preview lines): finance checks cents.
+const EMPTY: LoadCharges = {
+	base: { sell_rate: 0, buy_rate: 0, fsc_sell: 0, fsc_buy: 0, rate_override: false },
+	rows: [],
+	pending: { count: 0, sell: 0, buy: 0 },
+	uninvoiced: {
+		sales: { count: 0, amount: 0, invoice: null, submitted: false, can_supplement: false },
+		purchase: { count: 0, amount: 0, invoice: null, submitted: false, can_supplement: false },
+	},
+	planned_now: true,
+	can_add: false,
+	can_approve: false,
+	invoice_submit: "Save as Draft",
+}
+const charges = computed<LoadCharges>(() => props.load.charges ?? EMPTY)
 const money = (v: number | null | undefined) => formatAmount(v ?? 0, props.load.currency)
+
+// The load's main invoice of each side, for the linehaul and fuel lines: they're always on it.
+const mainInvoice = (doctype: LoadInvoice["doctype"]) =>
+	(props.load.invoices ?? []).find((i) => i.doctype === doctype && !i.vecto_supplemental && i.docstatus < 2)
+		?.name ?? null
+const invoiceUrl = (name: string) => (props.load.invoices ?? []).find((i) => i.name === name)?.url ?? null
+
+type Line = {
+	key: string
+	charge: LoadCharge | null
+	title: string
+	note: string | null
+	rate: { first: string; second: string | null }
+	total: { first: string; second: string }
+	billableTo: BillableTo
+	planned: boolean
+	approval: Approval
+	counted: boolean
+	reason: string | null
+	reasonTitle: string | null
+	receipt: string | null
+	receiptName: string | null
+	missingReceipt: boolean
+	invoices: { side: string; name: string | null; empty: string }[]
+}
+
+function invoiceCells(billableTo: BillableTo, sales: string | null, purchase: string | null) {
+	const out = []
+	if (billableTo !== "Carrier") out.push({ side: "sales", name: sales, empty: __("Not invoiced") })
+	if (billableTo !== "Customer") out.push({ side: "purchase", name: purchase, empty: __("Not invoiced") })
+	return out
+}
+
+function baseLine(key: string, title: string, note: string | null, sell: number, buy: number): Line | null {
+	if (!sell && !buy) return null
+	const side: BillableTo = sell && buy ? "Both" : sell ? "Customer" : "Carrier"
+	return {
+		key,
+		charge: null,
+		title,
+		note,
+		rate: {
+			first: `1 × ${money(sell || buy)}`,
+			second: side === "Both" ? __("Carrier × {0}", [money(buy)]) : null,
+		},
+		total: {
+			first: money(sell || buy),
+			second: side === "Both" ? __("Carrier {0}", [money(buy)]) : __(side),
+		},
+		billableTo: side,
+		planned: true,
+		approval: "Approved",
+		counted: true,
+		reason: null,
+		reasonTitle: null,
+		receipt: null,
+		receiptName: null,
+		missingReceipt: false,
+		invoices: invoiceCells(side, mainInvoice("Sales Invoice"), mainInvoice("Purchase Invoice")),
+	}
+}
+
+const lane = computed(
+	() => [props.load.origin_title, props.load.destination_title].filter(Boolean).join(" → ") || null,
+)
+
+const lines = computed<Line[]>(() => {
+	const b = charges.value.base
+	const out = [
+		baseLine("linehaul", __("Linehaul"), lane.value, b.sell_rate, b.buy_rate),
+		baseLine("fuel", __("Fuel Surcharge"), null, b.fsc_sell, b.fsc_buy),
+	].filter((l): l is Line => !!l)
+	for (const c of charges.value.rows) {
+		out.push({
+			key: c.name,
+			charge: c,
+			title: c.accessorial,
+			note: c.description,
+			rate: rateLines(c, props.load.currency),
+			total: totalLines(c, props.load.currency),
+			billableTo: c.billable_to,
+			planned: c.planned,
+			approval: c.approval,
+			counted: c.approval === "Approved",
+			reason:
+				c.approval === "Pending"
+					? reasonLabel(c.why_pending)
+					: c.approval === "Rejected"
+						? c.approval_note
+						: null,
+			reasonTitle:
+				c.approval === "Rejected" && c.approved_by ? __("Rejected by {0}", [c.approved_by]) : null,
+			receipt: c.receipt,
+			receiptName: c.receipt_name,
+			missingReceipt: c.why_pending === "receipt",
+			invoices:
+				c.approval === "Rejected"
+					? [{ side: "none", name: null, empty: "—" }]
+					: invoiceCells(c.billable_to, c.sales_invoice, c.purchase_invoice).map((i) => ({
+							...i,
+							empty: c.approval === "Pending" ? "—" : i.empty,
+						})),
+		})
+	}
+	return out
+})
+
+// Totals show with any line, and always for totals entered by hand: they are invoiced without lines here.
+const showTotals = computed(() => lines.value.length > 0 || charges.value.base.rate_override)
 const stats = computed(() => [
-	{ label: __("Total Sell"), value: money(props.load.total_sell) },
-	{ label: __("Total Buy"), value: props.load.total_buy ? money(props.load.total_buy) : "—" },
+	{ label: __("Approved Sell"), value: money(props.load.total_sell) },
+	{ label: __("Approved Buy"), value: props.load.total_buy ? money(props.load.total_buy) : "—" },
 	{ label: __("Margin"), value: props.load.total_buy ? money(props.load.margin) : "—" },
-	{ label: __("Status"), value: __(props.load.status) },
+	{ label: __("Margin %"), value: props.load.total_buy ? formatPercent(props.load.margin_pct) : "—" },
 ])
 
-const SIDES = [
-	{
-		doctype: "Sales Invoice" as Side,
-		id: "billing-customer",
-		title: __("Customer Invoice"),
-		action: __("Create customer invoice"),
-		empty: __("No customer invoice yet."),
-		can: () => props.load.can_invoice,
-		waiting: () => __("Created by finance once the load is delivered"),
-	},
-	{
-		doctype: "Purchase Invoice" as Side,
-		id: "billing-carrier",
-		title: __("Carrier Bill"),
-		action: __("Create carrier bill"),
-		empty: __("No carrier bill yet."),
-		can: () => props.load.can_bill_carrier,
-		waiting: () =>
-			props.load.assigned_carrier
-				? __("Created by finance once the load is delivered")
-				: __("Needs an assigned carrier"),
-	},
-]
-
-function invoicesOf(doctype: Side): LoadInvoice[] {
-	return (props.load.invoices ?? []).filter((inv) => inv.doctype === doctype)
-}
-
-// Draft grey, open amber, paid green, cancelled red: ERPNext's own status names, shown as they are.
-function tone(inv: LoadInvoice) {
-	if (inv.docstatus === 2) return "bg-vecto-danger-tint text-vecto-danger-ink"
-	if (inv.docstatus === 0) return "bg-vecto-surface text-vecto-ink-secondary"
-	return inv.outstanding_amount > 0
-		? "bg-vecto-warning-tint text-vecto-warning-ink"
-		: "bg-vecto-success-tint text-vecto-success-ink"
-}
-
-const dialogFor = ref<Side | null>(null)
-const dialogOpen = ref(false)
-const billNo = ref("")
-const billDate = ref("")
-const SAVE_AS = [
-	{ label: __("Save as Draft"), value: "draft" },
-	{ label: __("Submit"), value: "submit" },
-]
-const saveAs = ref<"draft" | "submit">("draft")
-const canSubmit = computed(() =>
-	dialogFor.value === "Sales Invoice" ? props.load.can_submit_invoice : props.load.can_submit_bill,
+const banners = computed(() =>
+	(["sales", "purchase"] as const)
+		.map((side) => ({ side, u: charges.value.uninvoiced[side] }))
+		.filter(({ u }) => u.submitted && u.count > 0)
+		.map(({ side, u }) => ({
+			side,
+			can: u.can_supplement,
+			headline:
+				u.count === 1
+					? __("1 approved charge, {0}, isn't invoiced.", [money(u.amount)])
+					: __("{0} approved charges, {1}, aren't invoiced.", [u.count, money(u.amount)]),
+			detail:
+				side === "sales"
+					? __("{0} is submitted, so they go on a supplemental invoice.", [u.invoice ?? ""])
+					: __("Carrier invoice {0} is submitted, so they go on a supplemental carrier invoice.", [
+							u.invoice ?? "",
+						]),
+			action:
+				side === "sales"
+					? __("Create supplemental customer invoice")
+					: __("Create supplemental carrier invoice"),
+		})),
 )
-const submitNow = computed(() => canSubmit.value && saveAs.value === "submit")
-const dialogArgs = computed(() =>
-	dialogFor.value === "Purchase Invoice"
-		? {
-				load: props.load.name,
-				bill_no: billNo.value || undefined,
-				bill_date: billDate.value || undefined,
-				submit: submitNow.value,
-			}
-		: { load: props.load.name, submit: submitNow.value },
-)
-function open(doctype: Side) {
-	dialogFor.value = doctype
-	billNo.value = ""
-	billDate.value = ""
-	saveAs.value = "draft"
-	dialogOpen.value = true
+
+function invoiceTone(inv: LoadInvoice): Tone {
+	if (inv.docstatus === 2) return "danger"
+	if (inv.docstatus === 0) return "neutral"
+	return inv.outstanding_amount > 0 ? "warning" : "success"
+}
+function paymentText(inv: LoadInvoice): string {
+	if (inv.docstatus === 2) return "—"
+	if (inv.docstatus === 1 && inv.outstanding_amount <= 0) return __("Paid")
+	const received = inv.grand_total - inv.outstanding_amount
+	if (inv.docstatus === 1 && received > 0)
+		return __("Part Paid · {0} received", [formatAmount(received, inv.currency)])
+	return __("Unpaid")
 }
 
-type InvoiceLine = { description: string; qty: number; amount: number }
-const linesOf = (r: WriteResult | null | undefined) => (r?.lines as InvoiceLine[] | undefined) ?? []
-const totalOf = (r: WriteResult | null | undefined) => Number(r?.net_total ?? 0)
-
-const LABELS: Record<string, string> = {
-	net_total: __("Invoice Total"),
-	docstatus: __("Invoice Status"),
-	status: __("Load Status"),
-	created: __("Created in ERPNext"),
-}
-function label(field: string) {
-	return LABELS[field] ?? field
-}
-function show(field: string, value: unknown) {
-	if (value === null || value === undefined || value === "") return "—"
-	if (field === "net_total") return money(Number(value))
-	return __(String(value))
+const addOpen = ref(false)
+const decisionOpen = ref(false)
+const deciding = ref<{ charge: LoadCharge; action: "approve" | "reject" } | null>(null)
+function decide(charge: LoadCharge, action: "approve" | "reject") {
+	deciding.value = { charge, action }
+	decisionOpen.value = true
 }
 
-function done() {
-	toast.success(
-		dialogFor.value === "Sales Invoice"
-			? __("Customer invoice saved for {0}", [props.load.load_number])
-			: __("Carrier bill saved for {0}", [props.load.load_number]),
+const invoiceOpen = ref(false)
+const invoiceSide = ref<InvoiceSide | null>(null)
+const supplemental = ref(false)
+function openInvoice(side: InvoiceSide) {
+	invoiceSide.value = side
+	supplemental.value = false
+	invoiceOpen.value = true
+}
+function openSupplemental(side: InvoiceSide) {
+	invoiceSide.value = side
+	supplemental.value = true
+	invoiceOpen.value = true
+}
+function invoiceDone() {
+	changed(
+		supplemental.value
+			? __("Supplemental invoice saved for {0}", [props.load.load_number])
+			: invoiceSide.value === "sales"
+				? __("Sales invoice saved for {0}", [props.load.load_number])
+				: __("Carrier invoice saved for {0}", [props.load.load_number]),
 	)
+}
+
+function changed(message: string) {
+	toast.success(message)
 	emit("changed")
 }
 </script>

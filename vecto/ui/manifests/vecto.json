@@ -141,6 +141,21 @@
    ]
   },
   {
+   "id": "vecto.charge.pending",
+   "version": "1.0.0",
+   "title": "Charges to Approve",
+   "description": "Pending charges on loads, with why each waits; opens the load's Billing tab.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.dispatch.board",
    "version": "1.0.0",
    "title": "Dispatch Board",
@@ -214,6 +229,21 @@
    "capabilities": [
     {
      "doctype": "Carrier Document Type",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.charge_codes",
+   "version": "1.0.0",
+   "title": "Charge Codes",
+   "description": "Charge codes a load can carry beyond linehaul and fuel: how each counts, defaults, receipt and automatic approval.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Accessorial",
      "ptype": "read"
     }
    ]

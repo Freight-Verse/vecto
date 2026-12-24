@@ -26,6 +26,7 @@ vi.mock("frappe-ui", async () => {
 					),
 		}),
 		TextInput: passthrough,
+		Tooltip: passthrough,
 		TabButtons: passthrough,
 		DatePicker: passthrough,
 		toast: { success: vi.fn() },
@@ -33,113 +34,193 @@ vi.mock("frappe-ui", async () => {
 })
 
 import LoadBillingTab from "./LoadBillingTab.vue"
-import type { LoadSummary } from "@/types"
+import type { LoadCharge, LoadCharges } from "@/modules/charges"
+import type { LoadInvoice, LoadSummary } from "@/types"
+
+const none = { count: 0, amount: 0, invoice: null, submitted: false, can_supplement: false }
+const charges = (over: Partial<LoadCharges> = {}): LoadCharges => ({
+	base: { sell_rate: 2050, buy_rate: 1700, fsc_sell: 250, fsc_buy: 150, rate_override: false },
+	rows: [],
+	pending: { count: 0, sell: 0, buy: 0 },
+	uninvoiced: { sales: none, purchase: none },
+	planned_now: false,
+	can_add: true,
+	can_approve: false,
+	invoice_submit: "Save as Draft",
+	...over,
+})
+const detention: LoadCharge = {
+	name: "row-1",
+	accessorial: "Detention",
+	description: "Stop 2 · Dallas DC, 4h 10m at stop",
+	quantity: 2.25,
+	unit: "Hour",
+	rate: 60,
+	carrier_rate: 50,
+	sell: 135,
+	buy: 112.5,
+	billable_to: "Both",
+	planned: false,
+	approval: "Pending",
+	approval_note: null,
+	approved_by: null,
+	added_by: "Marco D.",
+	receipt: null,
+	receipt_name: null,
+	sales_invoice: null,
+	purchase_invoice: null,
+	why_pending: "limit",
+}
+const invoice = (over: Partial<LoadInvoice>): LoadInvoice => ({
+	doctype: "Sales Invoice",
+	name: "SINV-0412",
+	status: "Partly Paid",
+	docstatus: 1,
+	party: "Acme",
+	posting_date: "2026-12-14",
+	grand_total: 2385,
+	outstanding_amount: 1385,
+	currency: "USD",
+	url: "/desk/sales-invoice/SINV-0412",
+	...over,
+})
 
 const base = {
 	name: "id-1",
 	load_number: "L-00042",
 	status: "Delivered",
 	currency: "USD",
+	origin_title: "Chicago, IL",
+	destination_title: "Dallas, TX",
 	total_sell: 2300,
-	total_buy: 1800,
-	margin: 500,
+	total_buy: 1850,
+	margin: 450,
+	margin_pct: 19.6,
 	assigned_carrier: "c1",
 	can_invoice: true,
 	can_bill_carrier: true,
 	can_open_invoices: true,
 	invoices: [],
+	charges: charges(),
 } as unknown as LoadSummary
 
 function render(over: Partial<LoadSummary>) {
 	return mount(LoadBillingTab, {
 		props: { load: { ...base, ...over } as LoadSummary },
-		global: { stubs: { WritePreviewDialog: true } },
+		global: {
+			stubs: {
+				WritePreviewDialog: true,
+				AddChargeDialog: true,
+				ChargeDecisionDialog: true,
+				InvoiceDialog: true,
+				Tooltip: true,
+			},
+		},
 	})
 }
+const text = (w: ReturnType<typeof render>) => w.text().replace(/\s+/g, " ")
 
 describe("LoadBillingTab", () => {
-	it("shows people without invoice access a summary: no party, no link", () => {
+	it("lists linehaul and fuel, then each charge with both sides and why it waits (board 219)", () => {
 		const w = render({
-			can_invoice: false,
-			can_bill_carrier: false,
+			charges: charges({ rows: [detention], pending: { count: 1, sell: 135, buy: 112.5 } }),
+		})
+		const rows = w.findAll("[data-charge]").map((r) => r.text().replace(/\s+/g, " "))
+		expect(rows[0]).toContain("Linehaul")
+		expect(rows[0]).toContain("Chicago, IL → Dallas, TX")
+		expect(rows[0]).toContain("Carrier × $1,700.00")
+		expect(rows[1]).toContain("Fuel Surcharge")
+		expect(rows[2]).toContain("2.25 h × $60.00")
+		expect(rows[2]).toContain("Carrier × $50.00")
+		expect(rows[2]).toContain("Carrier $112.50")
+		expect(rows[2]).toContain("Pending")
+		expect(rows[2]).toContain("Over the automatic limit")
+		expect(text(w)).toContain("1 Pending")
+		expect(text(w)).toContain("Pending · 1 charges, not counted")
+		expect(text(w)).toContain("Sell $135.00 · Buy $112.50")
+	})
+
+	it("shows Approve and Reject only to approvers", () => {
+		const pending = charges({ rows: [detention], pending: { count: 1, sell: 135, buy: 112.5 } })
+		expect(render({ charges: pending }).find('[aria-label="Approve Detention"]').exists()).toBe(false)
+		const finance = render({ charges: { ...pending, can_approve: true } })
+		expect(finance.find('[aria-label="Approve Detention"]').exists()).toBe(true)
+		expect(finance.find('[aria-label="Reject Detention"]').exists()).toBe(true)
+	})
+
+	it("offers a supplemental invoice once the side's invoice is submitted (board 223)", () => {
+		const w = render({
+			charges: charges({
+				uninvoiced: {
+					sales: { count: 2, amount: 185, invoice: "SINV-0412", submitted: true, can_supplement: true },
+					purchase: none,
+				},
+			}),
+		})
+		expect(text(w)).toContain("2 approved charges, $185.00, aren't invoiced.")
+		expect(text(w)).toContain("SINV-0412 is submitted, so they go on a supplemental invoice.")
+		expect(w.find('[aria-label="Create supplemental customer invoice"]').exists()).toBe(true)
+	})
+
+	it("says nothing is charged yet when there are no rates or charges (board 219a)", () => {
+		const w = render({
+			charges: charges({
+				base: { sell_rate: 0, buy_rate: 0, fsc_sell: 0, fsc_buy: 0, rate_override: false },
+			}),
+		})
+		expect(text(w)).toContain("No charges yet")
+		expect(w.findAll("[data-charge]")).toHaveLength(0)
+	})
+
+	it("shows totals entered by hand even with no charge lines", () => {
+		const w = render({
+			total_sell: 1800,
+			total_buy: 1500,
+			charges: charges({ base: { sell_rate: 0, buy_rate: 0, fsc_sell: 0, fsc_buy: 0, rate_override: true } }),
+		})
+		expect(w.findAll("[data-charge]")).toHaveLength(0)
+		const totals = w.find('[data-part="vecto.load.billing.totals"]')
+		expect(totals.exists()).toBe(true)
+		expect(totals.text()).toContain("$1,800.00")
+		expect(text(w)).toContain("The load's totals are entered by hand")
+	})
+
+	it("lists invoices with side, kind and payment; the summary has no links", () => {
+		const w = render({
+			invoices: [
+				invoice({}),
+				invoice({
+					doctype: "Purchase Invoice",
+					name: "PINV-0288",
+					status: "Draft",
+					docstatus: 0,
+					grand_total: 1935,
+					outstanding_amount: 1935,
+					vecto_supplemental: 1,
+				}),
+			],
+		})
+		const rows = w
+			.find('[data-part="vecto.load.billing.invoices"]')
+			.findAll("tbody tr")
+			.map((r) => r.text().replace(/\s+/g, " "))
+		expect(rows[0]).toContain("Customer")
+		expect(rows[0]).toContain("Part Paid · $1,000.00 received")
+		expect(rows[1]).toContain("Supplemental")
+		expect(rows[1]).toContain("Unpaid")
+		const summary = render({
 			can_open_invoices: false,
-			invoices: [
-				{
-					doctype: "Sales Invoice",
-					name: "ACC-SINV-3",
-					status: "Unpaid",
-					docstatus: 1,
-					party: null,
-					posting_date: "2026-12-14",
-					grand_total: 2300,
-					outstanding_amount: 2300,
-					currency: "USD",
-					url: null,
-					summary_only: true,
-				},
-			],
+			invoices: [invoice({ url: null, party: null, summary_only: true })],
 		})
-		const row = w.findAll("tbody tr")[0]
-		expect(row.text()).toContain("ACC-SINV-3")
-		expect(row.find("a").exists()).toBe(false)
-		expect(w.text()).toContain("A summary of this load's invoices")
+		expect(summary.find('[data-part="vecto.load.billing.invoices"] tbody a').exists()).toBe(false)
+		expect(text(summary)).toContain("A summary of this load's invoices")
 	})
 
-	it("offers both drafts once delivered, and lists each side's invoices", () => {
-		const w = render({})
-		// Short labels under headers that already name the invoice; the accessible name says which.
-		expect(w.findAll("button").map((b) => b.text())).toEqual(["Create", "Create"])
-		expect(w.findAll("button").map((b) => b.attributes("aria-label"))).toEqual([
-			"Create customer invoice",
-			"Create carrier bill",
-		])
-		const listed = render({
-			can_invoice: false,
-			invoices: [
-				{
-					doctype: "Sales Invoice",
-					name: "ACC-SINV-1",
-					status: "Unpaid",
-					docstatus: 1,
-					party: "Acme",
-					posting_date: "2026-12-14",
-					grand_total: 2300,
-					outstanding_amount: 2300,
-					currency: "USD",
-					url: "/desk/sales-invoice/ACC-SINV-1",
-				},
-			],
-		})
-		const rows = listed.findAll("tbody tr").map((r) => r.text().replace(/\s+/g, " "))
-		expect(rows[0]).toContain("ACC-SINV-1")
-		expect(rows[0]).toContain("$2,300.00")
-		expect(rows[1]).toContain("No carrier bill yet.")
-	})
-
-	it("shows invoice amounts to the cent", () => {
-		const w = render({
-			invoices: [
-				{
-					doctype: "Sales Invoice",
-					name: "ACC-SINV-2",
-					status: "Partly Paid",
-					docstatus: 1,
-					party: "Acme",
-					posting_date: "2026-12-14",
-					grand_total: 2300.49,
-					outstanding_amount: 0.49,
-					currency: "USD",
-					url: "/desk/sales-invoice/ACC-SINV-2",
-				},
-			],
-		})
-		const row = w.findAll("tbody tr")[0].text()
-		expect(row).toContain("$2,300.49")
-		expect(row).toContain("$0.49")
-	})
-
-	it("explains why the carrier bill waits when no carrier is assigned", () => {
-		const w = render({ can_invoice: false, can_bill_carrier: false, assigned_carrier: null })
-		expect(w.text()).toContain("Needs an assigned carrier")
+	it("offers the invoice buttons the server allows", () => {
+		const labels = (w: ReturnType<typeof render>) => w.findAll("button").map((b) => b.text())
+		expect(labels(render({}))).toEqual(["Add Charge", "Create Sales Invoice", "Create Carrier Invoice"])
+		expect(
+			labels(render({ can_invoice: false, can_bill_carrier: false, charges: charges({ can_add: false }) })),
+		).toEqual([])
 	})
 })

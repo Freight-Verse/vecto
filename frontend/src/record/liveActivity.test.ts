@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { ref } from "vue"
 import type { ActivityEvent } from "@/types"
-import { eventKey, summarise, useLiveActivity } from "./liveActivity"
+import { changeLabel, eventKey, summarise, useLiveActivity } from "./liveActivity"
 
 const status = (at: string, by: string, to: string): ActivityEvent => ({
 	at,
@@ -37,6 +37,20 @@ describe("live activity", () => {
 		]
 		expect(summarise(events, "Covering")).toBe("Status Covering → Covered, Carrier Ridgeline Freight")
 		expect(summarise([status("x", "dana", "Covered")])).toBe("Status → Covered")
+	})
+
+	it("names a stop's field by its number and an added or removed row by what it is", () => {
+		const c = { field: "x", label: "Contact", from: null, to: "Dock 2", row: 2 }
+		expect(changeLabel(c)).toBe("Stop 2 Contact")
+		expect(changeLabel({ ...c, label: "Charge", row: null, event: "added", name: "Detention" })).toBe(
+			"Charge Added: Detention",
+		)
+		expect(changeLabel({ ...c, label: "Charge", row: null, event: "removed", name: null })).toBe(
+			"Charge Removed",
+		)
+		expect(changeLabel({ ...c, label: "Charge Detention Approval", row: null })).toBe(
+			"Charge Detention Approval",
+		)
 	})
 
 	it("marks what others did since the page opened as New until seen, never the user's own", () => {

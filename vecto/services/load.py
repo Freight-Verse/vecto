@@ -11,6 +11,10 @@ from frappe.utils import flt, get_datetime, now_datetime
 def compute_load_totals(doc):
 	"""Set total_sell, total_buy, margin, margin_pct. With rate_override the totals are typed in; only unplanned
 	charges approved since (brief 0038) move them, by their amount, so the load agrees with its invoices."""
+	from vecto.services.charges import amounts
+
+	for row in doc.get("accessorials") or []:
+		row.total, row.carrier_total = amounts(row)
 	if doc.rate_override:
 		_add_late_charges(doc)
 		return
@@ -18,14 +22,10 @@ def compute_load_totals(doc):
 	customer_accessorials = 0
 	carrier_accessorials = 0
 	for row in doc.get("accessorials") or []:
-		row.total = flt(row.quantity or 1) * flt(row.rate)
 		if (row.get("approval") or "Approved") != "Approved":
 			continue  # pending and rejected charges count nowhere (brief 0038)
-		if row.billable_to in (None, "", "Customer", "Both"):
-			if row.billable_to != "Carrier":
-				customer_accessorials += flt(row.total)
-		if row.billable_to in ("Carrier", "Both"):
-			carrier_accessorials += flt(row.total)
+		customer_accessorials += flt(row.total)
+		carrier_accessorials += flt(row.carrier_total)
 
 	doc.total_sell = flt(doc.sell_rate) + flt(doc.fsc_sell) + customer_accessorials
 	doc.total_buy = flt(doc.buy_rate) + flt(doc.fsc_buy) + carrier_accessorials
@@ -38,16 +38,16 @@ def compute_load_totals(doc):
 
 def _late_charges(doc) -> tuple[float, float]:
 	"""(customer, carrier) totals of the approved unplanned charges: those a typed-in total can't have included."""
+	from vecto.services.charges import amounts
+
 	sell = buy = 0.0
 	for row in (doc.get("accessorials") if doc else None) or []:
 		planned = row.get("planned")
 		if (planned is None or planned) or (row.get("approval") or "Approved") != "Approved":
 			continue
-		amount = flt(row.quantity or 1) * flt(row.rate)
-		if row.billable_to in (None, "", "Customer", "Both"):
-			sell += amount
-		if row.billable_to in ("Carrier", "Both"):
-			buy += amount
+		customer, carrier = amounts(row)
+		sell += customer
+		buy += carrier
 	return sell, buy
 
 

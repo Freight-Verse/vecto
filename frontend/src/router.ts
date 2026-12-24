@@ -13,6 +13,8 @@ export default createRouter({
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{ path: "/facilities", name: "facilities", component: SpacePage, props: { legacyPath: "/facilities" } },
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
+		// Finance (brief 0038 part 2): pending charges across loads.
+		{ path: "/charges", name: "charges", component: SpacePage, props: { legacyPath: "/charges" } },
 		// Settings (brief 0037): one Space page per section.
 		{ path: "/settings", name: "settings", component: SpacePage, props: { legacyPath: "/settings" } },
 		{
@@ -26,6 +28,12 @@ export default createRouter({
 			name: "settings-documents",
 			component: SpacePage,
 			props: { legacyPath: "/settings/documents" },
+		},
+		{
+			path: "/settings/charge-codes",
+			name: "settings-charge-codes",
+			component: SpacePage,
+			props: { legacyPath: "/settings/charge-codes" },
 		},
 		{
 			path: "/settings/layouts",

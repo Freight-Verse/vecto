@@ -7,13 +7,17 @@
   "description",
   "quantity",
   "rate",
+  "carrier_rate",
   "total",
+  "carrier_total",
   "billable_to",
   "receipt",
   "planned",
   "approval",
   "approved_by",
   "approval_note",
+  "added_by",
+  "added_on",
   "sales_invoice",
   "purchase_invoice"
  ],
@@ -41,17 +45,31 @@
   {
    "fieldname": "rate",
    "fieldtype": "Currency",
-   "label": "Rate",
+   "label": "Customer Rate",
    "in_list_view": 1,
    "options": "currency"
   },
   {
+   "fieldname": "carrier_rate",
+   "fieldtype": "Currency",
+   "label": "Carrier Rate",
+   "options": "currency",
+   "description": "What the carrier is paid per unit; empty on a new charge: the customer rate"
+  },
+  {
    "fieldname": "total",
    "fieldtype": "Currency",
-   "label": "Total",
+   "label": "Customer Total",
    "read_only": 1,
    "in_list_view": 1,
    "options": "currency"
+  },
+  {
+   "fieldname": "carrier_total",
+   "fieldtype": "Currency",
+   "label": "Carrier Total",
+   "options": "currency",
+   "read_only": 1
   },
   {
    "fieldname": "billable_to",
@@ -95,6 +113,20 @@
    "read_only": 1
   },
   {
+   "fieldname": "added_by",
+   "fieldtype": "Link",
+   "label": "Added By",
+   "options": "User",
+   "read_only": 1,
+   "description": "Who added the charge; set when it is added"
+  },
+  {
+   "fieldname": "added_on",
+   "fieldtype": "Datetime",
+   "label": "Added On",
+   "read_only": 1
+  },
+  {
    "fieldname": "sales_invoice",
    "fieldtype": "Link",
    "label": "Sales Invoice",
@@ -116,7 +148,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-24 10:00:00.000000",
+ "modified": "2026-12-24 15:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

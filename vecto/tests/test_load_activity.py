@@ -56,6 +56,40 @@ class TestLoadActivity(FrappeTestCase):
 		self.assertEqual(change["changes"][0]["row"], 1)
 		self.assertEqual(change["changes"][0]["field"], "contact_name")
 
+	def test_charge_rows_are_named_by_their_code(self):
+		code = "_TLA Charge"
+		if not frappe.db.exists("Accessorial", code):
+			frappe.get_doc(
+				{
+					"doctype": "Accessorial",
+					"accessorial_name": code,
+					"charge_type": "Flat",
+					"billable_to": "Both",
+				}
+			).insert()
+		doc = frappe.get_doc("Load Order", self.load.name)
+		doc.append("accessorials", {"accessorial": code, "quantity": 1, "rate": 10, "approval": "Approved"})
+		doc.save(ignore_version=False)
+		added = next(e for e in load_api.activity(self.load.name) if e["kind"] == "change")["changes"]
+		self.assertIn(
+			{
+				"field": "accessorials",
+				"label": "Charge",
+				"from": None,
+				"to": None,
+				"row": None,
+				"event": "added",
+				"name": code,
+			},
+			added,
+		)
+		doc.reload()
+		doc.accessorials[0].description = "Dock 2"
+		doc.save(ignore_version=False)
+		change = next(e for e in load_api.activity(self.load.name) if e["kind"] == "change")["changes"][0]
+		# Not "Stop 1 Description": a charge row isn't a stop.
+		self.assertEqual((change["label"], change["row"]), (f"Charge {code} Description", None))
+
 	def test_limit_and_permission(self):
 		self.assertLessEqual(len(load_api.activity(self.load.name, limit=1)), 1)
 		frappe.set_user("Guest")
