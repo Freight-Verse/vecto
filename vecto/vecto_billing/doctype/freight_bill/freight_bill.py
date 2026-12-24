@@ -20,3 +20,6 @@ class FreightBill(Document):
 	def validate(self):
 		guards.fixed_after_insert(self, "bill_number")
 		freight_bill.validate_bill(self)
+
+	def on_trash(self):
+		freight_bill.check_delete(self)

@@ -1412,6 +1412,37 @@ def on_purchase_invoice_gone(doc, method=None) -> None:
 	_follow_invoice(doc.name, "Received", clear=True)
 
 
+def check_purchase_invoice(doc, method=None) -> None:
+	"""Purchase Invoice before_submit: an invoice a freight bill approved into pays what the bill approved. Edited in
+	ERPNext since (another amount), it is refused until it matches again or the bill is approved anew."""
+	if not frappe.db.exists("DocType", "Freight Bill"):
+		return
+	bill = frappe.db.get_value(
+		"Freight Bill", {"purchase_invoice": doc.name}, ["bill_number", "approved_total"], as_dict=True
+	)
+	if bill and flt(doc.net_total, 2) != flt(bill.approved_total, 2):
+		frappe.throw(
+			_("{0} is for freight bill {1}, approved at {2}; it now comes to {3}.").format(
+				doc.name, bill.bill_number, flt(bill.approved_total, 2), flt(doc.net_total, 2)
+			),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+
+
+def check_delete(doc) -> None:
+	"""A bill on a live Purchase Invoice is its audit record: cancel or delete the invoice first."""
+	if doc.purchase_invoice and frappe.db.get_value(
+		"Purchase Invoice", doc.purchase_invoice, "docstatus"
+	) in (0, 1):
+		frappe.throw(
+			_("{0} is on Purchase Invoice {1}: cancel or delete the invoice in ERPNext first.").format(
+				doc.bill_number, doc.purchase_invoice
+			),
+			FreightBillError,
+		)
+
+
 def _follow_invoice(invoice: str, category: str, clear: bool = False) -> None:
 	if not frappe.db.exists("DocType", "Freight Bill"):
 		return
@@ -1479,11 +1510,11 @@ def _status_info(names) -> dict:
 
 def _payments(invoices) -> dict:
 	"""{Purchase Invoice: {status, outstanding, total, submitted}} from ERPNext, in one query: Unpaid, Partly Paid,
-	Paid, Draft (208a)."""
+	Paid, Draft (208a). Only invoices the user may read: payment details follow Purchase Invoice permissions."""
 	invoices = [i for i in invoices if i]
-	if not invoices:
+	if not invoices or not frappe.has_permission("Purchase Invoice", "read"):
 		return {}
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		"Purchase Invoice",
 		filters={"name": ["in", invoices]},
 		fields=["name", "status", "docstatus", "outstanding_amount", "grand_total"],

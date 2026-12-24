@@ -10,6 +10,18 @@ from frappe.model.document import Document
 
 class FreightBillStatus(Document):
 	def validate(self):
+		before = None if self.is_new() else self.get_doc_before_save()
+		if (
+			before
+			and before.category != self.category
+			and frappe.db.exists("Freight Bill", {"status": self.name})
+		):
+			# The rules use the category (ADR-0006): moving it would move every bill with this status past its guards.
+			frappe.throw(
+				_("{0} is used by freight bills: its category stays {1}. Add a new status instead.").format(
+					self.name, before.category
+				)
+			)
 		if self.is_default_for_category and not self.is_active:
 			frappe.throw(_("An inactive status can't be the default for its category."))
 		if self.is_default_for_category:

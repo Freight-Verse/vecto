@@ -602,6 +602,48 @@ class TestFreightBill(FrappeTestCase):
 			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 150
 		)
 
+	def test_an_invoice_edited_in_erpnext_isnt_posted(self):
+		load = self.load("37", charges_=())
+		bill = self.enter(load, "RF-37", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		invoice.items[0].rate = 2000
+		invoice.save()
+		with self.assertRaises(frappe.ValidationError):
+			invoice.submit()
+		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
+
+	def test_payment_details_follow_purchase_invoice_permission(self):
+		load = self.load("38", charges_=())
+		bill = self.enter(load, "RF-38", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertFalse(frappe.has_permission("Purchase Invoice", "read"))
+		self.assertIsNone(freight_bill.get(bill["name"])["payment"])
+		found = [i for i in freight_bill.search(query="RF-38", view="all")["items"]]
+		self.assertEqual([i["payment"] for i in found], [None])
+
+	def test_a_status_in_use_keeps_its_category(self):
+		if not frappe.db.exists("Freight Bill Status", "_Test FB Checked"):
+			frappe.get_doc(
+				{"doctype": "Freight Bill Status", "status_name": "_Test FB Checked", "category": "Received"}
+			).insert()
+		load = self.load("39", charges_=())
+		bill = self.enter(load, "RF-39", [("Linehaul", 1250)])
+		frappe.db.set_value("Freight Bill", bill["name"], "status", "_Test FB Checked")
+		status = frappe.get_doc("Freight Bill Status", "_Test FB Checked")
+		status.category = "Approved"
+		with self.assertRaises(frappe.ValidationError):
+			status.save()
+
+	def test_a_bill_on_a_live_invoice_cant_be_deleted(self):
+		load = self.load("40", charges_=())
+		bill = self.enter(load, "RF-40", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		with self.assertRaises(frappe.ValidationError):
+			frappe.delete_doc("Freight Bill", bill["name"])
+		self.assertTrue(frappe.db.exists("Freight Bill", bill["name"]))
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
