@@ -301,7 +301,16 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   `pages/settings/SettingsChargeCodes.vue`, the Billing card in `SettingsVecto.vue`, `modules/charges.ts`; charge rows
   named in the load's activity (`services/load_activity.py`). **Tests:** `test_charges.py`, `test_load_activity.py`,
   `test_mcp_contract.py`, `billingTab.test.ts`, `modules/charges.test.ts`, `record/liveActivity.test.ts`.
-- **Not yet:** the Billing Queue (board 28), Freight Bills, credit notes from Vecto, auto-invoice on delivery.
+- **Brief 0040 part 1:** the Billing Queue (boards 28, 210–210b): `services/billing_queue.py` (`queue`,
+  `create_invoices`), tools `vecto.api.billing.queue` and `create_invoices`; a customer invoice needs the POD and a
+  customer rate (`billing.sales_blockers`, codes `NO_POD`, `NO_CUSTOMER_RATE`; `NO_POD` also on a Sales Invoice made
+  in Desk, `billing.check_sales_invoice_pod` on `before_insert`), shown on the Billing tab as Missing
+  for Billing with Mark POD Received (boards 209, 209a; `invoice_blocked` on the load). SPA: `pages/BillingQueue.vue`
+  (Finance in the sidebar), `components/billing/CreateInvoicesDialog.vue`, `modules/billingQueue.ts`. The demo marks
+  the POD received before it invoices. **Tests:** `test_billing_queue.py`, `test_billing.py`, `test_mcp_contract.py`,
+  `test_ui_registry.py`, `modules/billingQueue.test.ts`, `components/billing/createInvoicesDialog.test.ts`,
+  `billingTab.test.ts`.
+- **Not yet:** Freight Bills (brief 0040 part 2), credit notes from Vecto, auto-invoice on delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented
 - **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,

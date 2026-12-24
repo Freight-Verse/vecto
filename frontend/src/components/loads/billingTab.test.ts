@@ -14,14 +14,18 @@ vi.mock("frappe-ui", async () => {
 		// Like Frappe UI: `label` wins over aria-label; slot text is shown as is.
 		Button: dc({
 			inheritAttrs: false,
-			props: { label: String },
+			props: { label: String, disabled: Boolean },
 			emits: ["click"],
 			setup:
 				(p, { emit, attrs, slots }) =>
 				() =>
 					h(
 						"button",
-						{ "aria-label": p.label ?? attrs["aria-label"], onClick: () => emit("click") },
+						{
+							"aria-label": p.label ?? attrs["aria-label"],
+							disabled: p.disabled,
+							onClick: () => emit("click"),
+						},
 						p.label ?? slots.default?.(),
 					),
 		}),
@@ -214,6 +218,27 @@ describe("LoadBillingTab", () => {
 		})
 		expect(summary.find('[data-part="vecto.load.billing.invoices"] tbody a').exists()).toBe(false)
 		expect(text(summary)).toContain("A summary of this load's invoices")
+	})
+
+	it("holds Create Sales Invoice with what is missing, and offers Mark POD Received (boards 209, 209a)", async () => {
+		const w = render({
+			invoice_blocked: [
+				{ code: "NO_POD", message: "L-00042 has no POD yet" },
+				{ code: "NO_CUSTOMER_RATE", message: "L-00042 has no customer rate" },
+			],
+		})
+		const panel = w.find('[data-part="vecto.load.billing.blocked"]')
+		expect(panel.text()).toContain("Missing for Billing")
+		expect(panel.text()).toContain("No proof of delivery")
+		expect(panel.text()).toContain("No customer rate")
+		const sales = w.findAll("button").find((b) => b.text() === "Create Sales Invoice")!
+		expect(sales.attributes("disabled")).toBeDefined()
+		await panel
+			.findAll("button")
+			.find((b) => b.text() === "Mark POD Received")!
+			.trigger("click")
+		expect(w.emitted("markPod")).toHaveLength(1)
+		expect(render({}).find('[data-part="vecto.load.billing.blocked"]').exists()).toBe(false)
 	})
 
 	it("offers the invoice buttons the server allows", () => {

@@ -445,6 +445,7 @@ def get_load(name: str) -> dict:
 
 	doc = frappe.get_doc("Load Order", name)
 	can_write = bool(frappe.has_permission("Load Order", "write", name))
+	can_invoice = _can_bill(doc, "Sales Invoice")
 	appointment = dict(frappe.get_all("Appointment Status", fields=["name", "category"], as_list=True))
 	row = add_titles([doc.as_dict()])[0]
 	out = _item(row, _categories())
@@ -480,7 +481,9 @@ def get_load(name: str) -> dict:
 			and bool(frappe.has_permission("Tender", "create"))
 			and category_of(doc.status) in TENDERABLE_FROM,
 			# Billing (brief 0020): what this user can invoice now; the tools check again.
-			"can_invoice": _can_bill(doc, "Sales Invoice"),
+			"can_invoice": can_invoice,
+			# Why Create Sales Invoice is held (no POD, no customer rate; brief 0040); empty when it isn't.
+			"invoice_blocked": billing.sales_blockers(doc) if can_invoice else [],
 			"can_bill_carrier": _can_bill(doc, "Purchase Invoice"),
 			"invoices": billing.load_invoices(doc.name),
 			# Charges, approval and what's not invoiced yet (brief 0038 part 2).

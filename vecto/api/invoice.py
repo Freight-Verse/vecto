@@ -42,7 +42,8 @@ def create_sales(
 	total equals the load's total sell. Whether it is saved as a draft or submitted follows TMS Settings (New
 	Invoices) unless submit is given; submitting needs ERPNext submit permission on Sales Invoice. If the customer has no ERPNext Customer
 	yet, one is created and linked. Call with dry_run=true first and show the preview; then dry_run=false with an
-	idempotency_key. Don't use for a load that isn't delivered or already has a customer invoice.
+	idempotency_key. Don't use for a load that isn't delivered, has no POD received or no customer rate, or already
+	has a customer invoice.
 
 	Args:
 		load: Load Order ID or load number.
@@ -52,8 +53,9 @@ def create_sales(
 
 	Returns:
 		{ok, dry_run, replayed, load, invoice, invoice_url, lines [{item_code, description, qty, rate, amount}],
-		net_total, currency, party_created, submitted, preview, errors}. Codes: NOT_BILLABLE, ALREADY_INVOICED, BILLING_SETUP,
-		TOTALS_MISMATCH, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
+		net_total, currency, party_created, submitted, preview, errors}. Codes: NOT_BILLABLE, NO_POD (the load is
+		delivered but its POD isn't received), NO_CUSTOMER_RATE, ALREADY_INVOICED, BILLING_SETUP, TOTALS_MISMATCH,
+		VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return billing.sales_invoice(resolve_load(load), submit=_submit(submit), dry_run=sbool(dry_run))
 

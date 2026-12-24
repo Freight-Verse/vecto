@@ -211,6 +211,7 @@
 			<Button
 				v-if="load.can_invoice"
 				:label="__('Create Sales Invoice')"
+				:disabled="blocked.length > 0"
 				@click="openInvoice('sales')"
 			/>
 			<Button
@@ -218,6 +219,23 @@
 				:label="__('Create Carrier Invoice')"
 				@click="openInvoice('purchase')"
 			/>
+		</div>
+		<!-- Boards 209, 209a: what keeps the customer invoice from being made, and the fix where there is one. -->
+		<div
+			v-if="blocked.length"
+			role="status"
+			class="mx-3.5 mb-3 rounded-3 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
+			data-part="vecto.load.billing.blocked"
+		>
+			<div class="mb-1 font-medium">{{ __("Missing for Billing") }}</div>
+			<div v-for="b in blocked" :key="b.code" class="flex items-center gap-2 py-0.5">
+				<span class="min-w-0 flex-1 text-vecto-ink">{{ blockedText(b.code, b.message) }}</span>
+				<Button
+					v-if="b.code === 'NO_POD'"
+					:label="__('Mark POD Received')"
+					@click="emit('markPod')"
+				/>
+			</div>
 		</div>
 		<template v-if="(load.invoices ?? []).length">
 			<table class="w-full table-fixed border-separate border-spacing-0">
@@ -329,7 +347,14 @@ import { __ } from "@/translate"
 import type { LoadInvoice, LoadSummary } from "@/types"
 
 const props = defineProps<{ load: LoadSummary }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; markPod: [] }>()
+
+const blocked = computed(() => props.load.invoice_blocked ?? [])
+function blockedText(code: string, message: string) {
+	if (code === "NO_POD") return __("No proof of delivery")
+	if (code === "NO_CUSTOMER_RATE") return __("No customer rate")
+	return message
+}
 
 const TH =
 	"h-8 border-b border-t border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted first:pl-3.5 last:pr-3.5"

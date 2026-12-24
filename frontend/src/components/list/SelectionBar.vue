@@ -22,6 +22,8 @@
 			</span>
 		</Tooltip>
 		<span class="h-4.5 w-px bg-vecto-line" aria-hidden="true" />
+		<!-- A page's own actions on the selected rows (Create Invoices on the Billing Queue, brief 0040). -->
+		<slot />
 		<Button :label="__('Export Selected')" @click="emit('export')" />
 		<Button variant="ghost" :label="__('Clear')" @click="emit('clear')" />
 	</div>

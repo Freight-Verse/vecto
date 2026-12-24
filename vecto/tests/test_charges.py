@@ -70,6 +70,7 @@ class TestCharges(FrappeTestCase):
 			load.name,
 			{
 				"status": default_status("Delivered"),
+				"pod_received": 1,  # a customer invoice needs the POD (brief 0040)
 				"assigned_carrier": self.carrier,
 				"buy_rate": 800,
 				"fsc_buy": 50,

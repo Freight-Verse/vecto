@@ -72,6 +72,9 @@ class TestCustomer(FrappeTestCase):
 		self.assertEqual((credit["open_loads"], credit["unpaid_invoices"], credit["used"]), (3000, 0, 3000))
 		self.assertEqual((credit["available"], credit["percent"], credit["status"]), (2000, 60, "good"))
 
+		frappe.db.set_value(
+			"Load Order", delivered.name, "pod_received", 1
+		)  # invoicing needs the POD (brief 0040)
 		draft = billing.sales_invoice(delivered.name, dry_run=False)
 		self.assertTrue(draft["ok"], draft["errors"])
 		self.assertEqual(customer.credit(shipper)["used"], 3000)  # a draft invoice changes nothing

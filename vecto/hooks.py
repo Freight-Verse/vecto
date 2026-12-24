@@ -88,6 +88,7 @@ doc_events = {
 	},
 	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
 	"Sales Invoice": {
+		"before_insert": "vecto.services.billing.check_sales_invoice_pod",
 		"on_cancel": "vecto.services.billing.on_sales_invoice_gone",
 		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
 	},

@@ -14,7 +14,13 @@ from frappe import _
 from frappe.utils import add_to_date, flt, get_datetime, getdate, now_datetime, nowdate
 
 from vecto.services import billing, dispatch, tendering
-from vecto.services.load_edit import assign_dispatch, create_load, record_stop_time, update_load
+from vecto.services.load_edit import (
+	assign_dispatch,
+	create_load,
+	mark_pod_received,
+	record_stop_time,
+	update_load,
+)
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.numbering import new_id
 from vecto.services.time_zones import location_zones, to_local
@@ -677,6 +683,8 @@ class _Run:
 				_check(move_to_category(name, category))
 			if category in ("In Transit", "Delivered"):
 				self.stop_times(name, i, "Pickup" if category == "In Transit" else "Delivery")
+			if category == "Delivered" and i % 3:  # some delivered loads still wait for their POD
+				_check(mark_pod_received(name, dry_run=False))
 
 	def stop_times(self, name: str, i: int, stop_type: str):
 		"""Arrival and departure at the stop, from its window, so facilities show wait times (brief 0035)."""
@@ -696,6 +704,8 @@ class _Run:
 		)
 
 	def bill(self, name: str, i: int):
+		if not frappe.db.get_value("Load Order", name, "pod_received"):
+			_check(mark_pod_received(name, dry_run=False))  # a customer invoice needs the POD (brief 0040)
 		sales = _check(billing.sales_invoice(name, dry_run=False))
 		purchase = _check(
 			billing.purchase_invoice(name, bill_no=f"CB-{7100 + i}", bill_date=None, dry_run=False)

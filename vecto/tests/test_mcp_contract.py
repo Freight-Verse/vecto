@@ -105,6 +105,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 		found = json.dumps(self.tool("search_methods", query="vecto.api.invoice"))
 		for method in ("for_load", "create_sales", "create_purchase", "create_supplemental"):
 			self.assertIn(f"vecto.api.invoice.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.billing"))
+		for method in ("queue", "create_invoices"):
+			self.assertIn(f"vecto.api.billing.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.charge"))
 		for method in ("search", "suggest_quantity", "pending", "save_code", "add", "approve", "reject"):
 			self.assertIn(f"vecto.api.charge.{method}", found)
@@ -580,6 +583,15 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(
 			set(code), {"ok", "dry_run", "replayed", "charge_code", "modified", "url", "preview", "errors"}
 		)
+
+	def test_billing_queue_tools(self):
+		queued = self.call("vecto.api.billing.queue", invoice_status="ready", limit=5)
+		self.assertEqual(set(queued), {"items", "total", "next_cursor", "has_more", "can_invoice"})
+		run = self.call("vecto.api.billing.create_invoices", loads=[])
+		self.assertEqual(set(run), {"ok", "dry_run", "replayed", "preview", "results", "errors"})
+		self.assertTrue(run["dry_run"])
+		self.assertEqual(set(run["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(run["errors"][0]["code"], "NO_LOADS")
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {

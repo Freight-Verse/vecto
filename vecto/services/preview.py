@@ -3,6 +3,25 @@
 
 """One preview shape for every write tool's dry run and commit (ADR-0003)."""
 
+import frappe
+
+
+def realtime_mark() -> int:
+	"""How many live updates are queued for after the commit; pass it to `rollback_quietly`."""
+	return len(getattr(frappe.local, "_realtime_log", None) or [])
+
+
+def rollback_quietly(save_point: str, mark: int) -> None:
+	"""Roll back to a savepoint and drop the live updates queued since `mark`.
+
+	Rolling back to a savepoint keeps what Frappe queued for after the commit, so a dry run that saves and rolls back
+	would still tell every open list that the record changed.
+	"""
+	frappe.db.rollback(save_point=save_point)
+	log = getattr(frappe.local, "_realtime_log", None)
+	if log is not None:
+		del log[mark:]
+
 
 def preview(
 	*, changes: list[dict], money: dict | None = None, notifications: list[str] | None = None

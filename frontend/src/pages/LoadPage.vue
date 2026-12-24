@@ -120,7 +120,7 @@
 						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
 					</TabPanel>
 					<TabPanel value="billing" class="flex flex-col gap-3 [&[hidden]]:hidden">
-						<LoadBillingTab :load="load" @changed="fetchLoad(true)" />
+						<LoadBillingTab :load="load" @changed="fetchLoad(true)" @mark-pod="podOpen = true" />
 					</TabPanel>
 				</div>
 				<LoadRail

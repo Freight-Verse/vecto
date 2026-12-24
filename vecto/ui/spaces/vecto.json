@@ -53,6 +53,12 @@
    "section": "Finance",
    "items": [
     {
+     "id": "vecto.nav.billing_queue",
+     "label": "Billing Queue",
+     "icon": "billingQueue",
+     "page": "billing-queue"
+    },
+    {
      "id": "vecto.nav.charges_to_approve",
      "label": "Charges to Approve",
      "icon": "chargesToApprove",
@@ -197,6 +203,24 @@
     {
      "instance": "019b4a6e-3c1f-7d2a-9b51-6f0e8a4c2d17",
      "component": "vecto.facility.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "billing-queue",
+   "slug": "billing-queue",
+   "title": "Billing Queue",
+   "legacy_path": "/billing",
+   "blocks": [
+    {
+     "instance": "1ed788ba-b76c-4825-af95-d67e90eabbc9",
+     "component": "vecto.billing.queue",
      "version": "^1.0",
      "layout": {
       "x": 0,
