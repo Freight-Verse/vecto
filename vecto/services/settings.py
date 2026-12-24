@@ -51,6 +51,7 @@ SECTIONS = {
 		"accessorial_item",
 		"fsc_update_frequency",
 	),
+	"billing": ("invoice_submit", "bill_tolerance_amount", "bill_tolerance_percent"),
 	"automation": ("auto_invoice_on_delivery", "idempotency_retention_hours"),
 	"margin": ("margin_low_below", "margin_good_from"),
 	"operations": (
@@ -64,7 +65,7 @@ SECTIONS = {
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
-# Whole numbers: (lowest, highest).
+# Numbers: (lowest, highest).
 RANGES = {
 	"idempotency_retention_hours": (1, 720),
 	"attention_pickup_hours": (0, 720),
@@ -73,6 +74,8 @@ RANGES = {
 	"credit_warning_percent": (0, 100),
 	"margin_low_below": (0, 100),
 	"margin_good_from": (0, 100),
+	"bill_tolerance_amount": (0, 1_000_000),
+	"bill_tolerance_percent": (0, 100),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}

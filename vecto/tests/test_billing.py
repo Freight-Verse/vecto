@@ -37,6 +37,23 @@ def ensure_company() -> str:
 	return COMPANY
 
 
+def charge_code(name: str, **values) -> str:
+	"""A charge code for tests (brief 0038); the defaults from install where they exist."""
+	if not frappe.db.exists("Accessorial", name):
+		frappe.get_doc(
+			{
+				"doctype": "Accessorial",
+				"accessorial_name": name,
+				"charge_type": "Flat",
+				"billable_to": "Both",
+				**values,
+			}
+		).insert(ignore_permissions=True)
+	elif values:
+		frappe.db.set_value("Accessorial", name, values)
+	return name
+
+
 class TestBilling(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -48,6 +65,8 @@ class TestBilling(FrappeTestCase):
 		frappe.db.set_single_value("TMS Settings", "default_company", ensure_company())
 		frappe.clear_document_cache("TMS Settings", "TMS Settings")
 		cls.carrier = carrier("_Test Carrier BIL")
+		for name in ("Detention", "Lumper", "Tolls"):
+			charge_code(name)
 
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -128,6 +147,9 @@ class TestBilling(FrappeTestCase):
 
 	def test_carrier_bill_merges_same_items_when_buying_settings_refuse_them(self):
 		load = self.delivered("_TBIL-9")
+		item = frappe.db.get_value("Accessorial", "Lumper", "item")
+		frappe.db.set_value("Accessorial", "Lumper", "item", None)  # Lumper and Tolls share the fallback Item
+		self.addCleanup(frappe.db.set_value, "Accessorial", "Lumper", "item", item)
 		with patch.object(frappe.db, "get_single_value", wraps=frappe.db.get_single_value) as spy:
 			spy.side_effect = lambda dt, f, *a, **k: (
 				0

@@ -29,6 +29,11 @@
   "margin_good_from",
   "refresh_section",
   "refresh_interval",
+  "billing_section",
+  "invoice_submit",
+  "column_break_billing",
+  "bill_tolerance_amount",
+  "bill_tolerance_percent",
   "automation_section",
   "auto_invoice_on_delivery",
   "idempotency_retention_hours",
@@ -203,6 +208,36 @@
    "description": "When live updates are unavailable, open screens read their data again this often. Values below 15 count as 15."
   },
   {
+   "fieldname": "billing_section",
+   "fieldtype": "Section Break",
+   "label": "Billing"
+  },
+  {
+   "fieldname": "invoice_submit",
+   "fieldtype": "Select",
+   "label": "New Invoices",
+   "options": "Save as Draft\nSubmit",
+   "default": "Save as Draft",
+   "description": "What Vecto does with a new customer or carrier invoice. Submitting needs ERPNext's submit permission; without it the invoice stays a draft."
+  },
+  {
+   "fieldname": "column_break_billing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bill_tolerance_amount",
+   "fieldtype": "Currency",
+   "label": "Carrier Bill Tolerance",
+   "options": "default_currency",
+   "description": "A carrier bill this close to the approved cost goes through. 0: it must match."
+  },
+  {
+   "fieldname": "bill_tolerance_percent",
+   "fieldtype": "Percent",
+   "label": "Carrier Bill Tolerance %",
+   "description": "The same, as a percent of the approved cost. A bill within either passes."
+  },
+  {
    "fieldname": "automation_section",
    "fieldtype": "Section Break",
    "label": "Automation"
@@ -328,7 +363,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-23 20:00:00.000000",
+ "modified": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

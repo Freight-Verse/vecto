@@ -14,13 +14,15 @@ three fixes, released on 2026-12-19.
 3. FMCSA carrier check (brief 0027) is done (#214, #215). No FMCSA key yet: everything runs on recorded answers.
    When the key arrives, a TMS Admin enters it on the US Compliance Region and enables it; then check three real
    carriers on the dev site and answer Q42.
-4. Settings (brief 0037) is in review: Load Statuses, Number Formats, Document Requirements, Layouts and Locks and
-   Vecto Settings. Transition Rules (brief 0034 part 2) follows when its board exists. Q46 (does an own-fleet trip
+4. Settings (brief 0037) is merged (#251). Transition Rules (brief 0034 part 2) follows when its board exists.
+5. Billing charges (brief 0038): part 1, service and tools, is in review; part 2, the Billing screens, waits for
+   its boards. Q46 (does an own-fleet trip
    cover a load?) is open.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #251, #252 | Settings screen (0037); repeated review findings became scoped rules |
 | #250 | Dispatch Board: truck posts, own fleet, Plan Trip; the Vecto Dispatch module (0036) |
 | #249 | Assistant panel: page prompts and how to connect an AI client |
 | #248 | Facilities: hours, appointment rules, contacts, map, wait times; the Vecto Facility module (0035) |

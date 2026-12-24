@@ -53,7 +53,7 @@ and `ui/` are plain Python packages, not modules. `vecto/tests/test_modules.py` 
 | Vecto Carrier | `vecto_carrier/` | carriers, equipment, documents and compliance; later FMCSA checks, scorecards | exists |
 | Vecto Facility | `vecto_facility/` | facilities (TMS Location): hours, appointment rules, contacts; later dock scheduling | exists |
 | Vecto Dispatch | `vecto_dispatch/` | dispatch board, trips, truck posts; later rate confirmations | exists |
-| Vecto Rating | `vecto_rating/` | rates, quotes, accessorials | planned |
+| Vecto Rating | `vecto_rating/` | rates, quotes, accessorials (charge codes) | exists |
 | Vecto Tracking | `vecto_tracking/` | check calls, events, ETA | planned |
 | Vecto Billing | `vecto_billing/` | freight bills, carrier settlement, audit; invoices stay ERPNext's | planned |
 | Vecto Claims | `vecto_claims/` | OS&D and cargo claims | planned |

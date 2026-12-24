@@ -3,8 +3,10 @@
 
 """Invoice tools (brief 0020): draft ERPNext invoices from a load. REST, MCP `call_method`, chat and the SPA. Thin."""
 
+from typing import Literal
+
 import frappe
-from frappe.utils import sbool
+from frappe.utils import flt, sbool
 
 from vecto.mcp.registry import vecto_tool
 from vecto.services import billing
@@ -29,19 +31,22 @@ def for_load(load: str) -> list[dict]:
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
 def create_sales(
-	load: str, submit: bool | str = False, dry_run: bool | str = True, idempotency_key: str | None = None
+	load: str,
+	submit: bool | str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
 ) -> dict:
 	"""WRITE: create the customer's draft ERPNext Sales Invoice for a delivered Load Order; the load moves to Billing.
 
-	Lines: linehaul, fuel surcharge and accessorials billed to the customer; the total equals the load's total sell.
-	By default the invoice is saved as a draft for finance to review and submit in ERPNext; with submit=true it is
-	submitted at once (needs ERPNext submit permission on Sales Invoice). If the customer has no ERPNext Customer
+	Lines: linehaul, fuel surcharge and each approved charge billed to the customer on its charge code's Item; the
+	total equals the load's total sell. Whether it is saved as a draft or submitted follows TMS Settings (New
+	Invoices) unless submit is given; submitting needs ERPNext submit permission on Sales Invoice. If the customer has no ERPNext Customer
 	yet, one is created and linked. Call with dry_run=true first and show the preview; then dry_run=false with an
 	idempotency_key. Don't use for a load that isn't delivered or already has a customer invoice.
 
 	Args:
 		load: Load Order ID or load number.
-		submit: Submit the invoice in ERPNext when saving. Defaults to false (draft).
+		submit: Submit the invoice when saving (true) or keep a draft (false). Defaults to TMS Settings.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
@@ -50,7 +55,7 @@ def create_sales(
 		net_total, currency, party_created, submitted, preview, errors}. Codes: NOT_BILLABLE, ALREADY_INVOICED, BILLING_SETUP,
 		TOTALS_MISMATCH, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return billing.sales_invoice(resolve_load(load), submit=sbool(submit), dry_run=sbool(dry_run))
+	return billing.sales_invoice(resolve_load(load), submit=_submit(submit), dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -59,32 +64,88 @@ def create_purchase(
 	load: str,
 	bill_no: str | None = None,
 	bill_date: str | None = None,
-	submit: bool | str = False,
+	bill_amount: float | None = None,
+	submit: bool | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: create the carrier's draft ERPNext Purchase Invoice for a delivered Load Order.
+	"""WRITE: create the carrier's ERPNext Purchase Invoice for a delivered Load Order.
 
-	Lines: linehaul, fuel surcharge and accessorials owed to the carrier; the total equals the load's total buy. A
-	draft unless submit=true. If the carrier has no ERPNext Supplier yet, one is created and linked. Call with dry_run=true first;
-	then dry_run=false with an idempotency_key.
+	Lines: linehaul, fuel surcharge and each approved charge owed to the carrier; the total equals the load's total
+	buy. With bill_amount, a carrier bill further from that than the tolerance in TMS Settings is refused
+	(BILL_MISMATCH) with the difference. Draft or submitted follows TMS Settings unless submit is given. If the
+	carrier has no ERPNext Supplier yet, one is created and linked. Call with dry_run=true first; then dry_run=false
+	with an idempotency_key.
 
 	Args:
 		load: Load Order ID or load number.
 		bill_no: The carrier's own invoice number.
 		bill_date: The carrier's invoice date, ISO 8601 (YYYY-MM-DD).
-		submit: Submit the Purchase Invoice in ERPNext when saving. Defaults to false (draft).
+		bill_amount: The total on the carrier's bill, to check against the approved cost.
+		submit: Submit when saving (true) or keep a draft (false). Defaults to TMS Settings.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		Same shape as create_sales. Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, TOTALS_MISMATCH,
-		VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
+		Same shape as create_sales. Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH,
+		TOTALS_MISMATCH, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return billing.purchase_invoice(
 		resolve_load(load),
 		bill_no=bill_no or None,
 		bill_date=bill_date or None,
-		submit=sbool(submit),
+		bill_amount=_amount(bill_amount),
+		submit=_submit(submit),
 		dry_run=sbool(dry_run),
 	)
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def create_supplemental(
+	load: str,
+	side: Literal["sales", "purchase"],
+	bill_no: str | None = None,
+	bill_date: str | None = None,
+	bill_amount: float | None = None,
+	submit: bool | str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: create a supplemental invoice for a load: approved charges that came after its invoice was submitted.
+
+	A second Sales Invoice (side=sales) or Purchase Invoice (side=purchase) for the same load with only those
+	charges, marked Supplemental. While the load's invoice is still a draft, approved charges go on that draft
+	instead. Call with dry_run=true first; then dry_run=false with an idempotency_key.
+
+	Args:
+		load: Load Order ID or load number.
+		side: sales (the customer) or purchase (the carrier).
+		bill_no: The carrier's invoice number (purchase).
+		bill_date: The carrier's invoice date, ISO 8601 (purchase).
+		bill_amount: The total on the carrier's bill, to check against the approved charges (purchase).
+		submit: Submit when saving (true) or keep a draft (false). Defaults to TMS Settings.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		Same shape as create_sales. Codes: NOT_SUBMITTED, NOTHING_TO_BILL, BILLING_SETUP, BILL_MISMATCH, VALIDATION,
+		IDEMPOTENCY_KEY_REQUIRED.
+	"""
+	return billing.supplemental_invoice(
+		resolve_load(load),
+		side,
+		bill_no=bill_no or None,
+		bill_date=bill_date or None,
+		bill_amount=_amount(bill_amount),
+		submit=_submit(submit),
+		dry_run=sbool(dry_run),
+	)
+
+
+def _submit(value) -> bool | None:
+	return None if value in (None, "") else sbool(value)
+
+
+def _amount(value) -> float | None:
+	return None if value in (None, "") else flt(value)

@@ -6,6 +6,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Billing charges: detention, layover, lumper and other charges are charge codes, each its own line on the invoices.
+  A charge added before delivery is part of the agreed rate; one added after waits for TMS Finance or a TMS Admin
+  unless its code approves it automatically up to an amount and its receipt is there. Only approved charges count in
+  totals, margin and invoices. Detention hours are suggested from the stop's arrival and departure, less the free
+  time. A charge approved after the invoice was submitted goes on a supplemental invoice; while it's a draft, the
+  charge joins the draft. TMS Settings decide whether new invoices are drafts or submitted, and how far a carrier's
+  bill may be from the approved cost. New tools `vecto_charge_search`, `_suggest_quantity`, `_add`, `_approve`,
+  `_reject` and `vecto_invoice_create_supplemental`.
 - Settings: one screen to set Vecto up without Desk, with a section list beside each section. Load Statuses (names,
   colors, customer and carrier labels by fixed category, and the order by dragging a row within its category; a rename moves loads with it, and a status in use keeps
   its category), Number Formats (prefix, digits and suffix, with the next number), Document Requirements (which

@@ -105,7 +105,8 @@ def money_unlocked(doc) -> None:
 	changed = [f for f in fields if flt(doc.get(f)) != flt(before.get(f))]
 	if bool(doc.get("rate_override")) != bool(before.get("rate_override")):
 		changed.append("rate_override")
-	if _rows(doc.get("accessorials"), ACCESSORIAL_FIELDS) != _rows(
+	# The charges service adds unplanned charges and approves them after billing (brief 0038); nothing else may.
+	if not doc.flags.get("vecto_charges") and _rows(doc.get("accessorials"), ACCESSORIAL_FIELDS) != _rows(
 		before.get("accessorials"), ACCESSORIAL_FIELDS
 	):
 		changed.append("accessorials")

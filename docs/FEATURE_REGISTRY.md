@@ -287,7 +287,13 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   **Tests:** `test_billing.py`, `test_demo.py`, `test_mcp_contract.py`.
 - **Brief 0020 part b:** Load Form → Billing tab (`frontend/src/components/loads/LoadBillingTab.vue`); tests
   `billingTab.test.ts`, `writePreviewDialog.test.ts`.
-- **Not yet:** the Billing Queue (board 28), auto-invoice on delivery.
+- **Brief 0038 part 1:** charge codes (`Accessorial`, module Vecto Rating, `vecto/vecto_rating/`) on their own
+  Items, planned and unplanned charges with approval (`vecto/services/charges.py`, `vecto/api/charge.py`), a line per
+  charge code, supplemental invoices, the carrier bill tolerance and draft-or-submit (`services/billing.py`,
+  `vecto.api.invoice.create_supplemental`), patches `v0_2.charge_codes` and `v0_2.charge_invoice_links` (charges billed before the upgrade stay on their invoice). **Tests:** `test_charges.py`,
+  `test_billing.py`, `test_mcp_contract.py`.
+- **Not yet:** the Billing Queue (board 28) and the charge screens (brief 0038 part 2), credit notes from Vecto,
+  auto-invoice on delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented
 - **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,

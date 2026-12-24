@@ -103,8 +103,11 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for method in ("carrier_options", "create", "respond", "cancel", "counter"):
 			self.assertIn(f"vecto.api.tender.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.invoice"))
-		for method in ("for_load", "create_sales", "create_purchase"):
+		for method in ("for_load", "create_sales", "create_purchase", "create_supplemental"):
 			self.assertIn(f"vecto.api.invoice.{method}", found)
+		found = json.dumps(self.tool("search_methods", query="vecto.api.charge"))
+		for method in ("search", "suggest_quantity", "add", "approve", "reject"):
+			self.assertIn(f"vecto.api.charge.{method}", found)
 		found = json.dumps(self.tool("search_methods", query="vecto.api.carrier"))
 		for method in ("search", "get", "compliance", "create", "update", "compliance_events"):
 			self.assertIn(f"vecto.api.carrier.{method}", found)
@@ -540,6 +543,33 @@ class TestVectoToolsOverMcp(McpTestCase):
 			values={"chat.open": not view["settings"][1]["value"]},
 		)
 		self.assertTrue(dry["ok"] and dry["dry_run"], dry["errors"])
+
+	def test_charge_tools(self):
+		from vecto.tests.test_billing import charge_code
+
+		charge_code("_Test MCP Charge", default_amount=25)
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		codes = self.call("vecto.api.charge.search")
+		self.assertEqual(set(codes), {"codes", "can_edit"})
+		self.assertIn("_Test MCP Charge", [c["name"] for c in codes["codes"]])
+		added = self.call("vecto.api.charge.add", load=self.load.load_number, accessorial="_Test MCP Charge")
+		self.assertTrue(added["ok"] and added["dry_run"], added["errors"])
+		self.assertEqual(
+			set(added), {"ok", "dry_run", "replayed", "load", "charge", "approval", "preview", "errors"}
+		)
+		self.assertEqual(added["approval"], "Approved")  # before delivery: planned
+		unknown = self.call("vecto.api.charge.add", load=self.load.load_number, accessorial="_No Such Charge")
+		self.assertEqual(unknown["errors"][0]["code"], "UNKNOWN_CHARGE")
+		self.assertEqual(set(unknown["errors"][0]), {"code", "message", "hint", "field"})
+		refused = self.call("vecto.api.charge.approve", load=self.load.load_number, charge="x")
+		self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")  # a Dispatcher doesn't approve
+		hours = self.call(
+			"vecto.api.charge.suggest_quantity",
+			load=self.load.load_number,
+			accessorial="_Test MCP Charge",
+			stop=1,
+		)
+		self.assertEqual(hours["errors"][0]["code"], "NOT_HOURLY")
 
 	def test_customer_create_commits_once_per_key(self):
 		args = {
