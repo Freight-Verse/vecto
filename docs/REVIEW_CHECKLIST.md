@@ -26,6 +26,7 @@ Kinds of finding that came back on several PRs. The full rules are in `.claude/r
 - [ ] Writes send all values on create, keep rows the screen doesn't show, and keep the defaults of never-saved Single fields.
 - [ ] Shared stores and dependent views refresh after a write; watchers key on identities, not counts.
 - [ ] Read services check permission; Website Users are refused.
+- [ ] Rules the service applies also hold on a direct save (Desk, REST, generic MCP tools), with a `doc.save()` test.
 - [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps.
 - [ ] Renames and new settings come with patches for saved filters and old records.
 - [ ] A fix found in review has a test that fails without it.

@@ -26,4 +26,7 @@ alwaysApply: false
 - Edge data: ties in ordering, midnight and overnight times, opening equal to closing, missing first values,
   rounding before classifying, mixed currencies, list caps, spans that cross the selected day.
 - Upgrades: a new setting or a rename gets a patch, including saved filters and old records that use the old value.
+- Every door: a rule the service applies (validation, approval, permission, a side effect such as updating an
+  invoice) also holds when the record is saved directly through Desk, REST or the generic MCP tools. Put it in the
+  DocType's validate or on_update through a service function, and test it with a plain `doc.save()`.
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
