@@ -88,6 +88,13 @@ def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
 	the load's other approved bills already paid. A load whose totals are entered by hand has one Linehaul line for
 	its carrier total."""
 	paid = _paid_on_other_bills(load.name, exclude_bill)
+	if _invoiced_without_a_bill(load.name):
+		# The load's carrier invoice was made from the load (brief 0020), not from a bill: its linehaul and fuel are
+		# paid; only charges approved since are still agreed.
+		return [
+			_agreed("Charge", row.accessorial, charges.side_amount(row, "purchase"), row.name)
+			for row in billing.uninvoiced_charges(load, "purchase")
+		]
 	if load.rate_override:
 		if not paid:
 			return [_agreed("Linehaul", None, billing._expected(load, "purchase"))]
@@ -103,6 +110,13 @@ def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
 	for row in billing.uninvoiced_charges(load, "purchase"):
 		out.append(_agreed("Charge", row.accessorial, charges.side_amount(row, "purchase"), row.name))
 	return out
+
+
+def _invoiced_without_a_bill(load_name: str) -> bool:
+	"""The load has a main carrier invoice (draft or submitted) that no freight bill approved into."""
+	return any(
+		not billing.from_freight_bill(name) for name in billing.open_invoices("Purchase Invoice", load_name)
+	)
 
 
 def _paid_on_other_bills(load_name: str, exclude_bill: str | None) -> dict:
@@ -331,7 +345,16 @@ TOTALS = ("billed_total", "agreed_total", "approved_total")
 
 def _lines_signature(doc) -> list:
 	return [
-		(r.line_type, r.accessorial, flt(r.billed), flt(r.approved), r.decision)
+		(
+			r.line_type,
+			r.accessorial,
+			flt(r.billed),
+			flt(r.approved),
+			r.agreed if r.agreed is None else flt(r.agreed),
+			r.check,
+			r.decision,
+			cstr(r.reason),
+		)
 		for r in doc.get("lines") or []
 	]
 
@@ -874,6 +897,8 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 			)
 		]
 		return result
+	# Row lock on the load until the transaction ends: two approvals can't both read the same balance left to pay.
+	frappe.db.get_value("Load Order", doc.load_order, "name", for_update=True)
 	load = frappe.get_doc("Load Order", doc.load_order)
 	audit(doc, load)
 	errors = _apply_edits(doc, lines)
@@ -1284,11 +1309,7 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 			skip.append({**row, "code": "NOT_OPEN", "reason": _("Already {0}").format(doc.status)})
 			continue
 		audit(doc)
-		worst = [
-			r.check
-			for r in doc.lines
-			if r.check and r.check not in MATCHED and r.check != "Missing From Bill"
-		]
+		worst = [r.check for r in doc.lines if r.check and r.check not in MATCHED]
 		if worst:
 			first = min(worst, key=CHECK_ORDER.index)
 			skip.append({**row, "code": "NOT_MATCHED", "reason": _(first)})

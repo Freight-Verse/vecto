@@ -490,6 +490,56 @@ class TestFreightBill(FrappeTestCase):
 		doc.save()
 		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "approved_total"), 1450)
 
+	def test_a_load_invoiced_without_a_bill_has_only_its_new_charges_agreed(self):
+		load = self.load("31", charges_=())
+		made = billing.purchase_invoice(load.name, dry_run=False)
+		self.assertTrue(made["ok"], made["errors"])
+		bill = self.enter(load, "RF-31", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertEqual(
+			{r["charge"]: r["check"] for r in bill["lines"]},
+			{"Linehaul": "Not Agreed", "Fuel Surcharge": "Not Agreed"},
+		)
+		self.assertEqual(bill["agreed"], 0)  # already on that invoice: not paid twice
+
+	def test_approve_locks_the_load_before_reading_the_balance(self):
+		from unittest.mock import patch
+
+		load = self.load("32", charges_=())
+		bill = self.enter(load, "RF-32", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		locked = []
+		real_get_value, real_audit = frappe.db.get_value, freight_bill.audit
+
+		def get_value(doctype, *args, **kwargs):
+			if doctype == "Load Order" and kwargs.get("for_update"):
+				locked.append(args[0])
+			return real_get_value(doctype, *args, **kwargs)
+
+		def audit(doc, load=None):
+			self.assertIn(doc.load_order, locked, "audited before the load was locked")
+			return real_audit(doc, load)
+
+		with patch.object(frappe.db, "get_value", get_value), patch.object(freight_bill, "audit", audit):
+			self.assertTrue(freight_bill.approve(bill["name"], dry_run=True)["ok"])
+
+	def test_approve_matched_skips_a_bill_missing_an_agreed_line(self):
+		bill = self.enter(
+			self.load("33"), "RF-33", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Lumper", 85)]
+		)
+		run = freight_bill.approve_matched([bill["name"]])
+		self.assertEqual(
+			[s["code"] for s in run["preview"]["skip"]], ["NOT_MATCHED"]
+		)  # the Stop Off isn't billed
+
+	def test_an_invoiced_bills_audit_record_is_locked(self):
+		load = self.load("34", charges_=())
+		bill = self.enter(load, "RF-34", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		for field, value in (("agreed", 9999), ("check", "Over Agreed"), ("reason", "edited")):
+			doc = frappe.get_doc("Freight Bill", bill["name"])
+			doc.lines[0].set(field, value)
+			with self.assertRaises(frappe.ValidationError, msg=field):
+				doc.save()
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

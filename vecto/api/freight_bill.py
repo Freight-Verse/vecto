@@ -252,7 +252,7 @@ def approve_matched(
 	"""WRITE: approve several freight bills whose every line Matches or is Within Tolerance. TMS Finance or a TMS Admin.
 
 	Each bill is approved as vecto.api.freight_bill.approve would, at its default amounts; a bill with a line Not
-	Agreed, Over Agreed or Under Agreed, or already approved, is skipped with the reason, and one failing doesn't stop
+	Agreed, Over Agreed, Under Agreed or Missing From Bill, or already approved, is skipped with the reason, and one failing doesn't stop
 	the others. Call with dry_run=true first and show what will be approved and skipped; after the user confirms, call
 	with dry_run=false and an idempotency_key.
 
