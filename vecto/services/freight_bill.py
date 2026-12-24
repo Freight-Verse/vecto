@@ -236,6 +236,7 @@ def audit(doc, load=None) -> None:
 		c.name
 		for c in load.get("accessorials") or []
 		if c.billable_to in ("Carrier", "Both")
+		and not c.get("purchase_invoice")  # not paid by another invoice
 		for row in doc.get("lines") or []
 		if row.load_charge == c.name and row.accessorial == c.accessorial
 	}
@@ -254,6 +255,8 @@ def audit(doc, load=None) -> None:
 		elif row.decision == "Accepted" and row.load_charge in own:
 			row.check = "Not Agreed"  # accepted on this bill: the load's charge came from it
 		else:
+			if row.load_charge:  # accepted onto a charge that is now paid elsewhere: Finance decides again
+				row.decision, row.approved = None, None
 			row.agreed, row.load_charge, row.check = None, None, "Not Agreed"
 		if row.approved is None:
 			row.approved = default_approved(row)
@@ -1382,6 +1385,9 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 			continue
 		doc = frappe.get_doc("Freight Bill", name)
 		row = {"bill": doc.name, "bill_number": doc.bill_number}
+		if not frappe.has_permission("Load Order", "read", doc.load_order):
+			skip.append({**row, "code": "NOT_FOUND", "reason": _("No such freight bill.")})
+			continue  # as _doc: no audit of a load the user can't read
 		if category_of(doc.status) not in OPEN:
 			skip.append({**row, "code": "NOT_OPEN", "reason": _("Already {0}").format(doc.status)})
 			continue
@@ -1470,12 +1476,20 @@ def check_purchase_invoice(doc, method=None) -> None:
 	bill = frappe.db.get_value(
 		"Freight Bill",
 		{"purchase_invoice": doc.name},
-		["bill_number", "approved_total", "carrier", "currency"],
+		["bill_number", "approved_total", "carrier", "currency", "load_order"],
 		as_dict=True,
 	)
 	if not bill:
 		return
 	supplier = frappe.db.get_value("Carrier", bill.carrier, "erpnext_supplier")
+	if doc.vecto_load_order != bill.load_order:
+		frappe.throw(
+			_("{0} is for freight bill {1}: it stays on that bill's load.").format(
+				doc.name, bill.bill_number
+			),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
 	if doc.supplier != supplier or doc.currency != bill.currency:
 		frappe.throw(
 			_("{0} is for freight bill {1}: its supplier is {2} and its currency {3}.").format(
