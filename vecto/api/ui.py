@@ -6,7 +6,7 @@
 import frappe
 
 from vecto.mcp.registry import vecto_tool
-from vecto.services import ui_registry, ui_spaces
+from vecto.services import ui_registry, ui_reports, ui_spaces
 
 
 @frappe.whitelist(methods=["GET"])
@@ -66,3 +66,25 @@ def space(space: str = "vecto") -> dict:
 		{from: record, doctype, name}. Errors: SPACE_NOT_FOUND.
 	"""
 	return ui_spaces.space_for_user(space)
+
+
+# Block states (brief 0039): for the SPA only, not @vecto_tool. A crash report isn't a business action for MCP or chat.
+@frappe.whitelist(methods=["POST"])
+def report_problem(details: dict | str | None = None, note: str | None = None) -> dict:
+	"""Report a block that couldn't show to the site's TMS Admins and System Managers (an Error Log and a notification).
+
+	Args:
+		details: {component, component_version, app_version, build, page, path, time, error, attempts}; other keys
+			are dropped. Technical details only, never record data.
+		note: What the user was doing, optional.
+
+	Returns:
+		{reference}: the Error Log's name.
+	"""
+	return ui_reports.report_problem(frappe.parse_json(details) if details else None, note)
+
+
+@frappe.whitelist(methods=["GET"])
+def build() -> dict:
+	"""The deployed SPA build, so an open page knows a new version is ready. Returns {build}."""
+	return {"build": ui_reports.build_id()}

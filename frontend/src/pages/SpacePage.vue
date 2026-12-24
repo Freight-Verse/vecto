@@ -33,6 +33,8 @@
 			v-for="block in blocks"
 			:key="block.instance"
 			:block="block"
+			:card="several"
+			:page-title="page.title"
 			:style="
 				stacked
 					? undefined

@@ -6,6 +6,7 @@ export type Boot = {
 	roles: string[]
 	site_name: string
 	vecto_version: string
+	build?: string | null // the deployed SPA build (brief 0039)
 	date_format: string
 	time_format: string
 	currency: string | null

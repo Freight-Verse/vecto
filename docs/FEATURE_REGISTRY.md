@@ -331,6 +331,17 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   (`SelectionBar.vue`, `useLive().held`); the sidebar footer shows "Offline · updating every N s" while realtime is down
   (`components/shell/ConnectionStatus.vue`). **Tests:** `record/liveActivity.test.ts`, `components/realtimeUi.test.ts`,
   `components/loads/loadForm.test.ts`, `realtime/realtime.test.ts`.
+- **Brief 0039:** block states (boards 213–218). One state per cause instead of "Component unavailable":
+  Vecto was updated (a failed import of the block's code, or a server that knows a component this build doesn't), one
+  bar under the top bar when the deployed build differs or several blocks wait for it, Couldn't Load with Try Again,
+  Report Problem and Copy Details (Report Problem leads after two failures), Not Installed naming the app, No Access
+  naming the role and who to ask; Technical Details folded; Home cards keep their title. Unsaved edits are named before
+  a reload (`src/unsaved.ts`, on the load page and Vecto Settings). Report Problem saves an Error Log with technical
+  details only and notifies TMS Admins and System Managers (`services/ui_reports.py`, `vecto.api.ui.report_problem`,
+  ten an hour per user); the deployed build is in the boot and `vecto.api.ui.build`, checked on focus, on reconnect
+  and every five minutes (`src/build.ts`). SPA: `components/space/BlockState.vue`, `blockStates.ts`,
+  `ReportProblemDialog.vue`, `BlockHost.vue`, `components/shell/UpdateBar.vue`. **Tests:** `test_ui_reports.py`,
+  `space.test.ts`, `blockStates.test.ts`, `reportProblemDialog.test.ts`, `build.test.ts`, `unsaved.test.ts`.
 - **Limitations:** a route binding has no record yet (no Space page carries one in its URL); the Tender and Billing
   tabs read their own data when opened. Other record pages (carrier, customer) don't show the changed notice yet.
 - **Not yet:** Composer, Custom and Personal Spaces, versions, resolver and layers, extension bundles, record layouts,

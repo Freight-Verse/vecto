@@ -265,6 +265,7 @@ import {
 import { formatWindow } from "@/list/format"
 import { creditWarningText } from "@/modules/customers"
 import { __ } from "@/translate"
+import { useUnsaved } from "@/unsaved"
 import type { ActivityEvent, LoadSummary, TransitionResult } from "@/types"
 import { OVERLAY_PANELS_BELOW, useBelow } from "@/viewport"
 import { useLive, type Change } from "@/realtime"
@@ -544,6 +545,12 @@ const changes = computed(() =>
 	original.value && draft.value ? changesBetween(original.value, draft.value) : {},
 )
 const dirty = computed(() => Object.keys(changes.value).length > 0)
+// Brief 0039 (board 213a): "Vecto was updated" says a reload would discard these.
+useUnsaved(() =>
+	load.value
+		? { label: __("Load {0}", [load.value.load_number]), count: Object.keys(changes.value).length }
+		: null,
+)
 const fieldErrors = computed(() => errorsByField(save.value.state.errors))
 const otherErrors = computed(() => save.value.state.errors.filter((e) => !e.field).map((e) => e.message))
 

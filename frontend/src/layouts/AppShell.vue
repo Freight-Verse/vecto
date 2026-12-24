@@ -58,6 +58,7 @@
 				@toggle-sidebar="toggleNav"
 				@toggle-assistant="toggleChat"
 			/>
+			<UpdateBar />
 			<div class="relative flex min-h-0 flex-1">
 				<!-- region: workspace -->
 				<main id="workspace" class="min-w-0 flex-1 overflow-auto">
@@ -97,6 +98,7 @@ import { useRoute, useRouter } from "vue-router"
 import AppHeader, { type Crumb } from "@/components/shell/AppHeader.vue"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
 import AssistantPanel from "@/components/shell/AssistantPanel.vue"
+import UpdateBar from "@/components/shell/UpdateBar.vue"
 import ProfileMenu, { type ProfileAction } from "@/components/shell/ProfileMenu.vue"
 import NotificationsPanel from "@/components/shell/NotificationsPanel.vue"
 import SearchPalette from "@/components/shell/SearchPalette.vue"
