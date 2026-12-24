@@ -17,7 +17,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
-- Previewing a customer or carrier invoice no longer tells open lists that the load changed.
+- A preview (a dry run of any change: invoices, load edits, status changes, charges, settings, layouts, transition
+  rules, customers, carriers, facilities) no longer tells open lists that the record changed.
 - Block states: a block that can't show now says why, inside the block, and the rest of the page keeps working.
   "Vecto was updated" offers Reload Page when a new version replaced its code (one bar for the whole page when the
   deployed version changed), and names unsaved edits a reload would discard. "Couldn't load" offers Try Again, Report

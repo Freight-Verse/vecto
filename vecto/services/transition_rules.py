@@ -15,7 +15,7 @@ from frappe import _
 from frappe.utils import cint, cstr, flt, get_datetime
 
 from vecto.exceptions import VectoError
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.status import check_category_move, error, get_status
 
 DOCTYPE = "Load Status Transition"
@@ -398,11 +398,12 @@ def save_rule(
 	if not name and "is_active" not in rule:
 		doc.is_active = 1
 
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_transition_rule")
 	try:
 		doc.save()
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="vecto_transition_rule")
+		rollback_quietly("vecto_transition_rule", mark)
 		result["errors"] = [
 			e.as_dict()
 			if isinstance(e, VectoError)
@@ -417,7 +418,7 @@ def save_rule(
 		if (before or {}).get(key) != after[key] and not (before is None and after[key] in (None, [], False))
 	]
 	if dry_run or (name and not changes):
-		frappe.db.rollback(save_point="vecto_transition_rule")
+		rollback_quietly("vecto_transition_rule", mark)
 	if name and not changes:
 		result["errors"] = [error("NO_CHANGE", _("Nothing to change."))]
 		return result

@@ -20,7 +20,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services import record_edit
 from vecto.services.load_edit import _error as error
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.record_edit import RecordSpec
 from vecto.services.status import category_of
 from vecto.services.time_zones import iso, location_zones, to_local
@@ -844,6 +844,7 @@ def _save(load, row, result: dict, dry_run: bool, notes: list, *, adding: bool) 
 			"Load Order", load.name, "approval", None if adding else "Pending", _(row.approval or "Approved")
 		)
 	)
+	mark = realtime_mark()
 	frappe.db.savepoint("vecto_charges")
 	try:
 		load.flags.vecto_charges = True
@@ -854,7 +855,7 @@ def _save(load, row, result: dict, dry_run: bool, notes: list, *, adding: bool) 
 		if counts(row):
 			notes += billing.charge_approved(load, row)
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="vecto_charges")
+		rollback_quietly("vecto_charges", mark)
 		clear_last_message()
 		result["errors"] = [error("VALIDATION", cstr(e) or _("The charge couldn't be saved."))]
 		return result
@@ -865,7 +866,7 @@ def _save(load, row, result: dict, dry_run: bool, notes: list, *, adding: bool) 
 		preview=preview(changes=changes, notifications=notes),
 	)
 	if dry_run:
-		frappe.db.rollback(save_point="vecto_charges")
+		rollback_quietly("vecto_charges", mark)
 		result["charge"] = None
 	return result
 

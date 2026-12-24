@@ -23,7 +23,7 @@ from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
 from vecto.services.load import default_currency
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.status import category_of, error
 from vecto.services.time_zones import LocalTimeError, iso, location_zones, to_local, to_system
 
@@ -76,18 +76,19 @@ def update_load(
 		return result
 	result["warnings"] = _stop_warnings(doc, diff)
 
+	mark = realtime_mark()
 	frappe.db.savepoint("load_edit")
 	try:
 		doc.save()
 	except frappe.ValidationError as e:
-		frappe.db.rollback(save_point="load_edit")
+		rollback_quietly("load_edit", mark)
 		clear_last_message()  # the error goes back in `errors`, not as a server message
 		result["errors"] = [_error("VALIDATION", cstr(e) or _("The load couldn't be saved."))]
 		return result
 
 	if dry_run:
 		# The save ran every validation; undo it so a dry run writes nothing.
-		frappe.db.rollback(save_point="load_edit")
+		rollback_quietly("load_edit", mark)
 		result["ok"] = True
 		return result
 

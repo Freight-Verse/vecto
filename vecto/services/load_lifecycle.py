@@ -13,7 +13,7 @@ from frappe import _
 from frappe.utils import get_datetime
 
 from vecto.services import transition_rules
-from vecto.services.preview import field_change, preview
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.status import (
 	STATUS_CATEGORIES,
 	LifecycleError,
@@ -221,6 +221,7 @@ def transition(
 		result["ok"] = True
 		return result
 
+	mark = realtime_mark()
 	frappe.db.savepoint("load_transition")
 	try:
 		load.flags.via_lifecycle = True
@@ -228,7 +229,7 @@ def transition(
 		load.status = to_status
 		load.save()
 	except Exception:
-		frappe.db.rollback(save_point="load_transition")
+		rollback_quietly("load_transition", mark)
 		raise
 	finally:
 		load.flags.via_lifecycle = False

@@ -31,3 +31,6 @@ alwaysApply: false
   invoice) also holds when the record is saved directly through Desk, REST or the generic MCP tools. Put it in the
   DocType's validate or on_update through a service function, and test it with a plain `doc.save()`.
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
+- A dry run that saves inside a savepoint takes `mark = realtime_mark()` before the savepoint and rolls back with
+  `rollback_quietly(name, mark)` (`services/preview.py`), not `frappe.db.rollback(save_point=…)`: a savepoint
+  rollback keeps the live updates Frappe queued for after the commit.
