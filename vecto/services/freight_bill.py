@@ -998,6 +998,14 @@ def _invoice_lines(doc, load) -> list[dict]:
 	"""The Purchase Invoice lines: one per approved amount, each charge on its charge code's Item."""
 	items = billing._items()
 	codes = billing._charge_items(load)
+	own = {row.load_charge for row in doc.lines if row.load_charge}
+	# A hand-entered total includes the load's approved carrier charges: its Linehaul line carries them, as
+	# billing.invoice_lines does, so they are marked invoiced and no supplemental invoice bills them again.
+	included = (
+		[r.name for r in billing.uninvoiced_charges(load, "purchase") if r.name not in own]
+		if load.rate_override
+		else []
+	)
 	out = []
 	for row in doc.lines:
 		if flt(row.approved) <= 0:
@@ -1015,7 +1023,9 @@ def _invoice_lines(doc, load) -> list[dict]:
 				"description": f"{text} ({doc.bill_number})",
 				"qty": 1,
 				"rate": flt(row.approved),
-				"charges": [row.load_charge] if row.load_charge else [],
+				"charges": [row.load_charge]
+				if row.load_charge
+				else (included if row.line_type == "Linehaul" else []),
 			}
 		)
 	return out

@@ -333,6 +333,21 @@ class TestFreightBill(FrappeTestCase):
 		self.assertEqual(str(invoice.due_date), "2027-02-15")
 		self.assertEqual([str(r.due_date) for r in invoice.payment_schedule], ["2027-02-15"])
 
+	def test_a_hand_entered_total_marks_its_charges_invoiced(self):
+		load = self.load("21", charges_=(("_Test FB Lumper", 85),))
+		frappe.db.set_value(
+			"Load Order", load.name, {"rate_override": 1, "total_buy": 1535, "total_sell": 2100}
+		)
+		lumper = frappe.get_doc("Load Order", load.name).accessorials[0].name
+		bill = self.enter(load, "RF-21", [("Linehaul", 1535)])
+		self.assertEqual([(r["line_type"], r["agreed"]) for r in bill["lines"]], [("Linehaul", 1535)])
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Load Accessorial Detail", lumper, "purchase_invoice"),
+			done["bill"]["purchase_invoice"],
+		)  # on the invoice, so no supplemental one bills it again
+
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
 		bill = self.enter(load, "RF-6", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
