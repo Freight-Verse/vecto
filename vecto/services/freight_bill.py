@@ -251,7 +251,9 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	if before and category_of(before.status) in DONE and not doc.flags.vecto_freight_bill:
-		moved = [f for f in FIXED_ONCE_INVOICED if cstr(before.get(f)) != cstr(doc.get(f))]
+		moved = [f for f in FIXED_ONCE_INVOICED if cstr(before.get(f)) != cstr(doc.get(f))] + [
+			f for f in TOTALS if flt(before.get(f), 2) != flt(doc.get(f), 2)
+		]
 		if moved:
 			frappe.throw(
 				_("{0} is {1}: its {2} can't change, as its Purchase Invoice {3} is for them.").format(
@@ -295,7 +297,8 @@ def validate_bill(doc) -> None:
 			)
 
 
-FIXED_ONCE_INVOICED = ("load_order", "carrier", "carrier_invoice", "currency")
+FIXED_ONCE_INVOICED = ("load_order", "carrier", "carrier_invoice", "currency", "bill_date", "due_date")
+TOTALS = ("billed_total", "agreed_total", "approved_total")
 
 
 def _lines_signature(doc) -> list:

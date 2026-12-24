@@ -275,6 +275,11 @@ class TestFreightBill(FrappeTestCase):
 		doc.load_order = other.name
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()  # its Purchase Invoice is for the first load
+		for field, value in (("due_date", "2027-02-28"), ("bill_date", "2026-12-01"), ("approved_total", 1)):
+			doc = frappe.get_doc("Freight Bill", bill["name"])
+			doc.set(field, value)
+			with self.assertRaises(frappe.ValidationError, msg=field):
+				doc.save()  # on the Purchase Invoice already
 		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "load_order"), load.name)
 
 	def test_an_accepted_percent_charge_keeps_the_billed_amount(self):
