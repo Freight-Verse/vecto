@@ -1614,15 +1614,31 @@ def _payments(invoices) -> dict:
 	rows = frappe.get_list(
 		"Purchase Invoice",
 		filters={"name": ["in", invoices]},
-		fields=["name", "status", "docstatus", "outstanding_amount", "grand_total"],
+		fields=[
+			"name",
+			"status",
+			"docstatus",
+			"outstanding_amount",
+			"grand_total",
+			"currency",
+			"party_account_currency",
+			"conversion_rate",
+		],
 		limit_page_length=0,  # every invoice asked for, not get_list's first 20
 	)
+	return {r.name: _payment(r) for r in rows}
+
+
+def _payment(row) -> dict:
+	"""Outstanding and total in the invoice's own currency: ERPNext keeps outstanding in the payable account's currency,
+	so a foreign-currency invoice's outstanding is converted back with its rate (AGENTS §4: explicit currency)."""
+	outstanding = flt(row.outstanding_amount)
+	if row.party_account_currency and row.party_account_currency != row.currency and flt(row.conversion_rate):
+		outstanding = outstanding / flt(row.conversion_rate)
 	return {
-		r.name: {
-			"status": r.status,
-			"submitted": r.docstatus == 1,
-			"outstanding": flt(r.outstanding_amount),
-			"total": flt(r.grand_total),
-		}
-		for r in rows
+		"status": row.status,
+		"submitted": row.docstatus == 1,
+		"outstanding": flt(outstanding, 2),
+		"total": flt(row.grand_total),
+		"currency": row.currency,
 	}

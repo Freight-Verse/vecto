@@ -47,6 +47,8 @@ describe("freight bills", () => {
 		expect(paymentText({ ...p, outstanding: 1850 }, "USD")).toBe("Unpaid · $1,850.00 due")
 		expect(paymentText({ ...p, submitted: false }, "USD")).toBeNull()
 		expect(paymentText(null, "USD")).toBeNull()
+		// In the invoice's own currency, whatever the bill page passes.
+		expect(paymentText({ ...p, currency: "EUR" }, "USD")).toBe("Part Paid · €900.00 of €1,850.00 paid")
 	})
 
 	it("searches the chosen view; a status filter looks at every bill", () => {
@@ -74,6 +76,12 @@ describe("freight bills", () => {
 		expect(linesTotal(lines)).toBe(1785)
 		expect(parseAmount("$1,250.50")).toBe(1250.5)
 		expect(parseAmount("abc")).toBeNull()
+		// Commas only between groups of three: a mistyped amount is refused, never read as a different one.
+		expect(parseAmount("12,50")).toBeNull()
+		expect(parseAmount("1 2")).toBeNull()
+		expect(parseAmount("1,2345")).toBeNull()
+		expect(parseAmount("1,234,567.5")).toBe(1234567.5)
+		expect(parseAmount(" 85 ")).toBe(85)
 	})
 
 	it("pays an accepted line as billed, a cut one nothing, else the typed amount (206b)", () => {

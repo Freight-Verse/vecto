@@ -625,6 +625,22 @@ class TestFreightBill(FrappeTestCase):
 			invoice.submit()
 		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
 
+	def test_payment_is_in_the_invoices_currency(self):
+		# ERPNext keeps outstanding in the payable account's currency: a EUR invoice on a USD account is read back in EUR.
+		row = frappe._dict(
+			status="Partly Paid",
+			docstatus=1,
+			outstanding_amount=550,
+			grand_total=1000,
+			currency="EUR",
+			party_account_currency="USD",
+			conversion_rate=1.1,
+		)
+		got = freight_bill._payment(row)
+		self.assertEqual((got["outstanding"], got["total"], got["currency"]), (500, 1000, "EUR"))
+		same = freight_bill._payment(frappe._dict(row, party_account_currency="EUR"))
+		self.assertEqual(same["outstanding"], 550)
+
 	def test_payment_details_follow_purchase_invoice_permission(self):
 		load = self.load("38", charges_=())
 		bill = self.enter(load, "RF-38", [("Linehaul", 1250), ("Fuel Surcharge", 200)])

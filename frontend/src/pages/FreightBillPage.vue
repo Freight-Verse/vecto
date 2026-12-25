@@ -186,7 +186,14 @@
 										v-if="editable && line.check === 'Not Agreed' && !decisionOf(line)"
 										class="inline-flex overflow-clip rounded-3 shadow-inset-line"
 									>
-										<button type="button" :class="SEG" @click="decide(line, 'Accepted')">
+										<!-- Only a charge code becomes an approved carrier charge; linehaul or fuel the load
+										     doesn't agree is cut, or the load's rate changed first. -->
+										<button
+											v-if="line.line_type === 'Charge'"
+											type="button"
+											:class="SEG"
+											@click="decide(line, 'Accepted')"
+										>
 											{{ __("Accept") }}
 										</button>
 										<button type="button" :class="[SEG, 'border-l border-vecto-line']" @click="decide(line, 'Cut')">
@@ -321,7 +328,7 @@
 			:title="__('Dispute {0}', [bill.bill_number])"
 			:subtitle="__('Vecto sends nothing to the carrier: you get a message to send by phone or email.')"
 			:confirm-label="__('Record Dispute')"
-			:disabled="!reason.trim()"
+			:disabled="!reason.trim() || payInvalid"
 			:label="label"
 			:show="show"
 			@done="afterWrite"
@@ -337,6 +344,9 @@
 			<label class="flex w-48 flex-col gap-1">
 				<span :class="LBL">{{ __("We'll Pay") }}</span>
 				<TextInput v-model="payAmount" inputmode="decimal" class="[&_input]:text-right" />
+				<span v-if="payInvalid" role="alert" class="text-label text-vecto-danger-ink">
+					{{ __("Enter an amount, such as 1,535.00, or leave it blank.") }}
+				</span>
 			</label>
 			<template #preview="{ result }">
 				<div v-if="result?.message" class="whitespace-pre-wrap rounded-4 bg-vecto-surface px-3 py-2.5">
@@ -565,7 +575,7 @@ const invoiceFields = computed(() => {
 			? [
 					{
 						label: __("Other Bills"),
-						value: b.other_bills.map((o) => `${o.bill_number} · ${o.status}`).join(", "),
+						value: b.other_bills.join(", "),
 					},
 				]
 			: []),
@@ -586,6 +596,8 @@ function lineText(line: BillLine) {
 	if (local === "Accepted")
 		return __("Accepted on Approve: an approved carrier charge on {0}.", [bill.value?.load_number ?? ""])
 	if (local === "Cut") return __("Cut: nothing is paid for it.")
+	if (line.check === "Not Agreed" && line.line_type !== "Charge" && !decisionOf(line))
+		return __("{0} isn't on the load's carrier side: cut it, or change the load's rate first.", [line.charge])
 	return line.check_text
 }
 function patch(line: BillLine, change: Partial<LineEdit>) {
@@ -615,7 +627,7 @@ function setReason(line: BillLine, value: string) {
 const corrected = reactive({
 	invoice: "",
 	billDate: "",
-	lines: [] as { charge: string; label: string; before: number; billed: string }[],
+	lines: [] as { charge: string; label: string; before: number; billed: string; description: string | null }[],
 })
 watch(correctedOpen, (isOpen) => {
 	const b = bill.value
@@ -629,6 +641,7 @@ watch(correctedOpen, (isOpen) => {
 			label: l.charge,
 			before: l.billed,
 			billed: String(l.billed),
+			description: l.description,
 		}))
 })
 // What each line was billed before, in the order the corrected lines are sent: two lines with one charge code stay apart.
@@ -645,9 +658,16 @@ const correctedArgs = computed(() => ({
 	action: "corrected",
 	carrier_invoice: corrected.invoice.trim() || undefined,
 	bill_date: corrected.billDate || undefined,
-	lines: corrected.lines.map((l) => ({ charge: l.charge, billed: parseAmount(l.billed) })),
+	// Each line keeps its description: the corrected bill replaces the lines, so a dropped one would be lost.
+	lines: corrected.lines.map((l) => ({
+		charge: l.charge,
+		billed: parseAmount(l.billed),
+		description: l.description || undefined,
+	})),
 }))
 
+// "We'll Pay" left blank pays the approved amounts; anything typed must be an amount, never replaced by that default.
+const payInvalid = computed(() => !!payAmount.value.trim() && parseAmount(payAmount.value) === null)
 watch(disputeOpen, (isOpen) => {
 	if (!isOpen) return
 	reason.value = ""

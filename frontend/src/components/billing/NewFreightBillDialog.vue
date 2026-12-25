@@ -126,6 +126,7 @@
 			<Button v-if="attachment" variant="ghost" :label="__('Remove PDF')" @click="attachment = ''" />
 			<FileUploader
 				v-else-if="load"
+				:key="load"
 				doctype="Load Order"
 				:docname="load"
 				:private="true"
@@ -146,16 +147,12 @@
 			<BillLinesPreview v-if="result?.bill" :bill="result.bill as BillDetail" />
 			<!-- Board 205b: another bill from this carrier for the load is a warning, not a refusal. -->
 			<div
-				v-if="(result?.other_bills as OtherBill[] | undefined)?.length"
+				v-if="(result?.other_bills as string[] | undefined)?.length"
 				role="status"
 				class="rounded-4 bg-vecto-warning-tint px-3 py-2.5 text-vecto-warning-ink"
 			>
 				<b>{{ __("This load already has a bill from this carrier.") }}</b>
-				{{
-					(result?.other_bills as OtherBill[])
-						.map((b) => `${b.bill_number} · ${b.status} · ${formatAmount(b.billed, currency)}`)
-						.join(", ")
-				}}
+				{{ (result?.other_bills as string[]).join(", ") }}
 				{{ __("Enter this one only if it's a separate invoice, such as a later charge.") }}
 			</div>
 		</template>
@@ -178,7 +175,6 @@ import {
 	linesTotal,
 	type BillDetail,
 	type DraftLine,
-	type OtherBill,
 } from "@/modules/freightBills"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
@@ -210,6 +206,7 @@ let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
 watch(load, async (name) => {
 	const mine = ++currencyTicket
 	loadCurrency.value = null
+	attachment.value = "" // a PDF uploaded to another load's files is never sent with this one
 	if (!name) return
 	try {
 		const got = await get<{ currency?: string | null }>("frappe.client.get_value", {
@@ -237,7 +234,6 @@ function setCarrier(value: string, title: string) {
 	carrierTitle.value = title
 	load.value = "" // a load is picked among this carrier's
 	loadTitle.value = ""
-	attachment.value = ""
 }
 
 // Each time it opens: fresh inputs and the active charge codes.
@@ -303,7 +299,9 @@ function show(field: string, value: unknown) {
 	return String(value)
 }
 
-function onUploaded(file: { file_url: string }) {
+// An upload that finishes after the load changed belongs to the earlier load: it is dropped.
+function onUploaded(file: { file_url: string; attached_to_name?: string | null }) {
+	if (file.attached_to_name && file.attached_to_name !== load.value) return
 	attachment.value = file.file_url
 }
 

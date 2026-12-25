@@ -15,7 +15,14 @@ export type Audit =
 	| "Not Agreed"
 	| "Missing From Bill"
 export type BillCategory = "Received" | "Disputed" | "Approved" | "Posted" | "Cancelled"
-export type Payment = { status: string | null; submitted: boolean; outstanding: number; total: number }
+// Outstanding and total in the invoice's own currency (services/freight_bill._payment).
+export type Payment = {
+	status: string | null
+	submitted: boolean
+	outstanding: number
+	total: number
+	currency?: string | null
+}
 
 export type BillRow = {
 	name: string
@@ -57,7 +64,6 @@ export type BillLine = {
 	load_charge: string | null
 }
 export type BillCheck = { key: string; ok: boolean; label: string; text: string }
-export type OtherBill = { name: string; bill_number: string; status: string; billed: number }
 
 export type BillDetail = Omit<BillRow, "difference" | "url"> & {
 	lane: string | null
@@ -71,7 +77,7 @@ export type BillDetail = Omit<BillRow, "difference" | "url"> & {
 	entered_by: string | null
 	entered_on: string | null // ISO with the system offset
 	modified: string
-	other_bills: OtherBill[]
+	other_bills: string[] // bill numbers of this carrier's other bills for the load
 	can_approve: boolean
 	can_dispute: boolean
 	can_resolve: boolean
@@ -121,6 +127,7 @@ export function signedAmount(value: number | null | undefined, currency: string 
 /** "Part Paid · $900.00 of $1,850.00 paid" (board 208b); null without a submitted invoice. */
 export function paymentText(payment: Payment | null | undefined, currency: string | null): string | null {
 	if (!payment?.submitted) return null
+	currency = payment.currency ?? currency
 	const paid = Math.max(payment.total - payment.outstanding, 0)
 	if (payment.outstanding <= 0.005) return __("Paid · {0}", [formatAmount(payment.total, currency)])
 	if (paid > 0.005)
@@ -307,11 +314,15 @@ export function linesToSend(lines: DraftLine[]): { charge: string; billed: numbe
 		.map((l) => ({ charge: l.charge, billed: parseAmount(l.billed) }))
 }
 
-/** "1,700" or "1700.50" → 1700.5; anything else is null (the server refuses it with its message). */
+// 1700, 1700.50, 1,700 or 1,700.50, with an optional leading $: commas only between groups of three, so "12,50" or
+// "1 2" is refused rather than read as another amount.
+const AMOUNT = /^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/
+
+/** "1,700" or "1700.50" → 1700.5; anything else is null (Approve, Preview and Save wait for a real amount). */
 export function parseAmount(text: string): number | null {
-	const clean = text.replace(/[,\s]/g, "").replace(/^\$/, "")
-	if (!clean) return null
-	const value = Number(clean)
+	const clean = text.trim()
+	if (!AMOUNT.test(clean)) return null
+	const value = Number(clean.replace(/[$,]/g, ""))
 	return Number.isFinite(value) ? value : null
 }
 
