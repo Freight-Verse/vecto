@@ -1,0 +1,273 @@
+{
+ "actions": [],
+ "creation": "2026-12-24 21:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "bill_number",
+  "carrier",
+  "load_order",
+  "carrier_invoice",
+  "column_break_1",
+  "status",
+  "audit",
+  "bill_date",
+  "due_date",
+  "currency",
+  "lines_section",
+  "lines",
+  "billed_total",
+  "column_break_2",
+  "agreed_total",
+  "column_break_3",
+  "approved_total",
+  "dispute_section",
+  "dispute_reason",
+  "pay_amount",
+  "accounts_section",
+  "purchase_invoice",
+  "column_break_4",
+  "attachment"
+ ],
+ "fields": [
+  {
+   "fieldname": "bill_number",
+   "fieldtype": "Data",
+   "label": "Freight Bill",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "in_list_view": 1,
+   "bold": 1,
+   "set_only_once": 1,
+   "in_standard_filter": 1,
+   "description": "Set on save from the format in TMS Settings → Document Numbers."
+  },
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "load_order",
+   "fieldtype": "Link",
+   "label": "Load",
+   "options": "Load Order",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "A load with this carrier assigned."
+  },
+  {
+   "fieldname": "carrier_invoice",
+   "fieldtype": "Data",
+   "label": "Carrier Invoice Number",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Link",
+   "label": "Status",
+   "options": "Freight Bill Status",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "audit",
+   "fieldtype": "Select",
+   "label": "Audit",
+   "options": "\nMatches\nWithin Tolerance\nOver Agreed\nUnder Agreed\nNot Agreed\nMissing From Bill",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "The line check that needs the most attention."
+  },
+  {
+   "fieldname": "bill_date",
+   "fieldtype": "Date",
+   "label": "Bill Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "label": "Due Date",
+   "description": "From the carrier's payment terms in ERPNext when left empty."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "lines_section",
+   "fieldtype": "Section Break",
+   "label": "Charges"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lines",
+   "options": "Freight Bill Line",
+   "reqd": 1
+  },
+  {
+   "fieldname": "billed_total",
+   "fieldtype": "Currency",
+   "label": "Billed",
+   "options": "currency",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "agreed_total",
+   "fieldtype": "Currency",
+   "label": "Agreed",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "approved_total",
+   "fieldtype": "Currency",
+   "label": "To Approve",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dispute_section",
+   "fieldtype": "Section Break",
+   "label": "Dispute",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "dispute_reason",
+   "fieldtype": "Small Text",
+   "label": "Dispute Reason"
+  },
+  {
+   "fieldname": "pay_amount",
+   "fieldtype": "Currency",
+   "label": "Amount We'll Pay",
+   "options": "currency"
+  },
+  {
+   "fieldname": "accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Accounts"
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "options": "Purchase Invoice",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "attachment",
+   "fieldtype": "Attach",
+   "label": "Carrier's PDF"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-24 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Billing",
+ "name": "Freight Bill",
+ "owner": "Administrator",
+ "states": [],
+ "naming_rule": "By script",
+ "autoname": "",
+ "title_field": "bill_number",
+ "show_title_field_in_link": 1,
+ "track_changes": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "search_fields": "bill_number,carrier,load_order,carrier_invoice,status",
+ "allow_import": 1,
+ "description": "A carrier's invoice for a load, audited against the load's carrier side (brief 0040).",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  }
+ ]
+}

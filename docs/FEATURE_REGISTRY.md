@@ -310,7 +310,15 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   the POD received before it invoices. **Tests:** `test_billing_queue.py`, `test_billing.py`, `test_mcp_contract.py`,
   `test_ui_registry.py`, `modules/billingQueue.test.ts`, `components/billing/createInvoicesDialog.test.ts`,
   `billingTab.test.ts`.
-- **Not yet:** Freight Bills (brief 0040 part 2), credit notes from Vecto, auto-invoice on delivery.
+- **Brief 0040 part 2a (backend):** freight bills in the new Vecto Billing module (`vecto/vecto_billing/`): Freight
+  Bill (UUIDv7, FB- numbers from Document Numbers), Freight Bill Line, Freight Bill Status (configurable, categories
+  Received, Disputed, Approved, Posted, Cancelled; a starting set on install and migrate). `services/freight_bill.py`:
+  entry with the duplicate invoice check (also on a plain save), the per-line audit against the load's carrier side
+  (`billing.tolerance`, the same rule as the whole-bill check), approve into the Purchase Invoice with the approved
+  amounts (`billing.purchase_invoice(lines=…)`), Accept adding an approved carrier charge, dispute, resolve, Approve
+  Matched, Posted and back to Received from the Purchase Invoice's events. Tools `vecto.api.freight_bill.*`.
+  **Tests:** `test_freight_bill.py`, `test_mcp_contract.py`.
+- **Not yet:** the Freight Bills screens (brief 0040 part 2b), credit notes from Vecto, auto-invoice on delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented
 - **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,

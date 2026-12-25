@@ -246,10 +246,14 @@ def purchase_invoice(
 	bill_date: str | None = None,
 	bill_amount: float | None = None,
 	submit: bool | None = None,
+	lines: list[dict] | None = None,
+	due_date: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create the carrier's Purchase Invoice. No status change. With `bill_amount` (the carrier's bill
-	total), a bill further from the approved cost than the tolerance in TMS Settings is refused.
+	total), a bill further from the approved cost than the tolerance in TMS Settings is refused. With `lines`
+	([{item_code, description, qty, rate, charges}], from an approved freight bill, brief 0040) the invoice has those
+	lines and amounts instead of the load's carrier side, and `due_date` (the carrier's) is the invoice's.
 
 	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, VALIDATION.
 	"""
@@ -283,6 +287,8 @@ def purchase_invoice(
 		bill_amount=bill_amount,
 		bill_no=bill_no,
 		bill_date=bill_date,
+		due_date=due_date,
+		given_lines=lines,
 	)
 
 
@@ -294,10 +300,13 @@ def supplemental_invoice(
 	bill_date: str | None = None,
 	bill_amount: float | None = None,
 	submit: bool | None = None,
+	lines: list[dict] | None = None,
+	due_date: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create a supplemental invoice (brief 0038): approved charges of `side` that came after its invoice
-	was submitted, on a second invoice for the same load. No status change.
+	was submitted, on a second invoice for the same load. No status change. With `lines` (a later freight bill's
+	approved lines, brief 0040) and `due_date`, the invoice has those, as purchase_invoice does.
 
 	Codes: INVALID_SIDE, NOT_SUBMITTED, NOTHING_TO_BILL, BILLING_SETUP, BILL_MISMATCH, VALIDATION.
 	"""
@@ -315,7 +324,7 @@ def supplemental_invoice(
 				_("Approved charges go on the first invoice, or on its draft."),
 			)
 		)
-	elif not uninvoiced_charges(load, side):
+	elif lines is None and not uninvoiced_charges(load, side):
 		errors.append(
 			error(
 				"NOTHING_TO_BILL", _("{0} has no approved charges left to invoice.").format(load.load_number)
@@ -325,9 +334,17 @@ def supplemental_invoice(
 	if errors:
 		result["errors"] = errors
 		return result
-	extra = {"bill_no": bill_no, "bill_date": bill_date} if side == "purchase" else {}
+	extra = {"bill_no": bill_no, "bill_date": bill_date, "due_date": due_date} if side == "purchase" else {}
 	return _create(
-		load, side, result, dry_run, submit=submit, bill_amount=bill_amount, supplemental=True, **extra
+		load,
+		side,
+		result,
+		dry_run,
+		submit=submit,
+		bill_amount=bill_amount,
+		supplemental=True,
+		given_lines=lines,
+		**extra,
 	)
 
 
@@ -340,6 +357,7 @@ def _create(
 	submit: bool | None = None,
 	bill_amount: float | None = None,
 	supplemental: bool = False,
+	given_lines: list[dict] | None = None,
 	**extra,
 ) -> dict:
 	"""Build, check and insert the invoice. `submit` None follows TMS Settings → New Invoices; an explicit submit
@@ -355,11 +373,13 @@ def _create(
 			notes.append(_("Saved as a draft: you can't submit a {0}.").format(_(doctype)))
 	elif submit and not frappe.has_permission(doctype, "submit"):
 		raise frappe.PermissionError(_("Not permitted to submit a {0}").format(_(doctype)))
-	lines = invoice_lines(load, side, supplemental=supplemental)
+	lines = given_lines if given_lines is not None else invoice_lines(load, side, supplemental=supplemental)
 	if not sales and not frappe.db.get_single_value("Buying Settings", "allow_multiple_items"):
 		lines = merge_same_items(lines)
 	expected = (
-		flt(sum(flt(line["qty"] * line["rate"]) for line in lines)) if supplemental else _expected(load, side)
+		flt(sum(flt(line["qty"] * line["rate"]) for line in lines))
+		if supplemental or given_lines is not None
+		else _expected(load, side)
 	)
 	if bill_amount not in (None, ""):
 		mismatch = bill_mismatch(flt(bill_amount), expected, load.currency)
@@ -437,7 +457,14 @@ def _create(
 
 
 def _build(
-	doctype: str, load, party: str, lines: list[dict], bill_no=None, bill_date=None, supplemental=False
+	doctype: str,
+	load,
+	party: str,
+	lines: list[dict],
+	bill_no=None,
+	bill_date=None,
+	supplemental=False,
+	due_date=None,
 ):
 	settings = frappe.get_cached_doc("TMS Settings")
 	sales = doctype == "Sales Invoice"
@@ -464,6 +491,11 @@ def _build(
 		doc.append("items", {**values, "uom": frappe.db.get_value("Item", line["item_code"], "stock_uom")})
 	set_line_accounts(doc, doc.items)
 	doc.set_missing_values()
+	if due_date:
+		# The carrier's invoice says when it is due: one payment on that date, not the Supplier's terms.
+		doc.payment_terms_template = None
+		doc.set("payment_schedule", [])
+		doc.due_date = getdate(due_date)
 	doc.calculate_taxes_and_totals()
 	return doc
 
@@ -511,13 +543,8 @@ def _expected(load, side: str) -> float:
 def bill_mismatch(bill_amount: float, approved: float, currency: str | None) -> dict | None:
 	"""BILL_MISMATCH when the carrier's bill is further from the approved cost than both tolerances in TMS Settings
 	(an amount and a percent of the approved cost; a bill within either passes)."""
-	settings = frappe.get_cached_doc("TMS Settings")
 	difference = flt(bill_amount - approved, 2)
-	allowed = max(
-		flt(settings.get("bill_tolerance_amount")),
-		flt(approved) * flt(settings.get("bill_tolerance_percent")) / 100,
-	)
-	if abs(difference) <= flt(allowed, 2):
+	if within_tolerance(bill_amount, approved):
 		return None
 	return error(
 		"BILL_MISMATCH",
@@ -530,6 +557,23 @@ def bill_mismatch(bill_amount: float, approved: float, currency: str | None) -> 
 	)
 
 
+def tolerance(agreed: float) -> float:
+	"""How far a billed amount may be from `agreed`: the larger of the amount and the percent of `agreed` in TMS
+	Settings → Billing. The same rule for a whole bill and for each line of a freight bill (brief 0040)."""
+	settings = frappe.get_cached_doc("TMS Settings")
+	return flt(
+		max(
+			flt(settings.get("bill_tolerance_amount")),
+			flt(agreed) * flt(settings.get("bill_tolerance_percent")) / 100,
+		),
+		2,
+	)
+
+
+def within_tolerance(billed: float, agreed: float) -> bool:
+	return abs(flt(flt(billed) - flt(agreed), 2)) <= tolerance(agreed)
+
+
 def charge_approved(load, row) -> list[str]:
 	"""A charge was approved after the load had an invoice: on a draft of its side it is added as a line; after a
 	submitted one it waits for a supplemental invoice. Returns the notes for the preview."""
@@ -537,10 +581,21 @@ def charge_approved(load, row) -> list[str]:
 	for side in ("sales", "purchase"):
 		if row.get(LINK[side]) or not charges.side_amount(row, side):
 			continue
+		if side == "purchase" and frappe.flags.vecto_charge_for_freight_bill:
+			continue  # accepted on a freight bill: that bill's own invoice takes it (freight_bill._approve)
 		doctype = DOCTYPE[side]
 		invoices = open_invoices(doctype, load.name, supplemental=None)
+		reviewed = [n for n in invoices if side == "purchase" and from_freight_bill(n)]
+		invoices = [n for n in invoices if n not in reviewed]
 		draft = next((n for n in invoices if frappe.db.get_value(doctype, n, "docstatus") == 0), None)
-		if draft and frappe.has_permission(doctype, "write", draft):
+		if reviewed and not invoices:
+			# The invoice holds what Finance approved on the carrier's bill: a later charge goes on the next bill.
+			notes.append(
+				_("{0} {1} is from freight bill {2}: this goes on the carrier's next bill.").format(
+					_(doctype), reviewed[0], from_freight_bill(reviewed[0])
+				)
+			)
+		elif draft and frappe.has_permission(doctype, "write", draft):
 			doc = frappe.get_doc(doctype, draft)
 			line = _charge_line(load, row, _items(), side)
 			values = {k: v for k, v in line.items() if k != "charges"}
@@ -579,6 +634,13 @@ def charge_approved(load, row) -> list[str]:
 	return notes
 
 
+def from_freight_bill(purchase_invoice: str) -> str | None:
+	"""The freight bill (its number) approved into this Purchase Invoice, if any (brief 0040)."""
+	if not frappe.db.exists("DocType", "Freight Bill"):
+		return None
+	return frappe.db.get_value("Freight Bill", {"purchase_invoice": purchase_invoice}, "bill_number")
+
+
 def locked_draft(load_name: str, row) -> str | None:
 	"""A draft invoice of the charge's side that this user can't edit. An approval then can't add the charge to it, so
 	the charge waits for finance instead of being approved past the draft (brief 0038)."""
@@ -587,6 +649,8 @@ def locked_draft(load_name: str, row) -> str | None:
 			continue
 		doctype = DOCTYPE[side]
 		for name in open_invoices(doctype, load_name, supplemental=None):
+			if side == "purchase" and from_freight_bill(name):
+				continue  # an approval doesn't join it (charge_approved)
 			if frappe.db.get_value(doctype, name, "docstatus") == 0 and not frappe.has_permission(
 				doctype, "write", name
 			):

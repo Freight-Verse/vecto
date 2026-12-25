@@ -55,6 +55,15 @@ DEFAULT_APPOINTMENT_STATUSES = [
 	{"status_name": "Confirmed", "category": "Confirmed", "sequence": 40},
 ]
 
+# Brief 0040: one status per freight bill category; rename freely (ADR-0006).
+DEFAULT_FREIGHT_BILL_STATUSES = [
+	{"status_name": "Received", "category": "Received", "sequence": 10, "color": "Blue"},
+	{"status_name": "Disputed", "category": "Disputed", "sequence": 20, "color": "Orange"},
+	{"status_name": "Approved", "category": "Approved", "sequence": 30, "color": "Green"},
+	{"status_name": "Posted", "category": "Posted", "sequence": 40, "color": "Gray"},
+	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 50, "color": "Red"},
+]
+
 
 def after_install():
 	ensure_sequences()
@@ -64,6 +73,7 @@ def after_install():
 	create_default_equipment_types()
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
+	create_default_freight_bill_statuses()
 	create_default_compliance_regions()
 	create_default_compliance_policies()
 	create_default_transition_rules()
@@ -83,6 +93,7 @@ def after_migrate():
 	create_default_equipment_types()
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
+	create_default_freight_bill_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -336,6 +347,20 @@ def create_default_appointment_statuses():
 			continue
 		frappe.get_doc(
 			{"doctype": "Appointment Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+def create_default_freight_bill_statuses():
+	"""One default status per category; a category that already has a status gets none."""
+	if not frappe.db.exists("DocType", "Freight Bill Status"):
+		return
+	for row in DEFAULT_FREIGHT_BILL_STATUSES:
+		if frappe.db.exists("Freight Bill Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Freight Bill Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Freight Bill Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
 
 

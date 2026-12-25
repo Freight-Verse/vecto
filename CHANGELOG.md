@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Freight bills (backend; screens follow): enter a carrier's invoice for a load, and Vecto checks each line against
+  the load's agreed carrier amounts with the tolerance per line. Approve creates the carrier's Purchase Invoice with
+  the approved amounts; a charge the load doesn't have is accepted into an approved carrier charge or cut. Dispute
+  records the reason and what you'll pay (Vecto sends nothing). Approve Matched approves the bills that match. The
+  bill reads Posted once its Purchase Invoice is submitted. New tools `vecto_freight_bill_search`, `_get`, `_create`,
+  `_approve`, `_dispute`, `_resolve`, `_approve_matched`. Freight Bill numbers are set in Settings → Document Numbers.
 - Billing Queue (under Finance): delivered loads still to invoice, with their POD, customer rate, carrier cost, margin,
   and the customer invoice's state from ERPNext (Waiting for POD, No Customer Rate, Ready to Invoice, Draft,
   Submitted). Select loads and Create Invoices: a preview of what will be created and what is skipped and why, then
