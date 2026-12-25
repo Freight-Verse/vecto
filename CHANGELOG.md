@@ -6,7 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
-- Freight bills (backend; screens follow): enter a carrier's invoice for a load, and Vecto checks each line against
+- Freight Bills screens (under Finance): the bills To Review or All Bills with their audit, status, billed, agreed and
+  difference; a Record Preview with the checks; Upload Bill to enter a carrier's invoice with a preview of each line's
+  check; Approve Matched for several. A bill's page shows each line against the agreed rate, where Finance accepts or
+  cuts a charge the load doesn't have and sets what to pay, then Approve, Dispute (a message to copy; nothing is sent),
+  Record Corrected Bill or Accept As Billed. The load's Billing tab lists its carrier bills under Carrier Pay.
+- Freight bills (backend): enter a carrier's invoice for a load, and Vecto checks each line against
   the load's agreed carrier amounts with the tolerance per line. Approve creates the carrier's Purchase Invoice with
   the approved amounts; a charge the load doesn't have is accepted into an approved carrier charge or cut. Dispute
   records the reason and what you'll pay (Vecto sends nothing). Approve Matched approves the bills that match. The

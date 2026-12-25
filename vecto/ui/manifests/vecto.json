@@ -156,6 +156,21 @@
    ]
   },
   {
+   "id": "vecto.billing.freight_bills",
+   "version": "1.0.0",
+   "title": "Freight Bills",
+   "description": "Carriers' invoices to review: each line checked against the load's agreed carrier side; Approve Matched for several.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Freight Bill",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.charge.pending",
    "version": "1.0.0",
    "title": "Charges to Approve",

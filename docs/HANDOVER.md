@@ -19,9 +19,9 @@ three fixes, released on 2026-12-19.
    per charge, the Billing tab, Charges to Approve, Settings · Charge Codes and the Billing card, boards 219–226b)
    is merged (#258). Next: the Billing Queue and Freight Bills. Q46 (does an own-fleet trip cover a load?) is open.
 6. Block states (brief 0039) are merged (#259).
-7. Billing Queue and Freight Bills (brief 0040): part 1 is merged (#260). Part 2 is in two PRs: 2a, the backend (the
-   Vecto Billing module, services and tools), is in review; 2b, the screens (boards 205–212), follows once it is
-   merged.
+7. Billing Queue and Freight Bills (brief 0040): part 1 is merged (#260). Part 2a, the backend, is merged (#262);
+   2b, the screens (boards 205–212), is in review. Settings → Freight Bill Statuses follows in a small PR (it needs a
+   service and tools).
 
 ## Recently completed (merged to `develop`)
 | PR | What |

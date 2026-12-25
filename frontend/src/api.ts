@@ -6,9 +6,12 @@ export type VectoError = { code: string; message: string; hint?: string | null }
 
 export class ApiError extends Error {
 	errors: VectoError[]
-	constructor(errors: VectoError[]) {
+	// A write tool's whole answer when it said ok: false; a batch's preview still says why each item was skipped.
+	result?: Record<string, unknown>
+	constructor(errors: VectoError[], result?: Record<string, unknown>) {
 		super(errors[0]?.message || __("Request failed"))
 		this.errors = errors
+		this.result = result
 	}
 }
 
@@ -36,7 +39,7 @@ async function send<T>(url: string, init: RequestInit): Promise<T> {
 	const data = await response.json().catch(() => ({}))
 	if (!response.ok) throw new ApiError(parseFrappeError(data, response.status))
 	const message = (data as { message?: unknown }).message
-	if (isFailure(message)) throw new ApiError(message.errors)
+	if (isFailure(message)) throw new ApiError(message.errors, message as Record<string, unknown>)
 	return message as T
 }
 

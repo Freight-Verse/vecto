@@ -660,7 +660,7 @@ def _shape(doc, load) -> dict:
 		else None,
 		"attachment": doc.attachment,
 		"entered_by": frappe.utils.get_fullname(doc.owner),
-		"entered_on": cstr(doc.creation),
+		"entered_on": charges.moment(doc.creation),  # with its offset: read the same in any browser zone
 		"modified": cstr(doc.modified),
 		"other_bills": bills_for_load(doc.load_order, doc.carrier, doc.name),
 		"can_approve": manage and open_ and not undecided,
@@ -678,7 +678,7 @@ def check_text(row, load, currency: str | None) -> str:
 		return fmt_money(flt(v), currency=currency)
 
 	allowed = money(frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount"))
-	percent = flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
+	percent = _percent(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
 	within = _("within {0} or {1}%").format(allowed, percent)
 	difference = flt(flt(row.billed) - flt(row.agreed), 2)
 	signed = ("+" if difference > 0 else "-") + money(abs(difference))
@@ -700,12 +700,19 @@ def check_text(row, load, currency: str | None) -> str:
 	}.get(row.check or "", "")
 
 
+def _percent(value) -> str:
+	"""2 for 2.0, 2.5 for 2.5: a percent as people write it."""
+	return f"{flt(value):g}"
+
+
 def checks(doc, load) -> list[dict]:
 	"""The Checks panel (boards 206 to 206c): POD, duplicate invoice number, tolerance."""
 	duplicate = duplicate_of(doc.carrier, doc.carrier_invoice, doc.name)
 	outside = [r for r in doc.lines if r.check in ("Over Agreed", "Under Agreed") and r.agreed is not None]
-	allowed = frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount")
-	percent = flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
+	allowed = fmt_money(
+		flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount")), currency=doc.currency
+	)
+	percent = _percent(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
 	return [
 		{
 			"key": "pod_received",
@@ -743,15 +750,14 @@ def checks(doc, load) -> list[dict]:
 def dispute_message(doc, load) -> str:
 	"""A message Finance copies to tell the carrier (Vecto sends nothing, board 207)."""
 	return _(
-		"Hello {0}, about your invoice {1} for load {2}: {3} We will pay {4} {5}. Please send a corrected invoice or "
-		"reply if you disagree."
+		"Hello {0}, about your invoice {1} for load {2}: {3} We will pay {4}. Please send a corrected invoice or reply "
+		"if you disagree."
 	).format(
 		_carrier_title(doc.carrier),
 		doc.carrier_invoice,
 		load.load_number,
 		cstr(doc.dispute_reason).strip(),
-		doc.currency or "",
-		flt(doc.pay_amount),
+		fmt_money(flt(doc.pay_amount), currency=doc.currency),
 	)
 
 
@@ -1155,7 +1161,9 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 	doc.save()
 	state = _("Submitted") if invoice.get("submitted") else _("Draft")
 	items = ", ".join(
-		f"{r.accessorial or _(r.line_type)} {flt(r.approved)}" for r in doc.lines if flt(r.approved)
+		f"{r.accessorial or _(r.line_type)} {fmt_money(flt(r.approved), currency=doc.currency)}"
+		for r in doc.lines
+		if flt(r.approved)
 	)
 	changes = [
 		field_change("Freight Bill", doc.name, "status", before_status, doc.status),
@@ -1164,7 +1172,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 			None,
 			"created",
 			None,
-			f"{invoice['invoice']} · {state} · {doc.approved_total}",
+			f"{invoice['invoice']} · {state} · {fmt_money(flt(doc.approved_total), currency=doc.currency)}",
 		),
 		field_change("Purchase Invoice", None, "items", None, items),
 		field_change("Load Order", load.name, "carrier_pay", before_buy, doc.approved_total),

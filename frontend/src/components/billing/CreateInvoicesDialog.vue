@@ -161,7 +161,13 @@ function confirmRun() {
 	void flow.confirm()
 }
 
-const preview = computed(() => flow.state.preview as unknown as CreateRun | null)
+// "Nothing can be done" comes back as a failure that still carries the preview: its skip list says why.
+const preview = computed(
+	() =>
+		(flow.state.preview ?? (flow.state.step === "input" ? flow.state.error?.result : null) ?? null) as unknown as
+			| CreateRun
+			| null,
+)
 const result = computed(() => flow.state.result as unknown as CreateRun | null)
 const willCreate = computed<Line[]>(() =>
 	(preview.value?.preview?.create ?? []).map((r: CreateRow) => ({
@@ -246,7 +252,9 @@ const subtitle = computed(() => {
 })
 // An error other than "nothing here can be invoiced" (which the skip list explains).
 const problem = computed(() => {
-	if (flow.state.error) return flow.state.error.errors?.[0]?.message || flow.state.error.message
+	const e = flow.state.error
+	if (e && !(e.result && e.errors.every((x) => x.code === "NOTHING_TO_INVOICE")))
+		return e.errors?.[0]?.message || e.message
 	const errors = (flow.state.step === "done" ? result.value : preview.value)?.errors ?? []
 	const other = errors.find((e) => e.code !== "NOTHING_TO_INVOICE")
 	return other?.message ?? ""
