@@ -337,6 +337,7 @@ export type MatchedApprove = {
 	carrier_title: string | null
 	amount: number
 	currency: string | null
+	modified: string // the bill as previewed: Confirm approves it only if it hasn't changed since
 }
 export type MatchedSkip = { bill: string; bill_number: string; code: string; reason: string }
 export type MatchedResult = {

@@ -996,14 +996,7 @@ def approve(
 	# committed rows, not this transaction's snapshot, so two approvals can't both read the same balance to pay.
 	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)  # the bill first: its load can't move now
 	load = frappe.get_doc("Load Order", doc.load_order, for_update=True)
-	if modified and get_datetime(modified) != get_datetime(doc.modified):
-		result["errors"] = [
-			_error(
-				"RECORD_CHANGED",
-				_("Someone changed {0} since you previewed it.").format(doc.bill_number),
-				_("Preview again to approve the bill as it is now."),
-			)
-		]
+	if _changed_since(doc, modified, result):
 		return result
 	category = category_of(doc.status)
 	if category not in OPEN:
@@ -1318,17 +1311,22 @@ def resolve(
 	lines: list[dict] | None = None,
 	carrier_invoice: str | None = None,
 	bill_date: str | None = None,
+	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Resolve a disputed bill (207a, 207b): `corrected` records the carrier's corrected bill (its lines replace the
 	billed ones, audited again, back to Received); `accept_as_billed` approves every line at the billed amount.
-	Codes: NOT_PERMITTED, NOT_OPEN, INVALID_VALUE, NO_LINES, UNKNOWN_CHARGE, DUPLICATE_INVOICE, and approve's."""
+	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED).
+	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, INVALID_VALUE, NO_LINES, UNKNOWN_CHARGE, DUPLICATE_INVOICE, and
+	approve's."""
 	result = _result(dry_run)
 	if action not in ("corrected", "accept_as_billed"):
 		raise frappe.ValidationError(_("action is corrected or accept_as_billed"))
 	doc = _doc(name, "write")
 	if not can_manage():
 		return _not_permitted(result, _("resolve"))
+	if _changed_since(doc, modified, result):
+		return result
 	if category_of(doc.status) != "Disputed":
 		result["errors"] = [
 			_error(
@@ -1349,7 +1347,7 @@ def resolve(
 				edit["decision"] = "Accepted"
 			edit["approved"] = flt(r.billed)
 			edits.append(edit)
-		return approve(doc.name, edits, dry_run=dry_run)
+		return approve(doc.name, edits, modified=modified, dry_run=dry_run)
 	rows, errors = parse_lines(lines)
 	invoice = cstr(carrier_invoice).strip() or doc.carrier_invoice
 	if invoice != doc.carrier_invoice and duplicate_of(doc.carrier, invoice, doc.name):
@@ -1405,10 +1403,26 @@ def _save(doc, load, result: dict, dry_run: bool, changes: list, notes: list, me
 	return result
 
 
-def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
+def _changed_since(doc, modified: str | None, result: dict) -> bool:
+	"""A bill changed since the caller's preview is refused, so what is created is what the preview showed."""
+	if not modified or get_datetime(modified) == get_datetime(doc.modified):
+		return False
+	result["errors"] = [
+		_error(
+			"RECORD_CHANGED",
+			_("Someone changed {0} since you previewed it.").format(doc.bill_number),
+			_("Preview again to approve the bill as it is now."),
+		)
+	]
+	return True
+
+
+def approve_matched(names: list[str], *, versions: dict | None = None, dry_run: bool = True) -> dict:
 	"""Approve the selected bills whose every line Matches or is Within Tolerance (211c, 211a); the others are
-	skipped with the reason. Each bill on its own: one failing doesn't stop the rest. Returns {ok, dry_run, preview:
-	{approve: [...], skip: [...]}, results, errors}. Codes: NO_BILLS, TOO_MANY_BILLS, NOTHING_TO_APPROVE."""
+	skipped with the reason. Each bill on its own: one failing doesn't stop the rest. `versions` {bill: modified} from
+	the preview's approve rows: a bill changed since is skipped (RECORD_CHANGED) rather than approved unseen. Returns
+	{ok, dry_run, preview: {approve: [...], skip: [...]}, results, errors}. Codes: NO_BILLS, TOO_MANY_BILLS,
+	NOTHING_TO_APPROVE."""
 	result = {
 		"ok": False,
 		"dry_run": bool(dry_run),
@@ -1458,6 +1472,7 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 					"carrier_title": _carrier_title(doc.carrier),
 					"amount": flt(check["bill"]["approved"]),
 					"currency": doc.currency,
+					"modified": cstr(doc.modified),
 				}
 			)
 		else:
@@ -1475,8 +1490,9 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 	if dry_run:
 		result["ok"] = True
 		return result
+	versions = versions or {}
 	for row in ready:
-		done = _run_one(row["bill"], dry_run=False)
+		done = _run_one(row["bill"], modified=versions.get(row["bill"]), dry_run=False)
 		result["results"].append(
 			{
 				"bill": row["bill"],
@@ -1490,12 +1506,12 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 	return result
 
 
-def _run_one(name: str, *, dry_run: bool) -> dict:
+def _run_one(name: str, *, modified: str | None = None, dry_run: bool) -> dict:
 	"""One bill of an Approve Matched run, isolated: an exception skips only that bill."""
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_freight_bill_run")
 	try:
-		done = approve(name, dry_run=dry_run)
+		done = approve(name, modified=modified, dry_run=dry_run)
 	except Exception as e:  # one bill failing (an ERPNext error) must not stop the others
 		rollback_quietly("vecto_freight_bill_run", mark)
 		frappe.clear_last_message()

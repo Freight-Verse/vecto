@@ -214,6 +214,7 @@ def resolve(
 	lines: list[dict] | str | None = None,
 	carrier_invoice: str | None = None,
 	bill_date: str | None = None,
+	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -230,12 +231,13 @@ def resolve(
 		lines: For corrected: [{charge, billed, description}] as on the corrected invoice.
 		carrier_invoice: For corrected: the corrected invoice's number, when it has a new one.
 		bill_date: For corrected: its date, ISO 8601.
+		modified: The bill's `modified` when the preview was shown; a bill changed since is refused (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes, notifications}, bill, errors}. Codes: NOT_PERMITTED, NOT_OPEN,
-		NO_LINES, UNKNOWN_CHARGE, INVALID_VALUE, DUPLICATE_INVOICE, VALIDATION, approve's codes for
+		{ok, dry_run, replayed, preview: {changes, notifications}, bill, errors}. Codes: NOT_PERMITTED,
+		RECORD_CHANGED, NOT_OPEN, NO_LINES, UNKNOWN_CHARGE, INVALID_VALUE, DUPLICATE_INVOICE, VALIDATION, approve's codes for
 		accept_as_billed, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return freight_bill.resolve(
@@ -244,6 +246,7 @@ def resolve(
 		lines=_list(lines) if lines else None,
 		carrier_invoice=carrier_invoice,
 		bill_date=bill_date,
+		modified=modified,
 		dry_run=sbool(dry_run),
 	)
 
@@ -252,6 +255,7 @@ def resolve(
 @vecto_tool(read_only=False, idempotent=True)
 def approve_matched(
 	bills: list[str] | str,
+	versions: dict | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -264,13 +268,17 @@ def approve_matched(
 
 	Args:
 		bills: Freight Bill IDs or bill numbers, at most 50.
+		versions: {bill: modified} from the preview's approve rows; a bill changed since is not approved (its result
+			says RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended run.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {approve: [{bill, bill_number, carrier_title, amount, currency}], skip: [{bill,
+		{ok, dry_run, replayed, preview: {approve: [{bill, bill_number, carrier_title, amount, currency, modified}], skip: [{bill,
 		bill_number, code, reason}]}, results: [{bill, bill_number, ok, purchase_invoice, errors}], errors}. Codes:
 		NO_BILLS, TOO_MANY_BILLS, NOTHING_TO_APPROVE, NOT_PERMITTED, IDEMPOTENCY_KEY_REQUIRED; per skipped bill
 		NOT_FOUND, NOT_OPEN, NOT_MATCHED, and approve's codes.
 	"""
-	return freight_bill.approve_matched(_list(bills), dry_run=sbool(dry_run))
+	if isinstance(versions, str):
+		versions = frappe.parse_json(versions)
+	return freight_bill.approve_matched(_list(bills), versions=versions or None, dry_run=sbool(dry_run))

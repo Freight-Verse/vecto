@@ -636,6 +636,32 @@ class TestFreightBill(FrappeTestCase):
 		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
 		self.assertFalse(frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice"))
 
+	def test_accept_as_billed_and_approve_matched_refuse_a_changed_bill(self):
+		load = self.load("RC2")
+		bill = self.enter(load, "RC-2", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.dispute(bill["name"], "Linehaul over", dry_run=False)["ok"])
+		seen = frappe.db.get_value("Freight Bill", bill["name"], "modified")
+		frappe.db.set_value(
+			"Freight Bill", bill["name"], "due_date", "2027-03-02"
+		)  # someone else, after the preview
+		got = freight_bill.resolve(bill["name"], "accept_as_billed", modified=str(seen), dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		other = self.load("RC3")
+		matched = self.enter(
+			other,
+			"RC-3",
+			[("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Lumper", 85), ("_Test FB Stop Off", 50)],
+		)
+		run = freight_bill.approve_matched([matched["name"]], dry_run=True)
+		self.assertTrue(run["preview"]["approve"], run["preview"]["skip"])
+		version = run["preview"]["approve"][0]["modified"]
+		frappe.db.set_value("Freight Bill", matched["name"], "due_date", "2027-03-03")
+		done = freight_bill.approve_matched(
+			[matched["name"]], versions={matched["name"]: version}, dry_run=False
+		)
+		self.assertEqual(done["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertFalse(frappe.db.get_value("Freight Bill", matched["name"], "purchase_invoice"))
+
 	def test_payment_reads_against_the_rounded_total(self):
 		row = frappe._dict(
 			status="Unpaid",

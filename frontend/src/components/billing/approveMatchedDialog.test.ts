@@ -35,8 +35,8 @@ const preview = {
 	errors: [],
 	preview: {
 		approve: [
-			{ bill: "a", bill_number: "FB-0413", carrier_title: "Ridgeline Freight", amount: 1850, currency: "USD" },
-			{ bill: "b", bill_number: "FB-0411", carrier_title: "Lone Star Haulers", amount: 2950, currency: "USD" },
+			{ bill: "a", bill_number: "FB-0413", carrier_title: "Ridgeline Freight", amount: 1850, currency: "USD", modified: "m-a" },
+			{ bill: "b", bill_number: "FB-0411", carrier_title: "Lone Star Haulers", amount: 2950, currency: "USD", modified: "m-b" },
 		],
 		skip: [{ bill: "c", bill_number: "FB-0412", code: "NOT_MATCHED", reason: "Fuel Surcharge Over Agreed" }],
 	},
@@ -85,6 +85,7 @@ describe("ApproveMatchedDialog", () => {
 		await flushPromises()
 		const commit = vi.mocked(post).mock.calls[1][1] as Record<string, unknown>
 		expect(commit).toMatchObject({ bills: ["a", "b"], dry_run: false }) // c, skipped, is never sent
+		expect(commit).toMatchObject({ versions: { a: "m-a", b: "m-b" } }) // each bill as it was previewed
 		expect(commit.idempotency_key).toBeTruthy()
 		expect(text()).toContain("1 approved, 2 skipped")
 		expect(row("FB-0413")).toBe("Ridgeline Freight · $1,850.00 · PINV-0288")

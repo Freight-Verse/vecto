@@ -418,7 +418,7 @@
 			v-if="bill"
 			v-model:open="acceptOpen"
 			method="vecto.api.freight_bill.resolve"
-			:args="{ name: bill.name, action: 'accept_as_billed' }"
+			:args="{ name: bill.name, action: 'accept_as_billed', modified: bill.modified }"
 			:title="__('Accept {0} As Billed', [bill.bill_number])"
 			:subtitle="__('Every line is paid as billed, and the carrier\'s Purchase Invoice is made.')"
 			:confirm-label="__('Accept As Billed')"
@@ -663,6 +663,7 @@ const correctedReady = computed(
 const correctedArgs = computed(() => ({
 	name: bill.value?.name,
 	action: "corrected",
+	modified: bill.value?.modified,
 	carrier_invoice: corrected.invoice.trim() || undefined,
 	bill_date: corrected.billDate || undefined,
 	// Each line keeps its description: the corrected bill replaces the lines, so a dropped one would be lost.

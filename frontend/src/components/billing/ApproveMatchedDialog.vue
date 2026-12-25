@@ -158,7 +158,12 @@ const current = computed(
 )
 // A bill the preview skipped is never approved by this run, even if it matches since.
 function confirmRun() {
-	flow.state.args = { bills: (preview.value?.preview?.approve ?? []).map((r) => r.bill) }
+	const ready = preview.value?.preview?.approve ?? []
+	// Each bill as it was previewed: one changed since is reported, not approved at amounts nobody saw.
+	flow.state.args = {
+		bills: ready.map((r) => r.bill),
+		versions: Object.fromEntries(ready.map((r) => [r.bill, r.modified])),
+	}
 	void flow.confirm()
 }
 

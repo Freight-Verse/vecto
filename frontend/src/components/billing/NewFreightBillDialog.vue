@@ -240,7 +240,8 @@ function setCarrier(value: string, title: string) {
 watch(
 	open,
 	async (isOpen) => {
-		if (!isOpen) return
+		// Closed without a bill: the PDF uploaded for it is deleted, not left on the load.
+		if (!isOpen) return discardUpload()
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
 		invoice.value = dueDate.value = attachment.value = ""
 		uploaded = null
@@ -310,7 +311,7 @@ function discardUpload() {
 }
 // An upload that finishes after the load changed belongs to the earlier load: it is deleted, not used.
 function onUploaded(file: { name?: string; file_url: string; attached_to_name?: string | null }) {
-	if (file.attached_to_name && file.attached_to_name !== load.value) {
+	if (!open.value || (file.attached_to_name && file.attached_to_name !== load.value)) {
 		if (file.name) post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)
 		return
 	}
@@ -320,6 +321,7 @@ function onUploaded(file: { name?: string; file_url: string; attached_to_name?: 
 
 function onDone(result: WriteResult) {
 	const bill = result.bill as BillDetail | undefined
+	if (bill?.name) uploaded = null // the bill keeps its PDF: closing the dialog now deletes nothing
 	if (bill) emit("created", { name: bill.name, bill_number: bill.bill_number })
 }
 </script>
