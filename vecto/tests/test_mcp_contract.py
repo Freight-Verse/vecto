@@ -529,6 +529,21 @@ class TestVectoToolsOverMcp(McpTestCase):
 		missing = self.call("vecto.api.load_status.reorder", order=names[1:])
 		self.assertEqual(missing["errors"][0]["code"], "INVALID_ORDER")
 
+		bill_statuses = self.call("vecto.api.freight_bill_status.search")
+		self.assertEqual(set(bill_statuses), {"statuses", "categories", "can_edit"})
+		self.assertTrue({"bills", "in_use", "modified"} <= set(bill_statuses["statuses"][0]))
+		bill_first = bill_statuses["statuses"][0]
+		recolored = self.call(
+			"vecto.api.freight_bill_status.save",
+			status=bill_first["name"],
+			values={"color": "Purple" if bill_first["color"] != "Purple" else "Gray"},
+		)
+		self.assertTrue(recolored["ok"] and recolored["dry_run"], recolored["errors"])
+		bill_names = [s["name"] for s in bill_statuses["statuses"]]
+		bill_missing = self.call("vecto.api.freight_bill_status.reorder", order=bill_names[1:])
+		self.assertEqual(bill_missing["errors"][0]["code"], "INVALID_ORDER")
+		self.assertEqual(set(bill_missing["errors"][0]), {"code", "message", "hint", "field"})
+
 		types = self.call("vecto.api.carrier_document_type.search")
 		self.assertEqual(set(types), {"document_types", "can_edit"})
 		added = self.call(

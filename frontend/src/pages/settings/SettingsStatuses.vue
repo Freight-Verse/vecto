@@ -1,7 +1,8 @@
 <template>
-	<!-- Settings · Load Statuses (brief 0037, board 29): the statuses by fixed category; a side form adds or edits one,
-	     with the server's preview before Save. A status that loads use keeps its category. -->
-	<SettingsFrame page="settings" part="vecto.settings.statuses" :title="__('Load Statuses')">
+	<!-- Settings · Load Statuses (brief 0037, board 29) and Freight Bill Statuses (brief 0040, the same layout): the
+	     statuses by fixed category; a side form adds or edits one, with the server's preview before Save. A status in
+	     use keeps its category. -->
+	<SettingsFrame :page="cfg.page" :part="cfg.part" :title="cfg.title">
 		<template #actions>
 			<!-- One primary button at a time (inconsistencies 29): New Status unless an edit or a new order waits. -->
 			<Button
@@ -94,8 +95,10 @@
 								{{ sequences[s.name] ?? s.sequence }}
 							</td>
 							<td :class="TD">{{ s.is_default_for_category ? __("Default") : "" }}</td>
-							<td :class="TD">{{ s.customer_label || "—" }}</td>
-							<td :class="TD">{{ s.carrier_label || "—" }}</td>
+							<template v-if="cfg.labels">
+								<td :class="TD">{{ s.customer_label || "—" }}</td>
+								<td :class="TD">{{ s.carrier_label || "—" }}</td>
+							</template>
 							<td :class="TD">
 								<ToneBadge
 									:label="s.is_active ? __('Active') : __('Off')"
@@ -109,8 +112,11 @@
 			<p class="text-meta text-vecto-ink-muted">
 				{{
 					__(
-						"Names, colors and labels are yours. Drag a row by its handle to change the order within its category; the Sequence follows the order. Categories are fixed: {0}. Rules and integrations use the category, never the name. Statuses are turned off, never deleted.",
-						[data.categories.join(", ")],
+						"{0} are yours. Drag a row by its handle to change the order within its category; the Sequence follows the order. Categories are fixed: {1}. Rules and integrations use the category, never the name. Statuses are turned off, never deleted.",
+						[
+							cfg.labels ? __("Names, colors and labels") : __("Names and colors"),
+							data.categories.join(", "),
+						],
 					)
 				}}
 			</p>
@@ -145,12 +151,7 @@
 							:disabled="!data?.can_edit || (!!editing.name && editing.in_use)"
 						/>
 						<p v-if="editing.name && editing.in_use" class="text-meta text-vecto-ink-muted">
-							{{
-								__(
-									"{0} loads use it, so its category stays. Rename it, turn it off or add a new status.",
-									[String(editing.loads)],
-								)
-							}}
+							{{ cfg.inUse(usedBy(editing) ?? 0) }}
 						</p>
 					</div>
 					<div class="flex items-end gap-2">
@@ -168,8 +169,11 @@
 							aria-hidden="true"
 						/>
 					</div>
-					<p v-if="editing.name" class="-mt-2 text-meta text-vecto-ink-muted">
-						{{ __("{0} loads have this status now.", [String(editing.loads)]) }}
+					<p
+						v-if="editing.name && usedBy(editing) !== null"
+						class="-mt-2 text-meta text-vecto-ink-muted"
+					>
+						{{ cfg.count(usedBy(editing) ?? 0) }}
 					</p>
 					<div class="grid grid-cols-2 items-start gap-3">
 						<div class="flex flex-col gap-1">
@@ -187,21 +191,26 @@
 							<span>{{ __("Default for Category") }}</span>
 						</label>
 					</div>
-					<FormControl
-						v-model="draft.customer_label"
-						:label="__('Customer Label')"
-						:disabled="!data?.can_edit"
-					/>
-					<FormControl
-						v-model="draft.carrier_label"
-						:label="__('Carrier Label')"
-						:disabled="!data?.can_edit"
-					/>
+					<template v-if="cfg.labels">
+						<FormControl
+							v-model="draft.customer_label"
+							:label="__('Customer Label')"
+							:disabled="!data?.can_edit"
+						/>
+						<FormControl
+							v-model="draft.carrier_label"
+							:label="__('Carrier Label')"
+							:disabled="!data?.can_edit"
+						/>
+					</template>
 					<label class="flex items-center gap-2">
 						<Switch v-model="draft.is_active" :disabled="!data?.can_edit" />
 						<span>{{ __("Active") }}</span>
 					</label>
-					<label v-if="draft.category === CANCELLED" class="flex items-start gap-2">
+					<label
+						v-if="cfg.cancellation && draft.category === CANCELLED"
+						class="flex items-start gap-2"
+					>
 						<Switch v-model="draft.billable_cancellation" :disabled="!data?.can_edit" />
 						<span>
 							{{ __("Billable Cancellation") }}
@@ -229,10 +238,10 @@
 		<WritePreviewDialog
 			v-if="reordered && order"
 			v-model:open="ordering"
-			:method="ORDER_METHOD"
+			:method="cfg.reorder"
 			:args="{ order: order.map((r) => r.name) }"
 			:title="__('Save the New Order')"
-			:subtitle="__('Load Statuses')"
+			:subtitle="cfg.title"
 			:confirm-label="__('Save Order')"
 			:label="(f: string, c: PreviewChange) => __('{0} Sequence', [c.name ?? ''])"
 			:show="(_f: string, v: unknown) => shown(v)"
@@ -248,10 +257,10 @@
 		<WritePreviewDialog
 			v-if="editing"
 			v-model:open="saving"
-			:method="SAVE_METHOD"
+			:method="cfg.save"
 			:args="{ status: editing.name || undefined, values, modified: editing.modified || undefined }"
 			:title="editing.name ? __('Save {0}', [editing.name]) : __('Add {0}', [draft.status_name.trim()])"
-			:subtitle="__('Load Statuses')"
+			:subtitle="cfg.title"
 			:confirm-label="editing.name ? __('Save Status') : __('Add Status')"
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
@@ -282,6 +291,7 @@ import { TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import type { PreviewChange, WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 import {
+	STATUS_KINDS,
 	afterRefresh,
 	moveRow,
 	newRow,
@@ -289,25 +299,26 @@ import {
 	sequencesFor,
 	statusChanges,
 	statusDraft,
+	usedBy,
 	type StatusDraft,
+	type StatusKind,
 	type StatusRow,
 	type Statuses,
 } from "./statuses"
 
-const SAVE_METHOD = "vecto.api.load_status.save"
-const ORDER_METHOD = "vecto.api.load_status.reorder"
+const props = withDefaults(defineProps<{ kind?: StatusKind }>(), { kind: "load" })
+const cfg = computed(() => STATUS_KINDS[props.kind])
 const CANCELLED = "Cancelled" // the fixed category (ADR-0006), not a status name
 const COLORS = ["Blue", "Cyan", "Green", "Yellow", "Orange", "Red", "Pink", "Purple", "Gray"]
-const HEADS = [
+const HEADS = computed(() => [
 	__("Category"),
 	__("Status Name"),
 	__("Color"),
 	__("Sequence"),
 	__("Default"),
-	__("Customer Label"),
-	__("Carrier Label"),
+	...(cfg.value.labels ? [__("Customer Label"), __("Carrier Label")] : []),
 	__("Active"),
-]
+])
 const LABELS: Record<string, string> = {
 	added: __("Status"),
 	status_name: __("Status Name"),
@@ -345,7 +356,7 @@ const values = computed(() => statusChanges(editing.value, draft.value))
 async function load() {
 	loading.value = true
 	try {
-		data.value = await get<Statuses>("vecto.api.load_status.search")
+		data.value = await get<Statuses>(cfg.value.search)
 		error.value = null
 		const open = afterRefresh(editing.value, draft.value, data.value.statuses)
 		editing.value = open.editing
@@ -388,7 +399,7 @@ function onDragOver(e: DragEvent, i: number) {
 async function onOrdered() {
 	toast.success(__("Saved the new order"))
 	order.value = null
-	await Promise.all([load(), session.refreshStatuses()])
+	await Promise.all([load(), refreshShared()])
 }
 
 function openEdit(s: StatusRow) {
@@ -404,10 +415,13 @@ function openNew() {
 async function onSaved(result: WriteResult) {
 	toast.success(__("Saved {0}", [String(result.status ?? draft.value.status_name)]))
 	editing.value = null
-	// the shared list too, so Kanban and badges show the change without a browser reload
-	await Promise.all([load(), session.refreshStatuses()])
+	await Promise.all([load(), refreshShared()])
 }
 
+// Load statuses are shared app-wide (Kanban, badges): refresh them without a browser reload. Freight bills read
+// their statuses with each list request.
+const refreshShared = () => (props.kind === "load" ? session.refreshStatuses() : Promise.resolve())
+
 onMounted(load)
-useLive(load, () => ({ doctypes: ["Load Status"] }))
+useLive(load, () => ({ doctypes: [cfg.value.doctype] }))
 </script>

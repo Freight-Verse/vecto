@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Settings → Freight Bill Statuses (under Finance): the freight bill statuses by fixed category, with their colors,
+  order and how many bills use each, on the same screen as Load Statuses. New tools
+  `vecto_freight_bill_status_search`, `_save`, `_reorder`. Carrier Pay on a load's Billing tab now updates when one of
+  its bills is approved, posted or paid elsewhere.
 - Freight Bills screens (under Finance): the bills To Review or All Bills with their audit, status, billed, agreed and
   difference; a Record Preview with the checks; Upload Bill to enter a carrier's invoice with a preview of each line's
   check; Approve Matched for several. A bill's page shows each line against the agreed rate, where Finance accepts or
@@ -28,6 +32,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Freight bills: Dispute refuses a bill someone changed since its preview and records the amount the preview showed;
+  a bill left without a date gets the date its preview showed, even when confirmed after midnight; the invoice file
+  must be a PDF or an image, and New Freight Bill says why an upload failed.
 - A preview (a dry run of any change: invoices, load edits, status changes, charges, settings, layouts, transition
   rules, customers, carriers, facilities) no longer tells open lists that the record changed.
 - Block states: a block that can't show now says why, inside the block, and the rest of the page keeps working.

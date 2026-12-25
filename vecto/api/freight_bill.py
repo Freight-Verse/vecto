@@ -190,6 +190,7 @@ def dispute(
 	name: str,
 	reason: str,
 	pay_amount: float | None = None,
+	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -202,15 +203,17 @@ def dispute(
 	Args:
 		name: Freight Bill ID or bill number.
 		reason: Why the bill is disputed, in a sentence the carrier can read.
-		pay_amount: What we'll pay. Defaults to the approved amounts.
+		pay_amount: What we'll pay. Defaults to the approved amounts; send the preview's bill.pay_amount when
+			confirming, so the amount recorded is the one shown.
+		modified: The bill's `modified` from vecto.api.freight_bill.get. If it changed since, RECORD_CHANGED.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes, notifications}, bill, message, errors}. Codes: NOT_PERMITTED,
-		NOT_OPEN, REASON_REQUIRED, INVALID_VALUE, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
+		RECORD_CHANGED, NOT_OPEN, REASON_REQUIRED, INVALID_VALUE, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return freight_bill.dispute(name, reason, pay_amount, dry_run=sbool(dry_run))
+	return freight_bill.dispute(name, reason, pay_amount, modified=modified, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])

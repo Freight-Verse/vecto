@@ -9,14 +9,27 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
 from vecto.api import freight_bill as api
-from vecto.services import billing, charges, freight_bill
+from vecto.services import billing, charges, freight_bill, freight_bill_status
 from vecto.services.status import default_status
 from vecto.tests.test_billing import charge_code, ensure_company
 from vecto.tests.test_load_lifecycle import make_load
 from vecto.tests.test_roles import user_with
+from vecto.tests.test_spa_page import website_user
 from vecto.tests.test_tendering import carrier
 
 PO = "_TFB-"
+
+
+def blank_pdf() -> bytes:
+	"""A real one-page PDF: Frappe reads a .pdf file's content when it is saved."""
+	from io import BytesIO
+
+	from pypdf import PdfWriter
+
+	writer, out = PdfWriter(), BytesIO()
+	writer.add_blank_page(width=72, height=72)
+	writer.write(out)
+	return out.getvalue()
 
 
 class TestFreightBill(FrappeTestCase):
@@ -702,14 +715,20 @@ class TestFreightBill(FrappeTestCase):
 
 		def upload(name, **attached):
 			return frappe.get_doc(
-				{"doctype": "File", "file_name": name, "content": b"invoice", "is_private": 1, **attached}
+				{"doctype": "File", "file_name": name, "content": blank_pdf(), "is_private": 1, **attached}
 			).insert()
 
-		on_load = upload("inv-load.txt", attached_to_doctype="Load Order", attached_to_name=load.name)
+		on_load = upload("inv-load.pdf", attached_to_doctype="Load Order", attached_to_name=load.name)
 		bill.reload()
 		bill.attachment = on_load.file_url
 		self.assertRaises(freight_bill.FreightBillError, bill.save)  # load readers aren't bill readers
-		mine = upload("inv-mine.txt")
+		not_an_invoice = frappe.get_doc(
+			{"doctype": "File", "file_name": "inv-mine.txt", "content": b"invoice", "is_private": 1}
+		).insert()
+		bill.reload()
+		bill.attachment = not_an_invoice.file_url
+		self.assertRaises(freight_bill.FreightBillError, bill.save)  # a PDF or an image, nothing else
+		mine = upload("inv-mine.pdf")
 		bill.reload()
 		bill.attachment = mine.file_url
 		bill.save()
@@ -954,6 +973,22 @@ class TestFreightBill(FrappeTestCase):
 		again = freight_bill.get(bill["name"])
 		self.assertEqual((again["status_category"], again["purchase_invoice"]), ("Received", None))
 
+	def test_a_dispute_refuses_a_bill_changed_since_its_preview(self):
+		load = self.load("DV1")
+		bill = self.enter(load, "DV-1", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		seen = bill["modified"]
+		frappe.db.set_value("Freight Bill", bill["name"], "due_date", "2027-01-30")  # someone else saves it
+		got = freight_bill.dispute(bill["name"], "Linehaul over the rate con.", modified=seen, dry_run=False)
+		self.assertEqual(got["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(
+			freight_bill.category_of(frappe.db.get_value("Freight Bill", bill["name"], "status")), "Received"
+		)
+		fresh = frappe.db.get_value("Freight Bill", bill["name"], "modified")
+		ok = freight_bill.dispute(
+			bill["name"], "Linehaul over the rate con.", modified=str(fresh), dry_run=False
+		)
+		self.assertTrue(ok["ok"], ok["errors"])
+
 	def test_a_dispute_sends_nothing_then_a_corrected_bill_or_accept_as_billed(self):
 		load = self.load("7", charges_=())
 		bill = self.enter(load, "RF-7", [("Linehaul", 1250), ("Fuel Surcharge", 240)])
@@ -1077,3 +1112,125 @@ class TestFreightBill(FrappeTestCase):
 		self.net_30(load, terms_carrier)
 		second = freight_bill.create(values("RF-11b"), dry_run=False)
 		self.assertEqual(second["bill"]["due_date"], "2027-01-11")  # 12 Dec + 30 days
+
+	# --- Settings: Freight Bill Statuses ---------------------------------------------------------------------------
+	def _drop_statuses(self, *names):
+		for name in names:
+			if frappe.db.exists("Freight Bill Status", name):
+				frappe.db.delete("Freight Bill Status", name)
+
+	def test_freight_bill_statuses_list_by_category_with_their_bills(self):
+		load = self.load("ST1")
+		bill = self.enter(load, "RF-ST1", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		data = freight_bill_status.statuses()
+		cats = [r["category"] for r in data["statuses"]]
+		self.assertEqual(cats, sorted(cats, key=data["categories"].index))
+		self.assertEqual(data["categories"], list(freight_bill.CATEGORIES))
+		row = next(r for r in data["statuses"] if r["name"] == bill["status"])
+		self.assertGreaterEqual(row["bills"], 1)
+		self.assertTrue(row["in_use"] and data["can_edit"])
+
+	def test_a_renamed_freight_bill_status_moves_its_bills_and_keeps_its_category_in_use(self):
+		self._drop_statuses("_Test FB Held", "_Test FB On Hold")
+		self.addCleanup(self._drop_statuses, "_Test FB Held", "_Test FB On Hold")
+		dry = freight_bill_status.save(
+			None, {"status_name": "_Test FB Held", "category": "Received", "color": "Orange"}
+		)
+		shown = {c["field"]: c["to"] for c in dry["preview"]["changes"]}
+		self.assertEqual(
+			(shown["added"], shown["category"], shown["color"]), ("_Test FB Held", "Received", "Orange")
+		)
+		added = freight_bill_status.save(
+			None, {"status_name": "_Test FB Held", "category": "Received", "color": "Orange"}, dry_run=False
+		)
+		self.assertTrue(added["ok"], added["errors"])
+		load = self.load("ST2")
+		bill = self.enter(load, "RF-ST2", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		frappe.db.set_value("Freight Bill", bill["name"], "status", "_Test FB Held")
+		moved = freight_bill_status.save("_Test FB Held", {"category": "Approved"})
+		self.assertEqual(moved["errors"][0]["code"], "CATEGORY_IN_USE")
+		dry = freight_bill_status.save("_Test FB Held", {"status_name": "_Test FB On Hold"})
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertEqual(dry["preview"]["notifications"], ["1 freight bills move to the new name."])
+		self.assertTrue(frappe.db.exists("Freight Bill Status", "_Test FB Held"))  # a dry run renames nothing
+		done = freight_bill_status.save("_Test FB Held", {"status_name": "_Test FB On Hold"}, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "status"), "_Test FB On Hold")
+
+	def test_statuses_are_renamed_never_merged(self):
+		# A second active Received status, so the category keeps one: only the merge rule can refuse this.
+		self._drop_statuses("_Test FB Merge")
+		self.addCleanup(self._drop_statuses, "_Test FB Merge")
+		added = freight_bill_status.save(
+			None, {"status_name": "_Test FB Merge", "category": "Received"}, dry_run=False
+		)
+		self.assertTrue(added["ok"], added["errors"])
+		bill = self.enter(self.load("MG1"), "RF-MG1", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		frappe.db.set_value("Freight Bill", bill["name"], "status", "_Test FB Merge")
+		approved = freight_bill.default_status("Approved")
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc("Freight Bill Status", "_Test FB Merge", approved, merge=True)
+		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "status"), "_Test FB Merge")
+		self._drop_load_status("_Test LS Merge")
+		self.addCleanup(self._drop_load_status, "_Test LS Merge")
+		frappe.get_doc(
+			{"doctype": "Load Status", "status_name": "_Test LS Merge", "category": "Draft", "sequence": 999}
+		).insert()
+		other = frappe.get_all(
+			"Load Status", filters={"category": "Delivered", "is_active": 1}, pluck="name"
+		)[0]
+		with self.assertRaises(frappe.ValidationError):
+			frappe.rename_doc("Load Status", "_Test LS Merge", other, merge=True)
+		self.assertTrue(frappe.db.exists("Load Status", "_Test LS Merge"))
+
+	@staticmethod
+	def _drop_load_status(name):
+		if frappe.db.exists("Load Status", name):
+			frappe.db.delete("Load Status", name)
+
+	def test_a_categorys_last_active_freight_bill_status_stays_on_in_desk_too(self):
+		names = frappe.get_all("Freight Bill Status", filters={"category": "Disputed"}, pluck="name")
+		active = dict(
+			frappe.get_all(
+				"Freight Bill Status",
+				filters={"name": ["in", names]},
+				fields=["name", "is_active"],
+				as_list=True,
+			)
+		)
+		self.addCleanup(
+			lambda: [frappe.db.set_value("Freight Bill Status", n, "is_active", a) for n, a in active.items()]
+		)
+		for n in names[1:]:
+			frappe.db.set_value(
+				"Freight Bill Status", n, "is_active", 0
+			)  # names[0] is the category's only active one
+		frappe.db.set_value("Freight Bill Status", names[0], "is_active", 1)
+		doc = frappe.get_doc("Freight Bill Status", names[0])
+		doc.is_active = 0
+		doc.is_default_for_category = 0
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()  # a plain save, as Desk and REST do
+		off = freight_bill_status.save(names[0], {"is_active": 0, "is_default_for_category": 0})
+		self.assertEqual(off["errors"][0]["code"], "VALIDATION")
+
+	def test_freight_bill_statuses_reorder_within_a_category_and_only_settings_managers_change_them(self):
+		rows = freight_bill_status.statuses()["statuses"]
+		names = [r["name"] for r in rows]
+		self.assertEqual(freight_bill_status.reorder(names)["errors"][0]["code"], "NO_CHANGE")
+		self.assertEqual(freight_bill_status.reorder(names[1:])["errors"][0]["code"], "INVALID_ORDER")
+		frappe.set_user(user_with("TMS Finance"))
+		readonly = freight_bill_status.statuses()
+		self.assertFalse(readonly["can_edit"])
+		# Site-wide counts go only to those who change statuses: nothing about bills this user may not see.
+		self.assertTrue(all(r["bills"] is None and not r["in_use"] for r in readonly["statuses"]))
+		self.assertEqual(freight_bill_status.reorder(names)["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertEqual(
+			freight_bill_status.save(None, {"status_name": "_Test FB X", "category": "Received"})["errors"][
+				0
+			]["code"],
+			"NOT_PERMITTED",
+		)
+		frappe.set_user(website_user())
+		with self.assertRaises(frappe.PermissionError):
+			freight_bill_status.statuses()

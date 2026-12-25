@@ -391,7 +391,9 @@
 				name: bill.name,
 				reason: reason.trim(),
 				pay_amount: parseAmount(payAmount) ?? undefined,
+				modified: bill.modified,
 			}"
+			:pin="(r) => ({ pay_amount: (r.bill as BillDetail | undefined)?.pay_amount ?? undefined })"
 			:title="__('Dispute {0}', [bill.bill_number])"
 			:subtitle="__('Vecto sends nothing to the carrier: you get a message to send by phone or email.')"
 			:confirm-label="__('Record Dispute')"

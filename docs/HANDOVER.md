@@ -19,9 +19,8 @@ three fixes, released on 2026-12-19.
    per charge, the Billing tab, Charges to Approve, Settings · Charge Codes and the Billing card, boards 219–226b)
    is merged (#258). Next: the Billing Queue and Freight Bills. Q46 (does an own-fleet trip cover a load?) is open.
 6. Block states (brief 0039) are merged (#259).
-7. Billing Queue and Freight Bills (brief 0040): part 1 is merged (#260). Part 2a, the backend, is merged (#262);
-   2b, the screens (boards 205–212), is in review. Settings → Freight Bill Statuses follows in a small PR (it needs a
-   service and tools).
+7. Billing Queue and Freight Bills (brief 0040): part 1 (#260), 2a, the backend (#262), and 2b, the screens (#263),
+   are merged. 2c, Settings → Freight Bill Statuses and the follow-ups from 2b's review, is in review.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

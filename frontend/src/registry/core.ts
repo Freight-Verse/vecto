@@ -21,6 +21,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.settings.numbers": () => import("@/pages/settings/SettingsNumbers.vue"),
 	"vecto.settings.documents": () => import("@/pages/settings/SettingsDocuments.vue"),
 	"vecto.settings.charge_codes": () => import("@/pages/settings/SettingsChargeCodes.vue"),
+	"vecto.settings.bill_statuses": () => import("@/pages/settings/SettingsBillStatuses.vue"),
 	"vecto.settings.layouts": () => import("@/pages/settings/SettingsLayouts.vue"),
 	"vecto.settings.vecto": () => import("@/pages/settings/SettingsVecto.vue"),
 }

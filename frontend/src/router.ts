@@ -43,6 +43,12 @@ export default createRouter({
 			props: { legacyPath: "/settings/charge-codes" },
 		},
 		{
+			path: "/settings/bill-statuses",
+			name: "settings-bill-statuses",
+			component: SpacePage,
+			props: { legacyPath: "/settings/bill-statuses" },
+		},
+		{
 			path: "/settings/layouts",
 			name: "settings-layouts",
 			component: SpacePage,

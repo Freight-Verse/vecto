@@ -66,6 +66,7 @@ import { ApiError, get } from "@/api"
 import { formatAmount } from "@/list/format"
 import { statusTone } from "@/list/tones"
 import { carrierPayText, type BillRow } from "@/modules/freightBills"
+import { useLive } from "@/realtime/live"
 import { __ } from "@/translate"
 
 // `version` changes when the load page reads the load again, so the bills follow it.
@@ -79,32 +80,39 @@ const TD =
 const bills = ref<BillRow[]>([])
 const error = ref<ApiError | null>(null)
 let ticket = 0
+async function refresh(load: string, fresh = false) {
+	const mine = ++ticket
+	if (fresh) bills.value = []
+	try {
+		const got = await get<{ items: BillRow[] }>("vecto.api.freight_bill.search", {
+			load,
+			view: "all",
+			limit: 50,
+		})
+		if (mine !== ticket) return
+		bills.value = got.items
+		error.value = null
+	} catch (e) {
+		if (mine !== ticket) return
+		// No access to freight bills: the section stays hidden, as for a user who sees none.
+		const denied = e instanceof ApiError && e.errors.some((x) => /PERMITTED|PERMISSION/i.test(x.code))
+		error.value = denied
+			? null
+			: e instanceof ApiError
+				? e
+				: new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+		bills.value = []
+	}
+}
 watch(
-	() => [props.load, props.version],
-	async ([load], before) => {
-		const mine = ++ticket
-		if (load !== before?.[0]) bills.value = []
-		try {
-			const got = await get<{ items: BillRow[] }>("vecto.api.freight_bill.search", {
-				load,
-				view: "all",
-				limit: 50,
-			})
-			if (mine !== ticket) return
-			bills.value = got.items
-			error.value = null
-		} catch (e) {
-			if (mine !== ticket) return
-			// No access to freight bills: the section stays hidden, as for a user who sees none.
-			const denied = e instanceof ApiError && e.errors.some((x) => /PERMITTED|PERMISSION/i.test(x.code))
-			error.value = denied
-				? null
-				: e instanceof ApiError
-					? e
-					: new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
-			bills.value = []
-		}
-	},
+	() => [props.load, props.version] as const,
+	([load], before) => refresh(load, load !== before?.[0]),
 	{ immediate: true },
+)
+// A freight bill saved elsewhere (approved, posted when Finance submits its invoice in ERPNext, paid) refreshes
+// Carrier Pay: the load itself doesn't change then.
+useLive(
+	() => refresh(props.load),
+	() => ({ doctypes: ["Freight Bill"] }),
 )
 </script>

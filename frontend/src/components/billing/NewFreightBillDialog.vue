@@ -12,6 +12,7 @@
 		:disabled="!ready"
 		:label="label"
 		:show="show"
+		:pin="(r) => ({ bill_date: (r.bill as BillDetail | undefined)?.bill_date ?? undefined })"
 		@done="onDone"
 		@confirming="onConfirming"
 		@settled="onSettled"
@@ -131,7 +132,15 @@
 			>
 			<span v-else class="flex-1">{{ __("The carrier's PDF · optional") }}</span>
 			<Button v-if="attachment" variant="ghost" :label="__('Remove PDF')" @click="discardUpload" />
-			<FileUploader v-else-if="load" :key="load" :private="true" @success="onUploaded">
+			<FileUploader
+				v-else-if="load"
+				:key="load"
+				:private="true"
+				:file-types="INVOICE_FILE_TYPES"
+				:validate-file="checkInvoiceFile"
+				@success="onUploaded"
+				@failure="onUploadFailed"
+			>
 				<template #default="{ openFileSelector, uploading, progress }">
 					<UploadState :on="uploading" @change="(v: boolean) => (uploadingPdf = v)" />
 					<Button
@@ -143,6 +152,7 @@
 			</FileUploader>
 			<span v-else>{{ __("Pick the load first") }}</span>
 		</div>
+		<p v-if="uploadError" role="alert" class="-mt-1 text-meta text-vecto-danger-ink">{{ uploadError }}</p>
 
 		<template #preview="{ result }">
 			<BillLinesPreview v-if="result?.bill" :bill="result.bill as BillDetail" />
@@ -204,6 +214,7 @@ const dueDate = ref("")
 const attachment = ref("")
 // The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left behind.
 let uploaded: string | null = null
+const uploadError = ref("") // why the last file couldn't be attached
 // Once Confirm was sent, the bill may exist with this PDF: keep the file unless the server refused the bill.
 let keepUpload = false
 function onConfirming() {
@@ -255,7 +266,7 @@ watch(
 		// Closed without a bill: the PDF uploaded for it is deleted, not left behind.
 		if (!isOpen) return keepUpload ? undefined : discardUpload()
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
-		invoice.value = dueDate.value = attachment.value = ""
+		invoice.value = dueDate.value = attachment.value = uploadError.value = ""
 		uploaded = null
 		keepUpload = false
 		billDate.value = "" // left blank, the server dates it today on the site (not the browser's or UTC)
@@ -342,7 +353,26 @@ function discardUpload() {
 }
 // The PDF is uploaded private and unattached (only its uploader reads it); saving the bill moves it onto the bill, so
 // only bill readers see it. An upload that finishes after the dialog closed is deleted, not used.
+// The carrier's invoice is a PDF or a scan of it (the server refuses anything else, services/freight_bill.py).
+const INVOICE_FILE_TYPES = [".pdf", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"]
+function checkInvoiceFile(file: File) {
+	uploadError.value = ""
+	const name = file.name.toLowerCase()
+	return INVOICE_FILE_TYPES.some((t) => name.endsWith(t))
+		? null
+		: __("Attach the carrier's invoice as a PDF or an image.")
+}
+// A refused file type comes back as the check's own sentence; a failed upload as an error.
+function onUploadFailed(error: unknown) {
+	if (typeof error === "string") uploadError.value = error
+	else
+		uploadError.value =
+			error instanceof Error && error.message
+				? __("Couldn't attach the file: {0}", [error.message])
+				: __("Couldn't attach the file. Try again.")
+}
 function onUploaded(file: { name?: string; file_url: string }) {
+	uploadError.value = ""
 	if (!open.value) {
 		if (file.name)
 			post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)

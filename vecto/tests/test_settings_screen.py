@@ -9,7 +9,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt
 
-from vecto.services import carrier, layout, load_status, numbering, settings
+from vecto.services import carrier, layout, load_status, numbering, settings, status_settings
 from vecto.tests.test_load_lifecycle import make_load
 from vecto.tests.test_roles import user_with
 
@@ -186,7 +186,7 @@ class TestLoadStatuses(SettingsCase):
 			frappe._dict(name="B", category="Tendering", sequence=10),
 			frappe._dict(name="C", category="Tendering", sequence=20),
 		]
-		self.assertEqual(load_status.sequences_for(rows, ["B", "A", "C"]), {"B": 10, "A": 11, "C": 20})
+		self.assertEqual(status_settings.sequences_for(rows, ["B", "A", "C"]), {"B": 10, "A": 11, "C": 20})
 
 	def test_refusals(self):
 		self.assertEqual(

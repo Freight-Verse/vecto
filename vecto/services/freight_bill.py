@@ -432,6 +432,9 @@ def duplicate_of(carrier: str, carrier_invoice: str, exclude: str | None = None)
 	return frappe.db.get_value("Freight Bill", filters, "bill_number", for_update=True)
 
 
+INVOICE_FILE_TYPES = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff")
+
+
 def _check_attachment(doc) -> None:
 	"""The carrier's invoice is a private file on this site: one already on the bill, or one the user just uploaded
 	unattached, which moves onto the bill. Never an outside URL or another record's file: a file on the load would be
@@ -445,6 +448,9 @@ def _check_attachment(doc) -> None:
 	)
 	if not url.startswith("/private/files/"):
 		files = []
+	if not url.lower().endswith(INVOICE_FILE_TYPES):
+		# The carrier's invoice is a PDF or a scan of it; the bill page shows a PDF inline, never another file type.
+		frappe.throw(_("Attach the carrier's invoice as a PDF or an image."), FreightBillError)
 	if any((f.attached_to_doctype, f.attached_to_name) == ("Freight Bill", doc.name) for f in files):
 		return
 	staged = next(
@@ -1285,13 +1291,26 @@ def _invoice_lines(doc, load) -> list[dict]:
 	return out
 
 
-def dispute(name: str, reason: str, pay_amount: float | None = None, *, dry_run: bool = True) -> dict:
+def dispute(
+	name: str,
+	reason: str,
+	pay_amount: float | None = None,
+	*,
+	modified: str | None = None,
+	dry_run: bool = True,
+) -> dict:
 	"""Dispute a Received bill (207): record the reason and what we'll pay. Sends nothing to the carrier.
-	Codes: NOT_PERMITTED, NOT_OPEN, REASON_REQUIRED, INVALID_VALUE, VALIDATION."""
+	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED).
+	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, REASON_REQUIRED, INVALID_VALUE, VALIDATION."""
 	result = _result(dry_run)
 	doc = _doc(name, "write")
 	if not can_manage():
 		return _not_permitted(result, _("dispute"))
+	doc = frappe.get_doc(
+		"Freight Bill", doc.name, for_update=True
+	)  # a locking read: the latest committed bill
+	if _changed_since(doc, modified, result):
+		return result
 	if category_of(doc.status) != "Received":
 		result["errors"] = [
 			_error(

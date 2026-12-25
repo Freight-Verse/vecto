@@ -272,6 +272,46 @@ describe("SettingsStatuses", () => {
 	})
 })
 
+describe("SettingsBillStatuses", () => {
+	it("is the same screen for freight bills: their count, no customer or carrier labels", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		vi.mocked(get).mockResolvedValueOnce({
+			categories: ["Received", "Disputed", "Approved", "Posted", "Cancelled"],
+			can_edit: true,
+			statuses: [
+				{
+					...newRow(),
+					name: "Received",
+					status_name: "Received",
+					category: "Received",
+					sequence: 1,
+					bills: 7,
+					in_use: true,
+					modified: "m1",
+				},
+			],
+		})
+		const { default: Page } = await import("./SettingsBillStatuses.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, ToneBadge: true, LinkValue: true } },
+		})
+		await flushPromises()
+		expect(vi.mocked(get)).toHaveBeenLastCalledWith("vecto.api.freight_bill_status.search")
+		const table = w.find('[data-part="vecto.settings.statuses.table"]')
+		expect(table.text()).not.toContain("Customer Label")
+		await table.find("tbody tr").trigger("click")
+		const form = w.find('[data-part="vecto.settings.statuses.form"]')
+		expect(form.text()).toContain("7 freight bills use it, so its category stays")
+		expect(form.find('input[aria-label="Customer Label"]').exists()).toBe(false)
+	})
+})
+
 describe("two sidebars", () => {
 	it("folds the app sidebar under a page sidebar unless the user opens it", async () => {
 		const { railed } = await import("@/secondaryNav")

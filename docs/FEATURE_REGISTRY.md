@@ -326,8 +326,14 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   tolerance wording in Settings → Vecto Settings. A later bill on a hand-entered total matches new charges by code.
   **Tests:** `modules/freightBills.test.ts`, `components/billing/approveMatchedDialog.test.ts`,
   `createInvoicesDialog.test.ts`, `test_freight_bill.py`, `test_ui_registry.py`.
-- **Not yet:** Settings → Freight Bill Statuses (needs its service and tools), credit notes from Vecto, auto-invoice on
-  delivery.
+- **Brief 0040 part 2c:** Settings → Freight Bill Statuses (`pages/settings/SettingsBillStatuses.vue`, the Load
+  Statuses screen for a second kind), on one shared service `services/status_settings.py` that Load Statuses now uses
+  too, with tools `vecto.api.freight_bill_status.search`, `save`, `reorder`; a category keeps one active freight bill
+  status in Desk too. Dispute refuses a bill changed since its preview and records the previewed amount; a blank Bill
+  Date is the previewed one; the invoice file is a PDF or an image, and a failed upload says why; Carrier Pay follows
+  freight bill updates. **Tests:** `test_freight_bill.py`, `test_settings_screen.py`, `test_mcp_contract.py`,
+  `pages/settings/settings.test.ts`, `components/billing/newFreightBillDialog.test.ts`.
+- **Not yet:** credit notes from Vecto, auto-invoice on delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented
 - **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,
