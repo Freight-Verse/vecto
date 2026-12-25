@@ -129,8 +129,6 @@
 			<FileUploader
 				v-else-if="load"
 				:key="load"
-				doctype="Load Order"
-				:docname="load"
 				:private="true"
 				@success="onUploaded"
 			>
@@ -203,7 +201,7 @@ const invoice = ref("")
 const billDate = ref("")
 const dueDate = ref("")
 const attachment = ref("")
-// The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left on the load.
+// The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left behind.
 let uploaded: string | null = null
 // Once Confirm was sent, the bill may exist with this PDF: keep the file unless the server refused the bill.
 let keepUpload = false
@@ -211,14 +209,15 @@ function onConfirming() {
 	keepUpload = true
 }
 function onSettled(error: Error | null) {
-	if (error instanceof ApiError) keepUpload = false // refused: nothing was saved, the PDF is still ours to discard
+	// Only the server's own answer (ok false, with its result) says nothing was saved; a gateway error doesn't.
+	if (error instanceof ApiError && error.result) keepUpload = false
 }
 const lines = ref<DraftLine[]>([])
 let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
 watch(load, async (name) => {
 	const mine = ++currencyTicket
 	loadCurrency.value = null
-	discardUpload() // a PDF uploaded to another load's files is never sent with this one
+	discardUpload() // a PDF picked for one load is never sent with another
 	if (!name) return
 	try {
 		const got = await get<{ currency?: string | null }>("frappe.client.get_value", {
@@ -252,7 +251,7 @@ function setCarrier(value: string, title: string) {
 watch(
 	open,
 	async (isOpen) => {
-		// Closed without a bill: the PDF uploaded for it is deleted, not left on the load.
+		// Closed without a bill: the PDF uploaded for it is deleted, not left behind.
 		if (!isOpen) return keepUpload ? undefined : discardUpload()
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
 		invoice.value = dueDate.value = attachment.value = ""
@@ -320,9 +319,10 @@ function discardUpload() {
 	attachment.value = ""
 	if (name) post("frappe.client.delete", { doctype: "File", name }).catch(() => undefined)
 }
-// An upload that finishes after the load changed belongs to the earlier load: it is deleted, not used.
-function onUploaded(file: { name?: string; file_url: string; attached_to_name?: string | null }) {
-	if (!open.value || (file.attached_to_name && file.attached_to_name !== load.value)) {
+// The PDF is uploaded private and unattached (only its uploader reads it); saving the bill moves it onto the bill, so
+// only bill readers see it. An upload that finishes after the dialog closed is deleted, not used.
+function onUploaded(file: { name?: string; file_url: string }) {
+	if (!open.value) {
 		if (file.name) post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)
 		return
 	}

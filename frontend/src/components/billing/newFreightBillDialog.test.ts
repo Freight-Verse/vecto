@@ -26,7 +26,7 @@ import NewFreightBillDialog from "./NewFreightBillDialog.vue"
 const stubs = { WritePreviewDialog: { template: "<div><slot /></div>" }, LinkValue: true, BillLinesPreview: true }
 
 // Open the dialog, pick a load and upload a PDF for it, then close it after Confirm started, or after a refusal.
-async function closeAfter(outcome: "confirming" | "refused") {
+async function closeAfter(outcome: "confirming" | "refused" | "gateway") {
 	vi.mocked(post).mockClear()
 	const w = mount(NewFreightBillDialog, { props: { open: false }, global: { stubs } })
 	await w.setProps({ open: true })
@@ -37,11 +37,11 @@ async function closeAfter(outcome: "confirming" | "refused") {
 	w.findComponent({ name: "FileUploader" }).vm.$emit("success", {
 		name: "file-1",
 		file_url: "/private/files/inv.pdf",
-		attached_to_name: "load-1",
 	})
 	const dialog = w.findComponent(stubs.WritePreviewDialog)
 	dialog.vm.$emit("confirming")
-	if (outcome === "refused") dialog.vm.$emit("settled", new ApiError([]))
+	if (outcome === "refused") dialog.vm.$emit("settled", Object.assign(new ApiError([]), { result: { ok: false } }))
+	if (outcome === "gateway") dialog.vm.$emit("settled", new ApiError([])) // a 502: the bill may be saved
 	await w.setProps({ open: false })
 	await flushPromises()
 	return vi.mocked(post).mock.calls.filter(([m]) => m === "frappe.client.delete")
@@ -64,6 +64,10 @@ describe("NewFreightBillDialog", () => {
 
 	it("keeps the PDF when closed while Confirm runs: the bill may have it", async () => {
 		expect(await closeAfter("confirming")).toEqual([])
+	})
+
+	it("keeps the PDF after a gateway error: the outcome is unknown", async () => {
+		expect(await closeAfter("gateway")).toEqual([])
 	})
 
 	it("deletes the PDF when the bill was refused and the dialog closes", async () => {

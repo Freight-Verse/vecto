@@ -433,27 +433,30 @@ def duplicate_of(carrier: str, carrier_invoice: str, exclude: str | None = None)
 
 
 def _check_attachment(doc) -> None:
-	"""The carrier's invoice is a file on this site attached to the bill's load or to the bill itself: never an outside
-	URL or another record's file, which the bill page would show to everyone who opens the bill."""
+	"""The carrier's invoice is a private file on this site: one already on the bill, or one the user just uploaded
+	unattached, which moves onto the bill. Never an outside URL or another record's file: a file on the load would be
+	readable by everyone who reads the load (Tracking Reps, Account Managers), not only by those who read bills."""
 	url = cstr(doc.attachment)
-	attached = frappe.get_all(
+	files = frappe.get_all(
 		"File",
 		filters={"file_url": url},
-		fields=["attached_to_doctype", "attached_to_name"],
+		fields=["name", "attached_to_doctype", "attached_to_name", "owner", "is_private"],
 		limit_page_length=0,
 	)
-	ours = any(
-		(f.attached_to_doctype, f.attached_to_name)
-		in (("Load Order", doc.load_order), ("Freight Bill", doc.name))
-		for f in attached
+	if not url.startswith("/private/files/"):
+		files = []
+	if any((f.attached_to_doctype, f.attached_to_name) == ("Freight Bill", doc.name) for f in files):
+		return
+	staged = next(
+		(f for f in files if not f.attached_to_doctype and f.is_private and f.owner == frappe.session.user),
+		None,
 	)
-	if not url.startswith(("/files/", "/private/files/")) or not ours:
-		frappe.throw(
-			_("Attach the carrier's invoice as a file on load {0}.").format(
-				frappe.db.get_value("Load Order", doc.load_order, "load_number") or doc.load_order
-			),
-			FreightBillError,
-		)
+	if not staged:
+		frappe.throw(_("Attach the carrier's invoice as a PDF uploaded for this bill."), FreightBillError)
+	# The upload is the user's own and still unattached: it becomes the bill's, readable as the bill is.
+	frappe.db.set_value(
+		"File", staged.name, {"attached_to_doctype": "Freight Bill", "attached_to_name": doc.name}
+	)
 
 
 def bills_for_load(load: str, carrier: str, exclude: str | None = None) -> list[str]:

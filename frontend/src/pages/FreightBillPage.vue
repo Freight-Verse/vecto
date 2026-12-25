@@ -681,7 +681,9 @@ const payInvalid = computed(() => !!payAmount.value.trim() && parseAmount(payAmo
 watch(disputeOpen, (isOpen) => {
 	if (!isOpen) return
 	reason.value = ""
-	payAmount.value = String(approveTotal.value)
+	// With an amount to approve still blank or mistyped, the total isn't known: leave it blank (the approved amounts).
+	const b = bill.value
+	payAmount.value = b && invalidAmounts(b.lines, edits.value).length ? "" : String(approveTotal.value)
 })
 
 const LABELS: Record<string, string> = {

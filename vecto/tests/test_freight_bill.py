@@ -677,39 +677,31 @@ class TestFreightBill(FrappeTestCase):
 		got = freight_bill._payment(row)
 		self.assertEqual((got["outstanding"], got["total"]), (100, 100))  # unpaid, not "0.40 paid"
 
-	def test_the_attachment_is_a_file_on_the_bills_load(self):
+	def test_the_attachment_is_the_users_own_upload_and_moves_onto_the_bill(self):
 		load = self.load("AT1")
 		bill = frappe.get_doc("Freight Bill", self.enter(load, "AT-1", [("Linehaul", 1250)])["name"])
 		bill.attachment = "https://example.com/invoice.pdf"
 		self.assertRaises(freight_bill.FreightBillError, bill.save)
-		other = self.load("AT2")
-		f = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": "inv-other.txt",
-				"content": b"invoice",
-				"attached_to_doctype": "Load Order",
-				"attached_to_name": other.name,
-				"is_private": 1,
-			}
-		).insert()
+
+		def upload(name, **attached):
+			return frappe.get_doc(
+				{"doctype": "File", "file_name": name, "content": b"invoice", "is_private": 1, **attached}
+			).insert()
+
+		on_load = upload("inv-load.txt", attached_to_doctype="Load Order", attached_to_name=load.name)
 		bill.reload()
-		bill.attachment = f.file_url
-		self.assertRaises(freight_bill.FreightBillError, bill.save)  # another load's file
-		mine = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": "inv-mine.txt",
-				"content": b"invoice",
-				"attached_to_doctype": "Load Order",
-				"attached_to_name": load.name,
-				"is_private": 1,
-			}
-		).insert()
+		bill.attachment = on_load.file_url
+		self.assertRaises(freight_bill.FreightBillError, bill.save)  # load readers aren't bill readers
+		mine = upload("inv-mine.txt")
 		bill.reload()
 		bill.attachment = mine.file_url
 		bill.save()
-		self.assertEqual(bill.attachment, mine.file_url)
+		self.assertEqual(
+			frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]),
+			("Freight Bill", bill.name),
+		)
+		bill.reload()
+		bill.save()  # saved again with the same file: still fine
 
 	def test_a_bill_without_a_date_is_dated_today_on_the_site(self):
 		load = self.load("BD1")
