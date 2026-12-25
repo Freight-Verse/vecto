@@ -625,6 +625,60 @@ class TestFreightBill(FrappeTestCase):
 			invoice.submit()
 		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
 
+	def test_payment_reads_against_the_rounded_total(self):
+		row = frappe._dict(
+			status="Unpaid",
+			docstatus=1,
+			outstanding_amount=100,
+			grand_total=100.4,
+			rounded_total=100,
+			currency="USD",
+		)
+		got = freight_bill._payment(row)
+		self.assertEqual((got["outstanding"], got["total"]), (100, 100))  # unpaid, not "0.40 paid"
+
+	def test_the_attachment_is_a_file_on_the_bills_load(self):
+		load = self.load("AT1")
+		bill = frappe.get_doc("Freight Bill", self.enter(load, "AT-1", [("Linehaul", 1250)])["name"])
+		bill.attachment = "https://example.com/invoice.pdf"
+		self.assertRaises(freight_bill.FreightBillError, bill.save)
+		other = self.load("AT2")
+		f = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "inv-other.txt",
+				"content": b"invoice",
+				"attached_to_doctype": "Load Order",
+				"attached_to_name": other.name,
+				"is_private": 1,
+			}
+		).insert()
+		bill.reload()
+		bill.attachment = f.file_url
+		self.assertRaises(freight_bill.FreightBillError, bill.save)  # another load's file
+		mine = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "inv-mine.txt",
+				"content": b"invoice",
+				"attached_to_doctype": "Load Order",
+				"attached_to_name": load.name,
+				"is_private": 1,
+			}
+		).insert()
+		bill.reload()
+		bill.attachment = mine.file_url
+		bill.save()
+		self.assertEqual(bill.attachment, mine.file_url)
+
+	def test_a_bill_without_a_date_is_dated_today_on_the_site(self):
+		load = self.load("BD1")
+		values = self.values(load, "BD-1", [("Linehaul", 1250)])
+		values.pop("bill_date")
+		got = freight_bill.create(values, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertEqual(got["bill"]["bill_date"], frappe.utils.today())
+
 	def test_payment_is_in_the_invoices_currency(self):
 		# ERPNext keeps outstanding in the payable account's currency: a EUR invoice on a USD account is read back in EUR.
 		row = frappe._dict(

@@ -39,7 +39,7 @@
 				<div class="flex items-center justify-between">
 					<h1 class="font-semibold">{{ __("Freight Bill {0}", [bill.bill_number]) }}</h1>
 					<a
-						v-if="bill.attachment"
+						v-if="bill.attachment && isSiteFile(bill.attachment)"
 						:href="bill.attachment"
 						target="_blank"
 						rel="noopener"
@@ -54,7 +54,7 @@
 						<dd class="min-w-0 truncate">{{ f.value }}</dd>
 					</template>
 				</dl>
-				<template v-if="bill.attachment">
+				<template v-if="bill.attachment && isSiteFile(bill.attachment)">
 					<div class="text-meta text-vecto-ink-muted">
 						{{ __("Attached PDF · {0}", [bill.attachment.split("/").pop() ?? ""]) }}
 					</div>
@@ -64,8 +64,9 @@
 						:alt="__('The carrier\'s invoice')"
 						class="rounded-4 border border-vecto-line"
 					/>
+					<!-- Only a PDF is shown in the page: an HTML or other file would run as this site. -->
 					<iframe
-						v-else
+						v-else-if="/\.pdf$/i.test(bill.attachment)"
 						:src="bill.attachment"
 						:title="__('The carrier\'s invoice')"
 						class="h-[560px] w-full rounded-4 border border-vecto-line bg-vecto-raised"
@@ -105,11 +106,13 @@
 					</div>
 					<div class="mt-1 text-vecto-ink-secondary">
 						{{
-							bill.payment?.submitted
-								? paymentText(bill.payment, bill.currency)
-								: __("{0} is a draft: Finance submits it in ERPNext, and the bill reads Posted.", [
-										bill.purchase_invoice,
-									])
+							!bill.payment
+								? __("Payment details follow Purchase Invoice access; ask Finance.")
+								: bill.payment.submitted
+									? paymentText(bill.payment, bill.currency)
+									: __("{0} is a draft: Finance submits it in ERPNext, and the bill reads Posted.", [
+											bill.purchase_invoice,
+										])
 						}}
 					</div>
 				</section>
@@ -582,6 +585,10 @@ const invoiceFields = computed(() => {
 	]
 })
 
+// Only this site's own files are shown in the page; the server refuses any other attachment on save.
+function isSiteFile(url: string) {
+	return url.startsWith("/files/") || url.startsWith("/private/files/")
+}
 function isImage(url: string) {
 	return /\.(png|jpe?g|webp|gif)$/i.test(url)
 }

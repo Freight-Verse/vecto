@@ -50,7 +50,7 @@
 			</label>
 			<label class="flex flex-col gap-1">
 				<span :class="LBL">{{ __("Bill Date") }} *</span>
-				<DatePicker v-model="billDate" :placeholder="__('Choose a date')" />
+				<DatePicker v-model="billDate" :placeholder="__('Today')" />
 			</label>
 			<label class="flex flex-col gap-1">
 				<span :class="LBL">{{ __("Due Date") }}</span>
@@ -243,7 +243,7 @@ watch(
 		if (!isOpen) return
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
 		invoice.value = dueDate.value = attachment.value = ""
-		billDate.value = new Date().toISOString().slice(0, 10)
+		billDate.value = "" // left blank, the server dates it today on the site (not the browser's or UTC)
 		lines.value = [
 			{ charge: LINEHAUL, billed: "" },
 			{ charge: FUEL, billed: "" },
@@ -263,13 +263,13 @@ watch(
 
 const sent = computed(() => linesToSend(lines.value))
 const ready = computed(
-	() => !!carrier.value && !!load.value && !!invoice.value.trim() && !!billDate.value && sent.value.length > 0,
+	() => !!carrier.value && !!load.value && !!invoice.value.trim() && sent.value.length > 0,
 )
 const args = computed(() => ({
 	carrier: carrier.value,
 	load: load.value,
 	carrier_invoice: invoice.value.trim(),
-	bill_date: billDate.value,
+	bill_date: billDate.value || undefined,
 	due_date: dueDate.value || undefined,
 	attachment: attachment.value || undefined,
 	lines: sent.value,

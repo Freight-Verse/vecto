@@ -15,7 +15,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, fmt_money, get_url_to_form, getdate
+from frappe.utils import cint, cstr, flt, fmt_money, get_url_to_form, getdate, today
 
 from vecto.services import billing, charges, numbering
 from vecto.services.load import resolve_load
@@ -317,6 +317,8 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	if doc.attachment and doc.attachment != (before.attachment if before else None):
+		_check_attachment(doc)
 	if not doc.flags.vecto_freight_bill:
 		# Approve and the invoice's own events set these; a plain save (Desk, REST, generic tools) keeps them.
 		if cstr(doc.purchase_invoice) != cstr(before.purchase_invoice if before else None):
@@ -428,6 +430,30 @@ def duplicate_of(carrier: str, carrier_invoice: str, exclude: str | None = None)
 	# A locking read: under the carrier's row lock (validate_bill) it sees bills committed since this transaction
 	# began, so two people can't both enter the same invoice number.
 	return frappe.db.get_value("Freight Bill", filters, "bill_number", for_update=True)
+
+
+def _check_attachment(doc) -> None:
+	"""The carrier's invoice is a file on this site attached to the bill's load or to the bill itself: never an outside
+	URL or another record's file, which the bill page would show to everyone who opens the bill."""
+	url = cstr(doc.attachment)
+	attached = frappe.get_all(
+		"File",
+		filters={"file_url": url},
+		fields=["attached_to_doctype", "attached_to_name"],
+		limit_page_length=0,
+	)
+	ours = any(
+		(f.attached_to_doctype, f.attached_to_name)
+		in (("Load Order", doc.load_order), ("Freight Bill", doc.name))
+		for f in attached
+	)
+	if not url.startswith(("/files/", "/private/files/")) or not ours:
+		frappe.throw(
+			_("Attach the carrier's invoice as a file on load {0}.").format(
+				frappe.db.get_value("Load Order", doc.load_order, "load_number") or doc.load_order
+			),
+			FreightBillError,
+		)
 
 
 def bills_for_load(load: str, carrier: str, exclude: str | None = None) -> list[str]:
@@ -878,7 +904,7 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 			)
 		)
 	if not values.get("bill_date"):
-		errors.append(_error("INVALID_VALUE", _("Enter the bill date."), field="bill_date"))
+		values = {**values, "bill_date": today()}  # the site's business date, not the browser's or UTC
 	rows, line_errors = parse_lines(values.get("lines"))
 	errors += line_errors
 	if errors:
@@ -1620,6 +1646,7 @@ def _payments(invoices) -> dict:
 			"docstatus",
 			"outstanding_amount",
 			"grand_total",
+			"rounded_total",
 			"currency",
 			"party_account_currency",
 			"conversion_rate",
@@ -1639,6 +1666,7 @@ def _payment(row) -> dict:
 		"status": row.status,
 		"submitted": row.docstatus == 1,
 		"outstanding": flt(outstanding, 2),
-		"total": flt(row.grand_total),
+		# ERPNext's outstanding is against the rounded total when the invoice is rounded.
+		"total": flt(row.get("rounded_total") or row.grand_total),
 		"currency": row.currency,
 	}
