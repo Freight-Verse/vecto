@@ -281,4 +281,4 @@ def approve_matched(
 	"""
 	if isinstance(versions, str):
 		versions = frappe.parse_json(versions)
-	return freight_bill.approve_matched(_list(bills), versions=versions or None, dry_run=sbool(dry_run))
+	return freight_bill.approve_matched(_list(bills), versions=versions, dry_run=sbool(dry_run))

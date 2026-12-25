@@ -1490,9 +1490,26 @@ def approve_matched(names: list[str], *, versions: dict | None = None, dry_run: 
 	if dry_run:
 		result["ok"] = True
 		return result
-	versions = versions or {}
 	for row in ready:
-		done = _run_one(row["bill"], modified=versions.get(row["bill"]), dry_run=False)
+		if versions is not None and row["bill"] not in versions:
+			# A version map names the bills the caller previewed for approval; one that only matches since isn't run.
+			result["results"].append(
+				{
+					"bill": row["bill"],
+					"bill_number": row["bill_number"],
+					"ok": False,
+					"purchase_invoice": None,
+					"errors": [
+						_error(
+							"RECORD_CHANGED",
+							_("{0} wasn't in the preview's approvals.").format(row["bill_number"]),
+							_("Preview again to approve it."),
+						)
+					],
+				}
+			)
+			continue
+		done = _run_one(row["bill"], modified=(versions or {}).get(row["bill"]), dry_run=False)
 		result["results"].append(
 			{
 				"bill": row["bill"],

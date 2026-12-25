@@ -110,7 +110,7 @@
 								? __("Payment details follow Purchase Invoice access; ask Finance.")
 								: bill.payment.submitted
 									? paymentText(bill.payment, bill.currency)
-									: __("{0} is a draft: Finance submits it in ERPNext, and the bill reads Posted.", [
+									: __("{0} is a draft: Finance submits it in ERPNext, and the bill's status follows.", [
 											bill.purchase_invoice,
 										])
 						}}

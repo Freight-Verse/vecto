@@ -661,6 +661,9 @@ class TestFreightBill(FrappeTestCase):
 		)
 		self.assertEqual(done["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
 		self.assertFalse(frappe.db.get_value("Freight Bill", matched["name"], "purchase_invoice"))
+		# A bill left out of the version map (skipped at preview, matching since) isn't approved either.
+		unseen = freight_bill.approve_matched([matched["name"]], versions={}, dry_run=False)
+		self.assertEqual(unseen["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
 
 	def test_payment_reads_against_the_rounded_total(self):
 		row = frappe._dict(

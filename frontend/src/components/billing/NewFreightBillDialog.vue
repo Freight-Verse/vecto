@@ -201,6 +201,8 @@ const invoice = ref("")
 const billDate = ref("")
 const dueDate = ref("")
 const attachment = ref("")
+// The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left on the load.
+let uploaded: string | null = null
 const lines = ref<DraftLine[]>([])
 let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
 watch(load, async (name) => {
@@ -301,8 +303,6 @@ function show(field: string, value: unknown) {
 	return String(value)
 }
 
-// The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left on the load.
-let uploaded: string | null = null
 function discardUpload() {
 	const name = uploaded
 	uploaded = null
