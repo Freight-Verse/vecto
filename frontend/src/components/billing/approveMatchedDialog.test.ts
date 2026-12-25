@@ -125,6 +125,42 @@ describe("ApproveMatchedDialog", () => {
 		expect(button.attributes("disabled")).toBeDefined()
 	})
 
+	it("shows each bill's reason when every bill fails at Confirm", async () => {
+		const failedRun = {
+			...preview,
+			ok: false,
+			dry_run: false,
+			preview: { approve: [], skip: [] },
+			errors: [],
+			results: [
+				{
+					bill: "a",
+					bill_number: "FB-0413",
+					ok: false,
+					errors: [{ code: "RECORD_CHANGED", message: "FB-0413 changed since the preview." }],
+				},
+				{
+					bill: "b",
+					bill_number: "FB-0411",
+					ok: false,
+					errors: [{ code: "VALIDATION", message: "Supplier is on hold." }],
+				},
+			],
+		}
+		vi.mocked(post).mockResolvedValueOnce(preview).mockRejectedValueOnce(new ApiError([], failedRun))
+		const w = mount(ApproveMatchedDialog, { props: { open: true, bills: ["a", "b", "c"] } })
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Approve 2 Bills")!
+			.trigger("click")
+		await flushPromises()
+		expect(w.find('[role="alert"]').text()).toBe("No bill was approved.")
+		expect(w.text()).toContain("Couldn't Approve · 2")
+		expect(w.text()).toContain("FB-0413 changed since the preview.")
+		expect(w.text()).toContain("Supplier is on hold.")
+	})
+
 	it("says so when nothing is approved at Confirm, with the skips the run found", async () => {
 		const gone = {
 			...preview,

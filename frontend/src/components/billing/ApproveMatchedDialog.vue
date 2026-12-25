@@ -35,6 +35,12 @@
 				</template>
 				<template v-else-if="preview?.preview">
 					<RunSection
+						v-if="failed.length"
+						tone="danger"
+						:title="__('Couldn\'t Approve · {0}', [failed.length])"
+						:rows="failed"
+					/>
+					<RunSection
 						v-if="willCreate.length"
 						tone="success"
 						:title="__('Will Approve · {0}', [willCreate.length])"
@@ -218,8 +224,12 @@ const created = computed<Line[]>(() =>
 			return { key: r.bill, number: r.bill_number, text: parts.filter(Boolean).join(" · ") }
 		}),
 )
+// A Confirm where every bill failed comes back as a failure: its results still say why, bill by bill.
+const failedRun = computed(() =>
+	flow.state.step === "preview" ? (flow.state.error?.result as MatchedRun | undefined) : undefined,
+)
 const failed = computed<Line[]>(() =>
-	(result.value?.results ?? [])
+	((result.value ?? failedRun.value)?.results ?? [])
 		.filter((r: MatchedResult) => !r.ok)
 		.map((r) => ({
 			key: r.bill,
@@ -252,8 +262,10 @@ const problem = computed(() => {
 	if (
 		e &&
 		!(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_APPROVE"))
-	)
+	) {
+		if (!e.errors?.length && failed.value.length) return __("No bill was approved.")
 		return e.errors?.[0]?.message || e.message
+	}
 	const errors = (flow.state.step === "done" ? result.value : preview.value)?.errors ?? []
 	const other = errors.find((e) => e.code !== "NOTHING_TO_APPROVE")
 	return other?.message ?? ""
