@@ -51,7 +51,7 @@
 				<TextInput v-model="invoice" :placeholder="__('As printed on the invoice')" />
 			</label>
 			<label class="flex flex-col gap-1">
-				<span :class="LBL">{{ __("Bill Date") }} *</span>
+				<span :class="LBL">{{ __("Bill Date") }}</span>
 				<DatePicker v-model="billDate" :placeholder="__('Today')" />
 			</label>
 			<label class="flex flex-col gap-1">
