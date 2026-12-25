@@ -173,8 +173,12 @@
 							filtered
 								? __('Try another search or filter.')
 								: view === 'to_review'
-									? __('Every carrier bill is approved. New bills show up here when they are entered.')
-									: __('Enter a carrier\'s invoice with Upload Bill to check it against the load.')
+									? __(
+											'Every carrier bill is approved. New bills show up here when they are entered.',
+										)
+									: __(
+											'Enter a carrier\'s invoice with Upload Bill to check it against the load.',
+										)
 						"
 					>
 						<Button
@@ -229,7 +233,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue"
+import { computed, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ApproveMatchedDialog from "@/components/billing/ApproveMatchedDialog.vue"
@@ -331,13 +335,24 @@ const viewOptions = computed(() =>
 		onClick: () => setView(v),
 	})),
 )
-function setView(next: BillView) {
+async function setView(next: BillView) {
 	if (next === view.value) return
 	view.value = next
-	router.replace({ query: { ...route.query, view: next === "all" ? "all" : undefined } })
+	await router.replace({ query: { ...route.query, view: next === "all" ? "all" : undefined } })
 	clearSelection()
 	reload()
 }
+// Back, Forward or a link can change the view without the menu.
+watch(
+	() => route.query.view,
+	(v) => {
+		const next: BillView = v === "all" ? "all" : "to_review"
+		if (next === view.value) return
+		view.value = next
+		clearSelection()
+		reload()
+	},
+)
 
 function openBill(row: BillRow) {
 	router.push({ name: "freight-bill", params: { billRef: row.bill_number } })
@@ -346,8 +361,7 @@ function billHref(row: BillRow) {
 	return router.resolve({ name: "freight-bill", params: { billRef: row.bill_number } }).href
 }
 function openLoad(row: BillRow) {
-	if (row.load_number)
-		router.push({ name: "load", params: { loadRef: row.load_number, tab: "billing" } })
+	if (row.load_number) router.push({ name: "load", params: { loadRef: row.load_number, tab: "billing" } })
 }
 function rowMenu(row: BillRow) {
 	return [

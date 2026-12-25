@@ -8,12 +8,7 @@ import { statusTone, type Tone } from "@/list/tones"
 import { __ } from "@/translate"
 
 export type Audit =
-	| "Matches"
-	| "Within Tolerance"
-	| "Over Agreed"
-	| "Under Agreed"
-	| "Not Agreed"
-	| "Missing From Bill"
+	"Matches" | "Within Tolerance" | "Over Agreed" | "Under Agreed" | "Not Agreed" | "Missing From Bill"
 export type BillCategory = "Received" | "Disputed" | "Approved" | "Posted" | "Cancelled"
 // Outstanding and total in the invoice's own currency (services/freight_bill._payment).
 export type Payment = {
@@ -122,6 +117,13 @@ export function signedAmount(value: number | null | undefined, currency: string 
 	const amount = formatAmount(Math.abs(value), currency)
 	if (Math.abs(value) < 0.005) return amount
 	return `${value > 0 ? "+" : "-"}${amount}`
+}
+
+/** Carrier Pay's payment cell: no invoice yet, a draft, payment details hidden by Purchase Invoice access, or paid. */
+export function carrierPayText(bill: Pick<BillRow, "purchase_invoice" | "payment" | "currency">): string {
+	if (!bill.purchase_invoice) return __("Not approved yet")
+	if (!bill.payment) return __("Payment details follow Purchase Invoice access; ask Finance.")
+	return paymentText(bill.payment, bill.currency) ?? __("Draft: submitted in ERPNext")
 }
 
 /** "Part Paid · $900.00 of $1,850.00 paid" (board 208b); null without a submitted invoice. */

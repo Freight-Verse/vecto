@@ -34,7 +34,10 @@
 				<div class="mt-0.5 text-vecto-ink-secondary">{{ subtitle }}</div>
 			</div>
 
-			<dl class="grid grid-cols-2 gap-x-3 gap-y-2.5" data-part="vecto.billing.freight_bill.preview.fields">
+			<dl
+				class="grid grid-cols-2 gap-x-3 gap-y-2.5"
+				data-part="vecto.billing.freight_bill.preview.fields"
+			>
 				<div v-for="f in fields" :key="f.label" class="min-w-0">
 					<dt class="text-label text-vecto-ink-muted">{{ f.label }}</dt>
 					<dd class="truncate font-medium">{{ f.value }}</dd>
@@ -105,7 +108,8 @@ watch(
 			if (mine === ticket) detail.value = got
 		} catch (e) {
 			if (mine === ticket)
-				error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+				error.value =
+					e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 		}
 	},
 	{ immediate: true },
@@ -125,7 +129,9 @@ const fields = computed(() => {
 		{ label: __("Due"), value: r.due_date ? formatDay(r.due_date) : "—" },
 		{
 			label: __("Entered By"),
-			value: d ? [d.entered_by, d.entered_on && formatStamp(d.entered_on)].filter(Boolean).join(" · ") : "…",
+			value: d
+				? [d.entered_by, d.entered_on && formatStamp(d.entered_on)].filter(Boolean).join(" · ")
+				: "…",
 		},
 	]
 })

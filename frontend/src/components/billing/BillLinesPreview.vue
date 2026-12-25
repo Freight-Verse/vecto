@@ -1,11 +1,16 @@
 <template>
 	<!-- A freight bill's lines as the server checked them (boards 205c, 207b): Charge, Billed, Agreed, Check. -->
-	<div class="overflow-clip rounded-4 border border-vecto-line" data-part="vecto.billing.freight_bill.lines_preview">
+	<div
+		class="overflow-clip rounded-4 border border-vecto-line"
+		data-part="vecto.billing.freight_bill.lines_preview"
+	>
 		<table class="w-full table-fixed border-collapse">
 			<thead>
 				<tr>
 					<th scope="col" :class="[TH, 'w-[34%]']">{{ __("Charge") }}</th>
-					<th scope="col" :class="[TH, 'text-right']">{{ before ? __("Billed Before") : __("Billed") }}</th>
+					<th scope="col" :class="[TH, 'text-right']">
+						{{ before ? __("Billed Before") : __("Billed") }}
+					</th>
 					<th scope="col" :class="[TH, 'text-right']">
 						{{ before ? __("Corrected") : paying ? __("Approve") : __("Agreed") }}
 					</th>
@@ -25,7 +30,13 @@
 						<!-- A line accepted or cut reads as its decision: that is what the invoice does with it. -->
 						<ToneBadge
 							:label="line.decision ? __(line.decision) : auditLabel(line.check)"
-							:tone="line.decision === 'Cut' ? 'neutral' : line.decision ? 'success' : auditTone(line.check)"
+							:tone="
+								line.decision === 'Cut'
+									? 'neutral'
+									: line.decision
+										? 'success'
+										: auditTone(line.check)
+							"
 						/>
 					</td>
 				</tr>

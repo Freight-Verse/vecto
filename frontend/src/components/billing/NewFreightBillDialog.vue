@@ -66,7 +66,9 @@
 					<tr>
 						<th scope="col" :class="[TH, 'w-[56%]']">{{ __("Charge") }}</th>
 						<th scope="col" :class="[TH, 'text-right']">{{ __("Amount") }}</th>
-						<th scope="col" :class="[TH, 'w-24']"><span class="sr-only">{{ __("Remove") }}</span></th>
+						<th scope="col" :class="[TH, 'w-24']">
+							<span class="sr-only">{{ __("Remove") }}</span>
+						</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -98,7 +100,10 @@
 					</tr>
 					<tr>
 						<td :class="TD">
-							<Button :label="__('Add Charge')" @click="lines.push({ charge: '', billed: '' })" />
+							<Button
+								:label="__('Add Charge')"
+								@click="lines.push({ charge: '', billed: '' })"
+							/>
 						</td>
 						<td :class="TD" class="text-right font-semibold tabular-nums">
 							{{ __("Total {0}", [formatAmount(linesTotal(lines), currency)]) }}
@@ -126,12 +131,7 @@
 			>
 			<span v-else class="flex-1">{{ __("The carrier's PDF · optional") }}</span>
 			<Button v-if="attachment" variant="ghost" :label="__('Remove PDF')" @click="discardUpload" />
-			<FileUploader
-				v-else-if="load"
-				:key="load"
-				:private="true"
-				@success="onUploaded"
-			>
+			<FileUploader v-else-if="load" :key="load" :private="true" @success="onUploaded">
 				<template #default="{ openFileSelector, uploading, progress }">
 					<UploadState :on="uploading" @change="(v: boolean) => (uploadingPdf = v)" />
 					<Button
@@ -265,9 +265,9 @@ watch(
 		]
 		codesError.value = ""
 		try {
-			const got = await get<{ codes: { name: string; accessorial_name: string; is_active?: boolean }[] }>(
-				"vecto.api.charge.search",
-			)
+			const got = await get<{
+				codes: { name: string; accessorial_name: string; is_active?: boolean }[]
+			}>("vecto.api.charge.search")
 			codes.value = got.codes
 		} catch (e) {
 			codesError.value = String((e as Error).message || e)
@@ -294,7 +294,11 @@ const UploadState = defineComponent({
 })
 const ready = computed(
 	() =>
-		!!carrier.value && !!load.value && !!invoice.value.trim() && sent.value.length > 0 && !uploadingPdf.value,
+		!!carrier.value &&
+		!!load.value &&
+		!!invoice.value.trim() &&
+		sent.value.length > 0 &&
+		!uploadingPdf.value,
 )
 const args = computed(() => ({
 	carrier: carrier.value,
@@ -340,7 +344,8 @@ function discardUpload() {
 // only bill readers see it. An upload that finishes after the dialog closed is deleted, not used.
 function onUploaded(file: { name?: string; file_url: string }) {
 	if (!open.value) {
-		if (file.name) post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)
+		if (file.name)
+			post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)
 		return
 	}
 	uploaded = file.name ?? null

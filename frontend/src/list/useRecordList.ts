@@ -136,7 +136,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	)
 
 	function reload() {
-		router.replace({ query: query.value ? { q: query.value } : {} })
+		// Keep the page's own parameters (a list's view, for example). See All (all=1) and New (new=1) were for one visit.
+		router.replace({ query: { ...route.query, q: query.value || undefined, all: undefined, new: undefined } })
 		start()
 	}
 

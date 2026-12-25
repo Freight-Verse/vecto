@@ -164,9 +164,9 @@ function confirmRun() {
 // "Nothing can be done" comes back as a failure that still carries the preview: its skip list says why.
 const preview = computed(
 	() =>
-		(flow.state.preview ?? (flow.state.step === "input" ? flow.state.error?.result : null) ?? null) as unknown as
-			| CreateRun
-			| null,
+		(flow.state.preview ??
+			(flow.state.step === "input" ? flow.state.error?.result : null) ??
+			null) as unknown as CreateRun | null,
 )
 const result = computed(() => flow.state.result as unknown as CreateRun | null)
 const willCreate = computed<Line[]>(() =>
@@ -181,7 +181,8 @@ const willCreate = computed<Line[]>(() =>
 const skipRows = computed<SkipRow[]>(() => {
 	const rows = new Map((preview.value?.preview?.skip ?? []).map((r) => [r.load, r]))
 	if (flow.state.step === "done") for (const r of result.value?.preview?.skip ?? []) rows.set(r.load, r)
-	const failed = flow.state.step === "preview" ? (flow.state.error?.result as CreateRun | undefined) : undefined
+	const failed =
+		flow.state.step === "preview" ? (flow.state.error?.result as CreateRun | undefined) : undefined
 	for (const r of failed?.preview?.skip ?? []) rows.set(r.load, r)
 	return [...rows.values()]
 })
@@ -256,7 +257,10 @@ const subtitle = computed(() => {
 const problem = computed(() => {
 	const e = flow.state.error
 	// A preview with nothing to do lists why in its skips; a Confirm that ends with nothing done says so too.
-	if (e && !(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_INVOICE")))
+	if (
+		e &&
+		!(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_INVOICE"))
+	)
 		return e.errors?.[0]?.message || e.message
 	const errors = (flow.state.step === "done" ? result.value : preview.value)?.errors ?? []
 	const other = errors.find((e) => e.code !== "NOTHING_TO_INVOICE")

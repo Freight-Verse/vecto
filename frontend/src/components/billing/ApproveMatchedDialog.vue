@@ -171,9 +171,9 @@ function confirmRun() {
 // "Nothing can be done" comes back as a failure that still carries the preview: its skip list says why.
 const preview = computed(
 	() =>
-		(flow.state.preview ?? (flow.state.step === "input" ? flow.state.error?.result : null) ?? null) as unknown as
-			| MatchedRun
-			| null,
+		(flow.state.preview ??
+			(flow.state.step === "input" ? flow.state.error?.result : null) ??
+			null) as unknown as MatchedRun | null,
 )
 const result = computed(() => flow.state.result as unknown as MatchedRun | null)
 const willCreate = computed<Line[]>(() =>
@@ -188,7 +188,8 @@ const willCreate = computed<Line[]>(() =>
 const skipRows = computed<MatchedSkip[]>(() => {
 	const rows = new Map((preview.value?.preview?.skip ?? []).map((r) => [r.bill, r]))
 	if (flow.state.step === "done") for (const r of result.value?.preview?.skip ?? []) rows.set(r.bill, r)
-	const failed = flow.state.step === "preview" ? (flow.state.error?.result as MatchedRun | undefined) : undefined
+	const failed =
+		flow.state.step === "preview" ? (flow.state.error?.result as MatchedRun | undefined) : undefined
 	for (const r of failed?.preview?.skip ?? []) rows.set(r.bill, r)
 	return [...rows.values()]
 })
@@ -198,10 +199,9 @@ const skipped = computed<Line[]>(() =>
 const byBill = computed(
 	() =>
 		new Map(
-			[...(preview.value?.preview?.approve ?? []), ...(result.value?.preview?.approve ?? [])].map((r) => [
-				r.bill,
-				r,
-			]),
+			[...(preview.value?.preview?.approve ?? []), ...(result.value?.preview?.approve ?? [])].map(
+				(r) => [r.bill, r],
+			),
 		),
 )
 // "Ridgeline Freight · $1,850.00 · PINV-0288" (board 211a): the preview's carrier and amount, the new invoice.
@@ -210,7 +210,11 @@ const created = computed<Line[]>(() =>
 		.filter((r: MatchedResult) => r.ok)
 		.map((r) => {
 			const p = byBill.value.get(r.bill)
-			const parts = [p?.carrier_title, p ? formatAmount(p.amount, p.currency) : null, r.purchase_invoice]
+			const parts = [
+				p?.carrier_title,
+				p ? formatAmount(p.amount, p.currency) : null,
+				r.purchase_invoice,
+			]
 			return { key: r.bill, number: r.bill_number, text: parts.filter(Boolean).join(" · ") }
 		}),
 )
@@ -234,14 +238,21 @@ const title = computed(() => {
 })
 const subtitle = computed(() =>
 	flow.state.step === "done"
-		? __("Each approved bill has its carrier's Purchase Invoice in ERPNext; nothing is paid yet. Skipped bills stay to review.")
-		: __("Only bills whose every line matches the load are approved, at the agreed amounts. The rest stay to review on their page."),
+		? __(
+				"Each approved bill has its carrier's Purchase Invoice in ERPNext; nothing is paid yet. Skipped bills stay to review.",
+			)
+		: __(
+				"Only bills whose every line matches the load are approved, at the agreed amounts. The rest stay to review on their page.",
+			),
 )
 // An error other than "nothing here can be approved" (which the skip list explains).
 const problem = computed(() => {
 	const e = flow.state.error
 	// A preview with nothing to do lists why in its skips; a Confirm that ends with nothing done says so too.
-	if (e && !(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_APPROVE")))
+	if (
+		e &&
+		!(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_APPROVE"))
+	)
 		return e.errors?.[0]?.message || e.message
 	const errors = (flow.state.step === "done" ? result.value : preview.value)?.errors ?? []
 	const other = errors.find((e) => e.code !== "NOTHING_TO_APPROVE")

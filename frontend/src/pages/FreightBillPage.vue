@@ -48,7 +48,9 @@
 					>
 				</div>
 				<div class="-mt-2 text-meta text-vecto-ink-muted">{{ enteredText }}</div>
-				<dl class="grid grid-cols-[120px_1fr] gap-y-1.5 rounded-4 border border-vecto-line bg-vecto-raised p-3">
+				<dl
+					class="grid grid-cols-[120px_1fr] gap-y-1.5 rounded-4 border border-vecto-line bg-vecto-raised p-3"
+				>
 					<template v-for="f in invoiceFields" :key="f.label">
 						<dt class="text-meta text-vecto-ink-muted">{{ f.label }}</dt>
 						<dd class="min-w-0 truncate">{{ f.value }}</dd>
@@ -72,7 +74,10 @@
 						class="h-[560px] w-full rounded-4 border border-vecto-line bg-vecto-raised"
 					/>
 				</template>
-				<div v-else class="rounded-4 border border-dashed border-vecto-line p-3 text-meta text-vecto-ink-muted">
+				<div
+					v-else
+					class="rounded-4 border border-dashed border-vecto-line p-3 text-meta text-vecto-ink-muted"
+				>
 					{{ __("No PDF attached. Compare with the carrier's invoice by hand.") }}
 				</div>
 			</section>
@@ -85,7 +90,9 @@
 						class="rounded-4 border border-vecto-line bg-vecto-raised px-3 py-2.5"
 					>
 						<div class="text-label text-vecto-ink-muted">{{ t.label }}</div>
-						<div class="text-[18px] font-semibold tabular-nums" :class="t.class">{{ t.value }}</div>
+						<div class="text-[18px] font-semibold tabular-nums" :class="t.class">
+							{{ t.value }}
+						</div>
 					</div>
 				</div>
 
@@ -110,9 +117,10 @@
 								? __("Payment details follow Purchase Invoice access; ask Finance.")
 								: bill.payment.submitted
 									? paymentText(bill.payment, bill.currency)
-									: __("{0} is a draft: Finance submits it in ERPNext, and the bill's status follows.", [
-											bill.purchase_invoice,
-										])
+									: __(
+											"{0} is a draft: Finance submits it in ERPNext, and the bill's status follows.",
+											[bill.purchase_invoice],
+										)
 						}}
 					</div>
 				</section>
@@ -129,16 +137,21 @@
 					</div>
 					<p class="mt-1.5">
 						{{
-							__("We'll pay {0} of {1} billed. Waiting for {2}'s answer, given by phone or email.", [
-								formatAmount(bill.pay_amount ?? bill.approved, bill.currency),
-								formatAmount(bill.billed, bill.currency),
-								bill.carrier_title || "",
-							])
+							__(
+								"We'll pay {0} of {1} billed. Waiting for {2}'s answer, given by phone or email.",
+								[
+									formatAmount(bill.pay_amount ?? bill.approved, bill.currency),
+									formatAmount(bill.billed, bill.currency),
+									bill.carrier_title || "",
+								],
+							)
 						}}
 					</p>
 					<div v-if="bill.dispute_message" class="mt-2">
 						<div class="mb-1 flex items-center justify-between">
-							<span class="text-meta text-vecto-ink-muted">{{ __("Message given to the carrier") }}</span>
+							<span class="text-meta text-vecto-ink-muted">{{
+								__("Message given to the carrier")
+							}}</span>
 							<Button :label="__('Copy Message')" @click="copyMessage" />
 						</div>
 						<div class="whitespace-pre-wrap rounded-4 bg-vecto-surface px-3 py-2.5">
@@ -147,7 +160,11 @@
 					</div>
 					<div v-if="bill.can_resolve" class="mt-3 flex justify-end gap-2">
 						<Button :label="__('Accept As Billed')" @click="acceptOpen = true" />
-						<Button variant="solid" :label="__('Record Corrected Bill')" @click="correctedOpen = true" />
+						<Button
+							variant="solid"
+							:label="__('Record Corrected Bill')"
+							@click="correctedOpen = true"
+						/>
 					</div>
 				</section>
 
@@ -175,7 +192,10 @@
 							<tr v-for="line in bill.lines" :key="line.name" class="align-top">
 								<td :class="TD" class="font-medium">
 									{{ line.charge }}
-									<div v-if="line.description" class="text-label font-normal text-vecto-ink-muted">
+									<div
+										v-if="line.description"
+										class="text-label font-normal text-vecto-ink-muted"
+									>
 										{{ line.description }}
 									</div>
 								</td>
@@ -199,16 +219,27 @@
 										>
 											{{ __("Accept") }}
 										</button>
-										<button type="button" :class="[SEG, 'border-l border-vecto-line']" @click="decide(line, 'Cut')">
+										<button
+											type="button"
+											:class="[SEG, 'border-l border-vecto-line']"
+											@click="decide(line, 'Cut')"
+										>
 											{{ __("Cut") }}
 										</button>
 									</div>
-									<div v-else-if="editable && decisionOf(line)" class="flex items-center justify-end gap-1">
-										<span class="tabular-nums">{{ money(approvedOf(line, edits[line.name])) }}</span>
+									<div
+										v-else-if="editable && decisionOf(line)"
+										class="flex items-center justify-end gap-1"
+									>
+										<span class="tabular-nums">{{
+											money(approvedOf(line, edits[line.name]))
+										}}</span>
 										<Button
 											variant="ghost"
 											:label="__('Undo')"
-											:aria-label="__('Undo {0} on {1}', [decisionOf(line) || '', line.charge])"
+											:aria-label="
+												__('Undo {0} on {1}', [decisionOf(line) || '', line.charge])
+											"
 											@click="undoDecision(line)"
 										/>
 									</div>
@@ -225,10 +256,18 @@
 								<td :class="TD">
 									<div class="flex items-start gap-2">
 										<ToneBadge
-											:label="decisionOf(line) ? __(decisionOf(line) as string) : auditLabel(line.check)"
-											:tone="decisionOf(line) === 'Cut' ? 'neutral' : auditTone(line.check)"
+											:label="
+												decisionOf(line)
+													? __(decisionOf(line) as string)
+													: auditLabel(line.check)
+											"
+											:tone="
+												decisionOf(line) === 'Cut' ? 'neutral' : auditTone(line.check)
+											"
 										/>
-										<span class="text-meta text-vecto-ink-secondary">{{ lineText(line) }}</span>
+										<span class="text-meta text-vecto-ink-secondary">{{
+											lineText(line)
+										}}</span>
 									</div>
 									<TextInput
 										v-if="editable && needsReason(line, edits[line.name])"
@@ -242,9 +281,15 @@
 							</tr>
 							<tr>
 								<td :class="TD" class="font-semibold">{{ __("Total") }}</td>
-								<td :class="TD" class="text-right font-semibold tabular-nums">{{ money(bill.billed) }}</td>
-								<td :class="TD" class="text-right font-semibold tabular-nums">{{ money(bill.agreed) }}</td>
-								<td :class="TD" class="text-right font-semibold tabular-nums">{{ money(approveTotal) }}</td>
+								<td :class="TD" class="text-right font-semibold tabular-nums">
+									{{ money(bill.billed) }}
+								</td>
+								<td :class="TD" class="text-right font-semibold tabular-nums">
+									{{ money(bill.agreed) }}
+								</td>
+								<td :class="TD" class="text-right font-semibold tabular-nums">
+									{{ money(approveTotal) }}
+								</td>
 								<td :class="TD" class="text-meta text-vecto-ink-muted">{{ lessText }}</td>
 							</tr>
 						</tbody>
@@ -264,7 +309,11 @@
 						>
 							<span
 								class="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full"
-								:class="c.ok ? 'bg-vecto-success-tint text-vecto-success-ink' : 'bg-vecto-warning-tint text-vecto-warning-ink'"
+								:class="
+									c.ok
+										? 'bg-vecto-success-tint text-vecto-success-ink'
+										: 'bg-vecto-warning-tint text-vecto-warning-ink'
+								"
 								aria-hidden="true"
 							>
 								<VIcon :name="c.ok ? 'check' : 'close'" :size="10" :stroke-width="3" />
@@ -272,7 +321,9 @@
 							<div>
 								<div class="font-medium">
 									{{ c.label }}
-									<span class="sr-only">{{ c.ok ? __("passed") : __("needs a look") }}</span>
+									<span class="sr-only">{{
+										c.ok ? __("passed") : __("needs a look")
+									}}</span>
 								</div>
 								<div class="text-meta text-vecto-ink-muted">{{ c.text }}</div>
 							</div>
@@ -286,8 +337,16 @@
 					data-part="vecto.billing.freight_bill.decision"
 				>
 					<h2 class="font-semibold">{{ __("Decision") }}</h2>
-					<span class="flex-1 text-meta" :class="blocker ? 'text-vecto-warning-ink' : 'text-vecto-ink-muted'">
-						{{ blocker || __("Approve makes the carrier's Purchase Invoice in ERPNext; nothing is paid yet.") }}
+					<span
+						class="flex-1 text-meta"
+						:class="blocker ? 'text-vecto-warning-ink' : 'text-vecto-ink-muted'"
+					>
+						{{
+							blocker ||
+							__(
+								"Approve makes the carrier's Purchase Invoice in ERPNext; nothing is paid yet.",
+							)
+						}}
 					</span>
 					<Button v-if="bill.can_dispute" :label="__('Dispute')" @click="disputeOpen = true" />
 					<Button
@@ -328,7 +387,11 @@
 			v-if="bill"
 			v-model:open="disputeOpen"
 			method="vecto.api.freight_bill.dispute"
-			:args="{ name: bill.name, reason: reason.trim(), pay_amount: parseAmount(payAmount) ?? undefined }"
+			:args="{
+				name: bill.name,
+				reason: reason.trim(),
+				pay_amount: parseAmount(payAmount) ?? undefined,
+			}"
 			:title="__('Dispute {0}', [bill.bill_number])"
 			:subtitle="__('Vecto sends nothing to the carrier: you get a message to send by phone or email.')"
 			:confirm-label="__('Record Dispute')"
@@ -353,7 +416,10 @@
 				</span>
 			</label>
 			<template #preview="{ result }">
-				<div v-if="result?.message" class="whitespace-pre-wrap rounded-4 bg-vecto-surface px-3 py-2.5">
+				<div
+					v-if="result?.message"
+					class="whitespace-pre-wrap rounded-4 bg-vecto-surface px-3 py-2.5"
+				>
 					{{ result.message }}
 				</div>
 			</template>
@@ -411,7 +477,11 @@
 				</table>
 			</div>
 			<template #preview="{ result }">
-				<BillLinesPreview v-if="result?.bill" :bill="result.bill as BillDetail" :before="correctedBefore" />
+				<BillLinesPreview
+					v-if="result?.bill"
+					:bill="result.bill as BillDetail"
+					:before="correctedBefore"
+				/>
 			</template>
 		</WritePreviewDialog>
 
@@ -468,7 +538,8 @@ const LBL = "text-meta font-medium text-vecto-ink-secondary"
 const TH =
 	"border-y border-vecto-line bg-vecto-surface px-2.5 py-1.75 text-left text-meta font-medium text-vecto-ink-muted"
 const TD = "border-b border-vecto-line px-2.5 py-1.75 [tr:last-child>&]:border-b-0"
-const SEG = "h-7 px-2.5 text-meta font-medium hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+const SEG =
+	"h-7 px-2.5 text-meta font-medium hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
 
 const bill = ref<BillDetail | null>(null)
 const error = ref<ApiError | null>(null)
@@ -527,10 +598,15 @@ const blocker = computed(() => {
 	const b = bill.value
 	if (!b) return ""
 	const bad = invalidAmounts(b.lines, edits.value)
-	if (bad.length) return __("Enter an amount to approve for {0}; 0 pays nothing.", [bad.map((l) => l.charge).join(", ")])
+	if (bad.length)
+		return __("Enter an amount to approve for {0}; 0 pays nothing.", [
+			bad.map((l) => l.charge).join(", "),
+		])
 	const left = stillUndecided(b.lines, edits.value)
 	if (left.length) return __("Accept or cut {0} before approving.", [left.map((l) => l.charge).join(", ")])
-	const why = b.lines.find((l) => needsReason(l, edits.value[l.name]) && !(edits.value[l.name]?.reason ?? l.reason)?.trim())
+	const why = b.lines.find(
+		(l) => needsReason(l, edits.value[l.name]) && !(edits.value[l.name]?.reason ?? l.reason)?.trim(),
+	)
 	if (why) return __("Say why {0} pays more than agreed.", [why.charge])
 	if (approveTotal.value <= 0) return __("Nothing to pay on this bill.")
 	return ""
@@ -541,9 +617,7 @@ const lessText = computed(() => {
 	if (!b) return ""
 	const less = b.billed - approveTotal.value
 	if (Math.abs(less) < 0.005) return __("Same as billed")
-	return less > 0
-		? __("{0} less than billed", [money(less)])
-		: __("{0} more than billed", [money(-less)])
+	return less > 0 ? __("{0} less than billed", [money(less)]) : __("{0} more than billed", [money(-less)])
 })
 
 const totals = computed(() => {
@@ -555,7 +629,8 @@ const totals = computed(() => {
 		{
 			label: open.value ? __("To Approve") : __("Approved"),
 			value: money(open.value ? approveTotal.value : b.approved),
-			class: open.value && Math.abs(approveTotal.value - b.billed) > 0.005 ? "text-vecto-warning-ink" : "",
+			class:
+				open.value && Math.abs(approveTotal.value - b.billed) > 0.005 ? "text-vecto-warning-ink" : "",
 		},
 	]
 })
@@ -605,7 +680,9 @@ function lineText(line: BillLine) {
 		return __("Accepted on Approve: an approved carrier charge on {0}.", [bill.value?.load_number ?? ""])
 	if (local === "Cut") return __("Cut: nothing is paid for it.")
 	if (line.check === "Not Agreed" && line.line_type !== "Charge" && !decisionOf(line))
-		return __("{0} isn't on the load's carrier side: cut it, or change the load's rate first.", [line.charge])
+		return __("{0} isn't on the load's carrier side: cut it, or change the load's rate first.", [
+			line.charge,
+		])
 	return line.check_text
 }
 function patch(line: BillLine, change: Partial<LineEdit>) {
@@ -636,7 +713,13 @@ const corrected = reactive({
 	invoice: "",
 	billDate: "",
 	modified: "", // the bill these lines were copied from: a bill changed since is refused, not overwritten
-	lines: [] as { charge: string; label: string; before: number; billed: string; description: string | null }[],
+	lines: [] as {
+		charge: string
+		label: string
+		before: number
+		billed: string
+		description: string | null
+	}[],
 })
 watch(correctedOpen, (isOpen) => {
 	const b = bill.value
@@ -710,7 +793,8 @@ function label(field: string) {
 }
 function show(field: string, value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
-	if (/total$|^approved$|^billed$|^pay_amount$|^carrier_pay$/.test(field) && typeof value === "number") return money(value)
+	if (/total$|^approved$|^billed$|^pay_amount$|^carrier_pay$/.test(field) && typeof value === "number")
+		return money(value)
 	return String(value)
 }
 

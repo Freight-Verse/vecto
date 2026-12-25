@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
-	const pass = dc({ setup: (_p, { slots }) => () => h("div", slots.default?.()) })
+	const pass = dc({
+		setup:
+			(_p, { slots }) =>
+			() =>
+				h("div", slots.default?.()),
+	})
 	const FileUploader = dc({ name: "FileUploader", emits: ["success"], setup: () => () => h("div") })
 	return { Button: pass, DatePicker: pass, FileUploader, Select: pass, TextInput: pass }
 })
@@ -23,7 +28,11 @@ vi.mock("@/stores/session", () => ({ useSession: () => ({ boot: { currency: "USD
 import { ApiError, post } from "@/api"
 import NewFreightBillDialog from "./NewFreightBillDialog.vue"
 
-const stubs = { WritePreviewDialog: { template: "<div><slot /></div>" }, LinkValue: true, BillLinesPreview: true }
+const stubs = {
+	WritePreviewDialog: { template: "<div><slot /></div>" },
+	LinkValue: true,
+	BillLinesPreview: true,
+}
 
 // Open the dialog, pick a load and upload a PDF for it, then close it after Confirm started, or after a refusal.
 async function closeAfter(outcome: "confirming" | "refused" | "gateway") {
@@ -40,7 +49,8 @@ async function closeAfter(outcome: "confirming" | "refused" | "gateway") {
 	})
 	const dialog = w.findComponent(stubs.WritePreviewDialog)
 	dialog.vm.$emit("confirming")
-	if (outcome === "refused") dialog.vm.$emit("settled", Object.assign(new ApiError([]), { result: { ok: false } }))
+	if (outcome === "refused")
+		dialog.vm.$emit("settled", Object.assign(new ApiError([]), { result: { ok: false } }))
 	if (outcome === "gateway") dialog.vm.$emit("settled", new ApiError([])) // a 502: the bill may be saved
 	await w.setProps({ open: false })
 	await flushPromises()
@@ -71,6 +81,8 @@ describe("NewFreightBillDialog", () => {
 	})
 
 	it("deletes the PDF when the bill was refused and the dialog closes", async () => {
-		expect(await closeAfter("refused")).toEqual([["frappe.client.delete", { doctype: "File", name: "file-1" }]])
+		expect(await closeAfter("refused")).toEqual([
+			["frappe.client.delete", { doctype: "File", name: "file-1" }],
+		])
 	})
 })

@@ -35,8 +35,22 @@ const preview = {
 	errors: [],
 	preview: {
 		approve: [
-			{ bill: "a", bill_number: "FB-0413", carrier_title: "Ridgeline Freight", amount: 1850, currency: "USD", modified: "m-a" },
-			{ bill: "b", bill_number: "FB-0411", carrier_title: "Lone Star Haulers", amount: 2950, currency: "USD", modified: "m-b" },
+			{
+				bill: "a",
+				bill_number: "FB-0413",
+				carrier_title: "Ridgeline Freight",
+				amount: 1850,
+				currency: "USD",
+				modified: "m-a",
+			},
+			{
+				bill: "b",
+				bill_number: "FB-0411",
+				carrier_title: "Lone Star Haulers",
+				amount: 2950,
+				currency: "USD",
+				modified: "m-b",
+			},
 		],
 		skip: [{ bill: "c", bill_number: "FB-0412", code: "NOT_MATCHED", reason: "Fuel Surcharge Over Agreed" }],
 	},

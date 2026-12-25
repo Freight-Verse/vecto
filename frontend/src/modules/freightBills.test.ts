@@ -7,6 +7,7 @@ import {
 	linesTotal,
 	needsReason,
 	parseAmount,
+	carrierPayText,
 	paymentText,
 	signedAmount,
 	skipText,
@@ -38,6 +39,22 @@ describe("freight bills", () => {
 		expect(signedAmount(-3, "USD")).toBe("-$3.00")
 		expect(signedAmount(0, "USD")).toBe("$0.00")
 		expect(signedAmount(null, "USD")).toBe("—")
+	})
+
+	it("Carrier Pay tells a hidden payment from a draft invoice", () => {
+		const paid = { status: "Paid", submitted: true, outstanding: 0, total: 1850 }
+		expect(carrierPayText({ purchase_invoice: null, payment: null, currency: "USD" })).toBe(
+			"Not approved yet",
+		)
+		expect(carrierPayText({ purchase_invoice: "PI-1", payment: null, currency: "USD" })).toBe(
+			"Payment details follow Purchase Invoice access; ask Finance.",
+		)
+		expect(
+			carrierPayText({ purchase_invoice: "PI-1", payment: { ...paid, submitted: false }, currency: "USD" }),
+		).toBe("Draft: submitted in ERPNext")
+		expect(carrierPayText({ purchase_invoice: "PI-1", payment: paid, currency: "USD" })).toBe(
+			"Paid · $1,850.00",
+		)
 	})
 
 	it("reads payment from the submitted invoice only (board 208b)", () => {
@@ -85,8 +102,23 @@ describe("freight bills", () => {
 	})
 
 	it("pays an accepted line as billed, a cut one nothing, else the typed amount (206b)", () => {
-		const detention = line({ name: "d", line_type: "Charge", charge: "Detention", billed: 150, agreed: null, approved: 0, check: "Not Agreed" })
-		const fuel = line({ name: "f", charge: "Fuel Surcharge", billed: 240, agreed: 200, approved: 200, check: "Over Agreed" })
+		const detention = line({
+			name: "d",
+			line_type: "Charge",
+			charge: "Detention",
+			billed: 150,
+			agreed: null,
+			approved: 0,
+			check: "Not Agreed",
+		})
+		const fuel = line({
+			name: "f",
+			charge: "Fuel Surcharge",
+			billed: 240,
+			agreed: 200,
+			approved: 200,
+			check: "Over Agreed",
+		})
 		expect(approvedOf(detention, { decision: "Accepted" })).toBe(150)
 		expect(approvedOf(detention, { decision: "Cut" })).toBe(0)
 		expect(approvedOf(fuel, { approved: "220" })).toBe(220)
@@ -98,14 +130,18 @@ describe("freight bills", () => {
 		expect(needsReason(fuel, { approved: "220" })).toBe(true)
 		expect(needsReason(fuel, undefined)).toBe(false)
 		expect(needsReason(detention, { decision: "Accepted" })).toBe(false) // no agreed amount to exceed
-		expect(editsToSend(lines, { d: { decision: "Accepted" }, f: { approved: "220", reason: "Fuel index" } })).toEqual([
+		expect(
+			editsToSend(lines, { d: { decision: "Accepted" }, f: { approved: "220", reason: "Fuel index" } }),
+		).toEqual([
 			{ line: "d", decision: "Accepted" },
 			{ line: "f", approved: 220, reason: "Fuel index" },
 		])
 	})
 
 	it("says why Approve Matched skips a bill (211c)", () => {
-		expect(skipText({ bill: "a", bill_number: "FB-1", code: "NOT_MATCHED", reason: "x" })).toBe("Needs review on the bill")
+		expect(skipText({ bill: "a", bill_number: "FB-1", code: "NOT_MATCHED", reason: "x" })).toBe(
+			"Needs review on the bill",
+		)
 		expect(skipText({ bill: "a", bill_number: "FB-1", code: "OTHER", reason: "Because" })).toBe("Because")
 	})
 })
@@ -123,10 +159,9 @@ describe("amounts to approve", () => {
 	it("holds Approve for a blank or malformed amount instead of paying 0", async () => {
 		const { invalidAmounts } = await import("./freightBills")
 		const lines = [line({ name: "a" }), line({ name: "b" })]
-		expect(invalidAmounts(lines, { a: { approved: "" }, b: { approved: "12.3.4" } }).map((l) => l.name)).toEqual([
-			"a",
-			"b",
-		])
+		expect(
+			invalidAmounts(lines, { a: { approved: "" }, b: { approved: "12.3.4" } }).map((l) => l.name),
+		).toEqual(["a", "b"])
 		expect(invalidAmounts(lines, { a: { approved: "0" } })).toEqual([]) // an explicit 0 pays nothing
 		expect(invalidAmounts(lines, { a: { approved: "", decision: "Cut" } })).toEqual([])
 	})

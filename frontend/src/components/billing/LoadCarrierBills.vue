@@ -33,25 +33,26 @@
 						>
 					</td>
 					<td :class="TD"><ToneBadge :label="b.status" :tone="statusTone(b.status_color)" /></td>
-					<td :class="TD" class="text-right tabular-nums">{{ formatAmount(b.billed, b.currency) }}</td>
 					<td :class="TD" class="text-right tabular-nums">
-						{{ b.status_category === "Approved" || b.status_category === "Posted" ? formatAmount(b.approved, b.currency) : "—" }}
+						{{ formatAmount(b.billed, b.currency) }}
+					</td>
+					<td :class="TD" class="text-right tabular-nums">
+						{{
+							b.status_category === "Approved" || b.status_category === "Posted"
+								? formatAmount(b.approved, b.currency)
+								: "—"
+						}}
 					</td>
 					<td :class="TD" class="font-mono">{{ b.purchase_invoice || "—" }}</td>
 					<td :class="TD">
-						{{
-							paymentText(b.payment, b.currency) ??
-							(b.purchase_invoice ? __("Draft: submitted in ERPNext") : __("Not approved yet"))
-						}}
+						{{ carrierPayText(b) }}
 					</td>
 				</tr>
 			</tbody>
 		</table>
 		<p class="border-t border-vecto-line px-3.5 py-2.5 text-label text-vecto-ink-muted">
 			{{
-				__(
-					"Posted once Finance submits the Purchase Invoice in ERPNext; payment reads from ERPNext.",
-				)
+				__("Posted once Finance submits the Purchase Invoice in ERPNext; payment reads from ERPNext.")
 			}}
 		</p>
 	</section>
@@ -64,7 +65,7 @@ import ToneBadge from "@/components/ToneBadge.vue"
 import { ApiError, get } from "@/api"
 import { formatAmount } from "@/list/format"
 import { statusTone } from "@/list/tones"
-import { paymentText, type BillRow } from "@/modules/freightBills"
+import { carrierPayText, type BillRow } from "@/modules/freightBills"
 import { __ } from "@/translate"
 
 // `version` changes when the load page reads the load again, so the bills follow it.
@@ -96,7 +97,11 @@ watch(
 			if (mine !== ticket) return
 			// No access to freight bills: the section stays hidden, as for a user who sees none.
 			const denied = e instanceof ApiError && e.errors.some((x) => /PERMITTED|PERMISSION/i.test(x.code))
-			error.value = denied ? null : e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+			error.value = denied
+				? null
+				: e instanceof ApiError
+					? e
+					: new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 			bills.value = []
 		}
 	},
