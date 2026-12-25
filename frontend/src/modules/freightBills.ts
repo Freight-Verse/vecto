@@ -414,3 +414,12 @@ export function editsToSend(
 export function toleranceAllowance(agreed: number, amount: number, percent: number): number {
 	return Math.max(amount || 0, ((percent || 0) * Math.abs(agreed)) / 100)
 }
+
+/** Lines whose typed amount to approve isn't a number (blank or malformed): Approve waits for them, never pays 0. */
+export function invalidAmounts(lines: BillLine[], edits: Record<string, LineEdit>): BillLine[] {
+	return lines.filter((l) => {
+		const e = edits[l.name]
+		const decision = e?.decision !== undefined ? e.decision : l.decision
+		return !decision && e?.approved !== undefined && parseAmount(e.approved) === null
+	})
+}

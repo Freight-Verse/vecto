@@ -110,3 +110,16 @@ describe("tolerance", () => {
 		expect(toleranceAllowance(200, 0, 0)).toBe(0)
 	})
 })
+
+describe("amounts to approve", () => {
+	it("holds Approve for a blank or malformed amount instead of paying 0", async () => {
+		const { invalidAmounts } = await import("./freightBills")
+		const lines = [line({ name: "a" }), line({ name: "b" })]
+		expect(invalidAmounts(lines, { a: { approved: "" }, b: { approved: "12.3.4" } }).map((l) => l.name)).toEqual([
+			"a",
+			"b",
+		])
+		expect(invalidAmounts(lines, { a: { approved: "0" } })).toEqual([]) // an explicit 0 pays nothing
+		expect(invalidAmounts(lines, { a: { approved: "", decision: "Cut" } })).toEqual([])
+	})
+})

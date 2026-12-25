@@ -108,4 +108,31 @@ describe("ApproveMatchedDialog", () => {
 		const button = w.findAll("button").find((b) => b.text().startsWith("Approve"))!
 		expect(button.attributes("disabled")).toBeDefined()
 	})
+
+	it("says so when nothing is approved at Confirm, with the skips the run found", async () => {
+		const gone = {
+			...preview,
+			ok: false,
+			dry_run: false,
+			preview: {
+				approve: [],
+				skip: [
+					{ bill: "a", bill_number: "FB-0413", code: "NOT_OPEN", reason: "approved" },
+					{ bill: "b", bill_number: "FB-0411", code: "NOT_OPEN", reason: "approved" },
+				],
+			},
+			errors: [{ code: "NOTHING_TO_APPROVE", message: "None of these bills can be approved as matched." }],
+		}
+		vi.mocked(post).mockResolvedValueOnce(preview).mockRejectedValueOnce(new ApiError(gone.errors, gone))
+		const w = mount(ApproveMatchedDialog, { props: { open: true, bills: ["a", "b", "c"] } })
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Approve 2 Bills")!
+			.trigger("click")
+		await flushPromises()
+		expect(w.find('[role="alert"]').text()).toContain("None of these bills can be approved as matched.")
+		expect(w.text()).toContain("Will Skip · 3")
+		expect(w.text()).toContain("Already approved or posted")
+	})
 })

@@ -193,8 +193,9 @@ const TH =
 const TD = "border-b border-vecto-line px-2.5 py-1.5 [tr:last-child>&]:border-b-0"
 
 const session = useSession()
-// Totals while typing read in the site currency; the server keeps the bill in its load's currency.
-const currency = computed(() => session.boot?.currency ?? null)
+// A bill is in its load's currency (no conversion): amounts read in it once a load is picked, the site's until then.
+const loadCurrency = ref<string | null>(null)
+const currency = computed(() => loadCurrency.value ?? session.boot?.currency ?? null)
 
 const carrier = ref("")
 const carrierTitle = ref("")
@@ -205,6 +206,22 @@ const billDate = ref("")
 const dueDate = ref("")
 const attachment = ref("")
 const lines = ref<DraftLine[]>([])
+let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
+watch(load, async (name) => {
+	const mine = ++currencyTicket
+	loadCurrency.value = null
+	if (!name) return
+	try {
+		const got = await get<{ currency?: string | null }>("frappe.client.get_value", {
+			doctype: "Load Order",
+			filters: name,
+			fieldname: "currency",
+		})
+		if (mine === currencyTicket) loadCurrency.value = got?.currency ?? null
+	} catch {
+		// The preview still names the bill's currency from the server.
+	}
+})
 const codes = ref<{ name: string; accessorial_name: string }[]>([])
 const codesError = ref("")
 

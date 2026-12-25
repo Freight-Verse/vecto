@@ -181,6 +181,8 @@ const willCreate = computed<Line[]>(() =>
 const skipRows = computed<SkipRow[]>(() => {
 	const rows = new Map((preview.value?.preview?.skip ?? []).map((r) => [r.load, r]))
 	if (flow.state.step === "done") for (const r of result.value?.preview?.skip ?? []) rows.set(r.load, r)
+	const failed = flow.state.step === "preview" ? (flow.state.error?.result as CreateRun | undefined) : undefined
+	for (const r of failed?.preview?.skip ?? []) rows.set(r.load, r)
 	return [...rows.values()]
 })
 const skipped = computed<Line[]>(() =>
@@ -253,7 +255,8 @@ const subtitle = computed(() => {
 // An error other than "nothing here can be invoiced" (which the skip list explains).
 const problem = computed(() => {
 	const e = flow.state.error
-	if (e && !(e.result && e.errors.every((x) => x.code === "NOTHING_TO_INVOICE")))
+	// A preview with nothing to do lists why in its skips; a Confirm that ends with nothing done says so too.
+	if (e && !(flow.state.step === "input" && e.result && e.errors.every((x) => x.code === "NOTHING_TO_INVOICE")))
 		return e.errors?.[0]?.message || e.message
 	const errors = (flow.state.step === "done" ? result.value : preview.value)?.errors ?? []
 	const other = errors.find((e) => e.code !== "NOTHING_TO_INVOICE")

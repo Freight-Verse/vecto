@@ -354,7 +354,7 @@
 			:title="__('Record Corrected Bill')"
 			:subtitle="__('Enter the corrected invoice as it reads.')"
 			:confirm-label="__('Save Corrected Bill')"
-			:disabled="!correctedArgs.lines.length"
+			:disabled="!correctedReady"
 			:label="label"
 			:show="show"
 			@done="afterWrite"
@@ -433,6 +433,7 @@ import {
 	auditLabel,
 	auditTone,
 	editsToSend,
+	invalidAmounts,
 	needsReason,
 	parseAmount,
 	paymentText,
@@ -511,6 +512,8 @@ const money = (v: number) => formatAmount(v, bill.value?.currency ?? null)
 const blocker = computed(() => {
 	const b = bill.value
 	if (!b) return ""
+	const bad = invalidAmounts(b.lines, edits.value)
+	if (bad.length) return __("Enter an amount to approve for {0}; 0 pays nothing.", [bad.map((l) => l.charge).join(", ")])
 	const left = stillUndecided(b.lines, edits.value)
 	if (left.length) return __("Accept or cut {0} before approving.", [left.map((l) => l.charge).join(", ")])
 	const why = b.lines.find((l) => needsReason(l, edits.value[l.name]) && !(edits.value[l.name]?.reason ?? l.reason)?.trim())
@@ -592,6 +595,8 @@ function decide(line: BillLine, decision: "Accepted" | "Cut") {
 	patch(line, { decision })
 }
 function undoDecision(line: BillLine) {
+	// A decision saved on the bill (one reopened after its invoice was cancelled) is undone by clearing it.
+	if (line.decision) return patch(line, { decision: null })
 	const next = { ...edits.value }
 	const e = { ...next[line.name] }
 	delete e.decision
@@ -626,15 +631,21 @@ watch(correctedOpen, (isOpen) => {
 			billed: String(l.billed),
 		}))
 })
-const correctedBefore = computed(() => Object.fromEntries(corrected.lines.map((l) => [l.charge, l.before])))
+// What each line was billed before, in the order the corrected lines are sent: two lines with one charge code stay apart.
+const correctedBefore = computed(() => corrected.lines.map((l) => l.before))
+// Every line needs a number: a blank or malformed one is an input error, never a line dropped from the bill.
+const correctedReady = computed(
+	() =>
+		!!corrected.invoice.trim() &&
+		corrected.lines.length > 0 &&
+		corrected.lines.every((l) => parseAmount(l.billed) !== null),
+)
 const correctedArgs = computed(() => ({
 	name: bill.value?.name,
 	action: "corrected",
 	carrier_invoice: corrected.invoice.trim() || undefined,
 	bill_date: corrected.billDate || undefined,
-	lines: corrected.lines
-		.map((l) => ({ charge: l.charge, billed: parseAmount(l.billed) }))
-		.filter((l) => l.billed !== null),
+	lines: corrected.lines.map((l) => ({ charge: l.charge, billed: parseAmount(l.billed) })),
 }))
 
 watch(disputeOpen, (isOpen) => {
