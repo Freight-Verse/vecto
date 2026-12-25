@@ -99,8 +99,8 @@ def create(
 	carrier: str,
 	load: str,
 	carrier_invoice: str,
-	bill_date: str,
 	lines: list[dict] | str,
+	bill_date: str | None = None,
 	due_date: str | None = None,
 	attachment: str | None = None,
 	dry_run: bool | str = True,
@@ -116,7 +116,7 @@ def create(
 		carrier: Carrier ID; the load's assigned carrier.
 		load: Load Order ID or load number.
 		carrier_invoice: The carrier's invoice number. The same number from the same carrier is refused.
-		bill_date: The invoice date, ISO 8601 (YYYY-MM-DD).
+		bill_date: The invoice date, ISO 8601 (YYYY-MM-DD). Defaults to today on the site.
 		lines: [{charge, billed, description}]; charge is Linehaul, Fuel Surcharge or a charge code name.
 		due_date: ISO 8601 date. Defaults to the carrier's ERPNext payment terms.
 		attachment: URL of the carrier's PDF uploaded to Vecto.
@@ -145,6 +145,7 @@ def create(
 def approve(
 	name: str,
 	lines: list[dict] | str | None = None,
+	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -159,16 +160,21 @@ def approve(
 	Args:
 		name: Freight Bill ID or bill number.
 		lines: Optional edits [{line (the line's name), approved, reason, decision (Accepted or Cut)}].
+		modified: The bill's `modified` from vecto.api.freight_bill.get when the preview was shown; a bill changed
+			since is refused with RECORD_CHANGED, so the invoice matches the preview.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes, notifications}, bill, errors}. Codes: NOT_PERMITTED, NOT_OPEN,
+		{ok, dry_run, replayed, preview: {changes, notifications}, bill, errors}. Codes: NOT_PERMITTED, RECORD_CHANGED,
+		NOT_OPEN,
 		NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, FIRST_INVOICE_DRAFT (a later
 		bill waits for the load's first carrier invoice to be submitted, then goes on a supplemental invoice),
 		NOT_BILLABLE, BILLING_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return freight_bill.approve(name, _list(lines) if lines else None, dry_run=sbool(dry_run))
+	return freight_bill.approve(
+		name, _list(lines) if lines else None, modified=modified, dry_run=sbool(dry_run)
+	)
 
 
 @frappe.whitelist(methods=["POST"])

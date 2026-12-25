@@ -15,7 +15,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, fmt_money, get_url_to_form, getdate, today
+from frappe.utils import cint, cstr, flt, fmt_money, get_datetime, get_url_to_form, getdate, today
 
 from vecto.services import billing, charges, numbering
 from vecto.services.load import resolve_load
@@ -980,11 +980,14 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 	return result
 
 
-def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True) -> dict:
+def approve(
+	name: str, lines: list[dict] | None = None, *, modified: str | None = None, dry_run: bool = True
+) -> dict:
 	"""Approve a bill into the carrier's Purchase Invoice (206c): preview, then create it with the approved amounts.
 	`lines` [{line, approved, reason, decision}] edits rows first (decision Accepted or Cut for a Not Agreed line).
-	Codes: NOT_PERMITTED, NOT_OPEN, NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, and the
-	Purchase Invoice's own (NOT_BILLABLE, ALREADY_BILLED, BILLING_SETUP, VALIDATION)."""
+	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED), so the invoice is the preview's.
+	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE,
+	NOTHING_TO_PAY, and the Purchase Invoice's own (NOT_BILLABLE, ALREADY_BILLED, BILLING_SETUP, VALIDATION)."""
 	result = _result(dry_run)
 	doc = _doc(name, "write")
 	if not can_manage():
@@ -993,6 +996,15 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 	# committed rows, not this transaction's snapshot, so two approvals can't both read the same balance to pay.
 	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)  # the bill first: its load can't move now
 	load = frappe.get_doc("Load Order", doc.load_order, for_update=True)
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("Someone changed {0} since you previewed it.").format(doc.bill_number),
+				_("Preview again to approve the bill as it is now."),
+			)
+		]
+		return result
 	category = category_of(doc.status)
 	if category not in OPEN:
 		result["errors"] = [

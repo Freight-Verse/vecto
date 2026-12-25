@@ -625,6 +625,17 @@ class TestFreightBill(FrappeTestCase):
 			invoice.submit()
 		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
 
+	def test_approve_refuses_a_bill_changed_since_its_preview(self):
+		load = self.load("RC1")
+		bill = self.enter(load, "RC-1", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		seen = bill["modified"]
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.due_date = "2027-03-01"
+		doc.save()
+		got = freight_bill.approve(bill["name"], modified=seen, dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		self.assertFalse(frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice"))
+
 	def test_payment_reads_against_the_rounded_total(self):
 		row = frappe._dict(
 			status="Unpaid",

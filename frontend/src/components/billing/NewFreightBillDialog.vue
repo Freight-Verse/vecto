@@ -123,7 +123,7 @@
 				>{{ attachment.split("/").pop() }}</a
 			>
 			<span v-else class="flex-1">{{ __("The carrier's PDF · optional") }}</span>
-			<Button v-if="attachment" variant="ghost" :label="__('Remove PDF')" @click="attachment = ''" />
+			<Button v-if="attachment" variant="ghost" :label="__('Remove PDF')" @click="discardUpload" />
 			<FileUploader
 				v-else-if="load"
 				:key="load"
@@ -166,7 +166,7 @@ import BillLinesPreview from "@/components/billing/BillLinesPreview.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import VIcon from "@/components/VIcon.vue"
-import { get } from "@/api"
+import { get, post } from "@/api"
 import { formatAmount } from "@/list/format"
 import {
 	FUEL,
@@ -206,7 +206,7 @@ let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
 watch(load, async (name) => {
 	const mine = ++currencyTicket
 	loadCurrency.value = null
-	attachment.value = "" // a PDF uploaded to another load's files is never sent with this one
+	discardUpload() // a PDF uploaded to another load's files is never sent with this one
 	if (!name) return
 	try {
 		const got = await get<{ currency?: string | null }>("frappe.client.get_value", {
@@ -243,6 +243,7 @@ watch(
 		if (!isOpen) return
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
 		invoice.value = dueDate.value = attachment.value = ""
+		uploaded = null
 		billDate.value = "" // left blank, the server dates it today on the site (not the browser's or UTC)
 		lines.value = [
 			{ charge: LINEHAUL, billed: "" },
@@ -299,9 +300,21 @@ function show(field: string, value: unknown) {
 	return String(value)
 }
 
-// An upload that finishes after the load changed belongs to the earlier load: it is dropped.
-function onUploaded(file: { file_url: string; attached_to_name?: string | null }) {
-	if (file.attached_to_name && file.attached_to_name !== load.value) return
+// The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left on the load.
+let uploaded: string | null = null
+function discardUpload() {
+	const name = uploaded
+	uploaded = null
+	attachment.value = ""
+	if (name) post("frappe.client.delete", { doctype: "File", name }).catch(() => undefined)
+}
+// An upload that finishes after the load changed belongs to the earlier load: it is deleted, not used.
+function onUploaded(file: { name?: string; file_url: string; attached_to_name?: string | null }) {
+	if (file.attached_to_name && file.attached_to_name !== load.value) {
+		if (file.name) post("frappe.client.delete", { doctype: "File", name: file.name }).catch(() => undefined)
+		return
+	}
+	uploaded = file.name ?? null
 	attachment.value = file.file_url
 }
 
