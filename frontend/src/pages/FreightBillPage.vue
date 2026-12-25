@@ -310,6 +310,7 @@
 			v-model:open="approveOpen"
 			method="vecto.api.freight_bill.approve"
 			:args="{ name: bill.name, lines: editsToSend(bill.lines, edits), modified: bill.modified }"
+			:pin="(r) => ({ expected: (r.bill as BillDetail | undefined)?.approved })"
 			:title="__('Approve {0}', [bill.bill_number])"
 			:subtitle="bill.carrier_title || ''"
 			:confirm-label="__('Approve {0}', [money(approveTotal)])"

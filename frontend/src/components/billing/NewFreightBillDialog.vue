@@ -133,6 +133,7 @@
 				@success="onUploaded"
 			>
 				<template #default="{ openFileSelector, uploading, progress }">
+					<UploadState :on="uploading" @change="(v: boolean) => (uploadingPdf = v)" />
 					<Button
 						:label="uploading ? __('Uploading {0}%', [progress]) : __('Attach PDF')"
 						:loading="uploading"
@@ -160,7 +161,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, defineComponent, onUnmounted, ref, watch } from "vue"
 import { Button, DatePicker, FileUploader, Select, TextInput } from "frappe-ui"
 import BillLinesPreview from "@/components/billing/BillLinesPreview.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
@@ -276,8 +277,24 @@ watch(
 )
 
 const sent = computed(() => linesToSend(lines.value))
+// Preview waits for a PDF still uploading: its arguments are taken at Preview, without the file otherwise.
+const uploadingPdf = ref(false)
+const UploadState = defineComponent({
+	props: { on: Boolean },
+	emits: ["change"],
+	setup(p, { emit: send }) {
+		watch(
+			() => p.on,
+			(v) => send("change", v),
+			{ immediate: true },
+		)
+		onUnmounted(() => send("change", false))
+		return () => null
+	},
+})
 const ready = computed(
-	() => !!carrier.value && !!load.value && !!invoice.value.trim() && sent.value.length > 0,
+	() =>
+		!!carrier.value && !!load.value && !!invoice.value.trim() && sent.value.length > 0 && !uploadingPdf.value,
 )
 const args = computed(() => ({
 	carrier: carrier.value,

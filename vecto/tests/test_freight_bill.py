@@ -665,6 +665,23 @@ class TestFreightBill(FrappeTestCase):
 		unseen = freight_bill.approve_matched([matched["name"]], versions={}, dry_run=False)
 		self.assertEqual(unseen["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
 
+	def test_approve_refuses_an_amount_other_than_the_previewed_one(self):
+		# A charge approved on the load since the preview changes what the bill pays without touching the bill.
+		load = self.load("EX1")
+		lines = [
+			("Linehaul", 1250),
+			("Fuel Surcharge", 200),
+			("_Test FB Lumper", 85),
+			("_Test FB Stop Off", 50),
+		]
+		bill = self.enter(load, "EX-1", lines)
+		got = freight_bill.approve(bill["name"], expected=bill["approved"] - 85, dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		self.assertFalse(frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice"))
+		run = freight_bill.approve_matched([bill["name"]], amounts={bill["name"]: 1}, dry_run=False)
+		self.assertEqual(run["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertTrue(freight_bill.approve(bill["name"], expected=bill["approved"], dry_run=True)["ok"])
+
 	def test_payment_reads_against_the_rounded_total(self):
 		row = frappe._dict(
 			status="Unpaid",

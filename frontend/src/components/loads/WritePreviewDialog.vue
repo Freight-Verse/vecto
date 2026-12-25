@@ -113,6 +113,8 @@ const props = defineProps<{
 	subtitle?: string
 	confirmLabel: string
 	disabled?: boolean
+	// Values from the preview that Confirm sends back, so the server can refuse a different outcome (an amount).
+	pin?: (preview: WriteResult) => Record<string, unknown>
 	// How preview changes read: labels per field, and a formatter for values (titles, money).
 	label: (field: string, change: PreviewChange) => string // the change too, to name the record
 	show: (field: string, value: unknown) => string
@@ -158,6 +160,8 @@ const rows = computed(() =>
 
 async function confirm() {
 	emit("confirming")
+	const shown = flow.value.state.preview
+	if (props.pin && shown) flow.value.state.args = { ...flow.value.state.args, ...props.pin(shown) }
 	await flow.value.confirm()
 	emit("settled", flow.value.state.step === "done" ? null : (flow.value.state.error ?? null))
 	if (flow.value.state.step === "done" && flow.value.state.result) {

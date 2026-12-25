@@ -163,6 +163,7 @@ function confirmRun() {
 	flow.state.args = {
 		bills: ready.map((r) => r.bill),
 		versions: Object.fromEntries(ready.map((r) => [r.bill, r.modified])),
+		amounts: Object.fromEntries(ready.map((r) => [r.bill, r.amount])), // at the amounts shown, or not at all
 	}
 	void flow.confirm()
 }

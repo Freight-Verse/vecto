@@ -7,7 +7,7 @@ ERPNext Purchase Invoice. Thin: the rules live in services/freight_bill.py."""
 from typing import Literal
 
 import frappe
-from frappe.utils import sbool
+from frappe.utils import flt, sbool
 
 from vecto.mcp.registry import vecto_tool
 from vecto.services import freight_bill
@@ -146,6 +146,7 @@ def approve(
 	name: str,
 	lines: list[dict] | str | None = None,
 	modified: str | None = None,
+	expected: float | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -162,6 +163,8 @@ def approve(
 		lines: Optional edits [{line (the line's name), approved, reason, decision (Accepted or Cut)}].
 		modified: The bill's `modified` from vecto.api.freight_bill.get when the preview was shown; a bill changed
 			since is refused with RECORD_CHANGED, so the invoice matches the preview.
+		expected: The amount the preview would pay (its bill.approved); a different amount now (the load changed) is
+			refused with RECORD_CHANGED.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
@@ -173,7 +176,11 @@ def approve(
 		NOT_BILLABLE, BILLING_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return freight_bill.approve(
-		name, _list(lines) if lines else None, modified=modified, dry_run=sbool(dry_run)
+		name,
+		_list(lines) if lines else None,
+		modified=modified,
+		expected=flt(expected) if expected not in (None, "") else None,
+		dry_run=sbool(dry_run),
 	)
 
 
@@ -256,6 +263,7 @@ def resolve(
 def approve_matched(
 	bills: list[str] | str,
 	versions: dict | str | None = None,
+	amounts: dict | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -270,6 +278,8 @@ def approve_matched(
 		bills: Freight Bill IDs or bill numbers, at most 50.
 		versions: {bill: modified} from the preview's approve rows; a bill changed since is not approved (its result
 			says RECORD_CHANGED).
+		amounts: {bill: amount} from the preview's approve rows; a bill that would now pay another amount is not
+			approved (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended run.
 
@@ -281,4 +291,8 @@ def approve_matched(
 	"""
 	if isinstance(versions, str):
 		versions = frappe.parse_json(versions)
-	return freight_bill.approve_matched(_list(bills), versions=versions, dry_run=sbool(dry_run))
+	if isinstance(amounts, str):
+		amounts = frappe.parse_json(amounts)
+	return freight_bill.approve_matched(
+		_list(bills), versions=versions, amounts=amounts, dry_run=sbool(dry_run)
+	)

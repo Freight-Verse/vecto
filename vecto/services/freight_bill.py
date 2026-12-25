@@ -984,11 +984,18 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 
 
 def approve(
-	name: str, lines: list[dict] | None = None, *, modified: str | None = None, dry_run: bool = True
+	name: str,
+	lines: list[dict] | None = None,
+	*,
+	modified: str | None = None,
+	expected: float | None = None,
+	dry_run: bool = True,
 ) -> dict:
 	"""Approve a bill into the carrier's Purchase Invoice (206c): preview, then create it with the approved amounts.
 	`lines` [{line, approved, reason, decision}] edits rows first (decision Accepted or Cut for a Not Agreed line).
 	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED), so the invoice is the preview's.
+	`expected`: the amount the preview showed; the load can change what is agreed without touching the bill (a charge
+	approved since), so a different amount to pay is refused too (RECORD_CHANGED).
 	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE,
 	NOTHING_TO_PAY, and the Purchase Invoice's own (NOT_BILLABLE, ALREADY_BILLED, BILLING_SETUP, VALIDATION)."""
 	result = _result(dry_run)
@@ -1036,6 +1043,19 @@ def approve(
 				_("{0} isn't on {1}: change the load's carrier rate, or cut the line.").format(
 					", ".join(_(r.line_type) for r in bad), load.load_number
 				),
+			)
+		]
+		return result
+	if expected is not None and flt(doc.approved_total, 2) != flt(expected, 2):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("{0} would now pay {1}, not the {2} you previewed.").format(
+					doc.bill_number,
+					fmt_money(doc.approved_total, currency=doc.currency),
+					fmt_money(flt(expected), currency=doc.currency),
+				),
+				_("The load changed since. Preview again."),
 			)
 		]
 		return result
@@ -1420,10 +1440,13 @@ def _changed_since(doc, modified: str | None, result: dict) -> bool:
 	return True
 
 
-def approve_matched(names: list[str], *, versions: dict | None = None, dry_run: bool = True) -> dict:
+def approve_matched(
+	names: list[str], *, versions: dict | None = None, amounts: dict | None = None, dry_run: bool = True
+) -> dict:
 	"""Approve the selected bills whose every line Matches or is Within Tolerance (211c, 211a); the others are
 	skipped with the reason. Each bill on its own: one failing doesn't stop the rest. `versions` {bill: modified} from
-	the preview's approve rows: a bill changed since is skipped (RECORD_CHANGED) rather than approved unseen. Returns
+	the preview's approve rows: a bill changed since is skipped (RECORD_CHANGED) rather than approved unseen; `amounts`
+	{bill: amount} likewise, so a bill whose amount moved with its load is not approved at a sum nobody saw. Returns
 	{ok, dry_run, preview: {approve: [...], skip: [...]}, results, errors}. Codes: NO_BILLS, TOO_MANY_BILLS,
 	NOTHING_TO_APPROVE."""
 	result = {
@@ -1512,7 +1535,12 @@ def approve_matched(names: list[str], *, versions: dict | None = None, dry_run: 
 				}
 			)
 			continue
-		done = _run_one(row["bill"], modified=(versions or {}).get(row["bill"]), dry_run=False)
+		done = _run_one(
+			row["bill"],
+			modified=(versions or {}).get(row["bill"]),
+			expected=(amounts or {}).get(row["bill"]),
+			dry_run=False,
+		)
 		result["results"].append(
 			{
 				"bill": row["bill"],
@@ -1526,12 +1554,12 @@ def approve_matched(names: list[str], *, versions: dict | None = None, dry_run: 
 	return result
 
 
-def _run_one(name: str, *, modified: str | None = None, dry_run: bool) -> dict:
+def _run_one(name: str, *, modified: str | None = None, expected: float | None = None, dry_run: bool) -> dict:
 	"""One bill of an Approve Matched run, isolated: an exception skips only that bill."""
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_freight_bill_run")
 	try:
-		done = approve(name, modified=modified, dry_run=dry_run)
+		done = approve(name, modified=modified, expected=expected, dry_run=dry_run)
 	except Exception as e:  # one bill failing (an ERPNext error) must not stop the others
 		rollback_quietly("vecto_freight_bill_run", mark)
 		frappe.clear_last_message()

@@ -86,6 +86,7 @@ describe("ApproveMatchedDialog", () => {
 		const commit = vi.mocked(post).mock.calls[1][1] as Record<string, unknown>
 		expect(commit).toMatchObject({ bills: ["a", "b"], dry_run: false }) // c, skipped, is never sent
 		expect(commit).toMatchObject({ versions: { a: "m-a", b: "m-b" } }) // each bill as it was previewed
+		expect(commit).toMatchObject({ amounts: { a: 1850, b: 2950 } }) // and at the amounts it showed
 		expect(commit.idempotency_key).toBeTruthy()
 		expect(text()).toContain("1 approved, 2 skipped")
 		expect(row("FB-0413")).toBe("Ridgeline Freight · $1,850.00 · PINV-0288")
