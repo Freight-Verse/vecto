@@ -100,8 +100,13 @@ def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
 	if load.rate_override:
 		if not paid:
 			return [_agreed("Linehaul", None, billing._expected(load, "purchase"))]
-		left = flt(flt(load.total_buy) - sum(paid.values()), 2)
-		return [_agreed("Linehaul", None, left)] if left > 0 else []
+		# Charges approved since keep their code, so a later bill matches them; the rest of the typed total is linehaul.
+		late = [
+			_agreed("Charge", row.accessorial, charges.side_amount(row, "purchase"), row.name)
+			for row in billing.uninvoiced_charges(load, "purchase")
+		]
+		left = flt(flt(load.total_buy) - sum(paid.values()) - sum(a["agreed"] for a in late), 2)
+		return ([_agreed("Linehaul", None, left)] if left > 0 else []) + late
 	out = []
 	linehaul = flt(flt(load.buy_rate) - paid.get("Linehaul", 0), 2)
 	if linehaul > 0:
@@ -536,6 +541,7 @@ def _items(rows) -> list[dict]:
 			filters={"name": ["in", list({r.load_order for r in rows}) or [""]]},
 			fields=["name", "load_number"],
 			as_list=True,
+			limit_page_length=0,  # every load on this page of bills, not get_list's first 20
 		)
 	)
 	carriers = _carrier_titles({r.carrier for r in rows})
@@ -1601,6 +1607,7 @@ def _payments(invoices) -> dict:
 		"Purchase Invoice",
 		filters={"name": ["in", invoices]},
 		fields=["name", "status", "docstatus", "outstanding_amount", "grand_total"],
+		limit_page_length=0,  # every invoice asked for, not get_list's first 20
 	)
 	return {
 		r.name: {

@@ -6,6 +6,7 @@ Approve Matched, the ERPNext events and permissions."""
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from vecto.api import freight_bill as api
 from vecto.services import billing, charges, freight_bill
@@ -782,6 +783,38 @@ class TestFreightBill(FrappeTestCase):
 		with patch.object(frappe, "has_permission", has_permission):
 			run = freight_bill.approve_matched([bill["name"]])
 		self.assertEqual([s["code"] for s in run["preview"]["skip"]], ["NOT_FOUND"])  # not NOT_MATCHED
+
+	def test_a_later_bill_on_a_hand_entered_total_matches_its_new_charge(self):
+		load = self.load("52", charges_=())
+		frappe.db.set_value(
+			"Load Order", load.name, {"rate_override": 1, "total_buy": 1535, "total_sell": 2100}
+		)
+		first = self.enter(load, "RF-52", [("Linehaul", 1535)])
+		done = freight_bill.approve(first["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"]).submit()
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		total_buy = frappe.db.get_value("Load Order", load.name, "total_buy")
+		later = self.enter(load, "RF-52b", [("_Test FB Detention", 150)])
+		rows = {(r["line_type"], r["check"]) for r in later["lines"]}
+		self.assertIn(("Charge", "Matches"), rows, later["lines"])
+		if flt(total_buy) <= 1685:  # nothing else left of the typed total
+			self.assertNotIn("Linehaul", {r["line_type"] for r in later["lines"]})
+
+	def test_search_shows_every_load_and_payment_past_twenty(self):
+		bills = []
+		for i in range(21):
+			load = self.load(f"PG{i}", charges_=())
+			bills.append(self.enter(load, f"RF-PG-{i:02d}", [("Linehaul", 1250), ("Fuel Surcharge", 200)]))
+		found = freight_bill.search(query="RF-PG-", view="all", limit=50)["items"]
+		self.assertEqual(len(found), 21)
+		self.assertTrue(
+			all(i["load_number"] for i in found), [i["bill_number"] for i in found if not i["load_number"]]
+		)
 
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())
