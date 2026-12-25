@@ -612,6 +612,15 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(entry["dry_run"])
 		self.assertEqual(set(entry["errors"][0]), {"code", "message", "hint", "field"})
 		self.assertEqual(entry["errors"][0]["code"], "NOT_PERMITTED")
+		# The bill date is optional (the site's today): a call without it reaches the service.
+		undated = self.call(
+			"vecto.api.freight_bill.create",
+			carrier="_Test Nope",
+			load="L-NOPE",
+			carrier_invoice="X-1",
+			lines=[{"charge": "Linehaul", "billed": 100}],
+		)
+		self.assertEqual(undated["errors"][0]["code"], "NOT_PERMITTED")
 		run = self.call("vecto.api.freight_bill.approve_matched", bills=[])
 		self.assertEqual(set(run), {"ok", "dry_run", "replayed", "preview", "results", "errors"})
 		self.assertEqual(run["errors"][0]["code"], "NO_BILLS")

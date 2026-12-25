@@ -49,6 +49,9 @@ describe("get and post", () => {
 			vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: { ok: false, errors } }) }),
 		)
 		vi.stubGlobal("window", { csrf_token: "t" })
-		await expect(post("vecto.api.load.transition", {})).rejects.toEqual(new ApiError(errors))
+		// The whole answer rides along, so a batch's preview can still list its skips.
+		await expect(post("vecto.api.load.transition", {})).rejects.toEqual(
+			new ApiError(errors, { ok: false, errors }),
+		)
 	})
 })

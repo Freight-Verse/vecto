@@ -111,3 +111,15 @@ it("ignores what the next page is asked while leaving", async () => {
 	expect([searches.length, onNew.mock.calls.length]).toEqual([0, 0])
 	expect(router.currentRoute.value.fullPath).toBe("/other?q=acme&all=1&new=1")
 })
+
+it("a search keeps the page's own parameters, such as its view", async () => {
+	const { api, router } = await list("/list?view=all&q=x&all=1")
+	api.query.value = "acme"
+	api.reload()
+	await flushPromises()
+	expect(router.currentRoute.value.query).toEqual({ view: "all", q: "acme" })
+	api.query.value = ""
+	api.reload()
+	await flushPromises()
+	expect(router.currentRoute.value.query).toEqual({ view: "all" })
+})

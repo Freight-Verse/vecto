@@ -113,13 +113,17 @@ const props = defineProps<{
 	subtitle?: string
 	confirmLabel: string
 	disabled?: boolean
+	// Values from the preview that Confirm sends back, so the server can refuse a different outcome (an amount).
+	pin?: (preview: WriteResult) => Record<string, unknown>
 	// How preview changes read: labels per field, and a formatter for values (titles, money).
 	label: (field: string, change: PreviewChange) => string // the change too, to name the record
 	show: (field: string, value: unknown) => string
 	// Error codes the `notice` slot shows itself, so they aren't repeated in the error box.
 	handles?: string[]
 }>()
-const emit = defineEmits<{ done: [result: WriteResult] }>()
+// confirming: the write was sent; settled: its outcome, with the error when it failed (an ApiError is a refusal, so
+// nothing was written; any other error leaves the outcome unknown).
+const emit = defineEmits<{ done: [result: WriteResult]; confirming: []; settled: [error: Error | null] }>()
 const open = defineModel<boolean>("open", { default: false })
 
 const TH =
@@ -155,7 +159,11 @@ const rows = computed(() =>
 )
 
 async function confirm() {
+	emit("confirming")
+	const shown = flow.value.state.preview
+	if (props.pin && shown) flow.value.state.args = { ...flow.value.state.args, ...props.pin(shown) }
 	await flow.value.confirm()
+	emit("settled", flow.value.state.step === "done" ? null : (flow.value.state.error ?? null))
 	if (flow.value.state.step === "done" && flow.value.state.result) {
 		open.value = false
 		emit("done", flow.value.state.result)

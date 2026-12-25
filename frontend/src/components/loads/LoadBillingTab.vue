@@ -297,6 +297,8 @@
 		</p>
 	</section>
 
+	<LoadCarrierBills :load="load.name" :version="load.modified" />
+
 	<AddChargeDialog
 		v-if="charges.can_add"
 		v-model:open="addOpen"
@@ -327,6 +329,7 @@ import { Button, toast } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
 import VIcon from "@/components/VIcon.vue"
+import LoadCarrierBills from "@/components/billing/LoadCarrierBills.vue"
 import AddChargeDialog from "@/components/loads/AddChargeDialog.vue"
 import ChargeDecisionDialog from "@/components/loads/ChargeDecisionDialog.vue"
 import InvoiceDialog, { type InvoiceSide } from "@/components/loads/InvoiceDialog.vue"

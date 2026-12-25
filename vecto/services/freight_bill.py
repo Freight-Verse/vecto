@@ -15,7 +15,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, flt, fmt_money, get_url_to_form, getdate
+from frappe.utils import cint, cstr, flt, fmt_money, get_datetime, get_url_to_form, getdate, today
 
 from vecto.services import billing, charges, numbering
 from vecto.services.load import resolve_load
@@ -100,8 +100,13 @@ def agreed_lines(load, exclude_bill: str | None = None) -> list[dict]:
 	if load.rate_override:
 		if not paid:
 			return [_agreed("Linehaul", None, billing._expected(load, "purchase"))]
-		left = flt(flt(load.total_buy) - sum(paid.values()), 2)
-		return [_agreed("Linehaul", None, left)] if left > 0 else []
+		# Charges approved since keep their code, so a later bill matches them; the rest of the typed total is linehaul.
+		late = [
+			_agreed("Charge", row.accessorial, charges.side_amount(row, "purchase"), row.name)
+			for row in billing.uninvoiced_charges(load, "purchase")
+		]
+		left = flt(flt(load.total_buy) - sum(paid.values()) - sum(a["agreed"] for a in late), 2)
+		return ([_agreed("Linehaul", None, left)] if left > 0 else []) + late
 	out = []
 	linehaul = flt(flt(load.buy_rate) - paid.get("Linehaul", 0), 2)
 	if linehaul > 0:
@@ -312,6 +317,8 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	if doc.attachment and doc.attachment != (before.attachment if before else None):
+		_check_attachment(doc)
 	if not doc.flags.vecto_freight_bill:
 		# Approve and the invoice's own events set these; a plain save (Desk, REST, generic tools) keeps them.
 		if cstr(doc.purchase_invoice) != cstr(before.purchase_invoice if before else None):
@@ -425,6 +432,33 @@ def duplicate_of(carrier: str, carrier_invoice: str, exclude: str | None = None)
 	return frappe.db.get_value("Freight Bill", filters, "bill_number", for_update=True)
 
 
+def _check_attachment(doc) -> None:
+	"""The carrier's invoice is a private file on this site: one already on the bill, or one the user just uploaded
+	unattached, which moves onto the bill. Never an outside URL or another record's file: a file on the load would be
+	readable by everyone who reads the load (Tracking Reps, Account Managers), not only by those who read bills."""
+	url = cstr(doc.attachment)
+	files = frappe.get_all(
+		"File",
+		filters={"file_url": url},
+		fields=["name", "attached_to_doctype", "attached_to_name", "owner", "is_private"],
+		limit_page_length=0,
+	)
+	if not url.startswith("/private/files/"):
+		files = []
+	if any((f.attached_to_doctype, f.attached_to_name) == ("Freight Bill", doc.name) for f in files):
+		return
+	staged = next(
+		(f for f in files if not f.attached_to_doctype and f.is_private and f.owner == frappe.session.user),
+		None,
+	)
+	if not staged:
+		frappe.throw(_("Attach the carrier's invoice as a PDF uploaded for this bill."), FreightBillError)
+	# The upload is the user's own and still unattached: it becomes the bill's, readable as the bill is.
+	frappe.db.set_value(
+		"File", staged.name, {"attached_to_doctype": "Freight Bill", "attached_to_name": doc.name}
+	)
+
+
 def bills_for_load(load: str, carrier: str, exclude: str | None = None) -> list[str]:
 	"""Other freight bills (not cancelled) from this carrier for this load: entering one more is warned (205b)."""
 	filters = {"load_order": load, "carrier": carrier}
@@ -536,6 +570,7 @@ def _items(rows) -> list[dict]:
 			filters={"name": ["in", list({r.load_order for r in rows}) or [""]]},
 			fields=["name", "load_number"],
 			as_list=True,
+			limit_page_length=0,  # every load on this page of bills, not get_list's first 20
 		)
 	)
 	carriers = _carrier_titles({r.carrier for r in rows})
@@ -654,7 +689,7 @@ def _shape(doc, load) -> dict:
 		else None,
 		"attachment": doc.attachment,
 		"entered_by": frappe.utils.get_fullname(doc.owner),
-		"entered_on": cstr(doc.creation),
+		"entered_on": charges.moment(doc.creation),  # with its offset: read the same in any browser zone
 		"modified": cstr(doc.modified),
 		"other_bills": bills_for_load(doc.load_order, doc.carrier, doc.name),
 		"can_approve": manage and open_ and not undecided,
@@ -672,7 +707,7 @@ def check_text(row, load, currency: str | None) -> str:
 		return fmt_money(flt(v), currency=currency)
 
 	allowed = money(frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount"))
-	percent = flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
+	percent = _percent(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
 	within = _("within {0} or {1}%").format(allowed, percent)
 	difference = flt(flt(row.billed) - flt(row.agreed), 2)
 	signed = ("+" if difference > 0 else "-") + money(abs(difference))
@@ -694,12 +729,19 @@ def check_text(row, load, currency: str | None) -> str:
 	}.get(row.check or "", "")
 
 
+def _percent(value) -> str:
+	"""2 for 2.0, 2.5 for 2.5: a percent as people write it."""
+	return f"{flt(value):g}"
+
+
 def checks(doc, load) -> list[dict]:
 	"""The Checks panel (boards 206 to 206c): POD, duplicate invoice number, tolerance."""
 	duplicate = duplicate_of(doc.carrier, doc.carrier_invoice, doc.name)
 	outside = [r for r in doc.lines if r.check in ("Over Agreed", "Under Agreed") and r.agreed is not None]
-	allowed = frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount")
-	percent = flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
+	allowed = fmt_money(
+		flt(frappe.db.get_single_value("TMS Settings", "bill_tolerance_amount")), currency=doc.currency
+	)
+	percent = _percent(frappe.db.get_single_value("TMS Settings", "bill_tolerance_percent"))
 	return [
 		{
 			"key": "pod_received",
@@ -737,15 +779,14 @@ def checks(doc, load) -> list[dict]:
 def dispute_message(doc, load) -> str:
 	"""A message Finance copies to tell the carrier (Vecto sends nothing, board 207)."""
 	return _(
-		"Hello {0}, about your invoice {1} for load {2}: {3} We will pay {4} {5}. Please send a corrected invoice or "
-		"reply if you disagree."
+		"Hello {0}, about your invoice {1} for load {2}: {3} We will pay {4}. Please send a corrected invoice or reply "
+		"if you disagree."
 	).format(
 		_carrier_title(doc.carrier),
 		doc.carrier_invoice,
 		load.load_number,
 		cstr(doc.dispute_reason).strip(),
-		doc.currency or "",
-		flt(doc.pay_amount),
+		fmt_money(flt(doc.pay_amount), currency=doc.currency),
 	)
 
 
@@ -866,7 +907,7 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 			)
 		)
 	if not values.get("bill_date"):
-		errors.append(_error("INVALID_VALUE", _("Enter the bill date."), field="bill_date"))
+		values = {**values, "bill_date": today()}  # the site's business date, not the browser's or UTC
 	rows, line_errors = parse_lines(values.get("lines"))
 	errors += line_errors
 	if errors:
@@ -942,11 +983,21 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 	return result
 
 
-def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True) -> dict:
+def approve(
+	name: str,
+	lines: list[dict] | None = None,
+	*,
+	modified: str | None = None,
+	expected: float | None = None,
+	dry_run: bool = True,
+) -> dict:
 	"""Approve a bill into the carrier's Purchase Invoice (206c): preview, then create it with the approved amounts.
 	`lines` [{line, approved, reason, decision}] edits rows first (decision Accepted or Cut for a Not Agreed line).
-	Codes: NOT_PERMITTED, NOT_OPEN, NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, and the
-	Purchase Invoice's own (NOT_BILLABLE, ALREADY_BILLED, BILLING_SETUP, VALIDATION)."""
+	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED), so the invoice is the preview's.
+	`expected`: the amount the preview showed; the load can change what is agreed without touching the bill (a charge
+	approved since), so a different amount to pay is refused too (RECORD_CHANGED).
+	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE,
+	NOTHING_TO_PAY, and the Purchase Invoice's own (NOT_BILLABLE, ALREADY_BILLED, BILLING_SETUP, VALIDATION)."""
 	result = _result(dry_run)
 	doc = _doc(name, "write")
 	if not can_manage():
@@ -955,6 +1006,8 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 	# committed rows, not this transaction's snapshot, so two approvals can't both read the same balance to pay.
 	doc = frappe.get_doc("Freight Bill", doc.name, for_update=True)  # the bill first: its load can't move now
 	load = frappe.get_doc("Load Order", doc.load_order, for_update=True)
+	if _changed_since(doc, modified, result):
+		return result
 	category = category_of(doc.status)
 	if category not in OPEN:
 		result["errors"] = [
@@ -990,6 +1043,19 @@ def approve(name: str, lines: list[dict] | None = None, *, dry_run: bool = True)
 				_("{0} isn't on {1}: change the load's carrier rate, or cut the line.").format(
 					", ".join(_(r.line_type) for r in bad), load.load_number
 				),
+			)
+		]
+		return result
+	if expected is not None and flt(doc.approved_total, 2) != flt(expected, 2):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("{0} would now pay {1}, not the {2} you previewed.").format(
+					doc.bill_number,
+					fmt_money(doc.approved_total, currency=doc.currency),
+					fmt_money(flt(expected), currency=doc.currency),
+				),
+				_("The load changed since. Preview again."),
 			)
 		]
 		return result
@@ -1149,7 +1215,9 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 	doc.save()
 	state = _("Submitted") if invoice.get("submitted") else _("Draft")
 	items = ", ".join(
-		f"{r.accessorial or _(r.line_type)} {flt(r.approved)}" for r in doc.lines if flt(r.approved)
+		f"{r.accessorial or _(r.line_type)} {fmt_money(flt(r.approved), currency=doc.currency)}"
+		for r in doc.lines
+		if flt(r.approved)
 	)
 	changes = [
 		field_change("Freight Bill", doc.name, "status", before_status, doc.status),
@@ -1158,7 +1226,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 			None,
 			"created",
 			None,
-			f"{invoice['invoice']} · {state} · {doc.approved_total}",
+			f"{invoice['invoice']} · {state} · {fmt_money(flt(doc.approved_total), currency=doc.currency)}",
 		),
 		field_change("Purchase Invoice", None, "items", None, items),
 		field_change("Load Order", load.name, "carrier_pay", before_buy, doc.approved_total),
@@ -1266,17 +1334,22 @@ def resolve(
 	lines: list[dict] | None = None,
 	carrier_invoice: str | None = None,
 	bill_date: str | None = None,
+	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Resolve a disputed bill (207a, 207b): `corrected` records the carrier's corrected bill (its lines replace the
 	billed ones, audited again, back to Received); `accept_as_billed` approves every line at the billed amount.
-	Codes: NOT_PERMITTED, NOT_OPEN, INVALID_VALUE, NO_LINES, UNKNOWN_CHARGE, DUPLICATE_INVOICE, and approve's."""
+	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED).
+	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, INVALID_VALUE, NO_LINES, UNKNOWN_CHARGE, DUPLICATE_INVOICE, and
+	approve's."""
 	result = _result(dry_run)
 	if action not in ("corrected", "accept_as_billed"):
 		raise frappe.ValidationError(_("action is corrected or accept_as_billed"))
 	doc = _doc(name, "write")
 	if not can_manage():
 		return _not_permitted(result, _("resolve"))
+	if _changed_since(doc, modified, result):
+		return result
 	if category_of(doc.status) != "Disputed":
 		result["errors"] = [
 			_error(
@@ -1297,7 +1370,7 @@ def resolve(
 				edit["decision"] = "Accepted"
 			edit["approved"] = flt(r.billed)
 			edits.append(edit)
-		return approve(doc.name, edits, dry_run=dry_run)
+		return approve(doc.name, edits, modified=modified, dry_run=dry_run)
 	rows, errors = parse_lines(lines)
 	invoice = cstr(carrier_invoice).strip() or doc.carrier_invoice
 	if invoice != doc.carrier_invoice and duplicate_of(doc.carrier, invoice, doc.name):
@@ -1353,10 +1426,29 @@ def _save(doc, load, result: dict, dry_run: bool, changes: list, notes: list, me
 	return result
 
 
-def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
+def _changed_since(doc, modified: str | None, result: dict) -> bool:
+	"""A bill changed since the caller's preview is refused, so what is created is what the preview showed."""
+	if not modified or get_datetime(modified) == get_datetime(doc.modified):
+		return False
+	result["errors"] = [
+		_error(
+			"RECORD_CHANGED",
+			_("Someone changed {0} since you previewed it.").format(doc.bill_number),
+			_("Preview again to approve the bill as it is now."),
+		)
+	]
+	return True
+
+
+def approve_matched(
+	names: list[str], *, versions: dict | None = None, amounts: dict | None = None, dry_run: bool = True
+) -> dict:
 	"""Approve the selected bills whose every line Matches or is Within Tolerance (211c, 211a); the others are
-	skipped with the reason. Each bill on its own: one failing doesn't stop the rest. Returns {ok, dry_run, preview:
-	{approve: [...], skip: [...]}, results, errors}. Codes: NO_BILLS, TOO_MANY_BILLS, NOTHING_TO_APPROVE."""
+	skipped with the reason. Each bill on its own: one failing doesn't stop the rest. `versions` {bill: modified} from
+	the preview's approve rows: a bill changed since is skipped (RECORD_CHANGED) rather than approved unseen; `amounts`
+	{bill: amount} likewise, so a bill whose amount moved with its load is not approved at a sum nobody saw. Returns
+	{ok, dry_run, preview: {approve: [...], skip: [...]}, results, errors}. Codes: NO_BILLS, TOO_MANY_BILLS,
+	NOTHING_TO_APPROVE."""
 	result = {
 		"ok": False,
 		"dry_run": bool(dry_run),
@@ -1406,6 +1498,7 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 					"carrier_title": _carrier_title(doc.carrier),
 					"amount": flt(check["bill"]["approved"]),
 					"currency": doc.currency,
+					"modified": cstr(doc.modified),
 				}
 			)
 		else:
@@ -1424,7 +1517,30 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 		result["ok"] = True
 		return result
 	for row in ready:
-		done = _run_one(row["bill"], dry_run=False)
+		if versions is not None and row["bill"] not in versions:
+			# A version map names the bills the caller previewed for approval; one that only matches since isn't run.
+			result["results"].append(
+				{
+					"bill": row["bill"],
+					"bill_number": row["bill_number"],
+					"ok": False,
+					"purchase_invoice": None,
+					"errors": [
+						_error(
+							"RECORD_CHANGED",
+							_("{0} wasn't in the preview's approvals.").format(row["bill_number"]),
+							_("Preview again to approve it."),
+						)
+					],
+				}
+			)
+			continue
+		done = _run_one(
+			row["bill"],
+			modified=(versions or {}).get(row["bill"]),
+			expected=(amounts or {}).get(row["bill"]),
+			dry_run=False,
+		)
 		result["results"].append(
 			{
 				"bill": row["bill"],
@@ -1438,12 +1554,12 @@ def approve_matched(names: list[str], *, dry_run: bool = True) -> dict:
 	return result
 
 
-def _run_one(name: str, *, dry_run: bool) -> dict:
+def _run_one(name: str, *, modified: str | None = None, expected: float | None = None, dry_run: bool) -> dict:
 	"""One bill of an Approve Matched run, isolated: an exception skips only that bill."""
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_freight_bill_run")
 	try:
-		done = approve(name, dry_run=dry_run)
+		done = approve(name, modified=modified, expected=expected, dry_run=dry_run)
 	except Exception as e:  # one bill failing (an ERPNext error) must not stop the others
 		rollback_quietly("vecto_freight_bill_run", mark)
 		frappe.clear_last_message()
@@ -1600,14 +1716,33 @@ def _payments(invoices) -> dict:
 	rows = frappe.get_list(
 		"Purchase Invoice",
 		filters={"name": ["in", invoices]},
-		fields=["name", "status", "docstatus", "outstanding_amount", "grand_total"],
+		fields=[
+			"name",
+			"status",
+			"docstatus",
+			"outstanding_amount",
+			"grand_total",
+			"rounded_total",
+			"currency",
+			"party_account_currency",
+			"conversion_rate",
+		],
+		limit_page_length=0,  # every invoice asked for, not get_list's first 20
 	)
+	return {r.name: _payment(r) for r in rows}
+
+
+def _payment(row) -> dict:
+	"""Outstanding and total in the invoice's own currency: ERPNext keeps outstanding in the payable account's currency,
+	so a foreign-currency invoice's outstanding is converted back with its rate (AGENTS §4: explicit currency)."""
+	outstanding = flt(row.outstanding_amount)
+	if row.party_account_currency and row.party_account_currency != row.currency and flt(row.conversion_rate):
+		outstanding = outstanding / flt(row.conversion_rate)
 	return {
-		r.name: {
-			"status": r.status,
-			"submitted": r.docstatus == 1,
-			"outstanding": flt(r.outstanding_amount),
-			"total": flt(r.grand_total),
-		}
-		for r in rows
+		"status": row.status,
+		"submitted": row.docstatus == 1,
+		"outstanding": flt(outstanding, 2),
+		# ERPNext's outstanding is against the rounded total when the invoice is rounded.
+		"total": flt(row.get("rounded_total") or row.grand_total),
+		"currency": row.currency,
 	}

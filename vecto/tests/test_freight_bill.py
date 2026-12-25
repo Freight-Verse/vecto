@@ -6,6 +6,7 @@ Approve Matched, the ERPNext events and permissions."""
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
+from frappe.utils import flt
 
 from vecto.api import freight_bill as api
 from vecto.services import billing, charges, freight_bill
@@ -624,6 +625,125 @@ class TestFreightBill(FrappeTestCase):
 			invoice.submit()
 		self.assertEqual(freight_bill.get(bill["name"])["status_category"], "Approved")
 
+	def test_approve_refuses_a_bill_changed_since_its_preview(self):
+		load = self.load("RC1")
+		bill = self.enter(load, "RC-1", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		seen = bill["modified"]
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.due_date = "2027-03-01"
+		doc.save()
+		got = freight_bill.approve(bill["name"], modified=seen, dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		self.assertFalse(frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice"))
+
+	def test_accept_as_billed_and_approve_matched_refuse_a_changed_bill(self):
+		load = self.load("RC2")
+		bill = self.enter(load, "RC-2", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		self.assertTrue(freight_bill.dispute(bill["name"], "Linehaul over", dry_run=False)["ok"])
+		seen = frappe.db.get_value("Freight Bill", bill["name"], "modified")
+		frappe.db.set_value(
+			"Freight Bill", bill["name"], "due_date", "2027-03-02"
+		)  # someone else, after the preview
+		got = freight_bill.resolve(bill["name"], "accept_as_billed", modified=str(seen), dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		other = self.load("RC3")
+		matched = self.enter(
+			other,
+			"RC-3",
+			[("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Lumper", 85), ("_Test FB Stop Off", 50)],
+		)
+		run = freight_bill.approve_matched([matched["name"]], dry_run=True)
+		self.assertTrue(run["preview"]["approve"], run["preview"]["skip"])
+		version = run["preview"]["approve"][0]["modified"]
+		frappe.db.set_value("Freight Bill", matched["name"], "due_date", "2027-03-03")
+		done = freight_bill.approve_matched(
+			[matched["name"]], versions={matched["name"]: version}, dry_run=False
+		)
+		self.assertEqual(done["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertFalse(frappe.db.get_value("Freight Bill", matched["name"], "purchase_invoice"))
+		# A bill left out of the version map (skipped at preview, matching since) isn't approved either.
+		unseen = freight_bill.approve_matched([matched["name"]], versions={}, dry_run=False)
+		self.assertEqual(unseen["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_approve_refuses_an_amount_other_than_the_previewed_one(self):
+		# A charge approved on the load since the preview changes what the bill pays without touching the bill.
+		load = self.load("EX1")
+		lines = [
+			("Linehaul", 1250),
+			("Fuel Surcharge", 200),
+			("_Test FB Lumper", 85),
+			("_Test FB Stop Off", 50),
+		]
+		bill = self.enter(load, "EX-1", lines)
+		got = freight_bill.approve(bill["name"], expected=bill["approved"] - 85, dry_run=False)
+		self.assertEqual([e["code"] for e in got["errors"]], ["RECORD_CHANGED"])
+		self.assertFalse(frappe.db.get_value("Freight Bill", bill["name"], "purchase_invoice"))
+		run = freight_bill.approve_matched([bill["name"]], amounts={bill["name"]: 1}, dry_run=False)
+		self.assertEqual(run["results"][0]["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertTrue(freight_bill.approve(bill["name"], expected=bill["approved"], dry_run=True)["ok"])
+
+	def test_payment_reads_against_the_rounded_total(self):
+		row = frappe._dict(
+			status="Unpaid",
+			docstatus=1,
+			outstanding_amount=100,
+			grand_total=100.4,
+			rounded_total=100,
+			currency="USD",
+		)
+		got = freight_bill._payment(row)
+		self.assertEqual((got["outstanding"], got["total"]), (100, 100))  # unpaid, not "0.40 paid"
+
+	def test_the_attachment_is_the_users_own_upload_and_moves_onto_the_bill(self):
+		load = self.load("AT1")
+		bill = frappe.get_doc("Freight Bill", self.enter(load, "AT-1", [("Linehaul", 1250)])["name"])
+		bill.attachment = "https://example.com/invoice.pdf"
+		self.assertRaises(freight_bill.FreightBillError, bill.save)
+
+		def upload(name, **attached):
+			return frappe.get_doc(
+				{"doctype": "File", "file_name": name, "content": b"invoice", "is_private": 1, **attached}
+			).insert()
+
+		on_load = upload("inv-load.txt", attached_to_doctype="Load Order", attached_to_name=load.name)
+		bill.reload()
+		bill.attachment = on_load.file_url
+		self.assertRaises(freight_bill.FreightBillError, bill.save)  # load readers aren't bill readers
+		mine = upload("inv-mine.txt")
+		bill.reload()
+		bill.attachment = mine.file_url
+		bill.save()
+		self.assertEqual(
+			frappe.db.get_value("File", mine.name, ["attached_to_doctype", "attached_to_name"]),
+			("Freight Bill", bill.name),
+		)
+		bill.reload()
+		bill.save()  # saved again with the same file: still fine
+
+	def test_a_bill_without_a_date_is_dated_today_on_the_site(self):
+		load = self.load("BD1")
+		values = self.values(load, "BD-1", [("Linehaul", 1250)])
+		values.pop("bill_date")
+		got = freight_bill.create(values, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertEqual(got["bill"]["bill_date"], frappe.utils.today())
+
+	def test_payment_is_in_the_invoices_currency(self):
+		# ERPNext keeps outstanding in the payable account's currency: a EUR invoice on a USD account is read back in EUR.
+		row = frappe._dict(
+			status="Partly Paid",
+			docstatus=1,
+			outstanding_amount=550,
+			grand_total=1000,
+			currency="EUR",
+			party_account_currency="USD",
+			conversion_rate=1.1,
+		)
+		got = freight_bill._payment(row)
+		self.assertEqual((got["outstanding"], got["total"], got["currency"]), (500, 1000, "EUR"))
+		same = freight_bill._payment(frappe._dict(row, party_account_currency="EUR"))
+		self.assertEqual(same["outstanding"], 550)
+
 	def test_payment_details_follow_purchase_invoice_permission(self):
 		load = self.load("38", charges_=())
 		bill = self.enter(load, "RF-38", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
@@ -782,6 +902,38 @@ class TestFreightBill(FrappeTestCase):
 		with patch.object(frappe, "has_permission", has_permission):
 			run = freight_bill.approve_matched([bill["name"]])
 		self.assertEqual([s["code"] for s in run["preview"]["skip"]], ["NOT_FOUND"])  # not NOT_MATCHED
+
+	def test_a_later_bill_on_a_hand_entered_total_matches_its_new_charge(self):
+		load = self.load("52", charges_=())
+		frappe.db.set_value(
+			"Load Order", load.name, {"rate_override": 1, "total_buy": 1535, "total_sell": 2100}
+		)
+		first = self.enter(load, "RF-52", [("Linehaul", 1535)])
+		done = freight_bill.approve(first["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"]).submit()
+		added = charges.add(
+			load.name, "_Test FB Detention", carrier_rate=150, billable_to="Carrier", dry_run=False
+		)
+		if added["approval"] != "Approved":
+			self.assertTrue(charges.approve(load.name, added["charge"], dry_run=False)["ok"])
+		total_buy = frappe.db.get_value("Load Order", load.name, "total_buy")
+		later = self.enter(load, "RF-52b", [("_Test FB Detention", 150)])
+		rows = {(r["line_type"], r["check"]) for r in later["lines"]}
+		self.assertIn(("Charge", "Matches"), rows, later["lines"])
+		if flt(total_buy) <= 1685:  # nothing else left of the typed total
+			self.assertNotIn("Linehaul", {r["line_type"] for r in later["lines"]})
+
+	def test_search_shows_every_load_and_payment_past_twenty(self):
+		bills = []
+		for i in range(21):
+			load = self.load(f"PG{i}", charges_=())
+			bills.append(self.enter(load, f"RF-PG-{i:02d}", [("Linehaul", 1250), ("Fuel Surcharge", 200)]))
+		found = freight_bill.search(query="RF-PG-", view="all", limit=50)["items"]
+		self.assertEqual(len(found), 21)
+		self.assertTrue(
+			all(i["load_number"] for i in found), [i["bill_number"] for i in found if not i["load_number"]]
+		)
 
 	def test_the_bill_follows_its_purchase_invoice(self):
 		load = self.load("6", charges_=())

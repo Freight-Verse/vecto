@@ -15,6 +15,12 @@ export default createRouter({
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
 		// Finance: the Billing Queue (brief 0040) and pending charges across loads (brief 0038 part 2).
 		{ path: "/billing", name: "billing", component: SpacePage, props: { legacyPath: "/billing" } },
+		{
+			path: "/freight-bills",
+			name: "freight-bills",
+			component: SpacePage,
+			props: { legacyPath: "/freight-bills" },
+		},
 		{ path: "/charges", name: "charges", component: SpacePage, props: { legacyPath: "/charges" } },
 		// Settings (brief 0037): one Space page per section.
 		{ path: "/settings", name: "settings", component: SpacePage, props: { legacyPath: "/settings" } },
@@ -79,6 +85,13 @@ export default createRouter({
 			path: "/customers/:customerId/:tab?",
 			name: "customer",
 			component: () => import("@/pages/CustomerPage.vue"),
+			props: true,
+		},
+		// A Freight Bill: its audit, Approve, Dispute and the corrected bill (brief 0040 part 2b).
+		{
+			path: "/freight-bills/:billRef",
+			name: "freight-bill",
+			component: () => import("@/pages/FreightBillPage.vue"),
 			props: true,
 		},
 		// The Load Form; `tab` opens a tab directly: /loads/L-00042/tender, /loads/L-00042/billing.

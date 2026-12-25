@@ -24,7 +24,7 @@ vi.mock("frappe-ui", async () => {
 })
 vi.mock("@/api", async (orig) => ({ ...(await orig<typeof import("@/api")>()), post: vi.fn() }))
 
-import { post } from "@/api"
+import { ApiError, post } from "@/api"
 import CreateInvoicesDialog from "./CreateInvoicesDialog.vue"
 
 const preview = {
@@ -187,14 +187,18 @@ describe("CreateInvoicesDialog", () => {
 	})
 
 	it("offers nothing to create when every load is skipped", async () => {
-		vi.mocked(post).mockResolvedValueOnce({
+		// As the server answers it: ok false, so post() rejects, with the preview still in the answer.
+		const none = {
 			...preview,
 			ok: false,
 			preview: { create: [], skip: preview.preview.skip },
 			errors: [{ code: "NOTHING_TO_INVOICE", message: "None of these loads can be invoiced now." }],
-		})
+		}
+		vi.mocked(post).mockRejectedValueOnce(new ApiError(none.errors, none))
 		const w = mount(CreateInvoicesDialog, { props: { open: true, loads: ["c"] } })
 		await flushPromises()
+		expect(w.text()).toContain("Will Skip · 1")
+		expect(w.text()).toContain("No POD received")
 		const button = w.findAll("button").find((b) => b.text().startsWith("Create"))!
 		expect(button.attributes("disabled")).toBeDefined()
 		expect(w.find('[role="alert"]').exists()).toBe(false) // the skip list says why

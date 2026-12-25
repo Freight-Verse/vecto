@@ -318,7 +318,16 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   amounts (`billing.purchase_invoice(lines=…)`), Accept adding an approved carrier charge, dispute, resolve, Approve
   Matched, Posted and back to Received from the Purchase Invoice's events. Tools `vecto.api.freight_bill.*`.
   **Tests:** `test_freight_bill.py`, `test_mcp_contract.py`.
-- **Not yet:** the Freight Bills screens (brief 0040 part 2b), credit notes from Vecto, auto-invoice on delivery.
+- **Brief 0040 part 2b (screens):** Finance → Freight Bills (`pages/FreightBills.vue`, views To Review and All Bills,
+  Record Preview, Approve Matched), New Freight Bill (`components/billing/NewFreightBillDialog.vue`), the bill page
+  (`pages/FreightBillPage.vue`: lines against the agreed rate with Accept or Cut and the approved amounts, checks,
+  Approve, Dispute with the message to copy, Record Corrected Bill, Accept As Billed, the Purchase Invoice and its
+  payment), Carrier Pay on the load's Billing tab (`components/billing/LoadCarrierBills.vue`) and the per-line
+  tolerance wording in Settings → Vecto Settings. A later bill on a hand-entered total matches new charges by code.
+  **Tests:** `modules/freightBills.test.ts`, `components/billing/approveMatchedDialog.test.ts`,
+  `createInvoicesDialog.test.ts`, `test_freight_bill.py`, `test_ui_registry.py`.
+- **Not yet:** Settings → Freight Bill Statuses (needs its service and tools), credit notes from Vecto, auto-invoice on
+  delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented
 - **Brief 0023:** manifests and Space contracts (`vecto/ui/schema/`), registry (`vecto/services/ui_registry.py`,

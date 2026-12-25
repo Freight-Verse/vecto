@@ -58,10 +58,21 @@
 						:disabled="!data.can_edit"
 					/>
 				</div>
+				<!-- Board 212: the tolerance is per freight bill line; worked examples follow the values typed. -->
 				<p :class="HELP">
 					{{
 						__(
-							"A carrier bill within either matches, and the invoice is for the approved carrier charges. Outside it, the carrier invoice can't be created until the charges or the bill are corrected.",
+							"A freight bill line matches when it is within either the amount or the percent of the agreed amount.",
+						)
+					}}
+				</p>
+				<ul :class="HELP" data-part="vecto.settings.vecto.billing.tolerance_examples">
+					<li v-for="e in toleranceExamples" :key="e">{{ e }}</li>
+				</ul>
+				<p :class="HELP">
+					{{
+						__(
+							"A line over it reads Over Agreed. A charge with no agreed amount reads Not Agreed and must be accepted or cut before approving. TMS Finance and TMS Admins approve and dispute freight bills (Role Permissions); approving makes the carrier's Purchase Invoice in ERPNext.",
 						)
 					}}
 				</p>
@@ -298,6 +309,8 @@ import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import NumberRow from "@/components/settings/NumberRow.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { get, type ApiError } from "@/api"
+import { formatAmount, formatMoney } from "@/list/format"
+import { toleranceAllowance } from "@/modules/freightBills"
 import { shown } from "@/settings"
 import { __ } from "@/translate"
 import { useUnsaved } from "@/unsaved"
@@ -364,6 +377,23 @@ const INVOICE_START = [
 	{ label: __("Save as Draft"), value: "Save as Draft" },
 	{ label: __("Submit"), value: "Submit" },
 ]
+const toleranceExamples = computed(() => {
+	const currency = data.value?.values.default_currency ? String(data.value.values.default_currency) : null
+	const amount = Number(draft.bill_tolerance_amount) || 0
+	const percent = Number(draft.bill_tolerance_percent) || 0
+	return [
+		[__("Linehaul"), 1250],
+		[__("Fuel Surcharge"), 200],
+		[__("Linehaul"), 3400],
+	].map(([charge, agreed]) =>
+		__("{0} agreed {1}: up to {2} over or under still matches", [
+			charge,
+			formatMoney(Number(agreed), currency),
+			formatAmount(toleranceAllowance(Number(agreed), amount, percent), currency),
+		]),
+	)
+})
+
 const LABELS: Record<string, string> = {
 	invoice_submit: __("New Invoices"),
 	bill_tolerance_amount: __("Carrier Bill Tolerance · Amount"),
