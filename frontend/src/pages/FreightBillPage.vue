@@ -634,12 +634,14 @@ function setReason(line: BillLine, value: string) {
 const corrected = reactive({
 	invoice: "",
 	billDate: "",
+	modified: "", // the bill these lines were copied from: a bill changed since is refused, not overwritten
 	lines: [] as { charge: string; label: string; before: number; billed: string; description: string | null }[],
 })
 watch(correctedOpen, (isOpen) => {
 	const b = bill.value
 	if (!isOpen || !b) return
 	corrected.invoice = b.carrier_invoice
+	corrected.modified = b.modified
 	corrected.billDate = b.bill_date || ""
 	corrected.lines = b.lines
 		.filter((l) => l.check !== "Missing From Bill")
@@ -663,7 +665,7 @@ const correctedReady = computed(
 const correctedArgs = computed(() => ({
 	name: bill.value?.name,
 	action: "corrected",
-	modified: bill.value?.modified,
+	modified: corrected.modified || undefined,
 	carrier_invoice: corrected.invoice.trim() || undefined,
 	bill_date: corrected.billDate || undefined,
 	// Each line keeps its description: the corrected bill replaces the lines, so a dropped one would be lost.

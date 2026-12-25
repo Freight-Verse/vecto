@@ -5,12 +5,47 @@ import { describe, expect, it, vi } from "vitest"
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	const pass = dc({ setup: (_p, { slots }) => () => h("div", slots.default?.()) })
-	return { Button: pass, DatePicker: pass, FileUploader: pass, Select: pass, TextInput: pass }
+	const FileUploader = dc({ name: "FileUploader", emits: ["success"], setup: () => () => h("div") })
+	return { Button: pass, DatePicker: pass, FileUploader, Select: pass, TextInput: pass }
 })
-vi.mock("@/api", () => ({ get: vi.fn().mockResolvedValue({ codes: [] }), post: vi.fn() }))
+vi.mock("@/api", async () => {
+	class ApiError extends Error {
+		errors: unknown[]
+		constructor(errors: unknown[]) {
+			super("refused")
+			this.errors = errors
+		}
+	}
+	return { ApiError, get: vi.fn().mockResolvedValue({ codes: [] }), post: vi.fn().mockResolvedValue(null) }
+})
 vi.mock("@/stores/session", () => ({ useSession: () => ({ boot: { currency: "USD" } }) }))
 
+import { ApiError, post } from "@/api"
 import NewFreightBillDialog from "./NewFreightBillDialog.vue"
+
+const stubs = { WritePreviewDialog: { template: "<div><slot /></div>" }, LinkValue: true, BillLinesPreview: true }
+
+// Open the dialog, pick a load and upload a PDF for it, then close it after Confirm started, or after a refusal.
+async function closeAfter(outcome: "confirming" | "refused") {
+	vi.mocked(post).mockClear()
+	const w = mount(NewFreightBillDialog, { props: { open: false }, global: { stubs } })
+	await w.setProps({ open: true })
+	await flushPromises()
+	const links = w.findAllComponents({ name: "LinkValue" })
+	links[1].vm.$emit("update:modelValue", "load-1", "L-10224")
+	await flushPromises()
+	w.findComponent({ name: "FileUploader" }).vm.$emit("success", {
+		name: "file-1",
+		file_url: "/private/files/inv.pdf",
+		attached_to_name: "load-1",
+	})
+	const dialog = w.findComponent(stubs.WritePreviewDialog)
+	dialog.vm.$emit("confirming")
+	if (outcome === "refused") dialog.vm.$emit("settled", new ApiError([]))
+	await w.setProps({ open: false })
+	await flushPromises()
+	return vi.mocked(post).mock.calls.filter(([m]) => m === "frappe.client.delete")
+}
 
 describe("NewFreightBillDialog", () => {
 	// The list page mounts it closed; the open watcher runs at once and must not touch state declared later.
@@ -25,5 +60,13 @@ describe("NewFreightBillDialog", () => {
 		})
 		await flushPromises()
 		expect(errors).toEqual([])
+	})
+
+	it("keeps the PDF when closed while Confirm runs: the bill may have it", async () => {
+		expect(await closeAfter("confirming")).toEqual([])
+	})
+
+	it("deletes the PDF when the bill was refused and the dialog closes", async () => {
+		expect(await closeAfter("refused")).toEqual([["frappe.client.delete", { doctype: "File", name: "file-1" }]])
 	})
 })

@@ -13,6 +13,8 @@
 		:label="label"
 		:show="show"
 		@done="onDone"
+		@confirming="onConfirming"
+		@settled="onSettled"
 	>
 		<div class="grid grid-cols-2 gap-3">
 			<label class="flex flex-col gap-1">
@@ -166,7 +168,7 @@ import BillLinesPreview from "@/components/billing/BillLinesPreview.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import VIcon from "@/components/VIcon.vue"
-import { get, post } from "@/api"
+import { ApiError, get, post } from "@/api"
 import { formatAmount } from "@/list/format"
 import {
 	FUEL,
@@ -203,6 +205,14 @@ const dueDate = ref("")
 const attachment = ref("")
 // The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left on the load.
 let uploaded: string | null = null
+// Once Confirm was sent, the bill may exist with this PDF: keep the file unless the server refused the bill.
+let keepUpload = false
+function onConfirming() {
+	keepUpload = true
+}
+function onSettled(error: Error | null) {
+	if (error instanceof ApiError) keepUpload = false // refused: nothing was saved, the PDF is still ours to discard
+}
 const lines = ref<DraftLine[]>([])
 let currencyTicket = 0 // a slower answer for a load no longer picked is dropped
 watch(load, async (name) => {
@@ -243,10 +253,11 @@ watch(
 	open,
 	async (isOpen) => {
 		// Closed without a bill: the PDF uploaded for it is deleted, not left on the load.
-		if (!isOpen) return discardUpload()
+		if (!isOpen) return keepUpload ? undefined : discardUpload()
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
 		invoice.value = dueDate.value = attachment.value = ""
 		uploaded = null
+		keepUpload = false
 		billDate.value = "" // left blank, the server dates it today on the site (not the browser's or UTC)
 		lines.value = [
 			{ charge: LINEHAUL, billed: "" },

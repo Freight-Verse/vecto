@@ -119,7 +119,9 @@ const props = defineProps<{
 	// Error codes the `notice` slot shows itself, so they aren't repeated in the error box.
 	handles?: string[]
 }>()
-const emit = defineEmits<{ done: [result: WriteResult] }>()
+// confirming: the write was sent; settled: its outcome, with the error when it failed (an ApiError is a refusal, so
+// nothing was written; any other error leaves the outcome unknown).
+const emit = defineEmits<{ done: [result: WriteResult]; confirming: []; settled: [error: Error | null] }>()
 const open = defineModel<boolean>("open", { default: false })
 
 const TH =
@@ -155,7 +157,9 @@ const rows = computed(() =>
 )
 
 async function confirm() {
+	emit("confirming")
 	await flow.value.confirm()
+	emit("settled", flow.value.state.step === "done" ? null : (flow.value.state.error ?? null))
 	if (flow.value.state.step === "done" && flow.value.state.result) {
 		open.value = false
 		emit("done", flow.value.state.result)
