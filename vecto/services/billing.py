@@ -733,10 +733,10 @@ def clear_charge_links(doc, method=None) -> None:
 
 # --- parties (G5: created on first use) --------------------------------------------------------------------
 def ensure_customer(load, shipper: str) -> tuple[str, tuple | None]:
-	# A locking read by key (one row, no gap locks): the link and name as they are now, not as before the load's lock.
-	linked, name = frappe.db.get_value(
-		"Shipper", shipper, ["erpnext_customer", "shipper_name"], for_update=True
-	) or (None, None)
+	# A locking read by key: the link and name as they are now, not as before the load's lock. Always after the load's
+	# lock (a batch takes its loads', then its shippers', each in ID order), so two requests can't wait on each other.
+	row = frappe.db.get_value("Shipper", shipper, ["erpnext_customer", "shipper_name"], for_update=True)
+	linked, name = row or (None, None)
 	if linked:
 		return linked, None
 	existing = frappe.db.get_value("Customer", {"customer_name": name})

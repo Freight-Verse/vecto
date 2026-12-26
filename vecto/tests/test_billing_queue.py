@@ -301,6 +301,15 @@ class TestBillingQueue(FrappeTestCase):
 			done["errors"][0]["code"], "CHANGED_SINCE_PREVIEW"
 		)  # it exists already: linked since
 
+	def test_a_run_locks_its_loads_first_in_one_order(self):
+		first, second = self.load("R5"), self.load("R6")
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			billing_api.create_invoices([second.name, first.name])
+		locks = [str(c.args[0]) for c in sql.call_args_list if "FOR UPDATE" in str(c.args[0]).upper()]
+		self.assertGreaterEqual(len(locks), 2)
+		self.assertIn("ORDER BY", locks[0].upper())  # all the run's loads, in one order, before any invoice
+		self.assertIn("tabShipper", locks[1])  # then their shippers, in one order
+
 	def test_a_run_needs_loads_and_has_a_cap(self):
 		self.assertEqual(billing_queue.create_invoices([])["errors"][0]["code"], "NO_LOADS")
 		many = [f"L-{i}" for i in range(billing_queue.MAX_RUN + 1)]
