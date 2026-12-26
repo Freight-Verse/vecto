@@ -35,6 +35,10 @@ paths:
 - Service-owned fields: `read_only` in the DocType JSON doesn't stop Desk, REST or the generic tools writing a
   field. A link or value only the service sets (an invoice link, a charge link, a number) is refused or kept as saved
   on a plain save, and a link a caller can send is checked to belong to the same record.
+- Plain-save allow-list: a DocType that Vecto's actions change (statuses, decisions, amounts, links) lists the fields a
+  plain save may change per status category, and refuses any other change by name; its service saves set a flag
+  that skips the list. Freight Bill (`freight_bill.check_plain_edit`) is the pattern. Guarding field by field misses
+  the next field.
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
 - A check made under a row lock reads with `for_update` (`frappe.get_doc(..., for_update=True)`, `frappe.db.get_value(...,
   for_update=True)`, `frappe.qb … .for_update()`): MariaDB's REPEATABLE READ keeps the transaction's first snapshot, so a

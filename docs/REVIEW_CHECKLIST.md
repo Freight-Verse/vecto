@@ -28,6 +28,8 @@ Kinds of finding that came back on several PRs. The full rules are in `.claude/r
 - [ ] Read services check permission; Website Users are refused.
 - [ ] Rules the service applies also hold on a direct save (Desk, REST, generic MCP tools), with a `doc.save()` test.
 - [ ] Fields only the service sets (links, numbers) can't be written by a direct save, though they are `read_only`.
+- [ ] A DocType that Vecto's actions change has a plain-save allow-list per status category (as Freight Bill does), not
+  a guard per field.
 - [ ] What a lock protects (a balance, a duplicate check) is read with `for_update` after taking it, not from the snapshot.
 - [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps,
   and a load with totals entered by hand (`rate_override`) and no lines.

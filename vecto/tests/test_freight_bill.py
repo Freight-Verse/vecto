@@ -256,10 +256,12 @@ class TestFreightBill(FrappeTestCase):
 		doc = frappe.get_doc("Freight Bill", bill["name"])
 		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
 		row.decision, row.approved = "Cut", 150
-		doc.save()  # a plain save, as Desk and the generic tools do
-		self.assertEqual(frappe.db.get_value("Freight Bill Line", row.name, "approved"), 0)
-		done = freight_bill.approve(bill["name"], dry_run=False)
+		with self.assertRaises(freight_bill.FreightBillError):
+			doc.save()  # a plain save, as Desk and the generic tools do: decisions are Approve's
+		cut = [{"line": row.name, "decision": "Cut", "approved": 150}]
+		done = freight_bill.approve(bill["name"], cut, dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Freight Bill Line", row.name, "approved"), 0)
 		self.assertEqual(
 			frappe.db.get_value("Purchase Invoice", done["bill"]["purchase_invoice"], "net_total"), 1450
 		)
@@ -289,11 +291,15 @@ class TestFreightBill(FrappeTestCase):
 		doc.load_order = other.name
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()  # its Purchase Invoice is for the first load
-		for field, value in (("due_date", "2027-02-28"), ("bill_date", "2026-12-01"), ("approved_total", 1)):
+		for field, value in (("due_date", "2027-02-28"), ("bill_date", "2026-12-01")):
 			doc = frappe.get_doc("Freight Bill", bill["name"])
 			doc.set(field, value)
 			with self.assertRaises(frappe.ValidationError, msg=field):
 				doc.save()  # on the Purchase Invoice already
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.approved_total = 1
+		doc.save()  # a total is Vecto's: kept as saved
+		self.assertEqual(flt(frappe.db.get_value("Freight Bill", bill["name"], "approved_total")), 1450)
 		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "load_order"), load.name)
 
 	def test_an_accepted_percent_charge_keeps_the_billed_amount(self):
@@ -422,9 +428,15 @@ class TestFreightBill(FrappeTestCase):
 		doc = frappe.get_doc("Freight Bill", bill["name"])
 		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
 		row.decision, row.load_charge = "Accepted", theirs
-		doc.save()  # the generic API doesn't enforce read_only
+		with self.assertRaises(freight_bill.FreightBillError):
+			doc.save()  # the generic API doesn't enforce read_only: a decision is refused outright
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
+		row.load_charge = theirs
+		doc.save()  # the link alone is service-owned: kept as saved, not refused
 		self.assertIsNone(frappe.db.get_value("Freight Bill Line", row.name, "load_charge"))
-		done = freight_bill.approve(bill["name"], dry_run=False)
+		accept = [{"line": row.name, "decision": "Accepted"}]
+		done = freight_bill.approve(bill["name"], accept, dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertIsNone(frappe.db.get_value("Load Accessorial Detail", theirs, "purchase_invoice"))
 
@@ -509,10 +521,10 @@ class TestFreightBill(FrappeTestCase):
 		bill = self.enter(
 			load, "RF-30", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
 		)
-		doc = frappe.get_doc("Freight Bill", bill["name"])
-		row = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
-		row.decision, row.approved = "Cut", 150
-		doc.save()
+		row = next(r for r in bill["lines"] if r["charge"] == "_Test FB Detention")
+		cut = [{"line": row["name"], "decision": "Cut", "approved": 150}]
+		done = freight_bill.approve(bill["name"], cut, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
 		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "approved_total"), 1450)
 
 	def test_a_load_invoiced_without_a_bill_has_only_its_new_charges_agreed(self):
@@ -596,11 +608,16 @@ class TestFreightBill(FrappeTestCase):
 		load = self.load("34", charges_=())
 		bill = self.enter(load, "RF-34", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
 		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
-		for field, value in (("agreed", 9999), ("check", "Over Agreed"), ("reason", "edited")):
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.lines[0].reason = "edited"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		for field, value in (("agreed", 9999), ("check", "Over Agreed")):
 			doc = frappe.get_doc("Freight Bill", bill["name"])
+			saved = doc.lines[0].get(field)
 			doc.lines[0].set(field, value)
-			with self.assertRaises(frappe.ValidationError, msg=field):
-				doc.save()
+			doc.save()  # the audit's results are Vecto's: kept as saved
+			self.assertEqual(frappe.db.get_value("Freight Bill Line", doc.lines[0].name, field), saved, field)
 
 	def test_an_accepted_charge_is_on_one_invoice_only(self):
 		load = self.load("36", charges_=())
@@ -1112,6 +1129,129 @@ class TestFreightBill(FrappeTestCase):
 		self.net_30(load, terms_carrier)
 		second = freight_bill.create(values("RF-11b"), dry_run=False)
 		self.assertEqual(second["bill"]["due_date"], "2027-01-11")  # 12 Dec + 30 days
+
+	# --- plain saves (Desk, REST, the generic tools) ----------------------------------------------------------------
+	def test_a_plain_save_corrects_only_what_the_carriers_invoice_says(self):
+		load = self.load("PE1", charges_=())
+		bill = self.enter(load, "RF-PE1", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.carrier_invoice, doc.due_date = "RF-PE1A", "2027-01-31"
+		next(
+			r for r in doc.lines if r.line_type == "Linehaul"
+		).billed = 1250  # a typo in the carrier's figures
+		doc.save()
+		doc.reload()
+		self.assertEqual(
+			(doc.carrier_invoice, doc.audit, flt(doc.billed_total)), ("RF-PE1A", "Matches", 1450)
+		)
+
+		def refused(change):
+			fresh = frappe.get_doc("Freight Bill", bill["name"])
+			change(fresh)
+			with self.assertRaises(freight_bill.FreightBillError):
+				fresh.save()
+
+		refused(lambda d: setattr(d, "pay_amount", 10))
+		refused(lambda d: setattr(d, "dispute_reason", "Typed in Desk"))
+		refused(
+			lambda d: setattr(d, "status", freight_bill.default_status("Disputed"))
+		)  # Dispute records why
+		refused(
+			lambda d: d.append(
+				"lines", {"line_type": "Charge", "accessorial": "_Test FB Lumper", "billed": 5}
+			)
+		)
+		refused(lambda d: setattr(d.lines[0], "approved", 1))
+		refused(lambda d: setattr(d.lines[0], "line_type", "Fuel Surcharge"))
+		refused(lambda d: setattr(d.lines[0], "approved", 1))  # still refused with nothing else changed
+		other = self.load("PE2", charges_=())
+		refused(lambda d: setattr(d, "load_order", other.name))  # another load: enter a new bill
+
+	def test_a_plain_save_keeps_vectos_results_and_corrects_below_the_approved_amount(self):
+		load = self.load("PE5", charges_=())
+		bill = self.enter(
+			load, "RF-PE5", [("Linehaul", 1250), ("Fuel Surcharge", 200), ("_Test FB Detention", 150)]
+		)
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		detention = next(r for r in doc.lines if r.accessorial == "_Test FB Detention")
+		detention.billed, detention.check = (
+			0,
+			"Missing From Bill",
+		)  # an unagreed charge "removed" by its check
+		doc.audit = "Matches"
+		doc.save()
+		doc.reload()
+		self.assertTrue(any(r.accessorial == "_Test FB Detention" for r in doc.lines))  # the line stays
+		self.assertEqual(doc.audit, "Not Agreed")
+		linehaul = next(r for r in doc.lines if r.line_type == "Linehaul")
+		self.assertEqual(flt(linehaul.approved), 1250)
+		linehaul.billed = (
+			1200  # below what Approve started at: Approve starts again from the corrected amount
+		)
+		doc.save()
+		self.assertEqual(flt(frappe.db.get_value("Freight Bill Line", linehaul.name, "approved")), 1200)
+		approved = freight_bill.approve(
+			bill["name"], [{"line": detention.name, "decision": "Cut"}], dry_run=False
+		)
+		self.assertTrue(approved["ok"], approved["errors"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.audit = "Matches"
+		doc.lines[0].currency = "EUR"
+		doc.save()  # an approved bill keeps its audit and line currency
+		doc.reload()
+		self.assertEqual((doc.audit, doc.lines[0].currency), (approved["bill"]["audit"], "USD"))
+
+	def test_a_plain_save_moves_an_approved_bill_between_approved_statuses(self):
+		self._drop_statuses("_Test FB Approved Two")
+		self.addCleanup(self._drop_statuses, "_Test FB Approved Two")
+		added = freight_bill_status.save(
+			None, {"status_name": "_Test FB Approved Two", "category": "Approved"}, dry_run=False
+		)
+		self.assertTrue(added["ok"], added["errors"])
+		bill = self.enter(
+			self.load("PE6", charges_=()), "RF-PE6", [("Linehaul", 1250), ("Fuel Surcharge", 200)]
+		)
+		self.assertTrue(freight_bill.approve(bill["name"], dry_run=False)["ok"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.status = "_Test FB Approved Two"
+		doc.save()  # the same category: a rename of its state, not a new one
+		doc.status = freight_bill.default_status("Received")
+		with self.assertRaises(freight_bill.FreightBillError):
+			doc.save()  # back to Received only by cancelling its invoice in ERPNext
+
+	def test_a_plain_save_cancels_an_open_bill_and_reopens_it(self):
+		load = self.load("PE3", charges_=())
+		bill = self.enter(load, "RF-PE3", [("Linehaul", 1250), ("Fuel Surcharge", 200)])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.status = freight_bill.default_status("Cancelled")
+		doc.save()
+		doc.carrier_invoice = "RF-PE3X"
+		with self.assertRaises(freight_bill.FreightBillError):
+			doc.save()  # a cancelled bill is only reopened
+		frappe.db.set_value("Load Order", load.name, "buy_rate", 1300)  # the load changes after cancelling
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.save()  # e.g. a new PDF: a cancelled bill keeps its audit
+		self.assertEqual(frappe.db.get_value("Freight Bill", bill["name"], "audit"), "Matches")
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		doc.status = freight_bill.default_status("Received")
+		doc.save()
+		self.assertEqual(freight_bill.category_of(doc.status), "Received")
+
+	def test_dispute_and_resolve_still_change_what_a_plain_save_cant(self):
+		load = self.load("PE4", charges_=())
+		bill = self.enter(load, "RF-PE4", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		disputed = freight_bill.dispute(bill["name"], "Linehaul over the rate con.", 1450, dry_run=False)
+		self.assertTrue(disputed["ok"], disputed["errors"])
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		next(
+			r for r in doc.lines if r.line_type == "Linehaul"
+		).billed = 1000  # below the 1,450 we said we'd pay
+		with self.assertRaises(freight_bill.FreightBillError):
+			doc.save()  # a disputed bill's figures change through Record Corrected Bill
+		lines = [{"charge": "Linehaul", "billed": 1250}, {"charge": "Fuel Surcharge", "billed": 200}]
+		fixed = freight_bill.resolve(bill["name"], "corrected", lines=lines, dry_run=False)
+		self.assertTrue(fixed["ok"], fixed["errors"])
+		self.assertEqual(fixed["bill"]["audit"], "Matches")
 
 	# --- Settings: Freight Bill Statuses ---------------------------------------------------------------------------
 	def _drop_statuses(self, *names):
