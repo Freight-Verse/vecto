@@ -279,6 +279,21 @@
    ]
   },
   {
+   "id": "vecto.settings.bill_statuses",
+   "version": "1.0.0",
+   "title": "Freight Bill Statuses",
+   "description": "Freight Bill Statuses: names, colors and order per fixed category, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Freight Bill Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.layouts",
    "version": "1.0.0",
    "title": "Layouts and Locks",

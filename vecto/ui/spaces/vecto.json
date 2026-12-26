@@ -363,6 +363,24 @@
    ]
   },
   {
+   "id": "settings-bill-statuses",
+   "slug": "settings-bill-statuses",
+   "title": "Freight Bill Statuses",
+   "legacy_path": "/settings/bill-statuses",
+   "blocks": [
+    {
+     "instance": "d729aeda-d0d2-4dfa-aa39-9de388c9c008",
+     "component": "vecto.settings.bill_statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-layouts",
    "slug": "settings-layouts",
    "title": "Layouts and Locks",

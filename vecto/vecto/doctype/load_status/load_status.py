@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from vecto.services import status_settings
+
 
 class LoadStatus(Document):
 	def validate(self):
@@ -37,9 +39,8 @@ class LoadStatus(Document):
 		if self.is_active:
 			self.ensure_category_keeps_active(self.category)
 
+	def before_rename(self, old, new, merge=False):
+		status_settings.refuse_merge(self.doctype, merge)
+
 	def ensure_category_keeps_active(self, category):
-		others = frappe.db.count(
-			"Load Status", {"category": category, "is_active": 1, "name": ["!=", self.name]}
-		)
-		if not others:
-			frappe.throw(_("{0} is the last active status in category {1}.").format(self.name, category))
+		status_settings.keep_one_active(self.doctype, self.name, category)

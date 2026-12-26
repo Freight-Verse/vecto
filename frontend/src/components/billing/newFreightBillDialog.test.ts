@@ -10,7 +10,12 @@ vi.mock("frappe-ui", async () => {
 			() =>
 				h("div", slots.default?.()),
 	})
-	const FileUploader = dc({ name: "FileUploader", emits: ["success"], setup: () => () => h("div") })
+	const FileUploader = dc({
+		name: "FileUploader",
+		props: { validateFile: Function, fileTypes: [String, Array] },
+		emits: ["success", "failure"],
+		setup: () => () => h("div"),
+	})
 	return { Button: pass, DatePicker: pass, FileUploader, Select: pass, TextInput: pass }
 })
 vi.mock("@/api", async () => {
@@ -29,7 +34,7 @@ import { ApiError, post } from "@/api"
 import NewFreightBillDialog from "./NewFreightBillDialog.vue"
 
 const stubs = {
-	WritePreviewDialog: { template: "<div><slot /></div>" },
+	WritePreviewDialog: { props: ["pin"], template: "<div><slot /></div>" },
 	LinkValue: true,
 	BillLinesPreview: true,
 }
@@ -84,5 +89,31 @@ describe("NewFreightBillDialog", () => {
 		expect(await closeAfter("refused")).toEqual([
 			["frappe.client.delete", { doctype: "File", name: "file-1" }],
 		])
+	})
+
+	it("takes only an invoice file and says why another is refused", async () => {
+		const w = mount(NewFreightBillDialog, { props: { open: false }, global: { stubs } })
+		await w.setProps({ open: true })
+		await flushPromises()
+		w.findAllComponents({ name: "LinkValue" })[1].vm.$emit("update:modelValue", "load-1", "L-10224")
+		await flushPromises()
+		const uploader = w.findComponent({ name: "FileUploader" })
+		const check = uploader.props("validateFile") as (f: File) => string | null
+		expect(check(new File(["x"], "Invoice.PDF"))).toBeNull()
+		const refused = check(new File(["x"], "invoice.docx"))
+		expect(refused).toBe("Attach the carrier's invoice as a PDF or an image.")
+		uploader.vm.$emit("failure", refused)
+		await flushPromises()
+		expect(w.find('[role="alert"]').text()).toBe(refused)
+		uploader.vm.$emit("failure", new Error("File too large"))
+		await flushPromises()
+		expect(w.find('[role="alert"]').text()).toBe("Couldn't attach the file: File too large")
+	})
+
+	it("confirms with the bill date the preview showed, not a later today", async () => {
+		const w = mount(NewFreightBillDialog, { props: { open: true }, global: { stubs } })
+		await flushPromises()
+		const pin = w.findComponent(stubs.WritePreviewDialog).props("pin") as (r: unknown) => unknown
+		expect(pin({ bill: { bill_date: "2026-12-24" } })).toEqual({ bill_date: "2026-12-24" })
 	})
 })

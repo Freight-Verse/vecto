@@ -233,6 +233,7 @@ class TestSpaces(FrappeTestCase):
 				"settings-numbers": "no_access",
 				"settings-documents": "no_access",
 				"settings-charge-codes": "no_access",
+				"settings-bill-statuses": "no_access",
 				"settings-layouts": "no_access",
 				"settings-vecto": "no_access",
 			},

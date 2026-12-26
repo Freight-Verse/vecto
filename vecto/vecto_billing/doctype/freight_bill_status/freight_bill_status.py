@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from vecto.services import status_settings
+
 
 class FreightBillStatus(Document):
 	def validate(self):
@@ -35,3 +37,18 @@ class FreightBillStatus(Document):
 						other, self.category
 					)
 				)
+		if not self.is_new():
+			before = before or self.get_doc_before_save()
+			if before and before.is_active and (not self.is_active or before.category != self.category):
+				self.ensure_category_keeps_active(before.category)
+
+	def on_trash(self):
+		if self.is_active:
+			self.ensure_category_keeps_active(self.category)
+
+	def before_rename(self, old, new, merge=False):
+		status_settings.refuse_merge(self.doctype, merge)
+
+	def ensure_category_keeps_active(self, category):
+		# A bill moving into this category takes its first active status (freight_bill.default_status).
+		status_settings.keep_one_active(self.doctype, self.name, category)

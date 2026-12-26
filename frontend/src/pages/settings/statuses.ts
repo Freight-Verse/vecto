@@ -1,4 +1,60 @@
-// Settings · Load Statuses (brief 0037): the side form's draft and the values a save sends.
+// Settings · Load Statuses (brief 0037) and Freight Bill Statuses (brief 0040): one screen for both kinds, the side
+// form's draft and the values a save sends.
+import { __ } from "@/translate"
+
+export type StatusKind = "load" | "freight_bill"
+
+/** What differs between the two kinds; the rules (fixed categories, order within a category) are the same. */
+export const STATUS_KINDS: Record<
+	StatusKind,
+	{
+		title: string
+		page: string // the Space page, for the section list
+		part: string
+		doctype: string
+		search: string
+		save: string
+		reorder: string
+		labels: boolean // customer and carrier labels (loads only)
+		cancellation: boolean // Billable Cancellation (loads only)
+		inUse: (n: number) => string
+		count: (n: number) => string
+	}
+> = {
+	load: {
+		title: __("Load Statuses"),
+		page: "settings",
+		part: "vecto.settings.statuses",
+		doctype: "Load Status",
+		search: "vecto.api.load_status.search",
+		save: "vecto.api.load_status.save",
+		reorder: "vecto.api.load_status.reorder",
+		labels: true,
+		cancellation: true,
+		inUse: (n) =>
+			__("{0} loads use it, so its category stays. Rename it, turn it off or add a new status.", [String(n)]),
+		count: (n) => __("{0} loads have this status now.", [String(n)]),
+	},
+	freight_bill: {
+		title: __("Freight Bill Statuses"),
+		page: "settings-bill-statuses",
+		part: "vecto.settings.bill_statuses",
+		doctype: "Freight Bill Status",
+		search: "vecto.api.freight_bill_status.search",
+		save: "vecto.api.freight_bill_status.save",
+		reorder: "vecto.api.freight_bill_status.reorder",
+		labels: false,
+		cancellation: false,
+		inUse: (n) =>
+			__("{0} freight bills use it, so its category stays. Rename it, turn it off or add a new status.", [
+				String(n),
+			]),
+		count: (n) => __("{0} freight bills have this status now.", [String(n)]),
+	},
+}
+
+/** How many records have the status: loads for a Load Status, bills for a Freight Bill Status. */
+export const usedBy = (row: StatusRow): number | null => row.loads ?? row.bills ?? null
 
 export type StatusRow = {
 	name: string // empty for a status being added
@@ -13,7 +69,8 @@ export type StatusRow = {
 	carrier_label: string | null
 	description: string | null
 	modified: string
-	loads: number
+	loads?: number | null // null: counts go only to those who may change statuses
+	bills?: number | null
 	in_use: boolean
 }
 export type Statuses = { statuses: StatusRow[]; categories: string[]; can_edit: boolean }
@@ -45,7 +102,6 @@ export function newRow(): StatusRow {
 		carrier_label: null,
 		description: null,
 		modified: "",
-		loads: 0,
 		in_use: false,
 	}
 }
