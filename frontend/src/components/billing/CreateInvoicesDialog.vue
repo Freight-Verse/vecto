@@ -156,8 +156,26 @@ const current = computed(
 		previewedFor.value.every((l, i) => l === props.loads[i]),
 )
 // A load the preview skipped is never invoiced by this run, even if it became ready since.
+// The amounts and submit mode it showed go too: a load that changed since is refused, not invoiced unseen.
 function confirmRun() {
-	flow.state.args = { loads: (preview.value?.preview?.create ?? []).map((r) => r.load) }
+	const create = preview.value?.preview?.create ?? []
+	flow.state.args = {
+		loads: create.map((r) => r.load),
+		expected: Object.fromEntries(
+			create.map((r) => [
+				r.load,
+				{
+					amount: r.amount,
+					currency: r.currency,
+					customer: r.customer,
+					customer_title: r.customer_title,
+					party: r.party,
+					party_new: r.party_new,
+					submit: r.submit,
+				},
+			]),
+		),
+	}
 	void flow.confirm()
 }
 

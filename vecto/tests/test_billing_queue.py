@@ -228,6 +228,88 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertEqual([(r["load"], r["ok"]) for r in done["results"]], [(ok.name, True)])
 		self.assertEqual(len(billing.open_invoices("Sales Invoice", ok.name)), 1)
 
+	def test_create_invoices_makes_only_what_the_preview_showed(self):
+		same, changed = self.load("R1"), self.load("R2")
+		preview = billing_api.create_invoices([same.name, changed.name])
+		expected = {
+			r["load"]: {
+				k: r[k] for k in ("amount", "currency", "customer", "customer_title", "party", "submit")
+			}
+			for r in preview["preview"]["create"]
+		}
+		frappe.db.set_value(
+			"Load Order", changed.name, {"sell_rate": 1300, "total_sell": 1300}
+		)  # since the preview
+		done = billing_api.create_invoices(
+			[same.name, changed.name], expected=expected, dry_run=False, idempotency_key="bq-run-r1"
+		)
+		results = {r["load"]: r for r in done["results"]}
+		self.assertTrue(results[same.name]["ok"])
+		self.assertEqual(results[changed.name]["errors"][0]["code"], "CHANGED_SINCE_PREVIEW")
+		self.assertFalse(billing.open_invoices("Sales Invoice", changed.name))
+
+	def test_create_invoices_checks_the_currency_and_an_empty_expected(self):
+		load = self.load("R3")
+		preview = billing_api.create_invoices([load.name])
+		row = preview["preview"]["create"][0]
+		other = {load.name: {"amount": row["amount"], "currency": "EUR", "submit": row["submit"]}}
+		base = {k: row[k] for k in ("amount", "currency", "customer", "customer_title", "party")}
+		text = {load.name: {**base, "submit": "yes"}}
+		someone = {load.name: {**base, "party": "_Another Customer", "submit": row["submit"]}}
+		shipper = {load.name: {**base, "customer": "_Another Shipper", "submit": row["submit"]}}
+		empty = {load.name: None}
+		no_party = {load.name: {k: v for k, v in {**base, "submit": row["submit"]}.items() if k != "party"}}
+		cases = (
+			(other, "r3a"),
+			("{}", "r3b"),
+			(text, "r3c"),
+			(someone, "r3d"),
+			(shipper, "r3e"),
+			(empty, "r3f"),
+			(no_party, "r3h"),
+		)
+		for expected, key in cases:
+			done = billing_api.create_invoices(
+				[load.name], expected=expected, dry_run=False, idempotency_key=f"bq-run-{key}"
+			)
+			self.assertEqual(done["results"][0]["errors"][0]["code"], "CHANGED_SINCE_PREVIEW", expected)
+			self.assertEqual(done["errors"][0]["code"], "CHANGED_SINCE_PREVIEW")  # said at the top too
+		self.assertFalse(billing.open_invoices("Sales Invoice", load.name))
+		for bad in ("[]", "null"):
+			with self.assertRaises(frappe.ValidationError):
+				billing_api.create_invoices(
+					[load.name], expected=bad, dry_run=False, idempotency_key=f"bq-run-{bad}"
+				)
+
+	def test_a_preview_that_creates_the_customer_refuses_one_linked_since(self):
+		load = self.load("R4")
+		billing.ensure_customer(load, load.shipper)  # linked since the preview, which would have created one
+		# A new request (the test process keeps flags between tests), where another shipper of the same name made
+		# that customer: it isn't this shipper's.
+		frappe.flags.vecto_parties_created = {
+			"_Another Shipper": billing.ensure_customer(load, load.shipper)[0]
+		}
+		expect = {
+			"shipper": load.shipper,
+			"amount": 1000,
+			"currency": "USD",
+			"party": None,  # as the preview returns it when it made the ERPNext Customer
+			"submit": False,
+		}
+		done = billing.sales_invoice(load.name, expect=expect, dry_run=False)
+		self.assertEqual(
+			done["errors"][0]["code"], "CHANGED_SINCE_PREVIEW"
+		)  # it exists already: linked since
+
+	def test_a_run_locks_its_loads_first_in_one_order(self):
+		first, second = self.load("R5"), self.load("R6")
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			billing_api.create_invoices([second.name, first.name])
+		locks = [str(c.args[0]) for c in sql.call_args_list if "FOR UPDATE" in str(c.args[0]).upper()]
+		self.assertGreaterEqual(len(locks), 2)
+		self.assertIn("ORDER BY", locks[0].upper())  # all the run's loads, in one order, before any invoice
+		self.assertIn("tabShipper", locks[1])  # then their shippers, in one order
+
 	def test_a_run_needs_loads_and_has_a_cap(self):
 		self.assertEqual(billing_queue.create_invoices([])["errors"][0]["code"], "NO_LOADS")
 		many = [f"L-{i}" for i in range(billing_queue.MAX_RUN + 1)]

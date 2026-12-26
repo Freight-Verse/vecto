@@ -245,7 +245,10 @@ export function pageTotals(rows: QueueRow[]): string {
 export type CreateRow = {
 	load: string
 	load_number: string
+	customer?: string | null
 	customer_title: string | null
+	party?: string | null
+	party_new?: boolean
 	amount: number | null
 	currency: string | null
 	submit: boolean
