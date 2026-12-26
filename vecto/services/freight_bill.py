@@ -317,6 +317,8 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	if before and not doc.flags.vecto_freight_bill:
+		check_plain_edit(doc, before)
 	if doc.attachment and doc.attachment != (before.attachment if before else None):
 		_check_attachment(doc)
 	if not doc.flags.vecto_freight_bill:
@@ -330,7 +332,8 @@ def validate_bill(doc) -> None:
 		for row in doc.get("lines") or []:
 			row.load_charge = saved.get(row.name)
 	moved_to = category_of(doc.status)
-	if moved_to in DONE and (not before or before.status != doc.status) and not doc.flags.vecto_freight_bill:
+	before_category = category_of(before.status) if before else None
+	if moved_to in DONE and moved_to != before_category and not doc.flags.vecto_freight_bill:
 		frappe.throw(
 			_("A bill is {0} through Approve in Vecto, which creates its Purchase Invoice.").format(
 				_(moved_to)
@@ -378,8 +381,11 @@ def validate_bill(doc) -> None:
 			frappe.throw(_("Row {0}: amounts are 0 or more.").format(row.idx), FreightBillError)
 	if not doc.due_date:
 		doc.due_date = due_from_terms(doc.carrier, doc.bill_date)
-	if category_of(doc.status) not in DONE or doc.is_new():
-		audit(doc)
+	staying_cancelled = before_category == "Cancelled" and moved_to == "Cancelled"
+	if (moved_to not in DONE and not staying_cancelled) or doc.is_new():
+		audit(
+			doc
+		)  # a cancelled bill keeps the audit it had; reopened, it is audited against the load as it is now
 	for row in doc.lines:
 		if row.decision == "Cut":
 			row.approved = 0  # Finance rejected it: never paid, whatever a save sends
@@ -395,6 +401,98 @@ def validate_bill(doc) -> None:
 				),
 				FreightBillError,
 			)
+
+
+# A plain save (Desk, REST, the generic tools) of a saved bill may correct only these: what the carrier's invoice says.
+# Everything else is Vecto's: the load, carrier and currency (enter a new bill instead), the status (Dispute, Resolve,
+# Approve, the invoice's events), the audit, totals and amounts to pay, the dispute, the Purchase Invoice.
+PLAIN_EDITABLE = {
+	"Received": ("carrier_invoice", "bill_date", "due_date", "attachment"),
+	"Disputed": ("carrier_invoice", "bill_date", "due_date", "attachment"),
+	"Approved": ("attachment",),
+	"Posted": ("attachment",),
+	"Cancelled": ("attachment",),
+}
+PLAIN_LINE_EDITABLE = (
+	"description",
+	"billed",
+)  # a Received bill's typo in the carrier's figures; audited again
+# Vecto's own results: a plain save puts back their saved values (an open bill's audit then works them out again), so
+# a value sent for them changes nothing, neither the result nor what the audit starts from.
+RESTORED = ("audit", "billed_total", "agreed_total", "approved_total")
+LINE_RESTORED = ("agreed", "check", "load_charge", "currency")
+FRAMEWORK = {"modified", "modified_by", "lines", "idx"}
+
+
+def check_plain_edit(doc, before) -> None:
+	"""A saved bill changed without going through Vecto's actions: only what the carrier's invoice says may change,
+	and only while the bill is open; its status only to another status of the same category, to Cancelled while open,
+	or back to Received from Cancelled. Anything else is refused, naming the fields."""
+	category = category_of(before.status)
+	old = {r.name: r for r in before.get("lines") or []}
+	for field in RESTORED:
+		doc.set(field, before.get(field))
+	for row in doc.get("lines") or []:
+		was = old.get(row.name)
+		if was:
+			for field in LINE_RESTORED:
+				row.set(field, was.get(field))
+			if flt(row.billed, 2) != flt(was.billed, 2):
+				row.approved = None  # a corrected billed amount: the audit starts its Approve again from it
+	allowed = set(PLAIN_EDITABLE.get(category, ())) | FRAMEWORK | {"status"}
+	refused = [
+		f.fieldname
+		for f in doc.meta.fields
+		if f.fieldname not in allowed
+		and f.fieldtype not in ("Section Break", "Column Break", "Tab Break", "Table")
+		and cstr(doc.get(f.fieldname)) != cstr(before.get(f.fieldname))
+		and not (
+			f.fieldtype == "Currency" and flt(doc.get(f.fieldname), 2) == flt(before.get(f.fieldname), 2)
+		)
+	]
+	if doc.status != before.status and not _plain_status_move(category, category_of(doc.status)):
+		refused.append("status")
+	new = doc.get("lines") or []
+	if [r.name for r in new] != [r.name for r in before.get("lines") or []]:
+		refused.append("lines")
+	else:
+		# A disputed bill's figures change through Record Corrected Bill, which checks what we said we'd pay.
+		editable = set(PLAIN_LINE_EDITABLE) if category == "Received" else set()
+		for row in new:
+			was = old[row.name]
+			for f in row.meta.fields:
+				name = f.fieldname
+				corrected = "billed" in editable and flt(row.billed, 2) != flt(was.billed, 2)
+				if name in editable or name in FRAMEWORK or (name == "approved" and corrected):
+					continue  # a corrected line's Approve was cleared above, for the audit to work out again
+				same = (
+					flt(row.get(name), 2) == flt(was.get(name), 2)
+					if f.fieldtype == "Currency" and row.get(name) is not None and was.get(name) is not None
+					else cstr(row.get(name)) == cstr(was.get(name))
+				)
+				if not same:
+					refused.append("lines")
+					break
+			else:
+				continue
+			break
+	if refused:
+		labels = ", ".join(dict.fromkeys(_(doc.meta.get_label(f)) for f in refused))
+		frappe.throw(
+			_("{0} is {1}: {2} can't be changed here. Use the bill's actions in Vecto.").format(
+				doc.bill_number, before.status, labels
+			),
+			FreightBillError,
+		)
+
+
+def _plain_status_move(before: str | None, after: str | None) -> bool:
+	"""Renaming within a category, cancelling an open bill, or reopening a cancelled one."""
+	return (
+		before == after
+		or (before in OPEN and after == "Cancelled")
+		or (before == "Cancelled" and after == "Received")
+	)
 
 
 FIXED_ONCE_INVOICED = ("load_order", "carrier", "carrier_invoice", "currency", "bill_date", "due_date")
@@ -1428,6 +1526,7 @@ def resolve(
 
 
 def _save(doc, load, result: dict, dry_run: bool, changes: list, notes: list, message: bool = False) -> dict:
+	doc.flags.vecto_freight_bill = True  # Dispute and Resolve: their own checks ran, not a plain edit
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_freight_bill")
 	try:

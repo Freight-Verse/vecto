@@ -333,6 +333,9 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Date is the previewed one; the invoice file is a PDF or an image, and a failed upload says why; Carrier Pay follows
   freight bill updates. **Tests:** `test_freight_bill.py`, `test_settings_screen.py`, `test_mcp_contract.py`,
   `pages/settings/settings.test.ts`, `components/billing/newFreightBillDialog.test.ts`.
+- **Plain-save allow-list:** a saved Freight Bill changed in Desk, REST or the generic tools may change only the
+  fields `freight_bill.PLAIN_EDITABLE` lists for its status category (`check_plain_edit`). **Tests:**
+  `test_freight_bill.py` (`test_a_plain_save_*`).
 - **Not yet:** credit notes from Vecto, auto-invoice on delivery.
 
 ### F-028 Composable UI (ADR-0010) — Partially Implemented

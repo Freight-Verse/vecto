@@ -27,6 +27,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   the result for each load. New tools `vecto_billing_queue` and `vecto_billing_create_invoices`.
 
 ### Changed
+- Freight bills edited in Desk or through the REST API: while a bill is open, only what the carrier's invoice says
+  can be corrected (invoice number, dates, the PDF, and on a Received bill a line's description and billed amount);
+  an approved, posted or cancelled bill only its PDF. A bill is cancelled or reopened by its status; everything else goes through its
+  actions in Vecto.
 - A delivered load's customer invoice now needs its POD received and a customer rate. The load's Billing tab says
   what is missing and offers Mark POD Received. A customer invoice made in ERPNext Desk for such a load is refused
   too. POD Received can now also be set in Desk and through the REST API.
