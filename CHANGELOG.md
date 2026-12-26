@@ -36,6 +36,17 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Billing and charges, from a review of the whole app:
+  - A load's invoice summary asked for with no load no longer lists every invoice not made from a load.
+  - Two customer invoice requests for one load at the same moment can't both make an invoice, and a charge saved
+    while an invoice is made keeps the invoice's links: the load is read as it is after waiting for its lock.
+  - Create Invoices makes only what its preview showed: a load whose amount, currency, customer or submit mode
+    changed since is refused, checked on the invoice as it is built.
+  - A charge saved in Desk with quantity 0 is refused rather than billed as one unit.
+  - A rejected charge changed in Desk (a new receipt) goes back to finance instead of being approved automatically.
+  - On a load with totals entered by hand, a charge that was in those totals can't change after delivery; add a new
+    charge for the difference.
+  - Turning off totals entered by hand with the text "0" through the API is caught by the Billing lock.
 - Freight bills: Dispute refuses a bill someone changed since its preview and records the amount the preview showed;
   a bill left without a date gets the date its preview showed, even when confirmed after midnight; the invoice file
   must be a PDF or an image, and New Freight Bill says why an upload failed.

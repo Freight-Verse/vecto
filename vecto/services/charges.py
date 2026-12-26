@@ -233,6 +233,18 @@ def classify(doc) -> None:
 	posted = {r.name for r in doc.get("accessorials") or []}
 	for name, old in saved.items():
 		invoice = old.get("sales_invoice") or old.get("purchase_invoice")
+		if (
+			name not in posted
+			and old.get("planned")
+			and cint(doc.get("rate_override"))
+			and not planned_now(status)
+		):
+			frappe.throw(
+				_(
+					"Charge {0} is in the totals entered by hand and can't be removed after delivery. Change the "
+					"totals instead."
+				).format(old.idx)
+			)
 		if name not in posted and invoice:
 			frappe.throw(
 				_("Charge {0} is on invoice {1} and can't be removed. Credit it in ERPNext instead.").format(
@@ -250,6 +262,13 @@ def classify(doc) -> None:
 				row.set(field, old.get(field))
 			if not _terms_changed(row, old) or planned_now(status):
 				continue
+			if old.get("planned") and cint(doc.get("rate_override")):
+				frappe.throw(
+					_(
+						"Charge {0} is in the totals entered by hand and can't change after delivery. Add a new "
+						"charge for the difference."
+					).format(row.idx)
+				)
 			invoice = old.get("sales_invoice") or old.get("purchase_invoice")
 			if invoice:
 				frappe.throw(
@@ -257,7 +276,13 @@ def classify(doc) -> None:
 						"Charge {0} is on invoice {1} and can't change. Add a new charge, or credit it in ERPNext."
 					).format(row.idx, invoice)
 				)
-			row.approved_by = row.approval_note = None
+			# A rejected charge changed (a new receipt, say) goes back to finance, still showing who rejected it and
+			# why; it stays theirs to decide through later edits too (Pending with a decider is a resubmission).
+			resubmitted = old.get("approval") == "Rejected" or (
+				old.get("approval") == "Pending" and old.get("approved_by")
+			)
+			if not resubmitted:
+				row.approved_by = row.approval_note = None
 		else:
 			for field in ("approved_by", "approval_note", "sales_invoice", "purchase_invoice"):
 				row.set(field, None)
@@ -266,8 +291,11 @@ def classify(doc) -> None:
 			row.planned, row.approval = 1, "Approved"
 		else:
 			row.planned = 0
+			resubmitted = bool(old) and bool(row.get("approved_by"))  # kept above only for a rejected charge
 			row.approval = (
-				"Approved" if auto_approved(_code(row.accessorial), total, row.receipt) else "Pending"
+				"Approved"
+				if not resubmitted and auto_approved(_code(row.accessorial), total, row.receipt)
+				else "Pending"
 			)
 			if row.approval == "Approved" and not doc.is_new() and _held_by_draft(doc.name, row.billable_to):
 				row.approval = "Pending"  # finance adds it to the draft this user can't edit
@@ -291,7 +319,9 @@ def _check_terms(row) -> None:
 	code = _code(row.accessorial)
 	if row.accessorial and not (code and code.is_active):
 		frappe.throw(_("Charge {0}: {1} isn't an active charge code.").format(row.idx, row.accessorial))
-	if flt(row.quantity or 1) <= 0 or flt(row.rate) < 0 or flt(row.carrier_rate) < 0:
+	if row.get("quantity") is None:
+		row.quantity = 1  # left empty: one unit, stored as billed
+	if flt(row.quantity) <= 0 or flt(row.rate) < 0 or flt(row.carrier_rate) < 0:
 		frappe.throw(_("Charge {0}: the quantity must be above 0 and the rates 0 or more.").format(row.idx))
 
 
@@ -895,7 +925,14 @@ def _load(load_name: str, ptype: str):
 		raise frappe.PermissionError(_("Not permitted to change charges on Load Order {0}").format(load_name))
 	if ptype == "write":
 		# The row lock billing._load takes: an invoice being made can't link charges this save would then overwrite.
-		frappe.db.get_value("Load Order", load_name, "name", for_update=True)
+		# Read with the lock, so the charges' invoice links are the ones committed while this request waited; write
+		# permission is checked again on that version.
+		doc = frappe.get_doc("Load Order", load_name, for_update=True)
+		if not frappe.has_permission("Load Order", ptype, doc):
+			raise frappe.PermissionError(
+				_("Not permitted to change charges on Load Order {0}").format(load_name)
+			)
+		return doc
 	return frappe.get_doc("Load Order", load_name)
 
 

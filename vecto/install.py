@@ -142,6 +142,7 @@ def setup_billing():
 		"read_only": 1,
 		"in_standard_filter": 1,
 		"no_copy": 1,
+		"search_index": 1,  # billing reads a load's invoices with FOR UPDATE: indexed, it locks only that load's rows
 	}
 	supplemental = {
 		"fieldname": "vecto_supplemental",

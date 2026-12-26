@@ -151,14 +151,16 @@ def queue(
 	}
 
 
-def create_invoices(loads: list[str], *, dry_run: bool = True) -> dict:
+def create_invoices(loads: list[str], *, expected: dict | None = None, dry_run: bool = True) -> dict:
 	"""Preview (dry run) or make the customer invoice of each load, through `billing.sales_invoice`. A load that
 	can't be invoiced is skipped with its reason; one load failing doesn't stop the others.
 
-	Returns {ok, dry_run, replayed, preview: {create: [{load, load_number, customer_title, amount, currency,
+	Returns {ok, dry_run, replayed, preview: {create: [{load, load_number, customer, customer_title, amount, currency,
 	submit}], skip: [{load, load_number, code, reason, invoice}]}, results: [{load, load_number, ok, invoice, errors}],
 	errors}. Codes: NO_LOADS, TOO_MANY_LOADS, NOTHING_TO_INVOICE; per skipped load NOT_FOUND or a code of
-	billing.sales_invoice (NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, NOT_BILLABLE…)."""
+	billing.sales_invoice (NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, NOT_BILLABLE…), and CHANGED_SINCE_PREVIEW when
+	`expected` ({load: {amount, currency, customer, party, submit}} from the preview) no longer matches the invoice
+	billing.sales_invoice builds under the load's lock, or leaves the load out."""
 	result = {
 		"ok": False,
 		"dry_run": bool(dry_run),
@@ -229,7 +231,13 @@ def create_invoices(loads: list[str], *, dry_run: bool = True) -> dict:
 				{
 					"load": name,
 					"load_number": row.load_number,
-					"customer_title": customers.get(row.shipper),
+					# The shipper the invoice service read under the load's lock, not the list's earlier read.
+					"customer": check.get("shipper"),
+					"customer_title": customers.get(check.get("shipper"))
+					or frappe.db.get_value("Shipper", check.get("shipper"), "shipper_name"),
+					# The ERPNext Customer it goes to; when the preview creates one it has no name yet, only that intent.
+					"party": None if check.get("party_created") else check.get("party"),
+					"party_new": bool(check.get("party_created")),
 					"amount": check.get("net_total"),
 					"currency": check.get("currency"),
 					"submit": bool(check.get("submitted")),
@@ -263,10 +271,30 @@ def create_invoices(loads: list[str], *, dry_run: bool = True) -> dict:
 		result["ok"] = True
 		return result
 	for row in create:
+		if expected is not None and not isinstance(expected.get(row["load"]), dict):
+			row["skip"] = _("{0} wasn't in the preview: preview again to see what it invoices now.").format(
+				row["load_number"]
+			)
+	for row in create:
+		if row.get("skip"):
+			result["results"].append(
+				{
+					"load": row["load"],
+					"load_number": row["load_number"],
+					"ok": False,
+					"invoice": None,
+					"errors": [_error("CHANGED_SINCE_PREVIEW", row["skip"])],
+				}
+			)
+			continue
 		mark = realtime_mark()
 		frappe.db.savepoint("billing_queue_invoice")
 		try:
-			done = billing.sales_invoice(row["load"], dry_run=False)
+			# The preview's values are checked on the invoice as built under the load's lock (billing.sales_invoice).
+			seen = expected.get(row["load"]) if expected is not None else None
+			if seen is not None:
+				seen = {**seen, "shipper": seen.get("customer")}  # the preview's Vecto customer (Shipper)
+			done = billing.sales_invoice(row["load"], expect=seen, dry_run=False)
 		except Exception as e:  # one load failing (an ERPNext error) must not stop the others
 			rollback_quietly("billing_queue_invoice", mark)
 			frappe.clear_last_message()
@@ -283,6 +311,17 @@ def create_invoices(loads: list[str], *, dry_run: bool = True) -> dict:
 			}
 		)
 	result["ok"] = any(r["ok"] for r in result["results"])
+	if not result["ok"]:  # nothing made: say why at the top, as the dialog shows only that
+		changed = all(e["code"] == "CHANGED_SINCE_PREVIEW" for r in result["results"] for e in r["errors"])
+		result["errors"] = [
+			_error(
+				"CHANGED_SINCE_PREVIEW",
+				_("These loads changed since the preview: nothing was invoiced."),
+				_("Preview again to see what they invoice now."),
+			)
+			if changed
+			else _error("NOTHING_CREATED", _("No invoice was created."), _("See why for each load."))
+		]
 	return result
 
 
