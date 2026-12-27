@@ -37,6 +37,8 @@ export type BillRow = {
 	billed: number
 	agreed: number
 	approved: number
+	tax: number
+	payable: number // approved plus tax: what the Purchase Invoice pays
 	difference: number
 	purchase_invoice: string | null
 	payment: Payment | null

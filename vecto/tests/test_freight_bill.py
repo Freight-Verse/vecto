@@ -120,7 +120,7 @@ class TestFreightBill(FrappeTestCase):
 		self.assertIsNone(dry["bill"]["name"])  # a preview inserts nothing and uses no number (ADR-0008)
 		self.assertFalse(frappe.db.exists("Freight Bill", {"load_order": load.name}))
 		bill = self.enter(load, "RF-1", lines)
-		self.assertRegex(bill["bill_number"], r"^FB-\d{4}$")
+		self.assertRegex(bill["bill_number"], r"^FB-\d{4,}$")
 		rows = self.by_charge(bill)
 		self.assertEqual(
 			{c: (r["check"], r["agreed"], r["approved"]) for c, r in rows.items()},
@@ -1374,3 +1374,277 @@ class TestFreightBill(FrappeTestCase):
 		frappe.set_user(website_user())
 		with self.assertRaises(frappe.PermissionError):
 			freight_bill_status.statuses()
+
+	def tax_template(self, rates=(9, 9)) -> str:
+		company = ensure_company()
+		parent = frappe.db.get_value(
+			"Account", {"company": company, "account_name": "Duties and Taxes", "is_group": 1}
+		)
+		heads = []
+		for i, _rate in enumerate(rates):
+			name = f"_Test FB Tax {i}"
+			account = frappe.db.get_value("Account", {"company": company, "account_name": name})
+			if not account:
+				account = (
+					frappe.get_doc(
+						{
+							"doctype": "Account",
+							"account_name": name,
+							"company": company,
+							"parent_account": parent,
+							"account_type": "Tax",
+						}
+					)
+					.insert(ignore_permissions=True)
+					.name
+				)
+			heads.append(account)
+		title = "_Test FB Purchase Tax"
+		existing = frappe.db.get_value(
+			"Purchase Taxes and Charges Template", {"title": title, "company": company}
+		)
+		if existing:
+			frappe.delete_doc("Purchase Taxes and Charges Template", existing, force=True)
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Purchase Taxes and Charges Template",
+					"title": title,
+					"company": company,
+					"is_default": 1,
+					"taxes": [
+						{
+							"charge_type": "On Net Total",
+							"account_head": head,
+							"description": head,
+							"rate": rate,
+							"category": "Total",
+							"add_deduct_tax": "Add",
+						}
+						for head, rate in zip(heads, rates, strict=True)
+					],
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
+
+	def test_a_plain_insert_cant_set_what_approve_pays_or_its_number(self):
+		load = self.load("R1", charges_=())
+		doc = frappe.get_doc(
+			{
+				"doctype": "Freight Bill",
+				"bill_number": "FB-9999",
+				"carrier": self.carrier,
+				"load_order": load.name,
+				"carrier_invoice": "RF-R1",
+				"bill_date": "2026-12-12",
+				"lines": [
+					{
+						"line_type": "Linehaul",
+						"billed": 1250,
+						"check": "Matches",
+						"approved": 1,
+						"decision": "Cut",
+					}
+				],
+			}
+		).insert()
+		row = next(r for r in doc.lines if r.line_type == "Linehaul")
+		self.assertEqual((row.check, flt(row.approved), row.decision), ("Matches", 1250, None))
+		self.assertNotEqual(doc.bill_number, "FB-9999")
+		disputed = frappe.get_doc(
+			{
+				"doctype": "Freight Bill",
+				"carrier": self.carrier,
+				"load_order": load.name,
+				"carrier_invoice": "RF-R1b",
+				"bill_date": "2026-12-12",
+				"status": freight_bill.default_status("Disputed"),
+				"lines": [{"line_type": "Linehaul", "billed": 1250}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "starts Received", disputed.insert)
+
+	def test_a_default_approved_amount_follows_a_new_agreed_amount(self):
+		load = self.load("R2", charges_=())
+		bill = self.enter(load, "RF-R2", [("Linehaul", 1300), ("Fuel Surcharge", 200)])
+		line = self.by_charge(bill)["Linehaul"]
+		self.assertEqual((line["check"], line["approved"]), ("Over Agreed", 1250))
+		frappe.db.set_value("Load Order", load.name, "buy_rate", 1300)
+		doc = frappe.get_doc("Load Order", load.name)
+		doc.flags.via_tender = True
+		doc.save()
+		frappe.get_doc("Freight Bill", bill["name"]).save()  # audited again
+		line = self.by_charge(freight_bill.get(bill["name"]))["Linehaul"]
+		self.assertEqual((line["check"], line["approved"]), ("Matches", 1300))
+
+	def test_the_bills_tax_goes_on_its_purchase_invoice_and_holds_at_submit(self):
+		template = self.tax_template()
+		self.addCleanup(
+			frappe.db.set_value, "Purchase Taxes and Charges Template", template, "is_default", 0
+		)  # other tests' load invoices stay untaxed
+		load = self.load("R3", charges_=())
+		bad = freight_bill.create(self.values(load, "RF-R3", [("Linehaul", 1250)], tax="-1"), dry_run=True)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_VALUE")
+		bill = self.enter(load, "RF-R3", [("Linehaul", 1250), ("Fuel Surcharge", 200)], tax=90)
+		self.assertEqual((bill["tax"], bill["payable"]), (90, 1540))
+		preview = api.approve(bill["name"])
+		self.assertTrue(preview["ok"], preview["errors"])
+		self.assertEqual(preview["bill"]["payable"], 1540)
+		stale = api.approve(bill["name"], expected=1450)  # the amount before tax isn't what the invoice pays
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		done = api.approve(
+			bill["name"],
+			modified=freight_bill.get(bill["name"])["modified"],  # the bill as stored, as the page sends it
+			expected=preview["bill"]["payable"],
+			dry_run=False,
+			idempotency_key="fb-tax-r3",
+		)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		self.assertEqual(invoice.taxes_and_charges, template)
+		self.assertEqual(
+			[flt(t.tax_amount) for t in invoice.taxes], [45, 45]
+		)  # split by the template's rates
+		self.assertEqual((flt(invoice.net_total), flt(invoice.grand_total)), (1450, 1540))
+		self.assertTrue(invoice.disable_rounded_total)  # pays 1,540 to the cent
+		invoice.taxes[0].tax_amount = 60
+		invoice.save()
+		self.assertRaisesRegex(frappe.ValidationError, "with 90", invoice.submit)
+		invoice.reload()
+		invoice.taxes[0].tax_amount = 45
+		invoice.append(
+			"taxes",
+			{
+				"charge_type": "Actual",
+				"category": "Total",
+				"add_deduct_tax": "Deduct",
+				"account_head": invoice.taxes[0].account_head,
+				"description": "Less",
+				"tax_amount": 100,
+			},
+		)
+		invoice.save()
+		self.assertRaisesRegex(frappe.ValidationError, "deduction", invoice.submit)
+		# A withholding row ERPNext cleared when TDS was turned off deducts nothing: it isn't a typed deduction.
+		cleared = frappe._dict(add_deduct_tax="Deduct", tax_amount=0, tax_amount_after_discount_amount=0)
+		self.assertFalse(billing.posted_tax(cleared))
+		# Withholding: a deduction to the withholding category's account, on an invoice that applies it, isn't typed in.
+		category = "_Test FB TDS"
+		if not frappe.db.exists("Tax Withholding Category", category):
+			frappe.get_doc(
+				{
+					"doctype": "Tax Withholding Category",
+					"name": category,
+					"category_name": category,
+					"accounts": [{"company": invoice.company, "account": invoice.taxes[0].account_head}],
+					"rates": [
+						{"tax_withholding_rate": 1, "from_date": "2026-01-01", "to_date": "2027-12-31"}
+					],
+				}
+			).insert(ignore_permissions=True)
+		invoice.reload()
+		invoice.apply_tds = 1
+		invoice.items[0].tax_withholding_category = category
+		self.assertEqual(freight_bill._withholding_accounts(invoice), {invoice.taxes[0].account_head})
+		invoice.override_tax_withholding_entries = 1  # amounts typed over ERPNext's
+		self.assertEqual(freight_bill._withholding_accounts(invoice), set())
+		doc = frappe.get_doc("Freight Bill", bill["name"])
+		self.assertIn("plus", freight_bill.dispute_message(doc, frappe.get_doc("Load Order", load.name)))
+
+	def test_tax_follows_the_templates_own_amounts(self):
+		"""10% on the net total, then 10% on that row: ERPNext charges 10 and 1 on 100, so 11 tax posts 10 and 1."""
+		template = self.tax_template()
+		self.addCleanup(frappe.db.set_value, "Purchase Taxes and Charges Template", template, "is_default", 0)
+		doc = frappe.get_doc("Purchase Taxes and Charges Template", template)
+		doc.taxes[0].rate = 10
+		doc.taxes[1].update({"rate": 10, "charge_type": "On Previous Row Amount", "row_id": "1"})
+		doc.save()
+		load = self.load("R7", charges_=())
+		bill = self.enter(load, "RF-R7", [("Linehaul", 1250), ("Fuel Surcharge", 200)], tax=159.5)
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		self.assertEqual([flt(t.tax_amount) for t in invoice.taxes], [145, 14.5])
+
+	def test_an_invoice_must_pay_the_approved_amount_and_old_bills_get_their_tax(self):
+		from vecto.patches.v0_2 import freight_bill_payable
+
+		template = self.tax_template()
+		self.addCleanup(frappe.db.set_value, "Purchase Taxes and Charges Template", template, "is_default", 0)
+		load = self.load("R6", charges_=())
+		bill = self.enter(load, "RF-R6", [("Linehaul", 1250), ("Fuel Surcharge", 200)], tax=10.3)
+		done = freight_bill.approve(bill["name"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		invoice = frappe.get_doc("Purchase Invoice", done["bill"]["purchase_invoice"])
+		invoice.disable_rounded_total = 0
+		invoice.rounded_total = 1460  # rounded to the unit, as a currency such as INR rounds
+		self.assertRaisesRegex(
+			frappe.ValidationError, "to pay 1460.3", freight_bill.check_purchase_invoice, invoice
+		)
+		invoice.rounded_total = invoice.grand_total
+		invoice.write_off_amount = 100  # less paid than approved
+		self.assertRaisesRegex(
+			frappe.ValidationError, "write-off", freight_bill.check_purchase_invoice, invoice
+		)
+		frappe.db.set_value("Freight Bill", bill["name"], {"tax": 0, "payable_total": 0})
+		frappe.db.set_value(
+			"Purchase Invoice", invoice.name, "disable_rounded_total", 0
+		)  # made before this change
+		freight_bill_payable.execute()  # a bill from before the tax field: its invoice's taxes
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice.name, "disable_rounded_total"), 1)
+		self.assertEqual(
+			[flt(v) for v in frappe.db.get_value("Freight Bill", bill["name"], ["tax", "payable_total"])],
+			[10.3, 1460.3],
+		)
+
+	def test_a_tax_counts_as_posted_after_an_invoice_discount(self):
+		row = frappe._dict(tax_amount=90, tax_amount_after_discount_amount=81)
+		self.assertEqual(billing.posted_tax(row), 81)
+		row.tax_amount_after_discount_amount = 0  # the discount took it to 0: not the amount before it
+		self.assertEqual(billing.posted_tax(row), 0)
+		row.tax_amount_after_discount_amount = None  # a row from before ERPNext kept it
+		self.assertEqual(billing.posted_tax(row), 90)
+
+	def test_the_template_erpnext_picked_without_a_date_isnt_used(self):
+		from unittest.mock import patch
+
+		template = self.tax_template()
+		frappe.db.set_value("Purchase Taxes and Charges Template", template, "is_default", 0)
+		self.addCleanup(frappe.db.set_value, "Purchase Taxes and Charges Template", template, "is_default", 0)
+		doc = frappe._dict(
+			supplier=frappe.db.get_value("Supplier", {}, "name"),
+			company=ensure_company(),
+			posting_date="2026-12-27",
+			taxes_and_charges=template,  # set up from an expired or future Tax Rule
+		)
+		with patch(
+			"erpnext.accounts.party.set_taxes", return_value=None
+		):  # none applies on the invoice's date
+			self.assertIsNone(billing.purchase_tax_template(doc))
+
+	def test_tax_without_a_purchase_tax_template_is_refused(self):
+		from unittest.mock import patch
+
+		load = self.load("R4", charges_=())
+		bill = self.enter(load, "RF-R4", [("Linehaul", 1250), ("Fuel Surcharge", 200)], tax=10)
+		with patch.object(billing, "purchase_tax_template", return_value=None):
+			refused = freight_bill.approve(bill["name"], dry_run=True)
+		self.assertEqual(refused["errors"][0]["code"], "TAX_SETUP")
+
+	def test_search_doesnt_find_a_bill_by_a_load_number_the_user_cant_read(self):
+		from unittest.mock import patch
+
+		load = self.load("R5", charges_=())
+		self.enter(load, "RF-R5", [("Linehaul", 1250)])
+		self.assertEqual(len(freight_bill.search(query=load.load_number, view="all")["items"]), 1)
+		real = frappe.get_list
+
+		def get_list(doctype, *args, **kwargs):
+			if doctype == "Load Order" and not kwargs.get("ignore_permissions"):
+				return []  # say, a User Permission on other loads (frappe.get_all reads past it)
+			return real(doctype, *args, **kwargs)
+
+		with patch.object(frappe, "get_list", get_list):
+			self.assertEqual(freight_bill.search(query=load.load_number, view="all")["items"], [])

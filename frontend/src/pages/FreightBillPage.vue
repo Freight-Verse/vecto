@@ -147,6 +147,13 @@
 							)
 						}}
 					</p>
+					<p v-if="bill.tax" class="mt-1 text-meta text-vecto-ink-muted">
+						{{
+							__("Charges before tax. The {0} tax is paid as billed.", [
+								formatAmount(bill.tax, bill.currency),
+							])
+						}}
+					</p>
 					<div v-if="bill.dispute_message" class="mt-2">
 						<div class="mb-1 flex items-center justify-between">
 							<span class="text-meta text-vecto-ink-muted">{{
@@ -352,7 +359,7 @@
 					<Button
 						v-if="manage"
 						variant="solid"
-						:label="__('Approve {0}', [money(approveTotal)])"
+						:label="__('Approve {0}', [money(payTotal)])"
 						:disabled="!!blocker"
 						@click="approveOpen = true"
 					/>
@@ -369,10 +376,10 @@
 			v-model:open="approveOpen"
 			method="vecto.api.freight_bill.approve"
 			:args="{ name: bill.name, lines: editsToSend(bill.lines, edits), modified: bill.modified }"
-			:pin="(r) => ({ expected: (r.bill as BillDetail | undefined)?.approved })"
+			:pin="(r) => ({ expected: (r.bill as BillDetail | undefined)?.payable })"
 			:title="__('Approve {0}', [bill.bill_number])"
 			:subtitle="bill.carrier_title || ''"
-			:confirm-label="__('Approve {0}', [money(approveTotal)])"
+			:confirm-label="__('Approve')"
 			:label="label"
 			:show="show"
 			@done="afterWrite"
@@ -441,7 +448,7 @@
 			:show="show"
 			@done="afterWrite"
 		>
-			<div class="grid grid-cols-2 gap-3">
+			<div class="grid grid-cols-3 gap-3">
 				<label class="flex flex-col gap-1">
 					<span :class="LBL">{{ __("Carrier Invoice Number") }} *</span>
 					<TextInput v-model="corrected.invoice" />
@@ -449,6 +456,10 @@
 				<label class="flex flex-col gap-1">
 					<span :class="LBL">{{ __("Bill Date") }}</span>
 					<DatePicker v-model="corrected.billDate" />
+				</label>
+				<label class="flex flex-col gap-1">
+					<span :class="LBL">{{ __("Tax") }}</span>
+					<TextInput v-model="corrected.tax" inputmode="decimal" />
 				</label>
 			</div>
 			<div class="overflow-clip rounded-4 border border-vecto-line">
@@ -594,6 +605,8 @@ const manage = computed(
 const editable = computed(() => open.value && manage.value)
 const edited = computed(() => Object.keys(edits.value).length > 0)
 const approveTotal = computed(() => (bill.value ? toApprove(bill.value.lines, edits.value) : 0))
+// What Approve's Purchase Invoice pays: the approved lines plus the carrier's tax.
+const payTotal = computed(() => approveTotal.value + (bill.value?.tax ?? 0))
 const money = (v: number) => formatAmount(v, bill.value?.currency ?? null)
 
 const blocker = computed(() => {
@@ -634,6 +647,12 @@ const totals = computed(() => {
 			class:
 				open.value && Math.abs(approveTotal.value - b.billed) > 0.005 ? "text-vecto-warning-ink" : "",
 		},
+		// The carrier's tax goes on the Purchase Invoice on top of the approved lines.
+		...(b.tax ? [{ label: __("Tax"), value: money(b.tax), class: "" }] : []),
+		// To Pay: with tax, or when the invoice paid another amount than approved (rounded, on an older invoice).
+		...(b.tax || (!open.value && Math.abs(b.payable - b.approved) > 0.005)
+			? [{ label: __("To Pay"), value: money(open.value ? payTotal.value : b.payable), class: "" }]
+			: []),
 	]
 })
 
@@ -714,6 +733,7 @@ function setReason(line: BillLine, value: string) {
 const corrected = reactive({
 	invoice: "",
 	billDate: "",
+	tax: "",
 	modified: "", // the bill these lines were copied from: a bill changed since is refused, not overwritten
 	lines: [] as {
 		charge: string
@@ -729,6 +749,7 @@ watch(correctedOpen, (isOpen) => {
 	corrected.invoice = b.carrier_invoice
 	corrected.modified = b.modified
 	corrected.billDate = b.bill_date || ""
+	corrected.tax = String(b.tax ?? 0)
 	corrected.lines = b.lines
 		.filter((l) => l.check !== "Missing From Bill")
 		.map((l) => ({
@@ -746,7 +767,8 @@ const correctedReady = computed(
 	() =>
 		!!corrected.invoice.trim() &&
 		corrected.lines.length > 0 &&
-		corrected.lines.every((l) => parseAmount(l.billed) !== null),
+		corrected.lines.every((l) => parseAmount(l.billed) !== null) &&
+		(!corrected.tax.trim() || parseAmount(corrected.tax) !== null),
 )
 const correctedArgs = computed(() => ({
 	name: bill.value?.name,
@@ -754,6 +776,7 @@ const correctedArgs = computed(() => ({
 	modified: corrected.modified || undefined,
 	carrier_invoice: corrected.invoice.trim() || undefined,
 	bill_date: corrected.billDate || undefined,
+	tax: corrected.tax.trim() ? parseAmount(corrected.tax) : 0, // cleared means no tax, not "keep the old one"
 	// Each line keeps its description: the corrected bill replaces the lines, so a dropped one would be lost.
 	lines: corrected.lines.map((l) => ({
 		charge: l.charge,
@@ -775,6 +798,8 @@ watch(disputeOpen, (isOpen) => {
 const LABELS: Record<string, string> = {
 	status: __("Status"),
 	approved_total: __("Approved"),
+	tax: __("Tax"),
+	payable_total: __("To Pay"),
 	billed_total: __("Billed"),
 	agreed_total: __("Agreed"),
 	audit: __("Audit"),

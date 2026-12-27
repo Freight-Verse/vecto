@@ -118,6 +118,11 @@
 			{{ __("Charge codes couldn't load.") }} {{ codesError }}
 		</div>
 
+		<label class="flex w-48 flex-col gap-1">
+			<span :class="LBL">{{ __("Tax") }}</span>
+			<TextInput v-model="tax" inputmode="decimal" :placeholder="__('As on the invoice, if any')" />
+		</label>
+
 		<div
 			class="flex items-center gap-2 rounded-4 border border-dashed border-vecto-line px-2.5 py-2 text-meta text-vecto-ink-muted"
 		>
@@ -211,6 +216,7 @@ const loadTitle = ref("")
 const invoice = ref("")
 const billDate = ref("")
 const dueDate = ref("")
+const tax = ref("") // the tax on the carrier's invoice; blank is none
 const attachment = ref("")
 // The File this dialog uploaded: discarding the PDF deletes it, so a wrong invoice isn't left behind.
 let uploaded: string | null = null
@@ -266,7 +272,7 @@ watch(
 		// Closed without a bill: the PDF uploaded for it is deleted, not left behind.
 		if (!isOpen) return keepUpload ? undefined : discardUpload()
 		carrier.value = carrierTitle.value = load.value = loadTitle.value = ""
-		invoice.value = dueDate.value = attachment.value = uploadError.value = ""
+		invoice.value = dueDate.value = tax.value = attachment.value = uploadError.value = ""
 		uploaded = null
 		keepUpload = false
 		billDate.value = "" // left blank, the server dates it today on the site (not the browser's or UTC)
@@ -317,6 +323,7 @@ const args = computed(() => ({
 	carrier_invoice: invoice.value.trim(),
 	bill_date: billDate.value || undefined,
 	due_date: dueDate.value || undefined,
+	tax: tax.value.trim() || undefined, // the server reads the amount and refuses one that isn't
 	attachment: attachment.value || undefined,
 	lines: sent.value,
 }))
@@ -332,6 +339,8 @@ const LABELS: Record<string, string> = {
 	billed_total: __("Billed"),
 	agreed_total: __("Agreed"),
 	approved_total: __("To Approve"),
+	tax: __("Tax"),
+	payable_total: __("To Pay"),
 	audit: __("Audit"),
 }
 function label(field: string) {

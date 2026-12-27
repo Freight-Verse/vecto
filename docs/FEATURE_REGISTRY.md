@@ -333,6 +333,12 @@ M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, m
   Date is the previewed one; the invoice file is a PDF or an image, and a failed upload says why; Carrier Pay follows
   freight bill updates. **Tests:** `test_freight_bill.py`, `test_settings_screen.py`, `test_mcp_contract.py`,
   `pages/settings/settings.test.ts`, `components/billing/newFreightBillDialog.test.ts`.
+- **Freight bill tax and review fixes:** `tax` and `payable_total` on Freight Bill; `billing.set_freight_tax` and
+  `purchase_tax_template` post the tax through ERPNext's purchase tax template; `freight_bill.check_purchase_invoice`
+  holds the invoice to approved plus tax at submit; patch `v0_2/freight_bill_payable` fills in existing bills. A plain
+  insert starts Received (`reset_plain_insert`); status category and default changes lock against bills moving in
+  (`status_settings.other_default`). The list pages open the New dialog from a link once their first answer is in
+  (`list/useRecordList.ts`). **Tests:** `test_freight_bill.py`, `test_mcp_contract.py`, `list/listRoute.test.ts`.
 - **Plain-save allow-list:** a saved Freight Bill changed in Desk, REST or the generic tools may change only the
   fields `freight_bill.PLAIN_EDITABLE` lists for its status category (`check_plain_edit`). **Tests:**
   `test_freight_bill.py` (`test_a_plain_save_*`).

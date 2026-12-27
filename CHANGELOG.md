@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Freight bill tax: a bill carries the carrier invoice's tax, entered with the bill or a corrected bill. Approve puts
+  it on the Purchase Invoice through the purchase tax template ERPNext picks for the carrier, and the bill shows Tax
+  and To Pay. Submitting the invoice is refused if its taxes or total no longer match the bill. ERPNext's withholding
+  (TDS) still applies on top. Existing bills take the tax their invoice already has.
 - Settings → Freight Bill Statuses (under Finance): the freight bill statuses by fixed category, with their colors,
   order and how many bills use each, on the same screen as Load Statuses. New tools
   `vecto_freight_bill_status_search`, `_save`, `_reorder`. Carrier Pay on a load's Billing tab now updates when one of
@@ -36,6 +40,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Freight bills: a bill entered in Desk or through the REST API starts Received, with no decisions or amounts to pay,
+  and takes its number from Document Numbers. A line's approved amount follows a new agreed amount when it was the
+  default. Changing a status's category, or the default of a category, can't race a bill moving into it. Search no
+  longer finds a bill by the number of a load you can't read.
+- Opening Customers, Carriers, Facilities or Freight Bills from a link that opens the New dialog no longer fails
+  with "couldn't load".
 - Trips and dispatch: a driver or vehicle is on one open trip a day however the trip is saved (Desk, the REST API, the
   generic tools), and two plans for the same driver at the same moment can't both save. Renaming a driver or vehicle keeps its trips
   booked, and merging two that both have open trips is refused. Busy trips are named only to

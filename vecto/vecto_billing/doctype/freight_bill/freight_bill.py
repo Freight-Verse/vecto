@@ -15,7 +15,8 @@ class FreightBill(Document):
 		self.name = new_id()
 
 	def before_insert(self):
-		self.bill_number = self.bill_number or next_number("Freight Bill")
+		# Always the next number: one sent with the bill could take a number the sequence hands out later.
+		self.bill_number = next_number("Freight Bill")
 
 	def validate(self):
 		guards.fixed_after_insert(self, "bill_number")

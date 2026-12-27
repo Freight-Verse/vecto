@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { ApiError, get } from "@/api"
 import {
@@ -155,6 +155,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		start()
 	}
 
+	// ?new=1 arrives while the page is still being set up: wait for the first answer, which says whether this user
+	// may create, then ask the page (it reads its own can_create).
+	const wantNew = ref(false)
 	const { asked } = useListRoute({
 		search(text, all) {
 			if (!layout.ready.value)
@@ -165,8 +168,16 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 				reload()
 			}
 		},
-		create: () => config.onNew?.(),
+		create: () => (wantNew.value = true),
 	})
+	watch(
+		() => wantNew.value && !!last.value,
+		(ready) => {
+			if (!ready) return
+			wantNew.value = false
+			config.onNew?.()
+		},
+	)
 
 	function setLayout(patch: Partial<ListLayout>) {
 		if (Object.keys(patch).some((k) => layout.locked(k))) return
