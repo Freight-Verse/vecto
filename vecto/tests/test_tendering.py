@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_to_date, flt, now_datetime
 
 from vecto.api import load as load_api
 from vecto.api import tender as tender_api
@@ -172,8 +172,8 @@ class TestTendering(FrappeTestCase):
 			result = tendering.respond(t, "accept", dry_run=dry_run)
 			self.assertEqual(result["errors"][0]["code"], "CARRIER_BLOCKED")
 			self.assertFalse(result["ok"])
-		# However it is saved: Desk, REST or MCP's generic tools.
-		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+		# Nor by any other way to save it: Desk, REST or MCP's generic tools.
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
 			frappe.client.set_value("Tender", t, "status", "Accepted")
 		self.assertEqual(frappe.db.get_value("Tender", t, "status"), "Pending")
 		self.assertEqual(self.cat(), "Tendering")
@@ -213,18 +213,22 @@ class TestTendering(FrappeTestCase):
 
 		review = carrier("_Test Carrier TN Review Direct", compliant=False)
 		frappe.set_user(user_with("Dispatcher"))
-		for status in ("Pending", "Accepted"):
-			with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
-				self.direct(self.bad, status=status)
+		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
+			self.direct(self.bad)
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+			self.direct(self.good, status="Accepted")  # a new tender is a Pending offer
 		with self.assertRaisesRegex(frappe.ValidationError, "needs a compliance review"):
 			self.direct(review)
-		with self.assertRaisesRegex(frappe.ValidationError, "Only a Carrier Manager"):
-			self.direct(review, compliance_override_reason="Urgent")
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+			# Only someone who may override can plant the reason the accept later trusts.
+			self.direct(self.good, compliance_override_reason="Urgent")
 
 		tender = self.direct(self.good)
-		tender.carrier = self.bad
-		with self.assertRaisesRegex(frappe.ValidationError, "Do Not Use"):
-			tender.save()
+		for field, value in (("carrier", self.bad), ("offered_rate", 9999)):
+			tender.reload()
+			tender.set(field, value)
+			with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+				tender.save()
 
 	def test_dispatcher_records_the_answer_to_an_approved_override(self):
 		from vecto.tests.test_roles import user_with  # test_roles imports this module
@@ -261,16 +265,26 @@ class TestTendering(FrappeTestCase):
 		self.assertTrue(tendering.respond(t, "accept", dry_run=False)["ok"])
 		self.assertEqual(tendering.respond(t, "accept")["errors"][0]["code"], "TENDER_CLOSED")
 
-	def test_direct_save_cannot_answer_an_expired_or_closed_tender(self):
+	def test_a_direct_save_cant_answer_a_tender_open_or_closed(self):
+		"""Answers go through respond and cancel_tender (whole-app review): a plain save changes only the notes."""
 		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
-		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
-		with self.assertRaisesRegex(frappe.ValidationError, "expired"):
-			frappe.client.set_value("Tender", t, "status", "Accepted")
+		for status in ("Accepted", "Rejected", "Cancelled"):
+			with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+				frappe.client.set_value("Tender", t, "status", status)
 		self.assertEqual(self.cat(), "Tendering")
+		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+			# Moving the expiry and accepting in one save can't revive an expired offer.
+			frappe.client.set_value(
+				"Tender",
+				t,
+				{"status": "Accepted", "expiry_datetime": add_to_date(now_datetime(), hours=5)},
+			)
 		tendering.expire_pending()
 		for status in ("Accepted", "Pending"):
-			with self.assertRaisesRegex(frappe.ValidationError, "already Expired"):
+			with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
 				frappe.client.set_value("Tender", t, "status", status)
+		frappe.client.set_value("Tender", t, "notes", "Called the carrier")  # the notes still save
 
 	def test_reject_needs_reason_and_returns_load_to_planning(self):
 		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
@@ -302,6 +316,182 @@ class TestTendering(FrappeTestCase):
 		self.assertTrue(first["ok"], first["errors"])
 		self.assertTrue(again["replayed"])
 		self.assertEqual(frappe.db.count("Tender", {"load_order": self.load.name}), 1)
+
+
+class TestTenderReviewFixes(FrappeTestCase):
+	"""Whole-app review: concurrent offers and closures, currency, expiry, the open-offer key."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.load = make_load(po_number="_TTN-RV", sell_rate=2300, fsc_buy=50)
+		self.good = carrier("_Test Carrier TN Good")
+		self.other = carrier("_Test Carrier TN Other")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_a_second_open_offer_to_one_carrier_is_refused_by_the_database(self):
+		"""Two requests that both passed the check before either inserted: the open key refuses the second."""
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		exists = frappe.db.exists
+
+		def missed(doctype, filters=None, *args, **kwargs):
+			if doctype == "Tender" and isinstance(filters, dict) and "carrier" in filters:
+				return None  # as if the other request's tender weren't committed yet
+			return exists(doctype, filters, *args, **kwargs)
+
+		with patch.object(tendering.frappe.db, "exists", side_effect=missed):
+			second = tendering.create_tender(self.load.name, self.good, 1900, dry_run=False)
+		self.assertEqual([e["code"] for e in second["errors"]], ["TENDER_EXISTS"])
+		self.assertEqual(frappe.db.count("Tender", {"load_order": self.load.name, "status": "Pending"}), 1)
+
+	def test_closing_the_last_offer_reads_the_open_offers_under_a_lock(self):
+		"""Two dispatchers closing the last two offers each see the other's: the read locks the load's tenders."""
+		a = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		tendering.create_tender(self.load.name, self.other, 1900, dry_run=False)
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			self.assertTrue(tendering.cancel_tender(a, "No answer", dry_run=False)["ok"])
+		queries = [str(c.args[0]) for c in sql.call_args_list if c.args]
+		self.assertTrue(
+			any("tabTender" in q and "load_order" in q and "FOR UPDATE" in q.upper() for q in queries),
+			queries,
+		)
+
+	def test_an_offer_in_another_currency_than_the_load_cant_be_accepted_or_countered(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Load Order", self.load.name, "currency", "CAD")
+		self.assertEqual(tendering.respond(t, "accept")["errors"][0]["code"], "CURRENCY_CHANGED")
+		self.assertEqual(tendering.counter(t, 1900, "Carrier")["errors"][0]["code"], "CURRENCY_CHANGED")
+
+	def test_a_rejection_is_recorded_and_the_offer_keeps_its_currency(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		before = frappe.db.get_value("Tender", t, "currency")
+		frappe.db.set_value("Load Order", self.load.name, "currency", "CAD")
+		self.assertTrue(tendering.respond(t, "reject", "No truck", dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Tender", t, "currency"), before)
+
+	def test_a_counters_attribution_and_notes_cant_be_edited(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		self.assertTrue(tendering.counter(t, 1900, "Carrier", notes="Fuel up", dry_run=False)["ok"])
+		for field, value in (("notes", "Something else"), ("countered_by", "Guest")):
+			doc = frappe.get_doc("Tender", t)
+			doc.counters[-1].set(field, value)
+			with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+				doc.save()
+
+	def test_a_second_open_offer_from_before_the_key_still_saves(self):
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		legacy = frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": self.other, "status": "Pending"}
+		).insert()
+		# As a duplicate left from before the key: same carrier as the first, no key
+		frappe.db.set_value("Tender", legacy.name, {"carrier": self.good, "open_key": None})
+		legacy.reload()
+		legacy.notes = "Still open"
+		legacy.save()
+		self.assertIsNone(frappe.db.get_value("Tender", legacy.name, "open_key"))
+		self.assertTrue(frappe.db.get_value("Tender", first, "open_key"))
+
+	def test_the_expiry_job_rechecks_an_offer_countered_while_it_waited(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		picked = [
+			frappe._dict(name=t, load_order=self.load.name)
+		]  # selected before a counter moved its expiry
+		with patch.object(tendering.frappe, "get_all", return_value=picked):
+			self.assertEqual(tendering.expire_pending(), 0)
+		self.assertEqual(frappe.db.get_value("Tender", t, "status"), "Pending")
+
+	def test_accepting_closes_an_offer_committed_while_it_waited(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		other = tendering.create_tender(self.load.name, self.other, 1900, dry_run=False)["tender"]
+		get_all = frappe.get_all
+
+		def snapshot(doctype, *args, **kwargs):
+			if doctype == "Tender" and (kwargs.get("filters") or {}).get("name") == ["!=", t]:
+				return []  # the old snapshot read: the other offer isn't in it
+			return get_all(doctype, *args, **kwargs)
+
+		with patch.object(tendering.frappe, "get_all", side_effect=snapshot):
+			self.assertTrue(tendering.respond(t, "accept", dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Tender", other, "status"), "Cancelled")
+
+	def test_a_plain_insert_takes_the_loads_currency(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tender",
+				"load_order": self.load.name,
+				"carrier": self.good,
+				"status": "Pending",
+				"currency": "CAD",
+			}
+		).insert()
+		self.assertEqual(doc.currency, frappe.db.get_value("Load Order", self.load.name, "currency"))
+
+	def test_a_closing_offer_hands_its_key_to_a_duplicate_from_before(self):
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		legacy = frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": self.other, "status": "Pending"}
+		).insert()
+		frappe.db.set_value("Tender", legacy.name, {"carrier": self.good, "open_key": None})
+		self.assertTrue(tendering.cancel_tender(first, "Duplicate", dry_run=False)["ok"])
+		self.assertEqual(
+			frappe.db.get_value("Tender", legacy.name, "open_key"), f"{self.load.name}:{self.good}"
+		)
+
+	def test_a_deleted_offer_hands_its_key_and_a_sub_cent_change_is_refused(self):
+		first = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		legacy = frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": self.other, "status": "Pending"}
+		).insert()
+		frappe.db.set_value("Tender", legacy.name, {"carrier": self.good, "open_key": None})
+		frappe.delete_doc("Tender", first)
+		self.assertEqual(
+			frappe.db.get_value("Tender", legacy.name, "open_key"), f"{self.load.name}:{self.good}"
+		)
+		doc = frappe.get_doc("Tender", legacy.name)
+		doc.offered_rate = flt(doc.offered_rate) + 0.004
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+			doc.save()
+
+	def test_counters_cant_be_reordered_and_an_insert_takes_an_expiry_with_an_offset(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		self.assertTrue(tendering.counter(t, 1900, "Carrier", dry_run=False)["ok"])
+		doc = frappe.get_doc("Tender", t)
+		doc.counters[0].idx, doc.counters[1].idx = 2, 1
+		with self.assertRaisesRegex(frappe.ValidationError, "can't be changed here"):
+			doc.save()
+		later = frappe.utils.add_days(frappe.utils.nowdate(), 2)
+		other = frappe.get_doc(
+			{
+				"doctype": "Tender",
+				"load_order": self.load.name,
+				"carrier": self.other,
+				"status": "Pending",
+				"expiry_datetime": f"{later}T10:00:00Z",
+			}
+		).insert()
+		self.assertIsNone(frappe.utils.get_datetime(other.expiry_datetime).tzinfo)
+
+	def test_offer_hours_and_counter_expiries(self):
+		bad = tendering.create_tender(self.load.name, self.good, 1850, expiry_hours=-1)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_EXPIRY")
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		later = frappe.utils.add_days(frappe.utils.nowdate(), 3)
+		with_offset = tendering.counter(t, 1900, "Carrier", expiry=f"{later}T14:00:00+05:30")
+		self.assertTrue(with_offset["ok"], with_offset["errors"])
+		self.assertEqual(
+			tendering.counter(t, 1900, "Carrier", expiry="soon")["errors"][0]["code"], "INVALID_EXPIRY"
+		)
+
+	def test_the_patch_keys_the_oldest_open_offer_per_carrier(self):
+		from vecto.patches.v0_2 import tender_open_key
+
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		frappe.db.set_value("Tender", t, "open_key", None)
+		tender_open_key.execute()
+		self.assertEqual(frappe.db.get_value("Tender", t, "open_key"), f"{self.load.name}:{self.good}")
+		tender_open_key.execute()  # twice changes nothing
 
 
 class TestDispatchAssignment(FrappeTestCase):

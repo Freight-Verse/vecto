@@ -27,16 +27,17 @@ def limits() -> tuple[float, float]:
 
 
 def band(margin, sell, bounds: tuple[float, float] | None = None) -> str | None:
-	"""low, fair or good for a margin amount on a sell total; None without a sell total. The percent is worked out here
-	at full precision, never from a rounded one, so a preview and the load agree at the edges. Pass `bounds` (from
-	`limits`) when banding many values."""
+	"""low, fair or good for a margin amount on a sell total; None without a sell total. The margin is compared with
+	each limit as an amount, never as a rounded percent, so a preview and the load agree at the edges. Pass `bounds`
+	(from `limits`) when banding many values."""
 	if flt(sell) <= 0 or margin is None:
 		return None
 	low, good = bounds or limits()
-	pct = flt(margin) / flt(sell) * 100
-	if pct < low:
+	# Compare amounts, not a divided percent: 0.70 on 7.00 is exactly 10%, which float division puts at 9.999….
+	scaled, sell = flt(margin) * 100, flt(sell)
+	if flt(scaled, 6) < flt(low * sell, 6):
 		return "low"
-	return "good" if pct >= good else "fair"
+	return "good" if flt(scaled, 6) >= flt(good * sell, 6) else "fair"
 
 
 def validate_limits(doc) -> None:

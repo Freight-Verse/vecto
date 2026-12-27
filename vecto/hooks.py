@@ -84,7 +84,11 @@ has_permission = {
 
 doc_events = {
 	"Tender": {
-		"on_update": "vecto.vecto.doctype.tender.tender.sync_load_order_status",
+		"on_update": [
+			"vecto.vecto.doctype.tender.tender.hand_over_open_key",
+			"vecto.vecto.doctype.tender.tender.sync_load_order_status",
+		],
+		"on_trash": "vecto.vecto.doctype.tender.tender.give_up_open_key",
 	},
 	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
 	"Sales Invoice": {

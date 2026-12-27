@@ -314,9 +314,9 @@ class TestLoadLifecycle(FrappeTestCase):
 			idempotency_key=frappe.generate_hash(),
 		)
 		self.assertEqual(category_of(self._status(load)), "Tendering")
-		tender = frappe.get_doc("Tender", result["tender"])
-		tender.status = "Accepted"
-		tender.save(ignore_permissions=True)
+		from vecto.services import tendering
+
+		self.assertTrue(tendering.respond(result["tender"], "accept", dry_run=False)["ok"])
 		self.assertEqual(self._status(load), booked.name)
 
 

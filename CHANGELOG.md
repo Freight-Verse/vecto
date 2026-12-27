@@ -36,6 +36,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Tenders: a tender saved in Desk, the REST API or the generic tools changes only its notes. Answers, counters,
+  the rate, carrier, expiry and override reason go through Vecto's tender actions, which run the compliance gate and
+  move the load; a new tender saved that way is a Pending offer, with an override reason only from someone who may
+  override. Two offers to the same carrier for one load at the same moment can't both open, and closing a load's last
+  two offers at once moves it back to Planning. An offer can't be accepted or countered after its load changed
+  currency. An offer's hours must be above 0, and a counter's expiry may carry a UTC offset. A margin exactly at a
+  band's limit is in that band.
 - Customers: an unpaid invoice counts in its receivable account's currency, so a USD customer billed through an INR
   account isn't shown 85 times over its limit. Credit status is set from the exact usage (100.04% is Over), a saved
   warning percent of 0 is kept, and "last 90 days" is 90 calendar days. A save in Desk or the REST API refuses a

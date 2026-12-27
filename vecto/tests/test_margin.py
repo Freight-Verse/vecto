@@ -29,6 +29,11 @@ class TestMarginBands(FrappeTestCase):
 			["low", "low", "fair", "fair", "good", "good"],
 		)
 
+	def test_an_exact_limit_isnt_missed_by_float_division(self):
+		"""29 on 100 is exactly 29%; divided in floats it is 28.999…"""
+		self.assertEqual(margin.band(29, 100, (29, 50)), "fair")
+		self.assertEqual(margin.band(29, 100, (10, 29)), "good")
+
 	def test_no_sell_rate_or_no_margin_has_no_band(self):
 		self.assertIsNone(margin.band(200, 0))
 		self.assertIsNone(margin.band(None, 1000))

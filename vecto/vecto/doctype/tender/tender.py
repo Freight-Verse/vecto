@@ -20,14 +20,28 @@ class Tender(Document):
 
 	def validate(self):
 		guards.fixed_after_insert(self, "tender_number")
+		tendering.keep_currency(self)
+		if not self.flags.via_tendering:
+			tendering.check_plain_edit(
+				self
+			)  # Desk, REST, MCP's generic tools: only the notes of a saved tender
 		tendering.check_compliance(self)
 		if not self.expiry_datetime:
 			self.expiry_datetime = add_to_date(now_datetime(), hours=2)
 		tendering.check_answer(self)
+		tendering.set_open_key(self)
 		if self.has_value_changed("status") and self.status in ("Accepted", "Rejected"):
 			self.response_datetime = now_datetime()
 			if not self.responded_by:
 				self.responded_by = frappe.session.user
+
+
+def hand_over_open_key(doc, method=None):
+	tendering.hand_over_open_key(doc)
+
+
+def give_up_open_key(doc, method=None):
+	tendering.hand_over_open_key(doc, deleted=True)
 
 
 def sync_load_order_status(doc, method=None):

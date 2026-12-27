@@ -95,9 +95,10 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 		self.assertTrue(frappe.db.exists("Tender", result["tender"]))
 		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Tendering")
 
-		tender = frappe.get_doc("Tender", result["tender"])
-		tender.status = "Accepted"
-		tender.save(ignore_permissions=True)
+		from vecto.services import tendering
+
+		accepted = tendering.respond(result["tender"], "accept", dry_run=False)
+		self.assertTrue(accepted["ok"], accepted["errors"])
 
 		load.reload()
 		self.assertEqual(category_of(load.status), "Covered")
@@ -112,9 +113,10 @@ class TestPhase2LoadDispatch(FrappeTestCase):
 				"load_order": load.name,
 				"carrier": self.carrier.name,
 				"status": "Pending",
-				"expiry_datetime": add_to_date(now_datetime(), hours=-1),
 			}
 		).insert(ignore_permissions=True)
+		# Past its expiry (a plain insert can't set one in the past)
+		frappe.db.set_value("Tender", tender.name, "expiry_datetime", add_to_date(now_datetime(), hours=-1))
 
 		expire_pending_tenders()
 		self.assertEqual(frappe.db.get_value("Tender", tender.name, "status"), "Expired")
