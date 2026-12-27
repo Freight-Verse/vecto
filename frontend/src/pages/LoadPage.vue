@@ -116,8 +116,17 @@
 							@record-time="openStopTime"
 						/>
 					</TabPanel>
-					<TabPanel value="tender" class="flex flex-col gap-3 [&[hidden]]:hidden">
-						<LoadTenderTab :load="load" @changed="fetchLoad(true)" />
+					<!-- Kept mounted: a driver, vehicle or trailer picked but not dispatched survives a switch to another tab. -->
+					<TabPanel
+						value="tender"
+						force-mount
+						:class="['flex flex-col gap-3', tab !== 'tender' && 'hidden']"
+					>
+						<LoadTenderTab
+							:load="load"
+							@changed="fetchLoad(true)"
+							@dirty="dispatchDirty = $event"
+						/>
 					</TabPanel>
 					<TabPanel value="billing" class="flex flex-col gap-3 [&[hidden]]:hidden">
 						<LoadBillingTab :load="load" @changed="fetchLoad(true)" @mark-pod="podOpen = true" />
@@ -258,6 +267,7 @@ import {
 	draftFrom,
 	errorsByField,
 	loadNumberRef,
+	withEdits,
 	type Draft,
 	type PreviewChange,
 	type Titles,
@@ -283,6 +293,8 @@ const TABS = [
 const tabFromUrl = (value?: string) => (TABS.some((t) => t.value === value) ? value! : "details")
 const tab = ref(tabFromUrl(props.tab))
 const load = ref<LoadSummary | null>(null)
+// A driver, vehicle or trailer picked on the Tender & Dispatch tab and not dispatched: leaving asks first.
+const dispatchDirty = ref(false)
 const activity = ref<ActivityEvent[] | null>(null)
 // Below 1366 px the rail overlays the form and opens from the header (brief 0013).
 const overlayRail = useBelow(OVERLAY_PANELS_BELOW)
@@ -299,7 +311,7 @@ function onKey(event: KeyboardEvent) {
 }
 // The browser asks before closing or reloading the tab with unsaved changes.
 function onBeforeUnload(event: BeforeUnloadEvent) {
-	if (dirty.value) event.preventDefault()
+	if (dirty.value || dispatchDirty.value) event.preventDefault()
 }
 onMounted(() => {
 	window.addEventListener("keydown", onKey)
@@ -555,31 +567,44 @@ const fieldErrors = computed(() => errorsByField(save.value.state.errors))
 const otherErrors = computed(() => save.value.state.errors.filter((e) => !e.field).map((e) => e.message))
 
 /** Start editing from a fresh load, keeping edits the user hasn't saved yet. */
+// Set while the page rereads its load after a save: what was submitted, the baseline for edits typed since.
+let savedFrom: Draft | null = null
 function resetDraft(fresh: LoadSummary, keepEdits: boolean) {
-	const pending =
-		keepEdits && original.value && draft.value ? changesBetween(original.value, draft.value) : {}
-	const kept = draft.value
+	const before = keepEdits ? (savedFrom ?? original.value) : null
+	savedFrom = null
+	const kept = keepEdits ? draft.value : null
 	original.value = fresh.editable ? draftFrom(fresh) : null
-	draft.value = fresh.editable ? draftFrom(fresh) : null
-	if (draft.value && kept) {
-		for (const [field, value] of Object.entries(pending)) {
-			if (field === "stops") draft.value.stops = kept.stops
-			else (draft.value.fields as Record<string, unknown>)[field] = value
-		}
-	}
+	draft.value = fresh.editable ? withEdits(before, kept, draftFrom(fresh)) : null
 	titles.value = {
 		...Object.fromEntries(
 			fresh.stops.map((s) => [`stop:${s.name}:location`, s.location_title || s.location]),
 		),
 		shipper: fresh.shipper_title || fresh.shipper,
 		...(fresh.dispatcher ? { dispatcher: fresh.dispatcher_title || fresh.dispatcher } : {}),
-		...(keepEdits ? titles.value : {}),
+		...(keepEdits ? keptTitles(titles.value) : {}),
 	}
 }
 
+// Titles remembered for links this user picked: kept only where the draft still holds their pick (the value differs
+// from the fresh load's). A link someone else changed shows the server's title, not the old one.
+function keptTitles(old: Titles): Titles {
+	const valueOf = (d: Draft | null, key: string) => {
+		const stop = key.match(/^stop:(.+):location$/)?.[1]
+		if (stop) return d?.stops.find((s) => s.key === stop || s.name === stop)?.location ?? null
+		return (d?.fields as Record<string, unknown> | undefined)?.[key] ?? null
+	}
+	return Object.fromEntries(
+		Object.entries(old).filter(([key]) => valueOf(draft.value, key) !== valueOf(original.value, key)),
+	)
+}
+
+// The draft the save preview was made from: after the save, edits typed since are the changes from it.
+let submitted: Draft | null = null
 function startSave() {
 	if (!load.value || !dirty.value) return
-	if (save.value.state.step === "idle") save.value.runPreview(changes.value, load.value.modified)
+	if (save.value.state.step !== "idle" || save.value.state.busy) return // one snapshot per preview request
+	submitted = draft.value ? (JSON.parse(JSON.stringify(draft.value)) as Draft) : null
+	save.value.runPreview(changes.value, load.value.modified)
 }
 
 async function confirmSave() {
@@ -587,7 +612,10 @@ async function confirmSave() {
 	await save.value.confirm(load.value.modified)
 	if (save.value.state.step === "done") {
 		const number = load.value.load_number
-		await fetchLoad(false)
+		// Keeping edits: what was saved now matches the fresh load, so only edits typed while the preview was open stay
+		// unsaved instead of being dropped.
+		savedFrom = submitted // kept until a fresh load is applied (resetDraft clears it), even if this read fails
+		await fetchLoad(true)
 		save.value.reset()
 		toast.success(__("Saved {0}", [number]))
 	}
@@ -705,7 +733,7 @@ function askReload() {
 
 // --- leaving with unsaved changes (board 42) ----------------------------------------------------------------
 function guard(to: RouteLocationNormalized) {
-	if (!dirty.value) return true
+	if (!dirty.value && !dispatchDirty.value) return true
 	dialog.danger({
 		title: __("Discard unsaved changes?"),
 		message: __("Your changes to this load haven’t been saved. If you leave now they are lost."),
@@ -713,6 +741,7 @@ function guard(to: RouteLocationNormalized) {
 		cancelLabel: __("Keep Editing"),
 		onConfirm: () => {
 			if (original.value) draft.value = JSON.parse(JSON.stringify(original.value))
+			dispatchDirty.value = false // the tab's picks go with the page
 			router.push(to.fullPath)
 		},
 	})
@@ -745,7 +774,20 @@ watch(
 	(ref_) => {
 		save.value = createLoadSave(ref_)
 		if (ref_ === renamedTo) renamedTo = null
-		else fetchLoad(false)
+		else {
+			// Another load: nothing of the one on screen stays usable while it reads, or after it fails to.
+			if (load.value && ref_ !== load.value.name && ref_ !== load.value.load_number) {
+				load.value = null
+				dispatchDirty.value = false
+				original.value = null
+				draft.value = null
+				activity.value = null
+				dialogOpen.value = false
+				podOpen.value = false
+				stopTime.open = false
+			}
+			fetchLoad(false)
+		}
 	},
 	{ immediate: true },
 )

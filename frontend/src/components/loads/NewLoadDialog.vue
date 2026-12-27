@@ -192,6 +192,10 @@ const errorList = computed(() => errors.value)
 // One key per intended load: a retry of the same form contents reuses it, so if the server created the load but
 // the answer was lost, the retry gets the first result back instead of a second load (ADR-0003).
 let pending: { payload: string; key: string } | null = null
+// Each opening or closing starts a new attempt: a preview that comes back after Cancel creates nothing, and a create
+// sent before it doesn't close or clear a form opened since.
+let attempt = 0
+watch(open, () => attempt++)
 function keyFor(payload: string) {
 	if (pending?.payload !== payload)
 		pending = { payload, key: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}` }
@@ -242,21 +246,29 @@ async function create(openForm: boolean) {
 	busy.value = true
 	errors.value = []
 	const args = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== ""))
+	const mine = attempt
 	try {
 		await post<CreateResult>("vecto.api.load.create", { ...args, dry_run: true })
+		if (mine !== attempt) return // cancelled while the preview ran: nothing is created
 		const created = await post<CreateResult>("vecto.api.load.create", {
 			...args,
 			dry_run: false,
 			idempotency_key: keyFor(JSON.stringify(args)),
 		})
 		pending = null
+		if (mine !== attempt) {
+			// Closed while it was being created: it was created, so say so, but leave any new form alone.
+			emit("created", { load: created.load, load_number: created.load_number }, false)
+			return
+		}
 		open.value = false
 		// Warn only (brief 0035): a pickup or delivery day when the facility is closed.
 		for (const w of created.warnings ?? []) toast.warning(w.message)
 		emit("created", { load: created.load, load_number: created.load_number }, openForm)
 	} catch (e) {
-		errors.value =
-			e instanceof ApiError ? (e.errors as FieldError[]) : [{ code: "ERROR", message: String(e) }]
+		if (mine === attempt)
+			errors.value =
+				e instanceof ApiError ? (e.errors as FieldError[]) : [{ code: "ERROR", message: String(e) }]
 	} finally {
 		busy.value = false
 	}

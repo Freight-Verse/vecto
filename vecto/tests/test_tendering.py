@@ -257,6 +257,34 @@ class TestTendering(FrappeTestCase):
 		late = tendering.create_tender(self.load.name, other, 1700)
 		self.assertEqual(late["errors"][0]["code"], "TENDER_NOT_ALLOWED")
 
+	def test_accept_refuses_an_offer_changed_since_its_preview(self):
+		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
+		self.assertTrue(tendering.respond(t, "accept", expected_rate=1850)["ok"])  # the preview at 1,850
+		self.assertTrue(
+			tendering.counter(t, 1900, "Carrier", dry_run=False)["ok"]
+		)  # a counter recorded meanwhile
+		late = tendering.respond(t, "accept", expected_rate=1850, dry_run=False)
+		self.assertEqual(late["errors"][0]["code"], "RATE_CHANGED")
+		self.assertIsNone(frappe.db.get_value("Load Order", self.load.name, "assigned_carrier"))
+		# Through the tool, as the screens and MCP send it: the rate as text, a keyed commit.
+		via_tool = tender_api.respond(
+			tender=t, answer="accept", expected_rate="1850", dry_run=False, idempotency_key="ttn-rate-changed"
+		)
+		self.assertEqual(via_tool["errors"][0]["code"], "RATE_CHANGED")
+		again = tender_api.respond(
+			tender=t, answer="accept", expected_rate="1900", dry_run=False, idempotency_key="ttn-rate-ok"
+		)  # previewed again
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertEqual(flt(frappe.db.get_value("Load Order", self.load.name, "buy_rate")), 1900)
+
+	def test_accept_with_no_offer_yet_refuses_a_first_counter_since_its_preview(self):
+		t = tendering.create_tender(self.load.name, self.good, 0, dry_run=False)
+		if not t["ok"]:
+			self.skipTest("a tender without an offer isn't allowed here")
+		self.assertTrue(tendering.counter(t["tender"], 1900, "Carrier", dry_run=False)["ok"])
+		late = tendering.respond(t["tender"], "accept", expected_rate=0, dry_run=False)
+		self.assertEqual(late["errors"][0]["code"], "RATE_CHANGED")
+
 	def test_second_accept_and_expired_accept_refused(self):
 		t = tendering.create_tender(self.load.name, self.good, 1850, dry_run=False)["tender"]
 		frappe.db.set_value("Tender", t, "expiry_datetime", add_to_date(now_datetime(), hours=-1))

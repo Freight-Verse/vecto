@@ -294,6 +294,8 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue"
+import { useUnsaved } from "@/unsaved"
+import { refreshedInputs } from "@/loadEdit"
 import { Button, Dropdown, Textarea, TextInput, toast } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import ComplianceNotice from "@/components/loads/ComplianceNotice.vue"
@@ -307,7 +309,14 @@ import MarginBandPill from "@/components/loads/MarginBandPill.vue"
 import { counterLines, marginText, type MarginBand } from "@/marginBand"
 import { get } from "@/api"
 import { COMPLIANCE } from "@/modules/carriers"
-import { formatDay, formatMoney, formatPercent, formatShortTime, formatStamp } from "@/list/format"
+import {
+	formatAmount,
+	formatDay,
+	formatMoney,
+	formatPercent,
+	formatShortTime,
+	formatStamp,
+} from "@/list/format"
 import { __ } from "@/translate"
 import type { ComplianceState, LoadSummary, LoadTender } from "@/types"
 
@@ -327,7 +336,7 @@ export type CarrierOption = {
 }
 
 const props = defineProps<{ load: LoadSummary }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ changed: []; dirty: [value: boolean] }>()
 
 const TH =
 	"h-row border-b border-t border-vecto-line bg-vecto-surface px-2 py-0 text-left text-meta font-medium text-vecto-ink-muted first:pl-3.5"
@@ -364,12 +373,17 @@ const stats = computed(() => [
 // --- carrier options ---------------------------------------------------------------------------------------
 const options = ref<CarrierOption[]>([])
 const optionsLoaded = ref(false)
+let optionsTicket = 0 // an older answer (the lane before an edit) never replaces a newer one
 async function loadOptions() {
+	const mine = ++optionsTicket
 	optionsLoaded.value = false
+	options.value = [] // the old lane's carriers and offers aren't shown, or used to start a tender, meanwhile
 	if (!props.load.can_tender) return
-	options.value = await get<CarrierOption[]>("vecto.api.tender.carrier_options", {
+	const found = await get<CarrierOption[]>("vecto.api.tender.carrier_options", {
 		load: props.load.name,
 	}).catch(() => [])
+	if (mine !== optionsTicket) return
+	options.value = found
 	optionsLoaded.value = true
 }
 watch(() => props.load.modified, loadOptions, { immediate: true })
@@ -404,6 +418,11 @@ const answerArgs = computed(() =>
 					tender: answer.value.tender.name,
 					answer: answer.value.kind,
 					reason: reason.value || undefined,
+					// the offer on screen: a counter recorded since is refused (RATE_CHANGED), not accepted unseen
+					expected_rate:
+						answer.value.kind === "accept"
+							? (answer.value.tender.offered_rate ?? 0) // no offer yet: a first counter is a change
+							: undefined,
 				},
 )
 function tenderActions(tender: LoadTender) {
@@ -436,14 +455,27 @@ const dispatch = reactive<{ driver: string | null; vehicle: string | null; trail
 	trailer: null,
 })
 const titles = reactive<{ driver?: string; vehicle?: string }>({})
+// What the inputs started from. A refresh (someone else saved the load) moves an input to the new saved value only
+// when this user hasn't changed it, so a driver picked but not yet dispatched survives.
+let saved: { driver: string | null; vehicle: string | null; trailer: string | null } | null = null
+let savedCarrier: string | null = null
 watch(
 	() => props.load.modified,
 	() => {
-		dispatch.driver = props.load.assigned_driver
-		dispatch.vehicle = props.load.assigned_vehicle
-		dispatch.trailer = props.load.trailer_number
-		titles.driver = props.load.assigned_driver_title ?? undefined
-		titles.vehicle = props.load.assigned_vehicle_title ?? undefined
+		const next = {
+			driver: props.load.assigned_driver ?? null,
+			vehicle: props.load.assigned_vehicle ?? null,
+			trailer: props.load.trailer_number ?? null,
+		}
+		// Picks belong to the carrier and to a load that can still be dispatched: otherwise they start over.
+		if ((props.load.assigned_carrier ?? null) !== savedCarrier || !props.load.can_dispatch) saved = null
+		savedCarrier = props.load.assigned_carrier ?? null
+		const current = { driver: dispatch.driver, vehicle: dispatch.vehicle, trailer: dispatch.trailer }
+		const { values, kept } = refreshedInputs(current, saved, next)
+		Object.assign(dispatch, values)
+		if (!kept.includes("driver")) titles.driver = props.load.assigned_driver_title ?? undefined
+		if (!kept.includes("vehicle")) titles.vehicle = props.load.assigned_vehicle_title ?? undefined
+		saved = next
 	},
 	{ immediate: true },
 )
@@ -452,6 +484,11 @@ const dispatchChanged = computed(
 		(dispatch.driver ?? null) !== (props.load.assigned_driver ?? null) ||
 		(dispatch.vehicle ?? null) !== (props.load.assigned_vehicle ?? null) ||
 		(dispatch.trailer ?? null) !== (props.load.trailer_number ?? null),
+)
+// "Vecto was updated" and leaving the page count a driver, vehicle or trailer picked but not dispatched.
+watch(dispatchChanged, (v) => emit("dirty", v), { immediate: true })
+useUnsaved(() =>
+	dispatchChanged.value ? { label: __("Dispatch for {0}", [props.load.load_number]), count: 1 } : null,
 )
 const dispatchOpen = ref(false)
 const dispatchArgs = computed(() => ({
@@ -484,7 +521,7 @@ function label(field: string) {
 }
 function show(field: string, value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
-	if (MONEY.has(field)) return money(Number(value))
+	if (MONEY.has(field)) return formatAmount(Number(value), props.load.currency) // exact: a write preview
 	if (field === "assigned_driver")
 		return value === dispatch.driver
 			? (titles.driver ?? String(value))

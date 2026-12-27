@@ -76,7 +76,7 @@ import { computed, ref, watch } from "vue"
 import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
-import { formatMoney, formatStamp } from "@/list/format"
+import { formatAmount, formatStamp } from "@/list/format"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -107,7 +107,7 @@ watch(open, (isOpen) => {
 	notes.value = ""
 })
 
-const money = (v: number) => formatMoney(v, props.currency)
+const money = (v: number) => formatAmount(v, props.currency) // to the cent: a counter may differ by cents
 const validRate = computed(() => rate.value !== null && rate.value > 0)
 const args = computed(() => ({
 	tender: props.tender.name,
