@@ -18,6 +18,8 @@ class ComplianceRun(Document):
 	def validate(self):
 		if not self.flags.via_compliance_monitor:
 			frappe.throw(_("Compliance Runs are made by the daily re-check."), frappe.PermissionError)
+		# A unique key while Running: a second Running run of the region is refused by the database.
+		self.running_region = self.region if self.status == "Running" else None
 
 	def on_trash(self):
 		if not self.flags.via_compliance_monitor:

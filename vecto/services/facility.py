@@ -247,13 +247,15 @@ def _clean(values: dict) -> dict:
 	"""Hours times as HH:MM:SS, so 06:00 and 06:00:00 are the same value; "" clears a time."""
 	values = dict(values or {})
 	if isinstance(values.get("hours"), list):
+		# A row that isn't an object is kept as sent, so the check refuses it instead of the list losing it.
 		values["hours"] = [
 			{
 				**row,
 				**{f: _time_text(row[f]) for f in HOURS_FIELDS if f in row},
 			}
-			for row in values["hours"]
 			if isinstance(row, dict)
+			else row
+			for row in values["hours"]
 		]
 	return values
 
@@ -439,15 +441,19 @@ def stop_warnings(stops: list) -> list[dict]:
 	located = [s for s in stops if s.get("location") and (s.get("window_start") or s.get("day"))]
 	if not located:
 		return []
-	locations = {s.get("location") for s in located}
+	# Only facilities the user may read: a warning names the facility and its hours and holidays.
 	info = {
 		r.name: r
-		for r in frappe.get_all(
+		for r in frappe.get_list(
 			DOCTYPE,
-			filters={"name": ["in", list(locations)]},
+			filters={"name": ["in", list({s.get("location") for s in located})]},
 			fields=["name", "location_name", "holiday_list"],
+			limit_page_length=0,
 		)
 	}
+	locations = set(info)
+	if not locations:
+		return []
 	hours = {}
 	for h in frappe.get_all(
 		"TMS Location Hours Detail",

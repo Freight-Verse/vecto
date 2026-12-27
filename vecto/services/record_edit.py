@@ -100,6 +100,32 @@ def check_restricted(spec: RecordSpec, doc) -> None:
 			)
 
 
+def check_saved(spec: RecordSpec, doc) -> None:
+	"""DocType validate: the rules the tools apply also hold for a save through Desk, REST or MCP's generic tools.
+	Restricted fields stay restricted; a changed amount isn't negative; a table keeps at most one default row."""
+	check_restricted(spec, doc)
+	before = doc.get_doc_before_save()
+	for name in spec.fields:
+		df = doc.meta.get_field(name)
+		if not df or df.fieldtype not in ("Currency", "Float", "Int") or name in spec.signed:
+			continue
+		if flt(doc.get(name)) < 0 and (
+			not before or not _same(doc.meta, name, before.get(name), doc.get(name))
+		):
+			frappe.throw(
+				_("{0} can't be negative.").format(_(df.label)),
+				frappe.ValidationError,
+				title="INVALID_NUMBER",
+			)
+	for table, t in spec.tables.items():
+		if t.single_default and sum(1 for row in doc.get(table) if row.get(t.single_default)) > 1:
+			frappe.throw(
+				_("Only one row of {0} can be the default.").format(_(doc.meta.get_label(table))),
+				frappe.ValidationError,
+				title=t.default_code,
+			)
+
+
 def _result(spec: RecordSpec, doc, dry_run: bool) -> dict:
 	return {
 		"ok": False,
@@ -177,6 +203,11 @@ def _check_rows(spec: RecordSpec, doc, table: str, t: Table, rows) -> list[dict]
 	errors, defaults = [], 0
 	for i, row in enumerate(rows, start=1):
 		path = f"{table}.{i}"
+		if not isinstance(row, dict):
+			errors.append(
+				_error("INVALID_ROWS", _("Row {0} must be an object of fields.").format(i), field=path)
+			)
+			continue
 		if row.get("name") and row["name"] not in existing:
 			errors.append(
 				_error("ROW_NOT_FOUND", _("Row {0} isn't on this {1}.").format(i, _(spec.noun)), field=path)

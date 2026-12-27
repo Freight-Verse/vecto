@@ -36,6 +36,17 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Customers: an unpaid invoice counts in its receivable account's currency, so a USD customer billed through an INR
+  account isn't shown 85 times over its limit. Credit status is set from the exact usage (100.04% is Over), a saved
+  warning percent of 0 is kept, and "last 90 days" is 90 calendar days. A save in Desk or the REST API refuses a
+  negative credit limit or two default shipping addresses, as the customer screen does.
+- Facilities: an hours row that isn't a set of fields is refused instead of dropped, so a malformed update can't clear
+  a facility's hours. A load's stop warnings name only facilities the user may read.
+- Carrier compliance: a check whose alert goes to the person who ran it no longer fails. A registry check is reused
+  only for the number it asked about. A Compliance Region saved in Desk or the REST API keeps its number ranges and
+  its key's audit fields, and a second region for the same registry is refused. Two Run Nows at the same moment
+  can't both start, and a Run Now preview changes nothing. A policy's rules change only in Carrier Compliance, with
+  its alerts and history, and its preview counts and names only carriers and loads the editor may read.
 - Billing and charges, from a review of the whole app:
   - A load's invoice summary asked for with no load no longer lists every invoice not made from a load.
   - Two invoice requests for one load at the same moment can't both make an invoice, customer or carrier: the database

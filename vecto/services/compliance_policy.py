@@ -263,6 +263,23 @@ def validate_policy(doc) -> None:
 	for code, value in defaults().items():  # keep the set complete: a missing row is its default
 		if code not in seen:
 			doc.append("rules", {"rule": code, **value})
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if before and not doc.flags.via_policy_service and _rules_of(before) != _rules_of(doc):
+		# A rule change notifies dispatchers and goes in carriers' history: only update_policy does both.
+		frappe.throw(
+			_(
+				"Change a policy's rules in Carrier Compliance, where the preview shows which carriers they affect."
+			),
+			frappe.PermissionError,
+			title="USE_POLICY_SCREEN",
+		)
+
+
+def _rules_of(doc) -> dict:
+	return {
+		row.rule: (row.action, cint(row.days) if row.days is not None else None, flt(row.amount))
+		for row in doc.rules
+	}
 
 
 def _check_row(code: str, action, days, amount) -> None:
@@ -374,6 +391,7 @@ def update_policy(region: str, rules, *, modified: str | None = None, dry_run: b
 		row = by_code.get(code) or doc.append("rules", {"rule": code})
 		row.update(value)
 	# write permission checked in _refusal; the Version is kept even in tests: "Set by" reads it (board 191)
+	doc.flags.via_policy_service = True
 	doc.save(ignore_version=False)
 	_notify_dispatchers(loads)
 	_record_events(region, doc.name, changes, moves, loads)
@@ -531,17 +549,31 @@ def _state_reason(compliance: dict) -> str:
 	return found["message"] if found else _("No rule reports the carrier any more.")
 
 
+def _readable(doctype: str, names) -> set:
+	"""The records of `names` the user may read: the only ones a preview counts or names."""
+	names = list(set(names))
+	if not names:
+		return set()
+	return set(frappe.get_list(doctype, filters={"name": ["in", names]}, pluck="name", limit_page_length=0))
+
+
 def _effect(moves: dict) -> list[dict]:
-	"""The state moves, worst outcome first, with up to EFFECT_NAMES carriers named each."""
-	return [
-		{
-			"from": old,
-			"to": new,
-			"count": len(items),
-			"carriers": [{"name": c["name"], "title": c["title"]} for c in items[:EFFECT_NAMES]],
-		}
-		for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0))
-	]
+	"""The state moves, worst outcome first, counting and naming (up to EFFECT_NAMES) only carriers the user may read:
+	a policy editor may be limited by User Permissions."""
+	readable = _readable("Carrier", [c["name"] for items in moves.values() for c in items])
+	out = []
+	for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0)):
+		mine = [c for c in items if c["name"] in readable]
+		if mine:
+			out.append(
+				{
+					"from": old,
+					"to": new,
+					"count": len(mine),
+					"carriers": [{"name": c["name"], "title": c["title"]} for c in mine[:EFFECT_NAMES]],
+				}
+			)
+	return out
 
 
 def _blocked_loads(moves: dict) -> list:
@@ -564,7 +596,14 @@ def _blocked_loads(moves: dict) -> list:
 	return loads
 
 
+def _visible(loads: list) -> list:
+	"""The loads the preview counts and names: those the user may read. Dispatchers are told of every load."""
+	readable = _readable("Load Order", [d.name for d in loads])
+	return [d for d in loads if d.name in readable]
+
+
 def _loads_view(loads: list) -> dict:
+	loads = _visible(loads)
 	return {
 		"count": len(loads),
 		"loads": [
@@ -576,7 +615,11 @@ def _loads_view(loads: list) -> dict:
 
 def _loads_words(loads: list, notify: bool = True) -> str:
 	"""The open loads in words. Changing the default region tells no one (Anupam, 2026-12-22), so it says less."""
+	hidden = bool(loads)
+	loads = _visible(loads)
 	if not loads:
+		if hidden:
+			return _("No carrier that becomes Blocked has an open load you can open.")
 		if not notify:
 			return _("No carrier that becomes Blocked has an open load.")
 		return _("No carrier that becomes Blocked has an open load, so no one is notified.")
@@ -606,18 +649,20 @@ def _notify_dispatchers(loads: list) -> None:
 		numbers = ", ".join(d.load_number for d in mine)
 		carriers = ", ".join(dict.fromkeys(d.carrier_title for d in mine))
 		make_notification_logs(
-			{
-				"type": "Alert",
-				"subject": _html(_("Carrier Blocked on your loads: {0}").format(numbers)),
-				"email_content": _html(
-					_(
-						"A compliance policy change blocked {0}. It stays on {1}; new tenders to it are refused."
-					).format(carriers, numbers)
-				),
-				"document_type": "Load Order",
-				"document_name": mine[0].name,
-				"from_user": frappe.session.user,
-			},
+			frappe._dict(  # Frappe reads doc.type when the sender is also a recipient
+				{
+					"type": "Alert",
+					"subject": _html(_("Carrier Blocked on your loads: {0}").format(numbers)),
+					"email_content": _html(
+						_(
+							"A compliance policy change blocked {0}. It stays on {1}; new tenders to it are refused."
+						).format(carriers, numbers)
+					),
+					"document_type": "Load Order",
+					"document_name": mine[0].name,
+					"from_user": frappe.session.user,
+				}
+			),
 			[user],
 		)
 

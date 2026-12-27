@@ -313,6 +313,57 @@ class TestBlockedLoads(PolicyTestCase):
 		self.assertEqual(reason["set_by_title"], frappe.utils.get_fullname(frappe.session.user))
 		self.assertTrue(reason["set_on"])
 
+	def blocked_load(self, carrier_name, po, dispatcher):
+		carrier = make_carrier(carrier_name)
+		frappe.db.set_value("Carrier", carrier, "cargo_insurance_expiry", add_days(nowdate(), -1))
+		load = make_load(po_number=po, sell_rate=2000)
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{"assigned_carrier": carrier, "dispatcher": dispatcher, "status": default_status("Covered")},
+		)
+		return carrier, load.name
+
+	def test_an_editor_who_dispatches_the_load_is_told_too(self):
+		"""Frappe reads the payload's type when the sender is a recipient: a plain dict crashed the commit."""
+		editor = user_with("TMS Admin")
+		self.blocked_load("_Test Policy SELF", "_TPOL-SELF", editor)
+		frappe.set_user(editor)
+		rules = [{"rule": "INSURANCE_EXPIRED", "action": "Block"}]
+		done = region_api.update_policy(region="US", rules=rules, dry_run=False, idempotency_key="pol-self")
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertTrue(
+			frappe.get_all(
+				"Notification Log", filters={"for_user": editor, "subject": ["like", "%Carrier Blocked%"]}
+			)
+		)
+		# Other open loads of carriers the change blocked told their dispatchers too: leave no alert for the next test
+		frappe.db.delete("Notification Log", {"subject": ["like", "%Carrier Blocked%"]})
+
+	def test_the_preview_counts_and_names_only_carriers_and_loads_the_editor_may_read(self):
+		hidden, load = self.blocked_load("_Test Policy HID", "_TPOL-HID", user_with("Dispatcher"))
+		other = make_carrier("_Test Policy VIS")
+		editor = user_with("TMS Admin")
+		for doctype, value in (("Carrier", other), ("Load Order", make_load(po_number="_TPOL-VIS").name)):
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": editor, "allow": doctype, "for_value": value}
+			).insert(ignore_if_duplicate=True)
+		frappe.set_user(editor)
+		preview = compliance_policy.update_policy("US", [{"rule": "INSURANCE_EXPIRED", "action": "Block"}])
+		self.assertTrue(preview["ok"], preview["errors"])
+		named = {c["name"] for e in preview["effect"] for c in e["carriers"]}
+		self.assertNotIn(hidden, named)
+		# Neither named nor counted (Anupam, 2026-12-27): the counts cover only records the editor may read.
+		self.assertEqual(sum(e["count"] for e in preview["effect"]), len(named))
+		self.assertEqual(preview["blocked_loads"], {"count": 0, "loads": []})
+		self.assertNotIn(load, " ".join(preview["preview"]["notifications"]))
+		self.assertNotIn("_Test Policy HID", " ".join(preview["preview"]["notifications"]))
+
+	def test_a_plain_save_cant_change_a_rule(self):
+		doc = frappe.get_doc("Compliance Policy", compliance_policy.policy_name("US"))
+		next(r for r in doc.rules if r.rule == "INSURANCE_EXPIRED").action = "Block"
+		self.assertRaises(frappe.PermissionError, doc.save)
+
 	def test_a_new_default_region_names_the_loads_but_tells_no_one(self):
 		carrier = make_carrier("_Test Policy B2")
 		frappe.db.set_value("Carrier", carrier, "cargo_insurance_expiry", add_days(nowdate(), -1))

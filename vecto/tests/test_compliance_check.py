@@ -133,21 +133,18 @@ class TestRegistryLookup(RegistryTestCase):
 			compliance_check.registry_lookup("dot", "99000001")
 
 	def test_a_region_cant_be_enabled_without_its_key(self):
-		region = frappe.get_doc(
-			{
-				"doctype": "Compliance Region",
-				"region_code": "zz",
-				"region_name": "_Test Region",
-				"provider": "FMCSA QCMobile",
-				"enabled": 1,
-			}
-		)
+		"""On the US region: a second region for the same registry is refused (compliance_monitor.validate_region)."""
+		from frappe.utils.password import remove_encrypted_password
+
+		remove_encrypted_password("Compliance Region", "US", "web_key")
+		region = frappe.get_doc("Compliance Region", "US")
+		region.enabled, region.web_key = 1, None
 		with self.assertRaisesRegex(frappe.ValidationError, "web key"):
-			region.insert()
-		region.web_key = "_k"
-		region.insert()
-		self.assertEqual(region.name, "ZZ")
-		region.enabled = 1
+			region.save()
+		region = frappe.get_doc("Compliance Region", "US")
+		region.enabled, region.web_key = 1, "_k"
+		region.save()
+		self.assertTrue(region.is_dummy_password(region.web_key))
 		region.save()  # the stored key counts
 
 
@@ -234,6 +231,18 @@ class TestComplianceCheck(RegistryTestCase):
 		self.assertFalse(again["reused"])
 		self.assertEqual(self.get.call_count, 2)
 		self.assertEqual(self.values(self.ok).allowed_to_operate, "No")
+
+	def test_a_check_by_usdot_isnt_reused_for_an_mc_it_didnt_verify(self):
+		"""The registry answered for the USDOT and returned no MC: the carrier's MC was never checked."""
+		answer = {"content": {"carrier": {"dotNumber": 99000006, "legalName": "Test Fixture No MC"}}}
+		self.get.side_effect = lambda url, **k: test_fmcsa_adapter.response(200, answer)
+		name = make_carrier("_Test Carrier RC No MC", dot="99000006", mc="MC-765432")
+		compliance_check.check_carrier(name, dry_run=False)
+		self.assertFalse(self.snapshots(name)[0].mc_number)
+		frappe.db.set_value("Carrier", name, "dot_number", None)
+		again = compliance_check.check_carrier(name, dry_run=False)
+		self.assertFalse(again["reused"])
+		self.assertEqual(self.get.call_count, 2)
 
 	def test_an_unknown_operating_answer_stays_unknown_when_reused(self):
 		unknown = {

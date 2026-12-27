@@ -9,6 +9,7 @@
   "region",
   "trigger",
   "status",
+  "running_region",
   "started_by",
   "started_at",
   "finished_at",
@@ -50,6 +51,16 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "running_region",
+   "fieldtype": "Data",
+   "label": "Running Region",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "description": "The region while this run is Running: the database keeps one running run per region."
   },
   {
    "fieldname": "started_by",
@@ -124,7 +135,7 @@
  "issingle": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-20 18:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Carrier",
  "name": "Compliance Run",

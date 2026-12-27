@@ -195,6 +195,62 @@ class TestCustomer(FrappeTestCase):
 		self.assertTrue(preview["ok"], preview["errors"])
 		self.assertEqual(preview["customer_credit"]["used"], 950)
 
+	def test_an_invoice_counts_in_its_receivable_accounts_currency(self):
+		from unittest.mock import patch
+
+		shipper = self.shipper("_Test Customer RV1", limit=5000)
+		erp = frappe.db.get_value("Shipper", shipper, "erpnext_customer")
+		owed = frappe._dict(
+			customer=erp, outstanding_amount=85000, currency="USD", party_account_currency="INR"
+		)
+		with patch.object(customer, "_unpaid", return_value={erp: [owed]}):
+			credit = customer.credit(shipper)
+		self.assertEqual((credit["unpaid_invoices"], credit["other_currency_invoices"]), (0, 1))
+		self.assertEqual(credit["status"], "good")
+
+	def test_status_is_classified_before_rounding(self):
+		shipper = self.shipper("_Test Customer RV2", limit=100000)
+		self.load(shipper, 100040)
+		credit = customer.credit(shipper)
+		self.assertEqual((credit["percent"], credit["status"]), (100.0, "over"))
+		near = self.shipper("_Test Customer RV3", limit=100000)
+		self.load(near, 89960)
+		self.assertEqual(customer.credit(near)["status"], "good")  # 89.96% is under 90
+		edge = self.shipper("_Test Customer RV7", limit=100)
+		self.load(edge, 29)
+		frappe.db.set_single_value("TMS Settings", "credit_warning_percent", 29)
+		try:
+			self.assertEqual(customer.credit(edge)["status"], "near")  # 29 / 100 * 100 is 28.999… in floats
+		finally:
+			frappe.db.set_single_value("TMS Settings", "credit_warning_percent", 90)
+
+	def test_a_saved_zero_warning_percent_warns_from_the_first_amount(self):
+		shipper = self.shipper("_Test Customer RV4", limit=1000)
+		self.load(shipper, 500)
+		frappe.db.set_single_value("TMS Settings", "credit_warning_percent", 0)
+		try:
+			self.assertEqual(customer.credit(shipper)["status"], "near")
+		finally:
+			frappe.db.set_single_value("TMS Settings", "credit_warning_percent", 90)
+
+	def test_the_last_90_days_are_90_calendar_days(self):
+		shipper = self.shipper("_Test Customer RV5")
+		today = frappe.utils.nowdate()
+		self.load(shipper, 100, "Closed", pickup_date=frappe.utils.add_days(today, -89))
+		self.load(shipper, 700, "Closed", pickup_date=frappe.utils.add_days(today, -90))
+		got = customer.get_customer(shipper)
+		self.assertEqual((got["last_90_days"]["loads"], got["last_90_days"]["revenue"]), (1, 100))
+		self.assertEqual(got["revenue_90d"], 100)
+
+	def test_a_plain_save_refuses_a_negative_limit_and_two_default_addresses(self):
+		doc = frappe.get_doc("Shipper", self.shipper("_Test Customer RV6", limit=1000))
+		doc.credit_limit = -1000
+		self.assertRaises(frappe.ValidationError, doc.save)
+		doc.reload()
+		for line in ("1 Main St", "2 Main St"):
+			doc.append("shipping_addresses", {"address_line_1": line, "city": "Dallas", "is_default": 1})
+		self.assertRaises(frappe.ValidationError, doc.save)
+
 	def test_tools_return_the_service_shapes(self):
 		shipper = self.shipper("_Test Customer TL1", limit=1000)
 		self.assertEqual(customer_api.credit(shipper)["status"], "good")

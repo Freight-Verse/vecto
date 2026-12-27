@@ -7,9 +7,8 @@ Carrier Compliance screen or in Desk (brief 0029)."""
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import now_datetime
 
-from vecto.services import compliance_policy
+from vecto.services import compliance_monitor, compliance_policy
 
 
 class ComplianceRegion(Document):
@@ -19,10 +18,7 @@ class ComplianceRegion(Document):
 		)  # before naming: the code is the record name
 
 	def validate(self):
-		if self.web_key and not self.is_dummy_password(self.web_key):
-			# A new key: record when and by whom, never the key (board 171)
-			self.web_key_set_on = now_datetime()
-			self.web_key_set_by = frappe.session.user
+		compliance_monitor.validate_region(self)  # ranges, key audit fields, one region per registry
 		if self.enabled and self.provider != "Manual" and not (self.web_key or self._stored_key()):
 			frappe.throw(
 				_("Enter the web key before enabling {0}.").format(self.region_name or self.region_code)
