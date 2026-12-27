@@ -22,7 +22,7 @@ from frappe.utils import (
 from frappe.utils.messages import clear_last_message
 
 from vecto.services.guards import DETAIL_FIELDS, STOP_FIELDS, details_editable
-from vecto.services.load import default_currency
+from vecto.services.load import STOP_TIME_FROM, default_currency
 from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 from vecto.services.status import category_of, error
 from vecto.services.time_zones import LocalTimeError, iso, location_zones, to_local, to_system
@@ -364,13 +364,6 @@ def mark_pod_received(
 	doc.save()
 	result.update(ok=True, modified=cstr(doc.modified))
 	return result
-
-
-STOP_TIME_FROM = (
-	"In Transit",
-	"Delivered",
-	"Billing",
-)  # status categories where a stop's actual time records
 
 
 def record_stop_time(

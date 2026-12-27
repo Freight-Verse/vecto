@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, flt, nowdate
 
 from vecto.services import dispatch, tendering
 from vecto.services import margin as margin_bands
@@ -315,6 +315,323 @@ class TestFleet(DispatchCase):
 		self.assertIsNone(
 			{d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]["trip"]
 		)
+
+
+class TestTripReviewFixes(TestFleet):
+	"""Whole-app review: double-booking on every save, readable trip numbers, the suggested offer, truck posts."""
+
+	def test_own_drivers_and_plan_trip(self):
+		pass  # TestFleet's own test runs once, there
+
+	def test_a_trip_saved_directly_cant_double_book_a_driver_or_vehicle(self):
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-216",
+			{"plate_number": "_TDB-216", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		trip = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", trip.insert)
+
+	def test_a_plan_that_missed_the_other_trip_is_refused_when_saved(self):
+		"""Two plans at once: the preview check read before the other trip committed; the save's locked read sees it."""
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+
+		def stale(field, values, day, **kwargs):
+			return {}  # the other plan's trip isn't visible to this request yet
+
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-217",
+			{"plate_number": "_TDB-217", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		with (
+			patch.object(dispatch, "_committed", side_effect=stale),
+			patch.object(dispatch, "_key_holder", return_value=None),
+		):
+			result = dispatch.plan_trip(load, self.own, spare, dry_run=False)
+		self.assertFalse(result["ok"])
+		self.assertEqual(result["errors"][0]["code"], "DRIVER_BUSY")  # the database's day key refused it
+		self.assertEqual(frappe.db.count("Trip", {"driver": self.own, "trip_date": DAY}), 1)
+
+	def test_different_drivers_plan_the_same_day_and_completing_frees_the_key(self):
+		load = self.load(8)
+		first = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		other = ensure(
+			"TMS Driver",
+			"_Test Driver DB Other",
+			{"driver_name": "_Test Driver DB Other", "status": "Active"},
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-219",
+			{"plate_number": "_TDB-219", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": other, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		self.assertTrue(dispatch.plan_trip(load, other, spare, dry_run=False)["ok"])
+		trip = frappe.get_doc("Trip", first["trip"])
+		self.assertEqual(trip.driver_day_key, f"{self.own}|{DAY}")
+		trip.status = "Completed"
+		trip.save()
+		self.assertIsNone(trip.driver_day_key)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+
+	def test_the_backfill_leaves_a_later_overlapping_trip_unkeyed(self):
+		"""Two open trips for one driver that day, saved before the keys existed: the patch keys the older one and
+		leaves the later one unkeyed instead of failing the migrate."""
+		from vecto.patches.v0_2 import trip_day_keys
+
+		load = self.load(8)
+		first = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-221",
+			{"plate_number": "_TDB-221", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		later = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		later.flags.ignore_validate = True  # saved before the check and the keys existed
+		later.insert()
+		keys = [f for _field, f, _code in dispatch.DAY_KEYS + dispatch.RUNNING_KEYS]
+		for name in (first["trip"], later.name):
+			frappe.db.set_value("Trip", name, dict.fromkeys(keys), update_modified=False)
+		trip_day_keys.execute()
+		self.assertEqual(frappe.db.get_value("Trip", first["trip"], "driver_day_key"), f"{self.own}|{DAY}")
+		self.assertIsNone(frappe.db.get_value("Trip", later.name, "driver_day_key"))
+		self.assertEqual(frappe.db.get_value("Trip", later.name, "vehicle_day_key"), f"{spare}|{DAY}")
+
+	def test_renaming_a_driver_moves_its_trip_keys(self):
+		"""Frappe renames the trip's link; the keys built from it follow, so the old ID is free again."""
+		driver = ensure(
+			"TMS Driver",
+			"_Test Driver DB Rename",
+			{"driver_name": "_Test Driver DB Rename", "status": "Active"},
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-222",
+			{"plate_number": "_TDB-222", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": driver, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), driver, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		new = frappe.rename_doc("TMS Driver", driver, f"{driver}-" + "r" * (139 - len(driver)), force=True)
+		self.assertEqual(len(new), 140)  # the longest ID, plus "|YYYY-MM-DD", still fits the key
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"), f"{new}|{DAY}")
+		self.assertFalse(frappe.db.exists("Trip", {"driver_day_key": f"{driver}|{DAY}"}))
+
+	def test_renaming_a_driver_keeps_a_legacy_trip_unkeyed(self):
+		"""A trip without a driver key (saved before the keys existed) stays without one after a rename."""
+		driver = ensure(
+			"TMS Driver",
+			"_Test Driver DB Legacy",
+			{"driver_name": "_Test Driver DB Legacy", "status": "Active"},
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-225",
+			{"plate_number": "_TDB-225", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": driver, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), driver, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		frappe.db.set_value("Trip", planned["trip"], "driver_day_key", None, update_modified=False)
+		new = frappe.rename_doc("TMS Driver", driver, f"{driver}-renamed", force=True)
+		self.assertIsNone(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"))
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver"), new)
+
+	def test_merging_an_idle_driver_keeps_the_others_trip_keys(self):
+		one = ensure(
+			"TMS Driver", "_Test Driver DB M3", {"driver_name": "_Test Driver DB M3", "status": "Active"}
+		).name
+		idle = ensure(
+			"TMS Driver", "_Test Driver DB M4", {"driver_name": "_Test Driver DB M4", "status": "Active"}
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-226",
+			{"plate_number": "_TDB-226", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": one, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), one, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		frappe.rename_doc("TMS Driver", idle, one, merge=True, force=True)
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"), f"{one}|{DAY}")
+
+	def test_a_merge_that_double_books_a_driver_is_refused(self):
+		one = ensure(
+			"TMS Driver", "_Test Driver DB M1", {"driver_name": "_Test Driver DB M1", "status": "Active"}
+		).name
+		two = ensure(
+			"TMS Driver", "_Test Driver DB M2", {"driver_name": "_Test Driver DB M2", "status": "Active"}
+		).name
+		trucks = [
+			ensure("TMS Vehicle", p, {"plate_number": p, "status": "Active", "vehicle_type": "Truck"}).name
+			for p in ("_TDB-223", "_TDB-224")
+		]
+		for trip in frappe.get_all(
+			"Trip", or_filters={"driver": ["in", [one, two]], "vehicle": ["in", trucks]}, pluck="name"
+		):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		for driver, truck in zip((one, two), trucks, strict=True):
+			self.assertTrue(dispatch.plan_trip(self.load(8), driver, truck, dry_run=False)["ok"])
+		self.assertRaisesRegex(
+			frappe.ValidationError,
+			"Both have open trips",
+			frappe.rename_doc,
+			"TMS Driver",
+			two,
+			one,
+			merge=True,
+			force=True,
+		)
+
+	def test_a_busy_trip_is_named_only_to_people_who_may_read_it(self):
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		user = user_with("Dispatcher")
+		with patch.object(
+			dispatch.frappe,
+			"has_permission",
+			side_effect=lambda doctype, *a, **k: doctype != "Trip" or a[:1] != ("read",) or len(a) < 2,
+		):
+			busy = {v["vehicle"]: v for v in dispatch.fleet(DAY)["vehicles"]}[self.truck]["busy_on"]
+		self.assertEqual(busy, "another trip")
+		frappe.set_user(user_with("Tracking Rep"))
+		if not frappe.has_permission("Trip", "create"):
+			with self.assertRaises(frappe.PermissionError):
+				dispatch.plan_trip(load, self.own, self.truck)
+		frappe.set_user(user)
+
+	def test_an_earlier_trip_put_on_the_road_cant_join_one_already_running(self):
+		load = self.load(8)
+		running = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(running["ok"], running["errors"])
+		frappe.db.set_value("Trip", running["trip"], "status", "In Progress")
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-218",
+			{"plate_number": "_TDB-218", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		earlier = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "In Progress",
+				"trip_date": add_days(DAY, -1),
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", earlier.insert)
+
+	def test_two_trips_started_at_once_on_different_days_cant_both_run(self):
+		load = self.load(8)
+		running = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(running["ok"], running["errors"])
+		trip = frappe.get_doc("Trip", running["trip"])
+		trip.status = "In Progress"
+		trip.save()
+		self.assertEqual(trip.driver_running_key, self.own)
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-220",
+			{"plate_number": "_TDB-220", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		later = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "In Progress",
+				"trip_date": add_days(DAY, 1),
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		# The other request couldn't see the first trip on the road: only the running key refuses it.
+		with (
+			patch.object(dispatch, "_committed", return_value={}),
+			patch.object(dispatch, "_key_holder", return_value=None),
+		):
+			self.assertRaises(frappe.UniqueValidationError, later.insert)
+
+	def test_a_driver_id_in_other_letter_case_is_still_busy(self):
+		"""Frappe stores a link as the record's own name before validate runs; this keeps it that way."""
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-221",
+			{"plate_number": "_TDB-221", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		trip = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own.upper(),
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", trip.insert)
+
+	def test_a_trip_the_snapshot_cant_load_is_named_another_trip(self):
+		with patch.object(dispatch.frappe, "has_permission", side_effect=frappe.DoesNotExistError):
+			self.assertEqual(dispatch._trip_title(frappe._dict(name="x", trip_number="T-1")), "another trip")
+
+	def test_the_suggested_offer_leaves_room_for_fuel_and_charges(self):
+		good = margin_bands.limits()[1]
+		row = frappe._dict(total_sell=1000, total_buy=100, buy_rate=0, rate_override=0)
+		self.assertEqual(dispatch.target_offer(row), flt(1000 * (1 - good / 100) - 100, 2))
+		typed = frappe._dict(total_sell=1000, total_buy=100, buy_rate=0, rate_override=1)
+		self.assertEqual(dispatch.target_offer(typed), dispatch.target_buy(1000))
+
+	def test_truck_posts_show_compliance_only_for_carriers_the_user_may_read(self):
+		self.load(8)
+		dispatch.create_capacity(
+			{"carrier": self.good, "empty_city": "Dallas", "empty_state": "TX", "free_from": f"{DAY}T06:00"},
+			dry_run=False,
+		)
+		get_list = frappe.get_list
+
+		def hide_carrier(doctype, *args, **kwargs):
+			# The user may read no carrier: only the readable-carrier check, not compliance's own reads.
+			if doctype == "Carrier" and kwargs.get("pluck") == "name":
+				return []
+			return get_list(doctype, *args, **kwargs)
+
+		with patch.object(dispatch.frappe, "get_list", side_effect=hide_carrier):
+			(item,) = dispatch.search_capacity(DAY)["items"]
+		self.assertEqual((item["compliance"], item["compliance_reasons"]), (None, []))
+		self.assertEqual((item["fits"], item["near"]), ([], []))
+		(shown,) = dispatch.search_capacity(DAY)["items"]
+		self.assertEqual(shown["compliance"], "compliant")
 
 
 class TestCarrierOptionsMany(DispatchCase):

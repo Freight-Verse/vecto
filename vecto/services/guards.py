@@ -9,7 +9,7 @@ doesn't enforce `read_only`, so each guard compares the document with the saved 
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_datetime
+from frappe.utils import cint, flt, get_datetime, getdate
 
 from vecto.services.status import category_of
 
@@ -34,6 +34,8 @@ DETAIL_FIELDS = (
 	"miles",
 	"currency",
 )
+# Locked at dispatch with the details; not in DETAIL_FIELDS, which the load editor also uses as its allow-list.
+DETAIL_LOCKED_FIELDS = (*DETAIL_FIELDS, "pickup_date", "delivery_date")
 STOP_FIELDS = (
 	"stop_type",
 	"location",
@@ -44,6 +46,9 @@ STOP_FIELDS = (
 	"appointment_status",
 	"instructions",
 )
+# Locked at dispatch with the stop's details; not in STOP_FIELDS, which the load editor also uses as its allow-list
+# (the planned time follows the window there, converted from the facility's zone).
+STOP_LOCKED_FIELDS = (*STOP_FIELDS, "scheduled_datetime")
 
 
 class GuardError(frappe.ValidationError):
@@ -126,9 +131,9 @@ def details_unlocked(doc) -> None:
 	before = doc.get_doc_before_save()
 	if not before or details_editable(before.status):
 		return
-	changed = [f for f in DETAIL_FIELDS if _normalise(f, doc.get(f)) != _normalise(f, before.get(f))]
-	if _rows(_by_sequence(doc.get("stops")), ("sequence", *STOP_FIELDS), with_name=True) != _rows(
-		_by_sequence(before.get("stops")), ("sequence", *STOP_FIELDS), with_name=True
+	changed = [f for f in DETAIL_LOCKED_FIELDS if _normalise(f, doc.get(f)) != _normalise(f, before.get(f))]
+	if _rows(_by_sequence(doc.get("stops")), ("sequence", *STOP_LOCKED_FIELDS), with_name=True) != _rows(
+		_by_sequence(before.get("stops")), ("sequence", *STOP_LOCKED_FIELDS), with_name=True
 	):
 		changed.append("stops")
 	if changed:
@@ -154,8 +159,10 @@ def _rows(rows, fields, with_name=False) -> list[tuple]:
 def _normalise(field: str, value) -> str:
 	if value in (None, ""):
 		return ""
-	if field in ("timestamp", "window_start", "window_end"):
+	if field in ("timestamp", "window_start", "window_end", "scheduled_datetime"):
 		return str(get_datetime(value))
+	if field in ("pickup_date", "delivery_date"):
+		return str(getdate(value))
 	if field in ("quantity", "rate", "weight", "miles", "pieces", "sequence"):
 		return str(flt(value))
 	return str(value)

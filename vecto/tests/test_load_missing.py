@@ -38,9 +38,18 @@ class TestLoadMissing(FrappeTestCase):
 	def load(self, category: str, stop_specs=None, **values):
 		"""A load in `category`, with its fields set directly: the checks only read."""
 		specs = stop_specs or [("Pickup", self.origin, {"scheduled_datetime": self.soon})]
-		doc = make_load(stops=stops(*specs), equipment_type=None)
+		# Actual times are set directly too: a save records them only from Dispatched on, never in the future.
+		actual = ("actual_datetime", "actual_departure")
+		plain = [
+			(kind, where, {k: v for k, v in extra.items() if k not in actual}) for kind, where, extra in specs
+		]
+		doc = make_load(stops=stops(*plain), equipment_type=None)
 		fields = {"status": default_status(category), "sell_rate": 2000, **values}
 		frappe.db.set_value("Load Order", doc.name, fields)
+		for row, (_kind, _where, extra) in zip(doc.stops, specs, strict=True):
+			times = {k: v for k, v in extra.items() if k in actual}
+			if times:
+				frappe.db.set_value("Load Stop Detail", row.name, times)
 		return doc
 
 	def codes(self, doc) -> list[str]:

@@ -154,6 +154,7 @@ class TestFacility(FrappeTestCase):
 		name = self.create("_Test Fac Figures", free_time_minutes=60)
 		load = make_load(stops=[{"sequence": 1, "stop_type": "Pickup", "location": name}])
 		start = add_to_date(now_datetime(), days=-3)
+		actuals = []
 		for i, (minutes, late) in enumerate(((30, False), (90, True), (None, False)), start=2):
 			load.append(
 				"stops",
@@ -163,13 +164,20 @@ class TestFacility(FrappeTestCase):
 					"location": name,
 					"window_start": start,
 					"window_end": add_to_date(start, hours=1),
+				},
+			)
+			actuals.append(
+				{
 					"actual_datetime": add_to_date(start, hours=2 if late else 0),
 					"actual_departure": add_to_date(start, minutes=(120 if late else 0) + minutes)
 					if minutes
 					else None,
-				},
+				}
 			)
 		load.save(ignore_permissions=True)
+		# Set directly: a save records actual times only from Dispatched on, and stops lock at Dispatched
+		for row, times in zip(load.stops[1:], actuals, strict=True):
+			frappe.db.set_value("Load Stop Detail", row.name, times)
 		figures = facility.get_facility(name)["last_90_days"]
 		self.assertEqual((figures["stops"], figures["waits"], figures["arrivals"]), (3, 2, 3))
 		self.assertEqual(figures["average_wait_minutes"], 60)  # (30 + 90) / 2

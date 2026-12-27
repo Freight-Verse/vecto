@@ -44,6 +44,7 @@ LOAD_FIELDS = [
 	"total_sell",
 	"total_buy",
 	"buy_rate",
+	"rate_override",
 	"currency",
 	"load_type",
 ]
@@ -261,6 +262,17 @@ def target_buy(sell) -> float | None:
 	return flt(flt(sell) * (1 - margin_bands.limits()[1] / 100), 2)
 
 
+def target_offer(row) -> float | None:
+	"""The linehaul to offer so the total buy is `target_buy`: a tender's offer is the linehaul, and the load's fuel
+	and carrier charges come on top. A load whose totals are typed in (rate override) keeps its total buy, so the
+	target is offered as is."""
+	target = target_buy(row.total_sell)
+	if target is None or cint(row.rate_override):
+		return target
+	extras = flt(row.total_buy) - flt(row.buy_rate)  # fuel and carrier charges, as the load has them now
+	return max(flt(target - extras, 2), 0)
+
+
 def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 	docs = [frappe.get_doc("Load Order", row.name) for row in rows]  # read through get_list above
 	options = tendering.carrier_options_many(docs, limit=None) if docs else {}
@@ -304,7 +316,7 @@ def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 				"lane_loads": match["lane_loads"],
 				"on_time_pct": f.get("on_time_pct"),
 				# The carrier's last rate on this lane, else the target (brief 0036 decision 4).
-				"offer": match["last_offer"] or target,
+				"offer": match["last_offer"] or target_offer(row),
 			}
 		if tender:
 			item["tender"] = {
@@ -416,7 +428,8 @@ def fleet(day: str | date | None = None) -> dict:
 				"vehicle": v.name,
 				"plate_number": v.plate_number,
 				"vehicle_type": v.vehicle_type,
-				"busy_on": busy.get(v.name),  # the trip it's committed to that day, or null when free
+				# The trip it's committed to that day (its number only when the user may read it), or null when free
+				"busy_on": _trip_title(busy[v.name]) if v.name in busy else None,
 			}
 			for v in vehicles
 		],
@@ -441,6 +454,9 @@ def plan_trip(
 	carrier don't change (brief 0036 open question). Returns {ok, dry_run, replayed, trip, url, preview, errors}."""
 	if not frappe.db.exists("Load Order", load) or not frappe.has_permission("Load Order", "read", load):
 		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load))
+	if not frappe.has_permission("Trip", "create"):
+		# Before the conflict checks: they would tell someone who can't plan which trip holds a driver.
+		raise frappe.PermissionError(_("Not permitted to plan trips"))
 	errors = []
 	if frappe.db.get_value("TMS Driver", driver, "carrier"):
 		errors.append(
@@ -470,7 +486,7 @@ def plan_trip(
 			errors.append(
 				{
 					"code": code,
-					"message": _("The {0} is already on {1}.").format(what, busy),
+					"message": _("The {0} is already on {1}.").format(what, _trip_title(busy)),
 					"hint": _("Pick another {0}, or finish or cancel that trip first.").format(what),
 					"field": field,
 				}
@@ -493,25 +509,173 @@ def plan_trip(
 		"notes": notes,
 		"loads": [{"sequence": 1, "load_order": load}],
 	}
-	return record_edit.create(
-		TRIP_SPEC, {k: v for k, v in values.items() if v not in (None, "")}, dry_run=dry_run
+	return _busy_from_key(
+		record_edit.create(
+			TRIP_SPEC, {k: v for k, v in values.items() if v not in (None, "")}, dry_run=dry_run
+		)
 	)
 
 
-def _committed(field: str, values: list, day: date) -> dict:
-	"""{driver or vehicle: trip number} for those already committed on `day`: on a trip still In Progress (from any
-	day), or on another open trip that day. Completed trips free them."""
+def _committed(
+	field: str,
+	values: list,
+	day: date,
+	*,
+	exclude: str | None = None,
+	on_the_road: bool = False,
+) -> dict:
+	"""{driver or vehicle: trip} for those already committed on `day`: on a trip still In Progress (from any day), or
+	on another open trip that day. Completed trips free them. Every trip counts, not only the user's: a truck on the
+	road is busy whoever planned it. Show a trip with `_trip_title`, which names only trips the user may read.
+	`on_the_road`: the trip being saved is In Progress, so any other In Progress trip counts, whatever its date."""
 	values = [v for v in values if v]
 	if not values:
 		return {}
-	rows = frappe.get_all(
-		"Trip",
-		filters={field: ["in", values], "status": ["!=", "Completed"], "trip_date": ["<=", day]},
-		or_filters={"trip_date": day, "status": "In Progress"},
-		fields=[field, "name", "trip_number"],
-		order_by="creation asc",
-	)  # every trip, not only the user's: a truck on the road is busy whoever planned it
-	return {r[field]: r.trip_number or r.name for r in rows}
+	trip = frappe.qb.DocType("Trip")
+	running = trip.status == "In Progress"
+	overlaps = (trip.trip_date == day) | (running if on_the_road else ((trip.trip_date <= day) & running))
+	query = (
+		frappe.qb.from_(trip)
+		.select(trip[field], trip.name, trip.trip_number)
+		.where(trip[field].isin(values) & (trip.status != "Completed") & overlaps)
+		.orderby(trip.creation)
+	)
+	if exclude:
+		query = query.where(trip.name != exclude)
+	out = {}
+	for row in query.run(as_dict=True):
+		out.setdefault(row[field], frappe._dict(name=row.name, trip_number=row.trip_number))
+	return out
+
+
+def _trip_title(trip) -> str:
+	"""A committed trip as the user may see it: its number when they may read it, else only that one exists."""
+	try:
+		readable = bool(trip) and frappe.has_permission("Trip", "read", trip.name)
+	except frappe.DoesNotExistError:
+		# Deleted since the conflict check read it: name no trip.
+		readable = False
+	return (trip.trip_number or trip.name) if readable else _("another trip")
+
+
+DAY_KEYS = (("driver", "driver_day_key", "DRIVER_BUSY"), ("vehicle", "vehicle_day_key", "VEHICLE_BUSY"))
+# Held while a trip is In Progress, whatever its date: one trip on the road per driver and vehicle.
+RUNNING_KEYS = (
+	("driver", "driver_running_key", "DRIVER_BUSY"),
+	("vehicle", "vehicle_running_key", "VEHICLE_BUSY"),
+)
+
+
+def check_trip(doc) -> None:
+	"""Trip validate: a driver or vehicle is on one open trip a day, however the trip is saved (the Dispatch Board,
+	Desk, REST, the generic tools). The check names the trip that holds them; two plans at the same moment, which
+	can't see each other's trip, are kept apart by the unique driver-day and vehicle-day keys (`set_day_keys`)."""
+	set_day_keys(doc)
+	if doc.status == "Completed":
+		return
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if before and all(
+		cstr(doc.get(f)) == cstr(before.get(f)) for f in ("driver", "vehicle", "trip_date", "status")
+	):
+		return
+	day = getdate(doc.trip_date or nowdate())
+	for field, code, what in (
+		("driver", "DRIVER_BUSY", _("driver")),
+		("vehicle", "VEHICLE_BUSY", _("vehicle")),
+	):
+		value = doc.get(field)
+		busy = (
+			_committed(field, [value], day, exclude=doc.name, on_the_road=doc.status == "In Progress").get(
+				value
+			)
+			if value
+			else None
+		)
+		if busy:
+			frappe.throw(
+				_("The {0} is already on {1}.").format(what, _trip_title(busy)),
+				frappe.ValidationError,
+				title=code,
+			)
+
+
+def set_day_keys(doc, *, legacy: bool | None = None) -> None:
+	"""An open trip holds "driver|day" and "vehicle|day", unique in the database, so a second open trip for the same
+	driver or vehicle that day is refused on insert even when its request couldn't see the first. A Completed trip
+	gives them up. An In Progress trip also holds "driver" and "vehicle" (RUNNING_KEYS), so two trips started at the
+	same moment on different days can't both be on the road. A trip saved before the keys existed that shares one
+	with a keyed trip stays unkeyed. The backfill patch passes legacy=True: a trip it loads has no before-save
+	snapshot, but every trip it sees was saved before the keys existed."""
+	for field, key, _code in DAY_KEYS + RUNNING_KEYS:
+		if (field, key, _code) in RUNNING_KEYS:
+			value = doc.get(field) if doc.status == "In Progress" else None
+		else:
+			value = f"{doc.get(field)}|{getdate(doc.trip_date)}" if doc.get(field) and doc.trip_date else None
+		if doc.status == "Completed" or not value:
+			doc.set(key, None)
+			continue
+		# Only a trip saved before the keys existed stays unkeyed when another holds its key; a new trip, or one
+		# that held the key, takes it, and the database refuses a second holder.
+		if legacy is None:
+			before = None if doc.is_new() else doc.get_doc_before_save()
+			old = before is not None and not before.get(key)
+		else:
+			old = legacy
+		doc.set(key, None if old and _key_holder(key, value, doc.name) else value)
+
+
+def check_merge(field: str, old: str, new: str) -> None:
+	"""Merging two drivers or vehicles that both have open trips could double-book the one that's left: refuse it."""
+	open_trips = {"status": ["!=", "Completed"]}
+	if frappe.db.exists("Trip", {field: old, **open_trips}) and frappe.db.exists(
+		"Trip", {field: new, **open_trips}
+	):
+		frappe.throw(
+			_("Both have open trips. Complete or move them before merging."),
+			title="DRIVER_BUSY" if field == "driver" else "VEHICLE_BUSY",
+		)
+
+
+def rekey_trips(field: str, old: str, new: str) -> None:
+	"""After a rename, put the new ID in the keys of the trips that hold one: Frappe renames the link but not the keys
+	built from it. A trip that holds no key (saved before the keys existed) stays unkeyed. The new ID was unused, or
+	check_merge found no open trip for it, so no key can clash."""
+	for _field, key, _code in DAY_KEYS:
+		if _field == field:
+			for trip in frappe.get_all(
+				"Trip", filters={field: new, key: ["is", "set"]}, fields=["name", key]
+			):
+				held_by, day = trip.get(key).rsplit("|", 1)  # an ID may itself hold "|"
+				if held_by != old:  # the merge target's own keys stay
+					continue
+				value = f"{new}|{day}"
+				frappe.db.set_value("Trip", trip.name, key, value, update_modified=False)
+	for _field, key, _code in RUNNING_KEYS:
+		if _field == field:
+			for trip in frappe.get_all("Trip", filters={field: new, key: old}, pluck="name"):
+				frappe.db.set_value("Trip", trip, key, new, update_modified=False)
+
+
+def _key_holder(key: str, value: str, name: str | None) -> str | None:
+	"""The other trip holding a day key, as this request's snapshot sees it."""
+	return frappe.db.get_value("Trip", {key: value, "name": ["!=", name or ""]}, "name")
+
+
+def _busy_from_key(result: dict) -> dict:
+	"""plan_trip: a day key refused by the database (two plans at the same moment) as DRIVER_BUSY or VEHICLE_BUSY."""
+	message = cstr((result.get("errors") or [{}])[0].get("message"))
+	for field, key, code in DAY_KEYS + RUNNING_KEYS:
+		if key in message:
+			what = _("driver") if field == "driver" else _("vehicle")
+			result["errors"] = [
+				{
+					"code": code,
+					"message": _("The {0} is already on another trip that day.").format(what),
+					"hint": _("Pick another {0}, or finish or cancel that trip first.").format(what),
+					"field": field,
+				}
+			]
+	return result
 
 
 # --- carrier capacity (truck posts) -------------------------------------------------------------------------------
@@ -587,13 +751,24 @@ def search_capacity(day: str | date | None = None, mine: bool = False) -> dict:
 		),
 		{"carrier": ("Carrier", "carrier_name")},
 	)
-	states = carrier_service.compliance_map(list({p.carrier for p in posts})) if posts else {}
+	carriers = list({p.carrier for p in posts})
+	# Every post's carrier is judged (a blocked carrier gets no matches, whoever looks), but its state and reasons are
+	# shown only for carriers the user may read: compliance_map reads past permissions.
+	states = carrier_service.compliance_map(carriers) if posts else {}
+	readable = (
+		set(frappe.get_list("Carrier", filters={"name": ["in", carriers]}, pluck="name", limit_page_length=0))
+		if carriers
+		else set()
+	)
 	needs = _open_loads(day, mine)
 	items = []
 	for p in posts:
 		compliance = states.get(p.carrier, {})
 		state = compliance.get("state")
-		fits, near = ([], []) if state == "blocked" else _matches(p, needs)
+		hidden = p.carrier not in readable  # no matches either: they would tell a blocked carrier apart
+		fits, near = ([], []) if hidden or state == "blocked" else _matches(p, needs)
+		if hidden:
+			state, compliance = None, {}
 		items.append(
 			{
 				"capacity": p.name,
@@ -645,7 +820,7 @@ def _open_loads(day: date, mine: bool) -> list[dict]:
 				"city": cstr(place.city).strip().lower() if place else "",
 				"state": cstr(place.state).strip().upper() if place else "",
 				"at": first.get(row.name, {}).get("at"),
-				"offer": target_buy(row.total_sell),
+				"offer": target_offer(row),
 				"currency": row.currency,
 			}
 		)
