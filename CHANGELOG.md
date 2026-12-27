@@ -46,7 +46,7 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   only for the number it asked about. A Compliance Region saved in Desk or the REST API keeps its number ranges and
   its key's audit fields, and a second region for the same registry is refused. Two Run Nows at the same moment
   can't both start, and a Run Now preview changes nothing. A policy's rules change only in Carrier Compliance, with
-  its alerts and history, and its preview names only carriers and loads the editor may read.
+  its alerts and history, and its preview counts and names only carriers and loads the editor may read.
 - Billing and charges, from a review of the whole app:
   - A load's invoice summary asked for with no load no longer lists every invoice not made from a load.
   - Two invoice requests for one load at the same moment can't both make an invoice, customer or carrier: the database

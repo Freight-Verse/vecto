@@ -340,7 +340,7 @@ class TestBlockedLoads(PolicyTestCase):
 		# Other open loads of carriers the change blocked told their dispatchers too: leave no alert for the next test
 		frappe.db.delete("Notification Log", {"subject": ["like", "%Carrier Blocked%"]})
 
-	def test_the_preview_names_only_carriers_and_loads_the_editor_may_read(self):
+	def test_the_preview_counts_and_names_only_carriers_and_loads_the_editor_may_read(self):
 		hidden, load = self.blocked_load("_Test Policy HID", "_TPOL-HID", user_with("Dispatcher"))
 		other = make_carrier("_Test Policy VIS")
 		editor = user_with("TMS Admin")
@@ -353,9 +353,10 @@ class TestBlockedLoads(PolicyTestCase):
 		self.assertTrue(preview["ok"], preview["errors"])
 		named = {c["name"] for e in preview["effect"] for c in e["carriers"]}
 		self.assertNotIn(hidden, named)
-		self.assertGreaterEqual(sum(e["count"] for e in preview["effect"]), 1)  # still counted
-		self.assertNotIn(load, {d["name"] for d in preview["blocked_loads"]["loads"]})
-		self.assertGreaterEqual(preview["blocked_loads"]["count"], 1)
+		# Neither named nor counted (Anupam, 2026-12-27): the counts cover only records the editor may read.
+		self.assertEqual(sum(e["count"] for e in preview["effect"]), len(named))
+		self.assertEqual(preview["blocked_loads"], {"count": 0, "loads": []})
+		self.assertNotIn(load, " ".join(preview["preview"]["notifications"]))
 		self.assertNotIn("_Test Policy HID", " ".join(preview["preview"]["notifications"]))
 
 	def test_a_plain_save_cant_change_a_rule(self):

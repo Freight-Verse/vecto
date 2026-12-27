@@ -550,8 +550,7 @@ def _state_reason(compliance: dict) -> str:
 
 
 def _readable(doctype: str, names) -> set:
-	"""The records of `names` the user may read. The preview counts every record a change affects, but names only
-	these: a policy editor may be limited by User Permissions."""
+	"""The records of `names` the user may read: the only ones a preview counts or names."""
 	names = list(set(names))
 	if not names:
 		return set()
@@ -559,19 +558,22 @@ def _readable(doctype: str, names) -> set:
 
 
 def _effect(moves: dict) -> list[dict]:
-	"""The state moves, worst outcome first, with up to EFFECT_NAMES carriers the user may read named each."""
+	"""The state moves, worst outcome first, counting and naming (up to EFFECT_NAMES) only carriers the user may read:
+	a policy editor may be limited by User Permissions."""
 	readable = _readable("Carrier", [c["name"] for items in moves.values() for c in items])
-	return [
-		{
-			"from": old,
-			"to": new,
-			"count": len(items),
-			"carriers": [{"name": c["name"], "title": c["title"]} for c in items if c["name"] in readable][
-				:EFFECT_NAMES
-			],
-		}
-		for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0))
-	]
+	out = []
+	for (old, new), items in sorted(moves.items(), key=lambda m: -STATE_RANK.get(m[0][1], 0)):
+		mine = [c for c in items if c["name"] in readable]
+		if mine:
+			out.append(
+				{
+					"from": old,
+					"to": new,
+					"count": len(mine),
+					"carriers": [{"name": c["name"], "title": c["title"]} for c in mine[:EFFECT_NAMES]],
+				}
+			)
+	return out
 
 
 def _blocked_loads(moves: dict) -> list:
@@ -594,36 +596,36 @@ def _blocked_loads(moves: dict) -> list:
 	return loads
 
 
-def _shown_loads(loads: list) -> list:
-	"""The loads the preview names: those the user may read. Counts include every load."""
+def _visible(loads: list) -> list:
+	"""The loads the preview counts and names: those the user may read. Dispatchers are told of every load."""
 	readable = _readable("Load Order", [d.name for d in loads])
-	return [d for d in loads if d.name in readable][:BLOCKED_LOADS_SHOWN]
+	return [d for d in loads if d.name in readable]
 
 
 def _loads_view(loads: list) -> dict:
+	loads = _visible(loads)
 	return {
 		"count": len(loads),
 		"loads": [
 			{"name": d.name, "load_number": d.load_number, "carrier_title": d.carrier_title}
-			for d in _shown_loads(loads)
+			for d in loads[:BLOCKED_LOADS_SHOWN]
 		],
 	}
 
 
 def _loads_words(loads: list, notify: bool = True) -> str:
 	"""The open loads in words. Changing the default region tells no one (Anupam, 2026-12-22), so it says less."""
+	hidden = bool(loads)
+	loads = _visible(loads)
 	if not loads:
+		if hidden:
+			return _("No carrier that becomes Blocked has an open load you can open.")
 		if not notify:
 			return _("No carrier that becomes Blocked has an open load.")
 		return _("No carrier that becomes Blocked has an open load, so no one is notified.")
-	shown = _shown_loads(loads)
-	numbers = ", ".join(d.load_number for d in shown)
-	if len(loads) > len(shown):
-		numbers = (
-			_("{0} and {1} more").format(numbers, len(loads) - len(shown))
-			if shown
-			else _("none you can open")
-		)
+	numbers = ", ".join(d.load_number for d in loads[:BLOCKED_LOADS_SHOWN])
+	if len(loads) > BLOCKED_LOADS_SHOWN:
+		numbers = _("{0} and {1} more").format(numbers, len(loads) - BLOCKED_LOADS_SHOWN)
 	if not notify:
 		return _(
 			"Carriers that become Blocked have {0} open loads ({1}): they stay on them and new tenders to them "
@@ -769,7 +771,7 @@ def _effect_words(effect: list[dict]) -> list[str]:
 		names = ", ".join(c["title"] or c["name"] for c in e["carriers"])
 		more = e["count"] - len(e["carriers"])
 		if more > 0:
-			names = _("{0} and {1} more").format(names, more) if names else _("none you can open")
+			names = _("{0} and {1} more").format(names, more)
 		move = (
 			_("1 carrier goes from {0} to {1}: {2}.")
 			if e["count"] == 1
