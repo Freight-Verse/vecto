@@ -509,8 +509,10 @@ def plan_trip(
 		"notes": notes,
 		"loads": [{"sequence": 1, "load_order": load}],
 	}
-	return record_edit.create(
-		TRIP_SPEC, {k: v for k, v in values.items() if v not in (None, "")}, dry_run=dry_run
+	return _busy_from_key(
+		record_edit.create(
+			TRIP_SPEC, {k: v for k, v in values.items() if v not in (None, "")}, dry_run=dry_run
+		)
 	)
 
 
@@ -520,14 +522,11 @@ def _committed(
 	day: date,
 	*,
 	exclude: str | None = None,
-	lock: bool = False,
 	on_the_road: bool = False,
 ) -> dict:
 	"""{driver or vehicle: trip} for those already committed on `day`: on a trip still In Progress (from any day), or
 	on another open trip that day. Completed trips free them. Every trip counts, not only the user's: a truck on the
 	road is busy whoever planned it. Show a trip with `_trip_title`, which names only trips the user may read.
-	`lock`: a locking (current) read, taken after the driver's and vehicle's rows are locked (`check_trip`). Driver
-	and vehicle are indexed, so it locks only that driver's or vehicle's trips, not the table.
 	`on_the_road`: the trip being saved is In Progress, so any other In Progress trip counts, whatever its date."""
 	values = [v for v in values if v]
 	if not values:
@@ -543,8 +542,6 @@ def _committed(
 	)
 	if exclude:
 		query = query.where(trip.name != exclude)
-	if lock:
-		query = query.for_update()
 	out = {}
 	for row in query.run(as_dict=True):
 		out.setdefault(row[field], frappe._dict(name=row.name, trip_number=row.trip_number))
@@ -556,15 +553,24 @@ def _trip_title(trip) -> str:
 	try:
 		readable = bool(trip) and frappe.has_permission("Trip", "read", trip.name)
 	except frappe.DoesNotExistError:
-		# Committed while this request waited on the lock: its snapshot can't load the trip yet.
+		# Deleted since the conflict check read it: name no trip.
 		readable = False
 	return (trip.trip_number or trip.name) if readable else _("another trip")
 
 
+DAY_KEYS = (("driver", "driver_day_key", "DRIVER_BUSY"), ("vehicle", "vehicle_day_key", "VEHICLE_BUSY"))
+# Held while a trip is In Progress, whatever its date: one trip on the road per driver and vehicle.
+RUNNING_KEYS = (
+	("driver", "driver_running_key", "DRIVER_BUSY"),
+	("vehicle", "vehicle_running_key", "VEHICLE_BUSY"),
+)
+
+
 def check_trip(doc) -> None:
 	"""Trip validate: a driver or vehicle is on one open trip a day, however the trip is saved (the Dispatch Board,
-	Desk, REST, the generic tools). Their rows are locked first, in one order, so two plans for the same driver at
-	the same moment run one after the other; the check then reads trips as committed."""
+	Desk, REST, the generic tools). The check names the trip that holds them; two plans at the same moment, which
+	can't see each other's trip, are kept apart by the unique driver-day and vehicle-day keys (`set_day_keys`)."""
+	set_day_keys(doc)
 	if doc.status == "Completed":
 		return
 	before = None if doc.is_new() else doc.get_doc_before_save()
@@ -573,18 +579,15 @@ def check_trip(doc) -> None:
 	):
 		return
 	day = getdate(doc.trip_date or nowdate())
-	for doctype, field in (("TMS Driver", "driver"), ("TMS Vehicle", "vehicle")):
-		if doc.get(field):
-			frappe.db.get_value(doctype, doc.get(field), "name", for_update=True)
 	for field, code, what in (
 		("driver", "DRIVER_BUSY", _("driver")),
 		("vehicle", "VEHICLE_BUSY", _("vehicle")),
 	):
 		value = doc.get(field)
 		busy = (
-			_committed(
-				field, [value], day, exclude=doc.name, lock=True, on_the_road=doc.status == "In Progress"
-			).get(value)
+			_committed(field, [value], day, exclude=doc.name, on_the_road=doc.status == "In Progress").get(
+				value
+			)
 			if value
 			else None
 		)
@@ -594,6 +597,45 @@ def check_trip(doc) -> None:
 				frappe.ValidationError,
 				title=code,
 			)
+
+
+def set_day_keys(doc) -> None:
+	"""An open trip holds "driver|day" and "vehicle|day", unique in the database, so a second open trip for the same
+	driver or vehicle that day is refused on insert even when its request couldn't see the first. A Completed trip
+	gives them up. An In Progress trip also holds "driver" and "vehicle" (RUNNING_KEYS), so two trips started at the
+	same moment on different days can't both be on the road. A trip saved before the keys existed that shares one
+	with a keyed trip stays unkeyed."""
+	for field, key, _code in DAY_KEYS + RUNNING_KEYS:
+		if (field, key, _code) in RUNNING_KEYS:
+			value = doc.get(field) if doc.status == "In Progress" else None
+		else:
+			value = f"{doc.get(field)}|{getdate(doc.trip_date)}" if doc.get(field) and doc.trip_date else None
+		if doc.status == "Completed" or not value:
+			doc.set(key, None)
+			continue
+		doc.set(key, None if _key_holder(key, value, doc.name) else value)
+
+
+def _key_holder(key: str, value: str, name: str | None) -> str | None:
+	"""The other trip holding a day key, as this request's snapshot sees it."""
+	return frappe.db.get_value("Trip", {key: value, "name": ["!=", name or ""]}, "name")
+
+
+def _busy_from_key(result: dict) -> dict:
+	"""plan_trip: a day key refused by the database (two plans at the same moment) as DRIVER_BUSY or VEHICLE_BUSY."""
+	message = cstr((result.get("errors") or [{}])[0].get("message"))
+	for field, key, code in DAY_KEYS + RUNNING_KEYS:
+		if key in message:
+			what = _("driver") if field == "driver" else _("vehicle")
+			result["errors"] = [
+				{
+					"code": code,
+					"message": _("The {0} is already on another trip that day.").format(what),
+					"hint": _("Pick another {0}, or finish or cancel that trip first.").format(what),
+					"field": field,
+				}
+			]
+	return result
 
 
 # --- carrier capacity (truck posts) -------------------------------------------------------------------------------

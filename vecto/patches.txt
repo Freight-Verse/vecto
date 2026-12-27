@@ -19,3 +19,4 @@ vecto.patches.v0_2.charge_carrier_rate
 vecto.patches.v0_2.charge_added_by
 vecto.patches.v0_2.invoice_main_key
 vecto.patches.v0_2.tender_open_key
+vecto.patches.v0_2.trip_day_keys

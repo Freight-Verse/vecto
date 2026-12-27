@@ -17,7 +17,11 @@
   "totals_section",
   "total_miles",
   "notes_section",
-  "notes"
+  "notes",
+  "driver_day_key",
+  "vehicle_day_key",
+  "driver_running_key",
+  "vehicle_running_key"
  ],
  "fields": [
   {
@@ -105,6 +109,42 @@
    "fieldname": "notes",
    "fieldtype": "Text",
    "label": "Notes"
+  },
+  {
+   "fieldname": "driver_day_key",
+   "fieldtype": "Data",
+   "label": "Driver Day Key",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "vehicle_day_key",
+   "fieldtype": "Data",
+   "label": "Vehicle Day Key",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "driver_running_key",
+   "fieldtype": "Data",
+   "label": "Driver Running Key",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "vehicle_running_key",
+   "fieldtype": "Data",
+   "label": "Vehicle Running Key",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [
@@ -170,7 +210,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-27 18:27:51.679260",
+ "modified": "2026-12-27 20:01:31.297401",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto Dispatch",

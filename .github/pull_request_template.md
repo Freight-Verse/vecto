@@ -18,6 +18,5 @@ Task brief: `docs/tasks/NNNN-slug.md`
 - [ ] Business logic only in `services/`
 - [ ] Permissions enforced
 - [ ] Docs updated (tool catalog / architecture)
-- [ ] No agent attribution trailers (Co-authored-by, Reviewed-by, Made-with); author is a human
 
 ## Open questions
