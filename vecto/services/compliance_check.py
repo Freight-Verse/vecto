@@ -136,7 +136,7 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	except VectoError as e:
 		if not dry_run and e.code in REGISTRY_ERRORS:
 			result["snapshot"] = _insert_snapshot(
-				doc, region, "Error", None, now_datetime(), error_message=e.message
+				doc, region, "Error", None, now_datetime(), error_message=e.message, queried=(id_type, number)
 			)
 			result["last_check"] = check_summary(carrier)["last_check"]
 		result["errors"] = [e.as_dict()]
@@ -165,7 +165,9 @@ def check_carrier(carrier: str, *, dry_run: bool = True, force: bool = False) ->
 	if snapshot:
 		result["snapshot"] = snapshot.name
 	else:
-		result["snapshot"] = _insert_snapshot(doc, region, result["result"], found, answer["checked_at"])
+		result["snapshot"] = _insert_snapshot(
+			doc, region, result["result"], found, answer["checked_at"], queried=(id_type, number)
+		)
 		frappe.cache.delete_value(_cache_key(region, id_type, number))
 	if changes:
 		doc.update(values)
@@ -308,9 +310,22 @@ def _same(old, new) -> bool:
 
 
 def _insert_snapshot(
-	doc, region, result: str, found: RegistryCarrier | None, checked_at, *, error_message: str | None = None
+	doc,
+	region,
+	result: str,
+	found: RegistryCarrier | None,
+	checked_at,
+	*,
+	error_message: str | None = None,
+	queried: tuple[str, str] | None = None,
 ) -> str:
+	"""`queried`: the (id_type, number) asked. A number the registry didn't return is recorded only when it was the one
+	asked: the carrier's other number is unverified, and a later check by it must not reuse this answer."""
 	run = frappe.flags.compliance_run
+	if queried:
+		own = {"dot": None, "mc": None, queried[0]: queried[1]}
+	else:
+		own = {"dot": doc.dot_number, "mc": doc.mc_number}
 	snapshot = frappe.get_doc(
 		{
 			"doctype": "Compliance Snapshot",
@@ -322,8 +337,8 @@ def _insert_snapshot(
 			# A daily run is nobody's check: shown as "Daily Check" (brief 0029 decision 7); Run Now is its starter's
 			"checked_by": None if (run or {}).get("trigger") == "Daily" else frappe.session.user,
 			"compliance_run": (run or {}).get("name"),
-			"dot_number": (found and found.dot_number) or doc.dot_number,
-			"mc_number": (found and found.mc_number) or doc.mc_number,
+			"dot_number": (found and found.dot_number) or own["dot"],
+			"mc_number": (found and found.mc_number) or own["mc"],
 		}
 	)
 	if found:

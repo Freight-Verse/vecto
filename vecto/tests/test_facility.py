@@ -272,6 +272,30 @@ class TestFacility(FrappeTestCase):
 		self.assertTrue(result["ok"], result["errors"])
 		self.assertEqual([w["code"] for w in result["warnings"]], ["FACILITY_CLOSED"])
 
+	def test_malformed_hours_rows_are_refused_not_dropped(self):
+		name = self.create("_Test Fac Bad Hours", hours=WEEK)
+		result = facility.update_facility(name, {"hours": ["Monday", "Tuesday"]}, dry_run=False)
+		self.assertFalse(result["ok"])
+		self.assertEqual({e["code"] for e in result["errors"]}, {"INVALID_ROWS"})
+		self.assertEqual(len(frappe.get_doc("TMS Location", name).hours), 5)
+
+	def test_stop_warnings_name_only_facilities_the_user_may_read(self):
+		sunday = next_weekday(6)
+		hidden = self.create("_Test Fac Hidden", hours=WEEK)
+		seen = self.create("_Test Fac Seen", hours=WEEK)
+		user = user_with("Dispatcher")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "TMS Location", "for_value": seen}
+		).insert(ignore_if_duplicate=True)
+		frappe.set_user(user)
+		stops = [
+			{"sequence": 1, "stop_type": "Pickup", "location": hidden, "window_start": sunday},
+			{"sequence": 2, "stop_type": "Delivery", "location": seen, "window_start": sunday},
+		]
+		warnings = facility.stop_warnings(stops)
+		self.assertEqual([w["field"] for w in warnings], ["stops.2"])
+		self.assertNotIn("_Test Fac Hidden", " ".join(w["message"] for w in warnings))
+
 
 class TestStopDeparture(FrappeTestCase):
 	def setUp(self):

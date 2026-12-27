@@ -447,10 +447,53 @@ class TestRunNow(MonitorTestCase):
 		stuck = compliance_monitor._start("US", "Daily")
 		frappe.db.set_value("Compliance Run", stuck, "started_at", add_to_date(now_datetime(), hours=-7))
 		self.assertTrue(region_api.run_now(region="US")["ok"])
+		# The preview writes nothing; the commit stops the old run and starts the new one.
+		self.assertEqual(frappe.db.get_value("Compliance Run", stuck, "status"), "Running")
+		self.assertTrue(compliance_monitor.region_summary("US"))
+		self.assertEqual(frappe.db.get_value("Compliance Run", stuck, "status"), "Running")
+		done = region_api.run_now(region="US", dry_run=False, idempotency_key="mon-stuck")
+		self.assertTrue(done["ok"], done["errors"])
 		self.assertEqual(
 			frappe.db.get_value("Compliance Run", stuck, ["status", "stop_code"]),
 			("Stopped", "RUN_ABANDONED"),
 		)
+
+	def test_a_second_running_run_is_refused_even_when_the_check_misses_the_first(self):
+		"""Two Run Nows that read before either inserted: the database's running key refuses the second."""
+		first = compliance_monitor._claim("US", "Run Now")
+		self.assertTrue(first)
+		with patch.object(compliance_monitor, "_running", return_value=None):
+			self.assertIsNone(compliance_monitor._claim("US", "Run Now"))
+		self.assertEqual(frappe.db.count("Compliance Run", {"region": "US", "status": "Running"}), 1)
+
+
+class TestRegionSaves(MonitorTestCase):
+	"""A save through Desk or REST follows the screen's rules (whole-app review)."""
+
+	def test_numbers_stay_in_range(self):
+		doc = frappe.get_doc("Compliance Region", "US")
+		doc.daily_check_limit = 0
+		self.assertRaises(frappe.ValidationError, doc.save)
+
+	def test_the_keys_audit_fields_change_only_with_a_new_key(self):
+		doc = frappe.get_doc("Compliance Region", "US")
+		before = (doc.web_key_set_by, doc.web_key_set_on)
+		doc.web_key_set_by, doc.web_key_set_on = "Guest", "2020-01-01 00:00:00"
+		doc.save()
+		doc.reload()
+		self.assertEqual((doc.web_key_set_by, doc.web_key_set_on), before)
+
+	def test_a_second_region_for_the_same_registry_is_refused(self):
+		region = frappe.get_doc(
+			{
+				"doctype": "Compliance Region",
+				"region_code": "ZZ",
+				"region_name": "_Test Second FMCSA",
+				"provider": "FMCSA QCMobile",
+				"enabled": 0,
+			}
+		)
+		self.assertRaises(frappe.ValidationError, region.insert)
 
 
 class TestRegionScreen(MonitorTestCase):

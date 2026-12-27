@@ -14,4 +14,4 @@ class Shipper(Document):
 		self.name = new_id()
 
 	def validate(self):
-		record_edit.check_restricted(customer_edit.SPEC, self)
+		record_edit.check_saved(customer_edit.SPEC, self)

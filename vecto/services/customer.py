@@ -202,22 +202,24 @@ def _stats(rows: list) -> dict:
 	open_loads = _open_loads(names)
 	unpaid = _unpaid({r.erpnext_customer for r in rows if r.erpnext_customer})
 	readable = _readable_figures(names)
-	warn_at = flt(frappe.db.get_single_value("TMS Settings", "credit_warning_percent") or 90)
+	warn_at = frappe.db.get_single_value("TMS Settings", "credit_warning_percent")
+	warn_at = 90.0 if warn_at is None else flt(warn_at)  # a saved 0 means warn from the first amount
 	out = {}
 	for row in rows:
 		currency = currencies[row.name]
 		loads = open_loads.get(row.name, [])
 		invoices = unpaid.get(row.erpnext_customer, []) if row.erpnext_customer else []
 		open_amount = flt(sum(flt(l.total_sell) for l in loads if l.currency == currency), 2)
-		unpaid_amount = flt(sum(flt(i.outstanding_amount) for i in invoices if i.currency == currency), 2)
+		# ERPNext keeps an invoice's outstanding amount in its receivable account's currency.
+		unpaid_amount = flt(sum(flt(i.outstanding_amount) for i in invoices if _owed_in(i) == currency), 2)
 		used = flt(open_amount + unpaid_amount, 2)
 		limit = flt(row.credit_limit, 2)
-		percent = flt(used / limit * 100, 1) if limit else None
+		percent = flt(used / limit * 100, 1) if limit else None  # for display; the status compares amounts
 		if not limit:
 			status = "none"
-		elif percent > 100:
+		elif used > limit:
 			status = "over"
-		elif percent >= warn_at:
+		elif flt(used * 100, 6) >= flt(warn_at * limit, 6):  # no float division at the threshold
 			status = "near"
 		else:
 			status = "good"
@@ -234,7 +236,7 @@ def _stats(rows: list) -> dict:
 				"warning_percent": warn_at,
 				"open_load_count": len(loads),
 				"other_currency_loads": sum(1 for l in loads if l.currency != currency),
-				"other_currency_invoices": sum(1 for i in invoices if i.currency != currency),
+				"other_currency_invoices": sum(1 for i in invoices if _owed_in(i) != currency),
 			},
 			**readable.get(row.name, {"revenue_90d": 0, "last_pickup": None, "open_loads": 0}),
 		}
@@ -303,7 +305,7 @@ def _unpaid(customers: set) -> dict:
 	rows = frappe.get_all(
 		"Sales Invoice",
 		filters={"customer": ["in", list(customers)], "docstatus": 1, "outstanding_amount": ["!=", 0]},
-		fields=["customer", "outstanding_amount", "currency"],
+		fields=["customer", "outstanding_amount", "currency", "party_account_currency"],
 	)
 	out = {}
 	for row in rows:
@@ -311,12 +313,17 @@ def _unpaid(customers: set) -> dict:
 	return out
 
 
+def _owed_in(invoice) -> str:
+	"""The currency of an invoice's outstanding amount: its receivable account's."""
+	return invoice.party_account_currency or invoice.currency
+
+
 def _readable_figures(shippers: list[str]) -> dict:
 	"""Open load count, revenue per currency (last 90 days) and last pickup, from loads the user may read."""
 	if not shippers:
 		return {}
 	counted, history = _counted_statuses(), _counted_statuses(closed=True)
-	since, today = add_days(nowdate(), -RECENT_DAYS), nowdate()
+	since, today = add_days(nowdate(), 1 - RECENT_DAYS), nowdate()
 	rows = frappe.get_list(
 		"Load Order",
 		filters={"shipper": ["in", shippers]},
@@ -377,7 +384,7 @@ def _recent_loads(shipper: str) -> list:
 		"Load Order",
 		filters={
 			"shipper": shipper,
-			"pickup_date": ["between", [add_days(nowdate(), -RECENT_DAYS), nowdate()]],
+			"pickup_date": ["between", [add_days(nowdate(), 1 - RECENT_DAYS), nowdate()]],
 		},
 		fields=["name", "status", "origin", "destination", "total_sell", "margin", "currency"],
 		limit_page_length=0,

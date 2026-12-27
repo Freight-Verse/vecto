@@ -67,6 +67,44 @@ EDITABLE = {
 MAX_LIMIT = 50
 
 
+def validate_region(doc) -> None:
+	"""Compliance Region validate: the rules of the Carrier Compliance screen hold for every save (Desk, REST, MCP's
+	generic tools). Numbers stay in range; the key's audit fields change only with a new key; one region per registry,
+	so an identifier always reaches the same region."""
+	from vecto.integrations.compliance import registry
+
+	for field, bounds in EDITABLE.items():
+		if isinstance(bounds, tuple) and not bounds[0] <= cint(doc.get(field)) <= bounds[1]:
+			frappe.throw(
+				_("{0} must be a whole number from {1} to {2}.").format(
+					_(doc.meta.get_label(field)), bounds[0], bounds[1]
+				),
+				title="INVALID_VALUE",
+			)
+	new_key = doc.web_key and not doc.is_dummy_password(doc.web_key)
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if new_key:
+		doc.web_key_set_on = now_datetime()  # when and by whom, never the key (board 171)
+		doc.web_key_set_by = frappe.session.user
+	else:
+		for field in ("web_key_set_on", "web_key_set_by"):
+			doc.set(field, before.get(field) if before else None)
+	provider = registry.PROVIDERS.get(doc.provider)
+	if provider:
+		for other in frappe.get_all(
+			"Compliance Region",
+			filters={"name": ["!=", doc.name or ""], "provider": ["in", list(registry.PROVIDERS)]},
+			fields=["region_name", "provider"],
+		):
+			if set(provider.id_types) & set(registry.PROVIDERS[other.provider].id_types):
+				frappe.throw(
+					_("{0} already checks these carrier numbers with {1}. Use that region.").format(
+						other.region_name, other.provider
+					),
+					title="REGION_TAKEN",
+				)
+
+
 # --- events ---------------------------------------------------------------------------------------------------
 def record_changes(carrier: str, snapshot: str, *, state_before: str, state_after: str) -> str | None:
 	"""The Compliance Event for a Found check that changed a compared field against the carrier's Found check before
@@ -268,18 +306,20 @@ def notify(event) -> int:
 	daily = (frappe.flags.compliance_run or {}).get("trigger") == "Daily"
 	for user, reason in why.items():
 		make_notification_logs(
-			{
-				"type": "Alert",  # no email, and the person who ran the check is told too
-				"subject": _html(subject),
-				"email_content": _html(f"{text} · {states}. {reason}"),
-				"document_type": "Carrier",
-				"document_name": event.carrier,
-				# The event: the bell reads its new state for the dot's colour (board 166)
-				"source_doctype": "Compliance Event",
-				"source_name": event.name,
-				# Who checked: nobody for the daily run, which the bell shows as "Daily Check" (board 166)
-				"from_user": None if daily else frappe.session.user,
-			},
+			frappe._dict(  # Frappe reads doc.type when the sender is also a recipient
+				{
+					"type": "Alert",  # no email, and the person who ran the check is told too
+					"subject": _html(subject),
+					"email_content": _html(f"{text} · {states}. {reason}"),
+					"document_type": "Carrier",
+					"document_name": event.carrier,
+					# The event: the bell reads its new state for the dot's colour (board 166)
+					"source_doctype": "Compliance Event",
+					"source_name": event.name,
+					# Who checked: nobody for the daily run, which the bell shows as "Daily Check" (board 166)
+					"from_user": None if daily else frappe.session.user,
+				}
+			),
 			[user],
 		)
 	if why:
@@ -447,7 +487,17 @@ def _claim(region: str, trigger: str) -> str | None:
 	"""Start a run unless one is going, under a lock on the region's row: two Run Nows, or Run Now and the daily job,
 	can't both pass the check. The lock is held until the caller's transaction ends. Returns the run or None."""
 	frappe.db.get_value("Compliance Region", region, "name", for_update=True)
-	return None if _running(region) else _start(region, trigger)
+	if _running(region, clean=True):
+		return None
+	# The snapshot read above may miss a run another request started while this one waited; the unique running key
+	# refuses it.
+	frappe.db.savepoint("compliance_claim")
+	try:
+		return _start(region, trigger)
+	except frappe.UniqueValidationError:
+		frappe.db.rollback(save_point="compliance_claim")
+		frappe.clear_last_message()
+		return None
 
 
 def _start(region: str, trigger: str) -> str:
@@ -466,8 +516,9 @@ def _start(region: str, trigger: str) -> str:
 	return run.name
 
 
-def _running(region: str) -> str | None:
-	"""The region's Running run, if any. One left by a job that died is marked Stopped, so it can't block the next."""
+def _running(region: str, *, clean: bool = False) -> str | None:
+	"""The region's Running run, if any. One left by a job that died doesn't count; with `clean` (the locked claim) it
+	is marked Stopped, so it can't block the next. A preview writes nothing."""
 	for row in frappe.get_all(
 		"Compliance Run",
 		filters={"region": region, "status": "Running"},
@@ -476,6 +527,8 @@ def _running(region: str) -> str | None:
 	):
 		if get_datetime(row.started_at) > add_to_date(now_datetime(), hours=-STALE_RUN_HOURS):
 			return row.name
+		if not clean:
+			continue
 		_finish(
 			row.name,
 			"Stopped",

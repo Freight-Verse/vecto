@@ -33,6 +33,7 @@ def execute():
 				# Still the default: made by install or a region insert, before anyone could choose other days
 				if row.rule in EXPIRING and cint(row.days) == compliance_policy.RULES[row.rule].days:
 					row.days = days
+			doc.flags.via_policy_service = True  # the patch moves a setting; nobody changed a rule
 			doc.save(ignore_permissions=True)  # patch, runs as Administrator
 	frappe.db.delete("Singles", {"doctype": "TMS Settings", "field": "insurance_warning_days"})
 	# The state Expiring is now Warning: events recorded before keep reading as a known state
