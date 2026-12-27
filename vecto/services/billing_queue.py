@@ -182,7 +182,9 @@ def create_invoices(loads: list[str], *, expected: dict | None = None, dry_run: 
 		raise frappe.PermissionError(_("Not permitted to create a Sales Invoice"))
 	# The row locks of every load the user may read, then of their shippers, each in one order (by ID, by primary key:
 	# no gap locks). Taken one by one as each is invoiced, two runs could each hold one and wait for the other.
-	readable = sorted(frappe.get_list("Load Order", filters={"name": ["in", names]}, pluck="name"))
+	readable = sorted(
+		frappe.get_list("Load Order", filters={"name": ["in", names]}, pluck="name", limit_page_length=0)
+	)  # every one, stated: a run takes up to 50
 	if readable:
 		load = frappe.qb.DocType("Load Order")
 		locked = (

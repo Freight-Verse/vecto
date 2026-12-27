@@ -310,6 +310,14 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertIn("ORDER BY", locks[0].upper())  # all the run's loads, in one order, before any invoice
 		self.assertIn("tabShipper", locks[1])  # then their shippers, in one order
 
+	def test_a_run_locks_all_its_loads_past_twenty(self):
+		loads = [self.load(f"R7-{i}").name for i in range(21)]
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			billing_api.create_invoices(loads)
+		lock = next(c for c in sql.call_args_list if "FOR UPDATE" in str(c.args[0]).upper())
+		values = lock.args[1] if len(lock.args) > 1 else lock.kwargs.get("values")
+		self.assertEqual(sorted(values.values()), sorted(loads))  # the 21st too
+
 	def test_a_run_needs_loads_and_has_a_cap(self):
 		self.assertEqual(billing_queue.create_invoices([])["errors"][0]["code"], "NO_LOADS")
 		many = [f"L-{i}" for i in range(billing_queue.MAX_RUN + 1)]
