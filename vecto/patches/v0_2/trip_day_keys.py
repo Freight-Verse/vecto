@@ -11,7 +11,7 @@ def execute():
 		"Trip", filters={"status": ["!=", "Completed"]}, order_by="creation asc", pluck="name"
 	):
 		doc = frappe.get_doc("Trip", name)
-		dispatch.set_day_keys(doc)
+		dispatch.set_day_keys(doc, legacy=True)
 		frappe.db.set_value(
 			"Trip",
 			name,

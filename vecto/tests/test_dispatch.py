@@ -389,6 +389,39 @@ class TestTripReviewFixes(TestFleet):
 		self.assertIsNone(trip.driver_day_key)
 		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
 
+	def test_the_backfill_leaves_a_later_overlapping_trip_unkeyed(self):
+		"""Two open trips for one driver that day, saved before the keys existed: the patch keys the older one and
+		leaves the later one unkeyed instead of failing the migrate."""
+		from vecto.patches.v0_2 import trip_day_keys
+
+		load = self.load(8)
+		first = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-221",
+			{"plate_number": "_TDB-221", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		later = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		later.flags.ignore_validate = True  # saved before the check and the keys existed
+		later.insert()
+		keys = [f for _field, f, _code in dispatch.DAY_KEYS + dispatch.RUNNING_KEYS]
+		for name in (first["trip"], later.name):
+			frappe.db.set_value("Trip", name, dict.fromkeys(keys), update_modified=False)
+		trip_day_keys.execute()
+		self.assertEqual(frappe.db.get_value("Trip", first["trip"], "driver_day_key"), f"{self.own}|{DAY}")
+		self.assertIsNone(frappe.db.get_value("Trip", later.name, "driver_day_key"))
+		self.assertEqual(frappe.db.get_value("Trip", later.name, "vehicle_day_key"), f"{spare}|{DAY}")
+
 	def test_a_busy_trip_is_named_only_to_people_who_may_read_it(self):
 		load = self.load(8)
 		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])

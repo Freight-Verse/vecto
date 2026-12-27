@@ -599,12 +599,13 @@ def check_trip(doc) -> None:
 			)
 
 
-def set_day_keys(doc) -> None:
+def set_day_keys(doc, *, legacy: bool | None = None) -> None:
 	"""An open trip holds "driver|day" and "vehicle|day", unique in the database, so a second open trip for the same
 	driver or vehicle that day is refused on insert even when its request couldn't see the first. A Completed trip
 	gives them up. An In Progress trip also holds "driver" and "vehicle" (RUNNING_KEYS), so two trips started at the
 	same moment on different days can't both be on the road. A trip saved before the keys existed that shares one
-	with a keyed trip stays unkeyed."""
+	with a keyed trip stays unkeyed. The backfill patch passes legacy=True: a trip it loads has no before-save
+	snapshot, but every trip it sees was saved before the keys existed."""
 	for field, key, _code in DAY_KEYS + RUNNING_KEYS:
 		if (field, key, _code) in RUNNING_KEYS:
 			value = doc.get(field) if doc.status == "In Progress" else None
@@ -615,9 +616,12 @@ def set_day_keys(doc) -> None:
 			continue
 		# Only a trip saved before the keys existed stays unkeyed when another holds its key; a new trip, or one
 		# that held the key, takes it, and the database refuses a second holder.
-		before = None if doc.is_new() else doc.get_doc_before_save()
-		legacy = before is not None and not before.get(key)
-		doc.set(key, None if legacy and _key_holder(key, value, doc.name) else value)
+		if legacy is None:
+			before = None if doc.is_new() else doc.get_doc_before_save()
+			old = before is not None and not before.get(key)
+		else:
+			old = legacy
+		doc.set(key, None if old and _key_holder(key, value, doc.name) else value)
 
 
 def _key_holder(key: str, value: str, name: str | None) -> str | None:
