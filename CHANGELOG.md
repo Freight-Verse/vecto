@@ -37,7 +37,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 
 ### Fixed
 - Trips and dispatch: a driver or vehicle is on one open trip a day however the trip is saved (Desk, the REST API, the
-  generic tools), and two plans for the same driver at the same moment can't both save. Busy trips are named only to
+  generic tools), and two plans for the same driver at the same moment can't both save. Renaming a driver or vehicle keeps its trips
+  booked, and merging two that both have open trips is refused. Busy trips are named only to
   people who may read them, and planning needs permission to create trips before it checks for conflicts. The Dispatch
   Board's suggested offer is the linehaul that keeps the total buy at the Good margin, after fuel and carrier charges.
   Truck posts show a carrier's compliance only to people who may read the carrier.

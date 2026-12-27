@@ -11,3 +11,14 @@ from vecto.services.numbering import new_id
 class TMSVehicle(Document):
 	def autoname(self):
 		self.name = new_id()
+
+	def before_rename(self, old, new, merge=False):
+		from vecto.services import dispatch
+
+		if merge:
+			dispatch.check_merge("vehicle", old, new)
+
+	def after_rename(self, old, new, merge=False):
+		from vecto.services import dispatch
+
+		dispatch.rekey_trips("vehicle", old, new)

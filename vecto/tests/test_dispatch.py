@@ -422,6 +422,95 @@ class TestTripReviewFixes(TestFleet):
 		self.assertIsNone(frappe.db.get_value("Trip", later.name, "driver_day_key"))
 		self.assertEqual(frappe.db.get_value("Trip", later.name, "vehicle_day_key"), f"{spare}|{DAY}")
 
+	def test_renaming_a_driver_moves_its_trip_keys(self):
+		"""Frappe renames the trip's link; the keys built from it follow, so the old ID is free again."""
+		driver = ensure(
+			"TMS Driver",
+			"_Test Driver DB Rename",
+			{"driver_name": "_Test Driver DB Rename", "status": "Active"},
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-222",
+			{"plate_number": "_TDB-222", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": driver, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), driver, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		new = frappe.rename_doc("TMS Driver", driver, f"{driver}-" + "r" * (139 - len(driver)), force=True)
+		self.assertEqual(len(new), 140)  # the longest ID, plus "|YYYY-MM-DD", still fits the key
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"), f"{new}|{DAY}")
+		self.assertFalse(frappe.db.exists("Trip", {"driver_day_key": f"{driver}|{DAY}"}))
+
+	def test_renaming_a_driver_keeps_a_legacy_trip_unkeyed(self):
+		"""A trip without a driver key (saved before the keys existed) stays without one after a rename."""
+		driver = ensure(
+			"TMS Driver",
+			"_Test Driver DB Legacy",
+			{"driver_name": "_Test Driver DB Legacy", "status": "Active"},
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-225",
+			{"plate_number": "_TDB-225", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": driver, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), driver, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		frappe.db.set_value("Trip", planned["trip"], "driver_day_key", None, update_modified=False)
+		new = frappe.rename_doc("TMS Driver", driver, f"{driver}-renamed", force=True)
+		self.assertIsNone(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"))
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver"), new)
+
+	def test_merging_an_idle_driver_keeps_the_others_trip_keys(self):
+		one = ensure(
+			"TMS Driver", "_Test Driver DB M3", {"driver_name": "_Test Driver DB M3", "status": "Active"}
+		).name
+		idle = ensure(
+			"TMS Driver", "_Test Driver DB M4", {"driver_name": "_Test Driver DB M4", "status": "Active"}
+		).name
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-226",
+			{"plate_number": "_TDB-226", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		for trip in frappe.get_all("Trip", or_filters={"driver": one, "vehicle": spare}, pluck="name"):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		planned = dispatch.plan_trip(self.load(8), one, spare, dry_run=False)
+		self.assertTrue(planned["ok"], planned["errors"])
+		frappe.rename_doc("TMS Driver", idle, one, merge=True, force=True)
+		self.assertEqual(frappe.db.get_value("Trip", planned["trip"], "driver_day_key"), f"{one}|{DAY}")
+
+	def test_a_merge_that_double_books_a_driver_is_refused(self):
+		one = ensure(
+			"TMS Driver", "_Test Driver DB M1", {"driver_name": "_Test Driver DB M1", "status": "Active"}
+		).name
+		two = ensure(
+			"TMS Driver", "_Test Driver DB M2", {"driver_name": "_Test Driver DB M2", "status": "Active"}
+		).name
+		trucks = [
+			ensure("TMS Vehicle", p, {"plate_number": p, "status": "Active", "vehicle_type": "Truck"}).name
+			for p in ("_TDB-223", "_TDB-224")
+		]
+		for trip in frappe.get_all(
+			"Trip", or_filters={"driver": ["in", [one, two]], "vehicle": ["in", trucks]}, pluck="name"
+		):
+			frappe.delete_doc("Trip", trip, force=True, ignore_permissions=True)
+		for driver, truck in zip((one, two), trucks, strict=True):
+			self.assertTrue(dispatch.plan_trip(self.load(8), driver, truck, dry_run=False)["ok"])
+		self.assertRaisesRegex(
+			frappe.ValidationError,
+			"Both have open trips",
+			frappe.rename_doc,
+			"TMS Driver",
+			two,
+			one,
+			merge=True,
+			force=True,
+		)
+
 	def test_a_busy_trip_is_named_only_to_people_who_may_read_it(self):
 		load = self.load(8)
 		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])

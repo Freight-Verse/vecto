@@ -18,6 +18,17 @@ class TMSDriver(Document):
 	def validate(self):
 		self.warn_license_expiry()
 
+	def before_rename(self, old, new, merge=False):
+		from vecto.services import dispatch
+
+		if merge:
+			dispatch.check_merge("driver", old, new)
+
+	def after_rename(self, old, new, merge=False):
+		from vecto.services import dispatch
+
+		dispatch.rekey_trips("driver", old, new)
+
 	def warn_license_expiry(self):
 		if not self.license_expiry:
 			return

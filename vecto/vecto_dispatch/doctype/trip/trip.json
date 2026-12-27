@@ -117,7 +117,8 @@
    "unique": 1,
    "hidden": 1,
    "read_only": 1,
-   "no_copy": 1
+   "no_copy": 1,
+   "length": 160
   },
   {
    "fieldname": "vehicle_day_key",
@@ -126,7 +127,8 @@
    "unique": 1,
    "hidden": 1,
    "read_only": 1,
-   "no_copy": 1
+   "no_copy": 1,
+   "length": 160
   },
   {
    "fieldname": "driver_running_key",
@@ -210,7 +212,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-27 20:01:31.297401",
+ "modified": "2026-12-27 21:44:32.221728",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto Dispatch",

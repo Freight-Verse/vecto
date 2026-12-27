@@ -624,6 +624,38 @@ def set_day_keys(doc, *, legacy: bool | None = None) -> None:
 		doc.set(key, None if old and _key_holder(key, value, doc.name) else value)
 
 
+def check_merge(field: str, old: str, new: str) -> None:
+	"""Merging two drivers or vehicles that both have open trips could double-book the one that's left: refuse it."""
+	open_trips = {"status": ["!=", "Completed"]}
+	if frappe.db.exists("Trip", {field: old, **open_trips}) and frappe.db.exists(
+		"Trip", {field: new, **open_trips}
+	):
+		frappe.throw(
+			_("Both have open trips. Complete or move them before merging."),
+			title="DRIVER_BUSY" if field == "driver" else "VEHICLE_BUSY",
+		)
+
+
+def rekey_trips(field: str, old: str, new: str) -> None:
+	"""After a rename, put the new ID in the keys of the trips that hold one: Frappe renames the link but not the keys
+	built from it. A trip that holds no key (saved before the keys existed) stays unkeyed. The new ID was unused, or
+	check_merge found no open trip for it, so no key can clash."""
+	for _field, key, _code in DAY_KEYS:
+		if _field == field:
+			for trip in frappe.get_all(
+				"Trip", filters={field: new, key: ["is", "set"]}, fields=["name", key]
+			):
+				held_by, day = trip.get(key).rsplit("|", 1)  # an ID may itself hold "|"
+				if held_by != old:  # the merge target's own keys stay
+					continue
+				value = f"{new}|{day}"
+				frappe.db.set_value("Trip", trip.name, key, value, update_modified=False)
+	for _field, key, _code in RUNNING_KEYS:
+		if _field == field:
+			for trip in frappe.get_all("Trip", filters={field: new, key: old}, pluck="name"):
+				frappe.db.set_value("Trip", trip, key, new, update_modified=False)
+
+
 def _key_holder(key: str, value: str, name: str | None) -> str | None:
 	"""The other trip holding a day key, as this request's snapshot sees it."""
 	return frappe.db.get_value("Trip", {key: value, "name": ["!=", name or ""]}, "name")
