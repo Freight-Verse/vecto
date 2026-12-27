@@ -149,6 +149,7 @@ class TestFreightBill(FrappeTestCase):
 				"doctype": "Freight Bill",
 				"carrier": self.carrier,
 				"load_order": load.name,
+				"currency": load.currency,  # so the duplicate, not the site's default currency, is what's refused
 				"carrier_invoice": "RF-2",
 				"bill_date": "2026-12-12",
 				"lines": [{"line_type": "Linehaul", "billed": 1250}],
@@ -1437,6 +1438,7 @@ class TestFreightBill(FrappeTestCase):
 				"bill_number": "FB-9999",
 				"carrier": self.carrier,
 				"load_order": load.name,
+				"currency": load.currency,  # the site default may be another
 				"carrier_invoice": "RF-R1",
 				"bill_date": "2026-12-12",
 				"lines": [
@@ -1458,6 +1460,7 @@ class TestFreightBill(FrappeTestCase):
 				"doctype": "Freight Bill",
 				"carrier": self.carrier,
 				"load_order": load.name,
+				"currency": load.currency,  # the site default may be another
 				"carrier_invoice": "RF-R1b",
 				"bill_date": "2026-12-12",
 				"status": freight_bill.default_status("Disputed"),
