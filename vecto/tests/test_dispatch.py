@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, flt, nowdate
 
 from vecto.services import dispatch, tendering
 from vecto.services import margin as margin_bands
@@ -315,6 +315,122 @@ class TestFleet(DispatchCase):
 		self.assertIsNone(
 			{d["driver"]: d for d in dispatch.fleet(add_days(DAY, 1))["drivers"]}[self.own]["trip"]
 		)
+
+
+class TestTripReviewFixes(TestFleet):
+	"""Whole-app review: double-booking on every save, readable trip numbers, the suggested offer, truck posts."""
+
+	def test_own_drivers_and_plan_trip(self):
+		pass  # TestFleet's own test runs once, there
+
+	def test_a_trip_saved_directly_cant_double_book_a_driver_or_vehicle(self):
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-216",
+			{"plate_number": "_TDB-216", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		trip = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", trip.insert)
+
+	def test_a_plan_that_missed_the_other_trip_is_refused_when_saved(self):
+		"""Two plans at once: the preview check read before the other trip committed; the save's locked read sees it."""
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		committed = dispatch._committed
+
+		def stale(field, values, day, **kwargs):
+			return committed(field, values, day, **kwargs) if kwargs.get("lock") else {}
+
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-217",
+			{"plate_number": "_TDB-217", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		with patch.object(dispatch, "_committed", side_effect=stale):
+			result = dispatch.plan_trip(load, self.own, spare, dry_run=False)
+		self.assertFalse(result["ok"])
+		self.assertEqual(frappe.db.count("Trip", {"driver": self.own, "trip_date": DAY}), 1)
+
+	def test_a_busy_trip_is_named_only_to_people_who_may_read_it(self):
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		user = user_with("Dispatcher")
+		with patch.object(
+			dispatch.frappe,
+			"has_permission",
+			side_effect=lambda doctype, *a, **k: doctype != "Trip" or a[:1] != ("read",) or len(a) < 2,
+		):
+			busy = {v["vehicle"]: v for v in dispatch.fleet(DAY)["vehicles"]}[self.truck]["busy_on"]
+		self.assertEqual(busy, "another trip")
+		frappe.set_user(user_with("Tracking Rep"))
+		if not frappe.has_permission("Trip", "create"):
+			with self.assertRaises(frappe.PermissionError):
+				dispatch.plan_trip(load, self.own, self.truck)
+		frappe.set_user(user)
+
+	def test_an_earlier_trip_put_on_the_road_cant_join_one_already_running(self):
+		load = self.load(8)
+		running = dispatch.plan_trip(load, self.own, self.truck, dry_run=False)
+		self.assertTrue(running["ok"], running["errors"])
+		frappe.db.set_value("Trip", running["trip"], "status", "In Progress")
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-218",
+			{"plate_number": "_TDB-218", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		earlier = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "In Progress",
+				"trip_date": add_days(DAY, -1),
+				"driver": self.own,
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", earlier.insert)
+
+	def test_a_trip_the_snapshot_cant_load_is_named_another_trip(self):
+		with patch.object(dispatch.frappe, "has_permission", side_effect=frappe.DoesNotExistError):
+			self.assertEqual(dispatch._trip_title(frappe._dict(name="x", trip_number="T-1")), "another trip")
+
+	def test_the_suggested_offer_leaves_room_for_fuel_and_charges(self):
+		good = margin_bands.limits()[1]
+		row = frappe._dict(total_sell=1000, total_buy=100, buy_rate=0, rate_override=0)
+		self.assertEqual(dispatch.target_offer(row), flt(1000 * (1 - good / 100) - 100, 2))
+		typed = frappe._dict(total_sell=1000, total_buy=100, buy_rate=0, rate_override=1)
+		self.assertEqual(dispatch.target_offer(typed), dispatch.target_buy(1000))
+
+	def test_truck_posts_show_compliance_only_for_carriers_the_user_may_read(self):
+		self.load(8)
+		dispatch.create_capacity(
+			{"carrier": self.good, "empty_city": "Dallas", "empty_state": "TX", "free_from": f"{DAY}T06:00"},
+			dry_run=False,
+		)
+		get_list = frappe.get_list
+
+		def hide_carrier(doctype, *args, **kwargs):
+			# The user may read no carrier: only the readable-carrier check, not compliance's own reads.
+			if doctype == "Carrier" and kwargs.get("pluck") == "name":
+				return []
+			return get_list(doctype, *args, **kwargs)
+
+		with patch.object(dispatch.frappe, "get_list", side_effect=hide_carrier):
+			(item,) = dispatch.search_capacity(DAY)["items"]
+		self.assertEqual((item["compliance"], item["compliance_reasons"]), (None, []))
+		(shown,) = dispatch.search_capacity(DAY)["items"]
+		self.assertEqual(shown["compliance"], "compliant")
 
 
 class TestCarrierOptionsMany(DispatchCase):

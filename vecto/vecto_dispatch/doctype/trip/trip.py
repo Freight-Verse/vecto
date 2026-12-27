@@ -6,7 +6,7 @@
 from frappe.model.document import Document
 from frappe.utils import flt
 
-from vecto.services import guards
+from vecto.services import dispatch, guards
 from vecto.services.numbering import new_id, next_number
 
 
@@ -19,4 +19,5 @@ class Trip(Document):
 
 	def validate(self):
 		guards.fixed_after_insert(self, "trip_number")
+		dispatch.check_trip(self)  # one open trip a day per driver and vehicle, however the trip is saved
 		self.total_miles = sum(flt(row.miles) for row in self.get("loads") or [])

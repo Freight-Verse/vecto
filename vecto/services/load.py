@@ -133,8 +133,24 @@ def apply_lane_from_stops(doc):
 		doc.destination = deliveries[-1]
 
 
+# Status categories where a stop's actual times record (briefs 0032, 0035), however the load is saved.
+STOP_TIME_FROM = ("In Transit", "Delivered", "Billing")
+ACTUAL_FIELDS = ("actual_datetime", "actual_departure")
+
+
+def _moment(value):
+	return get_datetime(value) if value else None
+
+
 def validate_stops(doc):
-	"""An appointment window must not end before it starts; the planned time follows the window's start."""
+	"""An appointment window must not end before it starts; the planned time follows the window's start, also when
+	the window moves. Actual times follow the Record Actual Time rules on every save (Desk, REST, the generic tools):
+	they change only from In Transit on, never in the future, and departure isn't before arrival."""
+	from vecto.services.status import category_of
+
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	old = {s.name: s for s in (before.get("stops") if before else None) or []}
+	category = category_of(doc.status)
 	for stop in doc.stops or []:
 		if (
 			stop.window_start
@@ -145,5 +161,38 @@ def validate_stops(doc):
 				_("Stop {0}: the window ends before it starts.").format(stop.idx),
 				title=_("Invalid Appointment Window"),
 			)
-		if stop.window_start and not stop.scheduled_datetime:
+		was = old.get(stop.name)
+		moved = was and _moment(was.window_start) != _moment(stop.window_start)
+		# A planned time that followed the old window follows the new one; one entered apart from it stays.
+		followed = (
+			was
+			and (not was.scheduled_datetime or _moment(was.scheduled_datetime) == _moment(was.window_start))
+			and _moment(stop.scheduled_datetime)
+			== _moment(was.scheduled_datetime)  # not set in this same edit
+		)
+		if moved and followed:
 			stop.scheduled_datetime = stop.window_start
+		elif stop.window_start and not stop.scheduled_datetime:
+			stop.scheduled_datetime = stop.window_start
+		changed = [f for f in ACTUAL_FIELDS if _moment(stop.get(f)) != _moment(was.get(f) if was else None)]
+		if not changed:
+			continue
+		# A pickup arrival can be entered while Dispatched; the Record Actual Time action starts at In Transit.
+		if category not in ("Dispatched", *STOP_TIME_FROM):  # set or cleared: a closed load's times stay
+			frappe.throw(
+				_("Stop {0}: actual times record once the load is in transit.").format(stop.idx),
+				title="STOP_TIME_NOT_YET",
+			)
+		if any(stop.get(f) and get_datetime(stop.get(f)) > now_datetime() for f in changed):
+			frappe.throw(
+				_("Stop {0}: an actual time can't be in the future.").format(stop.idx), title="TIME_IN_FUTURE"
+			)
+		if (
+			stop.actual_datetime
+			and stop.actual_departure
+			and get_datetime(stop.actual_departure) < get_datetime(stop.actual_datetime)
+		):
+			frappe.throw(
+				_("Stop {0}: departure can't be before arrival.").format(stop.idx),
+				title="DEPARTURE_BEFORE_ARRIVAL",
+			)

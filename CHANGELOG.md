@@ -36,6 +36,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Trips and dispatch: a driver or vehicle is on one open trip a day however the trip is saved (Desk, the REST API, the
+  generic tools), and two plans for the same driver at the same moment can't both save. Busy trips are named only to
+  people who may read them, and planning needs permission to create trips before it checks for conflicts. The Dispatch
+  Board's suggested offer is the linehaul that keeps the total buy at the Good margin, after fuel and carrier charges.
+  Truck posts show a carrier's compliance only to people who may read the carrier.
+- Stops: a save in Desk or the REST API records actual times only from Dispatched on, never in the future, and never a
+  departure before its arrival. A stop's planned time follows its window when the window moves. A load's pickup and
+  delivery dates and a stop's planned time lock at dispatch with its other details.
 - Tenders: a tender saved in Desk, the REST API or the generic tools changes only its notes. Answers, counters,
   the rate, carrier, expiry and override reason go through Vecto's tender actions, which run the compliance gate and
   move the load; a new tender saved that way is a Pending offer, with an override reason only from someone who may

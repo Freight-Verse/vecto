@@ -129,3 +129,67 @@ class TestDetailsLock(FrappeTestCase):
 		load.save()
 		walk_to_next = transition(load.name, default_status("In Transit"))
 		self.assertTrue(walk_to_next["ok"], walk_to_next["errors"])
+
+
+class TestStopTimesOnEverySave(FrappeTestCase):
+	"""Whole-app review: actual times, the planned time and the dates follow the same rules on a plain save."""
+
+	def test_actual_times_record_from_dispatched_on_and_never_backwards(self):
+		load = make_load(weight=1000)
+		load.stops[0].actual_datetime = "2026-12-14 10:00:00"
+		self.assertRaisesRegex(frappe.ValidationError, "once the load is in transit", load.save)
+		load = make_load(weight=1000)
+		walk_to(load, "Dispatched")
+		load.reload()
+		load.stops[0].actual_datetime = "2026-12-14 14:00:00"
+		load.stops[0].actual_departure = "2026-12-14 13:00:00"
+		self.assertRaisesRegex(frappe.ValidationError, "departure can't be before arrival", load.save)
+		load.reload()
+		load.stops[0].actual_datetime = frappe.utils.add_days(frappe.utils.now_datetime(), 2)
+		self.assertRaisesRegex(frappe.ValidationError, "in the future", load.save)
+
+	def test_a_closed_loads_actual_times_cant_be_cleared(self):
+		load = make_load(weight=1000)
+		frappe.db.set_value("Load Stop Detail", load.stops[0].name, "actual_datetime", "2026-12-14 10:00:00")
+		frappe.db.set_value("Load Order", load.name, "status", default_status("Closed"))
+		load.reload()
+		load.stops[0].actual_datetime = None
+		self.assertRaisesRegex(frappe.ValidationError, "once the load is in transit", load.save)
+
+	def test_the_planned_time_follows_a_moved_window(self):
+		load = make_load(weight=1000)
+		stop = load.stops[0]
+		stop.window_start = "2026-12-28 08:00:00"
+		load.save()
+		self.assertEqual(str(load.stops[0].scheduled_datetime), "2026-12-28 08:00:00")
+		load.stops[0].window_start = "2027-01-03 08:00:00"
+		load.stops[0].window_end = "2027-01-03 10:00:00"
+		load.save()
+		self.assertEqual(str(load.stops[0].scheduled_datetime), "2027-01-03 08:00:00")
+
+	def test_a_planned_time_set_with_the_window_move_stays(self):
+		load = make_load(weight=1000)
+		load.stops[0].window_start = "2026-12-28 09:00:00"
+		load.save()
+		load.stops[0].window_start = "2026-12-28 10:00:00"
+		load.stops[0].window_end = "2026-12-28 12:00:00"
+		load.stops[0].scheduled_datetime = "2026-12-28 10:30:00"
+		load.save()
+		self.assertEqual(str(load.stops[0].scheduled_datetime), "2026-12-28 10:30:00")
+
+	def test_the_load_editor_doesnt_take_a_planned_time(self):
+		self.assertNotIn("scheduled_datetime", guards.STOP_FIELDS)
+		self.assertIn("scheduled_datetime", guards.STOP_LOCKED_FIELDS)
+		self.assertNotIn("pickup_date", guards.DETAIL_FIELDS)
+		self.assertIn("pickup_date", guards.DETAIL_LOCKED_FIELDS)
+
+	def test_dates_and_planned_times_lock_at_dispatch(self):
+		load = make_load(weight=1000)
+		walk_to(load, "Dispatched")
+		for change in (
+			lambda d: setattr(d, "pickup_date", frappe.utils.add_days(frappe.utils.nowdate(), 9)),
+			lambda d: setattr(d.stops[0], "scheduled_datetime", "2027-02-01 08:00:00"),
+		):
+			load.reload()
+			change(load)
+			self.assertRaisesRegex(frappe.ValidationError, "locked", load.save)

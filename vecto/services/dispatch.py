@@ -44,6 +44,7 @@ LOAD_FIELDS = [
 	"total_sell",
 	"total_buy",
 	"buy_rate",
+	"rate_override",
 	"currency",
 	"load_type",
 ]
@@ -261,6 +262,17 @@ def target_buy(sell) -> float | None:
 	return flt(flt(sell) * (1 - margin_bands.limits()[1] / 100), 2)
 
 
+def target_offer(row) -> float | None:
+	"""The linehaul to offer so the total buy is `target_buy`: a tender's offer is the linehaul, and the load's fuel
+	and carrier charges come on top. A load whose totals are typed in (rate override) keeps its total buy, so the
+	target is offered as is."""
+	target = target_buy(row.total_sell)
+	if target is None or cint(row.rate_override):
+		return target
+	extras = flt(row.total_buy) - flt(row.buy_rate)  # fuel and carrier charges, as the load has them now
+	return max(flt(target - extras, 2), 0)
+
+
 def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 	docs = [frappe.get_doc("Load Order", row.name) for row in rows]  # read through get_list above
 	options = tendering.carrier_options_many(docs, limit=None) if docs else {}
@@ -304,7 +316,7 @@ def _needs_carrier(rows: list, first: dict, tenders: dict) -> list[dict]:
 				"lane_loads": match["lane_loads"],
 				"on_time_pct": f.get("on_time_pct"),
 				# The carrier's last rate on this lane, else the target (brief 0036 decision 4).
-				"offer": match["last_offer"] or target,
+				"offer": match["last_offer"] or target_offer(row),
 			}
 		if tender:
 			item["tender"] = {
@@ -416,7 +428,8 @@ def fleet(day: str | date | None = None) -> dict:
 				"vehicle": v.name,
 				"plate_number": v.plate_number,
 				"vehicle_type": v.vehicle_type,
-				"busy_on": busy.get(v.name),  # the trip it's committed to that day, or null when free
+				# The trip it's committed to that day (its number only when the user may read it), or null when free
+				"busy_on": _trip_title(busy[v.name]) if v.name in busy else None,
 			}
 			for v in vehicles
 		],
@@ -441,6 +454,9 @@ def plan_trip(
 	carrier don't change (brief 0036 open question). Returns {ok, dry_run, replayed, trip, url, preview, errors}."""
 	if not frappe.db.exists("Load Order", load) or not frappe.has_permission("Load Order", "read", load):
 		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load))
+	if not frappe.has_permission("Trip", "create"):
+		# Before the conflict checks: they would tell someone who can't plan which trip holds a driver.
+		raise frappe.PermissionError(_("Not permitted to plan trips"))
 	errors = []
 	if frappe.db.get_value("TMS Driver", driver, "carrier"):
 		errors.append(
@@ -470,7 +486,7 @@ def plan_trip(
 			errors.append(
 				{
 					"code": code,
-					"message": _("The {0} is already on {1}.").format(what, busy),
+					"message": _("The {0} is already on {1}.").format(what, _trip_title(busy)),
 					"hint": _("Pick another {0}, or finish or cancel that trip first.").format(what),
 					"field": field,
 				}
@@ -498,20 +514,86 @@ def plan_trip(
 	)
 
 
-def _committed(field: str, values: list, day: date) -> dict:
-	"""{driver or vehicle: trip number} for those already committed on `day`: on a trip still In Progress (from any
-	day), or on another open trip that day. Completed trips free them."""
+def _committed(
+	field: str,
+	values: list,
+	day: date,
+	*,
+	exclude: str | None = None,
+	lock: bool = False,
+	on_the_road: bool = False,
+) -> dict:
+	"""{driver or vehicle: trip} for those already committed on `day`: on a trip still In Progress (from any day), or
+	on another open trip that day. Completed trips free them. Every trip counts, not only the user's: a truck on the
+	road is busy whoever planned it. Show a trip with `_trip_title`, which names only trips the user may read.
+	`lock`: a locking (current) read, taken after the driver's and vehicle's rows are locked (`check_trip`). Driver
+	and vehicle are indexed, so it locks only that driver's or vehicle's trips, not the table.
+	`on_the_road`: the trip being saved is In Progress, so any other In Progress trip counts, whatever its date."""
 	values = [v for v in values if v]
 	if not values:
 		return {}
-	rows = frappe.get_all(
-		"Trip",
-		filters={field: ["in", values], "status": ["!=", "Completed"], "trip_date": ["<=", day]},
-		or_filters={"trip_date": day, "status": "In Progress"},
-		fields=[field, "name", "trip_number"],
-		order_by="creation asc",
-	)  # every trip, not only the user's: a truck on the road is busy whoever planned it
-	return {r[field]: r.trip_number or r.name for r in rows}
+	trip = frappe.qb.DocType("Trip")
+	running = trip.status == "In Progress"
+	overlaps = (trip.trip_date == day) | (running if on_the_road else ((trip.trip_date <= day) & running))
+	query = (
+		frappe.qb.from_(trip)
+		.select(trip[field], trip.name, trip.trip_number)
+		.where(trip[field].isin(values) & (trip.status != "Completed") & overlaps)
+		.orderby(trip.creation)
+	)
+	if exclude:
+		query = query.where(trip.name != exclude)
+	if lock:
+		query = query.for_update()
+	out = {}
+	for row in query.run(as_dict=True):
+		out.setdefault(row[field], frappe._dict(name=row.name, trip_number=row.trip_number))
+	return out
+
+
+def _trip_title(trip) -> str:
+	"""A committed trip as the user may see it: its number when they may read it, else only that one exists."""
+	try:
+		readable = bool(trip) and frappe.has_permission("Trip", "read", trip.name)
+	except frappe.DoesNotExistError:
+		# Committed while this request waited on the lock: its snapshot can't load the trip yet.
+		readable = False
+	return (trip.trip_number or trip.name) if readable else _("another trip")
+
+
+def check_trip(doc) -> None:
+	"""Trip validate: a driver or vehicle is on one open trip a day, however the trip is saved (the Dispatch Board,
+	Desk, REST, the generic tools). Their rows are locked first, in one order, so two plans for the same driver at
+	the same moment run one after the other; the check then reads trips as committed."""
+	if doc.status == "Completed":
+		return
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if before and all(
+		cstr(doc.get(f)) == cstr(before.get(f)) for f in ("driver", "vehicle", "trip_date", "status")
+	):
+		return
+	day = getdate(doc.trip_date or nowdate())
+	for doctype, field in (("TMS Driver", "driver"), ("TMS Vehicle", "vehicle")):
+		if doc.get(field):
+			frappe.db.get_value(doctype, doc.get(field), "name", for_update=True)
+	for field, code, what in (
+		("driver", "DRIVER_BUSY", _("driver")),
+		("vehicle", "VEHICLE_BUSY", _("vehicle")),
+	):
+		value = doc.get(field)
+		busy = (
+			_committed(
+				field, [value], day, exclude=doc.name, lock=True, on_the_road=doc.status == "In Progress"
+			).get(value)
+			if value
+			else None
+		)
+		if busy:
+			frappe.throw(
+				_("The {0} is already on {1}.").format(what, _trip_title(busy)),
+				frappe.ValidationError,
+				title=code,
+			)
 
 
 # --- carrier capacity (truck posts) -------------------------------------------------------------------------------
@@ -587,13 +669,23 @@ def search_capacity(day: str | date | None = None, mine: bool = False) -> dict:
 		),
 		{"carrier": ("Carrier", "carrier_name")},
 	)
-	states = carrier_service.compliance_map(list({p.carrier for p in posts})) if posts else {}
+	carriers = list({p.carrier for p in posts})
+	# Every post's carrier is judged (a blocked carrier gets no matches, whoever looks), but its state and reasons are
+	# shown only for carriers the user may read: compliance_map reads past permissions.
+	states = carrier_service.compliance_map(carriers) if posts else {}
+	readable = (
+		set(frappe.get_list("Carrier", filters={"name": ["in", carriers]}, pluck="name", limit_page_length=0))
+		if carriers
+		else set()
+	)
 	needs = _open_loads(day, mine)
 	items = []
 	for p in posts:
 		compliance = states.get(p.carrier, {})
 		state = compliance.get("state")
 		fits, near = ([], []) if state == "blocked" else _matches(p, needs)
+		if p.carrier not in readable:
+			state, compliance = None, {}
 		items.append(
 			{
 				"capacity": p.name,
@@ -645,7 +737,7 @@ def _open_loads(day: date, mine: bool) -> list[dict]:
 				"city": cstr(place.city).strip().lower() if place else "",
 				"state": cstr(place.state).strip().upper() if place else "",
 				"at": first.get(row.name, {}).get("at"),
-				"offer": target_buy(row.total_sell),
+				"offer": target_offer(row),
 				"currency": row.currency,
 			}
 		)

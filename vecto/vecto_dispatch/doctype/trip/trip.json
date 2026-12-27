@@ -62,7 +62,8 @@
    "options": "TMS Driver",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "vehicle",
@@ -70,7 +71,8 @@
    "label": "Vehicle",
    "options": "TMS Vehicle",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "search_index": 1
   },
   {
    "fieldname": "loads_section",
@@ -168,7 +170,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-25 00:00:00.000000",
- "modified": "2026-12-23 18:00:00.000000",
+ "modified": "2026-12-27 18:27:51.679260",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto Dispatch",
