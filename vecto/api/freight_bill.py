@@ -103,6 +103,7 @@ def create(
 	bill_date: str | None = None,
 	due_date: str | None = None,
 	attachment: str | None = None,
+	tax: float | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -120,6 +121,8 @@ def create(
 		lines: [{charge, billed, description}]; charge is Linehaul, Fuel Surcharge or a charge code name.
 		due_date: ISO 8601 date. Defaults to the carrier's ERPNext payment terms.
 		attachment: URL of the carrier's PDF uploaded to Vecto.
+		tax: The tax on the carrier's invoice, 0 or more; defaults to 0. Approve puts it on the Purchase Invoice through
+			the carrier's ERPNext purchase tax template (TAX_SETUP when none applies).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
@@ -135,6 +138,7 @@ def create(
 		"bill_date": bill_date,
 		"due_date": due_date,
 		"attachment": attachment,
+		"tax": tax,
 		"lines": _list(lines),
 	}
 	return freight_bill.create(values, dry_run=sbool(dry_run))
@@ -163,7 +167,7 @@ def approve(
 		lines: Optional edits [{line (the line's name), approved, reason, decision (Accepted or Cut)}].
 		modified: The bill's `modified` from vecto.api.freight_bill.get when the preview was shown; a bill changed
 			since is refused with RECORD_CHANGED, so the invoice matches the preview.
-		expected: The amount the preview would pay (its bill.approved); a different amount now (the load changed) is
+		expected: The amount the preview would pay, tax included (its bill.payable); a different amount now (the load changed) is
 			refused with RECORD_CHANGED.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
@@ -173,7 +177,7 @@ def approve(
 		NOT_OPEN,
 		NOT_DECIDED, CANT_ACCEPT, REASON_REQUIRED, INVALID_VALUE, NOTHING_TO_PAY, FIRST_INVOICE_DRAFT (a later
 		bill waits for the load's first carrier invoice to be submitted, then goes on a supplemental invoice),
-		NOT_BILLABLE, BILLING_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
+		NOT_BILLABLE, BILLING_SETUP, TAX_SETUP, VALIDATION, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return freight_bill.approve(
 		name,
@@ -224,6 +228,7 @@ def resolve(
 	lines: list[dict] | str | None = None,
 	carrier_invoice: str | None = None,
 	bill_date: str | None = None,
+	tax: float | None = None,
 	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
@@ -241,6 +246,7 @@ def resolve(
 		lines: For corrected: [{charge, billed, description}] as on the corrected invoice.
 		carrier_invoice: For corrected: the corrected invoice's number, when it has a new one.
 		bill_date: For corrected: its date, ISO 8601.
+		tax: For corrected: its tax, when it changed.
 		modified: The bill's `modified` when the preview was shown; a bill changed since is refused (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
@@ -256,6 +262,7 @@ def resolve(
 		lines=_list(lines) if lines else None,
 		carrier_invoice=carrier_invoice,
 		bill_date=bill_date,
+		tax=tax,
 		modified=modified,
 		dry_run=sbool(dry_run),
 	)

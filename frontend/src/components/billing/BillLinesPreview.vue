@@ -50,6 +50,25 @@
 					</td>
 					<td :class="TD" />
 				</tr>
+				<!-- Approve's invoice pays the tax on top: shown, so Confirm says what is posted. -->
+				<template v-if="!before && bill.tax">
+					<tr>
+						<td :class="TD">{{ __("Tax") }}</td>
+						<td :class="TD" class="text-right tabular-nums">{{ money(bill.tax) }}</td>
+						<td :class="TD" class="text-right tabular-nums">
+							{{ paying ? money(bill.tax) : "" }}
+						</td>
+						<td :class="TD" />
+					</tr>
+					<tr v-if="paying">
+						<td :class="TD" class="font-semibold">{{ __("To Pay") }}</td>
+						<td :class="TD" />
+						<td :class="TD" class="text-right font-semibold tabular-nums">
+							{{ money(bill.payable) }}
+						</td>
+						<td :class="TD" />
+					</tr>
+				</template>
 			</tbody>
 		</table>
 	</div>

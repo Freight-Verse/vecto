@@ -19,11 +19,7 @@ class LoadStatus(Document):
 		if self.is_default_for_category and not self.is_active:
 			frappe.throw(_("An inactive status can't be the default for its category."))
 		if self.is_default_for_category:
-			other = frappe.db.get_value(
-				"Load Status",
-				{"category": self.category, "is_default_for_category": 1, "name": ["!=", self.name]},
-				"name",
-			)
+			other = status_settings.other_default(self.doctype, self.name, self.category)
 			if other:
 				frappe.throw(
 					_("{0} is already the default for category {1}. Clear it there first.").format(

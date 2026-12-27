@@ -34,6 +34,10 @@ class TotalsMismatch(BillingError):
 	pass
 
 
+class TaxSetup(BillingError):
+	"""A freight bill with tax, and no purchase tax template to post it to."""
+
+
 class ChangedSincePreview(BillingError):
 	pass
 
@@ -293,14 +297,17 @@ def purchase_invoice(
 	submit: bool | None = None,
 	lines: list[dict] | None = None,
 	due_date: str | None = None,
+	tax: float | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create the carrier's Purchase Invoice. No status change. With `bill_amount` (the carrier's bill
 	total), a bill further from the approved cost than the tolerance in TMS Settings is refused. With `lines`
 	([{item_code, description, qty, rate, charges}], from an approved freight bill, brief 0040) the invoice has those
-	lines and amounts instead of the load's carrier side, and `due_date` (the carrier's) is the invoice's.
+	lines and amounts instead of the load's carrier side, and `due_date` (the carrier's) is the invoice's. With `tax`
+	(the freight bill's tax amount) the invoice's taxes are that amount, on the carrier's purchase tax template.
 
-	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, VALIDATION.
+	Codes: NOT_BILLABLE, NO_CARRIER, ALREADY_BILLED, BILLING_SETUP, BILL_MISMATCH, TOTALS_MISMATCH, TAX_SETUP,
+	VALIDATION.
 	"""
 	load = _load(load_name, "Purchase Invoice")
 	result = _result(load, dry_run)
@@ -333,6 +340,7 @@ def purchase_invoice(
 		bill_no=bill_no,
 		bill_date=bill_date,
 		due_date=due_date,
+		tax=tax,
 		given_lines=lines,
 	)
 
@@ -347,6 +355,7 @@ def supplemental_invoice(
 	submit: bool | None = None,
 	lines: list[dict] | None = None,
 	due_date: str | None = None,
+	tax: float | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Preview or create a supplemental invoice (brief 0038): approved charges of `side` that came after its invoice
@@ -379,7 +388,11 @@ def supplemental_invoice(
 	if errors:
 		result["errors"] = errors
 		return result
-	extra = {"bill_no": bill_no, "bill_date": bill_date, "due_date": due_date} if side == "purchase" else {}
+	extra = (
+		{"bill_no": bill_no, "bill_date": bill_date, "due_date": due_date, "tax": tax}
+		if side == "purchase"
+		else {}
+	)
 	return _create(
 		load,
 		side,
@@ -470,6 +483,26 @@ def _create(
 				)
 			)
 		doc.insert()
+		if extra.get("tax") is not None:
+			added = flt(sum(posted_tax(t) for t in doc.taxes if t.add_deduct_tax != "Deduct"), precision)
+			if added != flt(extra["tax"], precision):  # ERPNext added or changed a tax on save
+				raise TotalsMismatch(
+					_("The invoice's taxes come to {0}, not the bill's {1}.").format(added, flt(extra["tax"]))
+				)
+			withheld = sum(
+				posted_tax(t)
+				for t in doc.taxes
+				if t.add_deduct_tax == "Deduct" and t.get("is_tax_withholding_account")
+			)
+			# Submitted below before the bill links it: the checks check_purchase_invoice makes on a later submit.
+			if flt(doc.write_off_amount, precision) or flt(doc.grand_total + withheld, precision) != flt(
+				expected + flt(extra["tax"]), precision
+			):
+				raise TotalsMismatch(
+					_("The invoice pays {0}, not the bill's {1}.").format(
+						doc.grand_total, flt(expected + flt(extra["tax"]), precision)
+					)
+				)
 		for line in lines:
 			for charge in line.get("charges") or []:
 				frappe.db.set_value(
@@ -495,6 +528,8 @@ def _create(
 		code = (
 			"TOTALS_MISMATCH"
 			if isinstance(e, TotalsMismatch)
+			else "TAX_SETUP"
+			if isinstance(e, TaxSetup)
 			else "CHANGED_SINCE_PREVIEW"
 			if isinstance(e, ChangedSincePreview)
 			else "VALIDATION"
@@ -549,6 +584,7 @@ def _build(
 	bill_date=None,
 	supplemental=False,
 	due_date=None,
+	tax=None,
 ):
 	settings = frappe.get_cached_doc("TMS Settings")
 	sales = doctype == "Sales Invoice"
@@ -580,8 +616,120 @@ def _build(
 		doc.payment_terms_template = None
 		doc.set("payment_schedule", [])
 		doc.due_date = getdate(due_date)
+	if tax is not None and not sales:
+		set_freight_tax(doc, flt(tax))
 	doc.calculate_taxes_and_totals()
 	return doc
+
+
+def posted_tax(row) -> float:
+	"""A tax row's amount as posted: after an invoice discount where one applies (ERPNext keeps the amount before it in
+	`tax_amount`), and 0 when the discount takes it to 0."""
+	after = row.get("tax_amount_after_discount_amount")
+	return flt(row.tax_amount if after is None else after)
+
+
+def purchase_tax_template(doc) -> str | None:
+	"""The ERPNext Purchase Taxes and Charges Template for this carrier's invoice: the one ERPNext picked (Tax Rule or
+	the Supplier's), else one for the Supplier's tax category, else the company's default."""
+	from erpnext.accounts.party import set_taxes
+
+	supplier_category, group = frappe.db.get_value(
+		"Supplier", doc.supplier, ["tax_category", "supplier_group"]
+	) or (None, None)
+	category = doc.get("tax_category") or supplier_category  # the invoice's: an address may set its own
+	# The Tax Rules for this invoice's date first: ERPNext's own pick on the new invoice reads them without a date.
+	template = set_taxes(
+		doc.supplier,
+		"Supplier",
+		doc.posting_date,
+		doc.company,
+		supplier_group=group,  # a Tax Rule for another supplier group doesn't apply
+		tax_category=category,
+		billing_address=doc.get("supplier_address"),  # this invoice's addresses, not the Supplier's defaults
+		shipping_address=doc.get("shipping_address"),
+	)
+	# Not the template ERPNext picked when the invoice was set up: it read the Tax Rules without a date, so it may be
+	# from an expired or future rule.
+	if not template:
+		filters = {"company": doc.company, "disabled": 0}
+		# Only one that applies: of two for the category, which accounts the tax posts to isn't known (TAX_SETUP).
+		for found in (
+			{**filters, "tax_category": category} if category else None,
+			# The company's default, if it isn't for another tax category.
+			{**filters, "is_default": 1, "tax_category": ["in", ["", category or ""]]},
+		):
+			names = (
+				frappe.get_all("Purchase Taxes and Charges Template", filters=found, pluck="name", limit=2)
+				if found
+				else []
+			)
+			if names:
+				template = names[0] if len(names) == 1 else None
+				break
+	return template
+
+
+def set_freight_tax(doc, tax: float) -> None:
+	"""A freight bill's tax on its Purchase Invoice: the carrier's invoice says how much, the template where it posts.
+	ERPNext first works out the template's own amounts for this invoice (each row on its own base: the net total, a
+	previous row, a fixed amount); the bill's tax is then split over the added rows in those proportions (CGST and
+	SGST, say), each row taking its share of what is left so the rows add up to the tax. No tax: no tax rows.
+	Withholding (TDS) stays ERPNext's, from the Supplier's Tax Withholding Category."""
+	from erpnext.controllers.accounts_controller import _get_taxes_and_charges
+
+	template = purchase_tax_template(doc) if tax else None  # before clearing: ERPNext's own pick comes first
+	doc.set("taxes", [])
+	doc.taxes_and_charges = None
+	# The bill says the tax: ERPNext doesn't add more on save (Item Tax Templates, with "add taxes from item tax template").
+	doc.flags.dont_auto_add_taxes = True
+	doc.disable_rounded_total = 1  # pays the approved lines plus the tax to the cent, as the bill showed
+	if not tax:
+		return
+	rows = _get_taxes_and_charges("Purchase Taxes and Charges Template", template) if template else []
+	if not rows:
+		raise TaxSetup(
+			_(
+				"The bill has {0} tax, and no purchase tax template applies to {1}. Set one in ERPNext."
+			).format(tax, doc.supplier)
+		)
+	# The whole template as ERPNext would charge it on this invoice (rows refer to earlier rows by position); the
+	# added rows' amounts are the proportions.
+	for row in rows:
+		doc.append("taxes", row)
+	doc.calculate_taxes_and_totals()
+	shares = [
+		(t, flt(t.tax_amount))
+		for t in doc.taxes
+		if t.add_deduct_tax != "Deduct"
+		and t.category in ("Total", "Valuation and Total")
+		and flt(t.tax_amount) > 0
+	]
+	doc.set("taxes", [])
+	if not shares:  # exempt or zero-rated here: no account to post the carrier's tax to
+		raise TaxSetup(
+			_("The bill has {0} tax, and {1}'s purchase tax template charges none on this invoice.").format(
+				tax, doc.supplier
+			)
+		)
+	precision = doc.precision("tax_amount", "taxes") or 2
+	left, weight_left = flt(tax, precision), sum(w for _t, w in shares)
+	for i, (row, weight) in enumerate(shares):
+		amount = left if i == len(shares) - 1 else flt(left * weight / weight_left, precision)
+		left, weight_left = flt(left - amount, precision), weight_left - weight
+		doc.append(
+			"taxes",
+			{
+				"charge_type": "Actual",
+				"category": row.category,  # Valuation and Total stays so: a non-recoverable tax is still capitalised
+				"add_deduct_tax": "Add",
+				"account_head": row.account_head,
+				"description": row.description or row.account_head,
+				"cost_center": row.cost_center,
+				"tax_amount": amount,
+			},
+		)
+	doc.taxes_and_charges = template
 
 
 def set_line_accounts(doc, rows) -> None:

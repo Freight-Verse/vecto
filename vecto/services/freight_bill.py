@@ -61,6 +61,24 @@ def category_of(status: str | None) -> str | None:
 	return frappe.db.get_value("Freight Bill Status", status, "category") if status else None
 
 
+def _set_status(doc, category: str) -> None:
+	"""A service's move: the category's default status, checked again under the status lock when the bill saves
+	(validate_bill), so a status moved to another category in Settings meanwhile is refused, not saved."""
+	doc.status = default_status(category)
+	doc.flags.vecto_category = category
+
+
+def _locked_category(status: str | None) -> str | None:
+	"""The status's category as committed now, under a shared lock on the status until this save ends: a Settings
+	change of its category waits for the save, and the save for the change (freight_bill_status.validate)."""
+	if not status:
+		return None
+	rows = frappe.db.sql(
+		"select category from `tabFreight Bill Status` where name = %s lock in share mode", (status,)
+	)
+	return rows[0][0] if rows else None
+
+
 def default_status(category: str) -> str:
 	"""The default active status of a category, else its first active one."""
 	rows = frappe.get_all(
@@ -253,10 +271,15 @@ def audit(doc, load=None) -> None:
 		match = matches.get(i)
 		if match:
 			was_unmatched = row.check in (None, "Not Agreed") and not row.load_charge
+			# Approve still at the default for the old agreed amount: nobody chose it, so it follows the new one.
+			at_default = row.approved is not None and flt(row.approved, 2) == flt(default_approved(row), 2)
+			moved = flt(match["agreed"], 2) != flt(row.agreed, 2)
 			row.agreed, row.load_charge = match["agreed"], match["load_charge"]
 			row.check, row.decision = check_line(row.billed, row.agreed), None
-			if was_unmatched:
-				row.approved = None  # agreed since it was entered: starts at its default, below
+			if was_unmatched or (moved and at_default):
+				row.approved = (
+					None  # agreed since it was entered, or agreed at another amount: its default, below
+				)
 		elif row.decision == "Accepted" and row.load_charge in own:
 			row.check = "Not Agreed"  # accepted on this bill: the load's charge came from it
 		else:
@@ -280,8 +303,14 @@ def audit(doc, load=None) -> None:
 	doc.billed_total = flt(sum(flt(r.billed) for r in doc.lines), 2)
 	doc.agreed_total = flt(sum(flt(r.agreed) for r in doc.lines), 2)
 	doc.approved_total = flt(sum(flt(r.approved) for r in doc.lines), 2)
+	doc.payable_total = payable(doc)
 	checks = [r.check for r in doc.lines if r.check]
 	doc.audit = min(checks, key=CHECK_ORDER.index) if checks else None
+
+
+def payable(doc) -> float:
+	"""What the Purchase Invoice pays: the approved lines plus the tax on the carrier's invoice."""
+	return flt(flt(doc.approved_total) + flt(doc.tax), 2)
 
 
 def validate_bill(doc) -> None:
@@ -317,8 +346,18 @@ def validate_bill(doc) -> None:
 			FreightBillError,
 		)
 	before = None if doc.is_new() else doc.get_doc_before_save()
+	# Locked first: every check below reads the status's category as committed now (_locked_category).
+	moved_to = _locked_category(doc.status)
+	if doc.flags.vecto_category and moved_to != doc.flags.vecto_category:
+		frappe.throw(
+			_("{0} was moved to category {1} in Settings just now. Try again.").format(doc.status, moved_to),
+			FreightBillError,
+		)
+	doc.tax = flt(doc.tax, 2)  # to the cent, as To Pay, the preview and the invoice read it
 	if before and not doc.flags.vecto_freight_bill:
-		check_plain_edit(doc, before)
+		check_plain_edit(doc, before, moved_to)
+	if doc.is_new() and not (doc.flags.vecto_freight_bill or doc.flags.vecto_freight_bill_entered):
+		reset_plain_insert(doc, moved_to)
 	if doc.attachment and doc.attachment != (before.attachment if before else None):
 		_check_attachment(doc)
 	if not doc.flags.vecto_freight_bill:
@@ -331,7 +370,6 @@ def validate_bill(doc) -> None:
 		saved = {r.name: r.load_charge for r in (before.get("lines") if before else None) or []}
 		for row in doc.get("lines") or []:
 			row.load_charge = saved.get(row.name)
-	moved_to = category_of(doc.status)
 	before_category = category_of(before.status) if before else None
 	if moved_to in DONE and moved_to != before_category and not doc.flags.vecto_freight_bill:
 		frappe.throw(
@@ -379,6 +417,8 @@ def validate_bill(doc) -> None:
 			frappe.throw(_("Row {0}: pick the charge code.").format(row.idx), FreightBillError)
 		if flt(row.billed) < 0 or flt(row.approved) < 0:
 			frappe.throw(_("Row {0}: amounts are 0 or more.").format(row.idx), FreightBillError)
+	if flt(doc.tax) < 0:
+		frappe.throw(_("Tax is 0 or more."), FreightBillError)
 	if not doc.due_date:
 		doc.due_date = due_from_terms(doc.carrier, doc.bill_date)
 	staying_cancelled = before_category == "Cancelled" and moved_to == "Cancelled"
@@ -407,7 +447,7 @@ def validate_bill(doc) -> None:
 # Everything else is Vecto's: the load, carrier and currency (enter a new bill instead), the status (Dispute, Resolve,
 # Approve, the invoice's events), the audit, totals and amounts to pay, the dispute, the Purchase Invoice.
 PLAIN_EDITABLE = {
-	"Received": ("carrier_invoice", "bill_date", "due_date", "attachment"),
+	"Received": ("carrier_invoice", "bill_date", "due_date", "tax", "attachment"),
 	"Disputed": ("carrier_invoice", "bill_date", "due_date", "attachment"),
 	"Approved": ("attachment",),
 	"Posted": ("attachment",),
@@ -419,12 +459,12 @@ PLAIN_LINE_EDITABLE = (
 )  # a Received bill's typo in the carrier's figures; audited again
 # Vecto's own results: a plain save puts back their saved values (an open bill's audit then works them out again), so
 # a value sent for them changes nothing, neither the result nor what the audit starts from.
-RESTORED = ("audit", "billed_total", "agreed_total", "approved_total")
+RESTORED = ("audit", "billed_total", "agreed_total", "approved_total", "payable_total")
 LINE_RESTORED = ("agreed", "check", "load_charge", "currency")
 FRAMEWORK = {"modified", "modified_by", "lines", "idx"}
 
 
-def check_plain_edit(doc, before) -> None:
+def check_plain_edit(doc, before, moved_to: str | None = None) -> None:
 	"""A saved bill changed without going through Vecto's actions: only what the carrier's invoice says may change,
 	and only while the bill is open; its status only to another status of the same category, to Cancelled while open,
 	or back to Received from Cancelled. Anything else is refused, naming the fields."""
@@ -450,7 +490,8 @@ def check_plain_edit(doc, before) -> None:
 			f.fieldtype == "Currency" and flt(doc.get(f.fieldname), 2) == flt(before.get(f.fieldname), 2)
 		)
 	]
-	if doc.status != before.status and not _plain_status_move(category, category_of(doc.status)):
+	after = moved_to if moved_to is not None else category_of(doc.status)
+	if doc.status != before.status and not _plain_status_move(category, after):
 		refused.append("status")
 	new = doc.get("lines") or []
 	if [r.name for r in new] != [r.name for r in before.get("lines") or []]:
@@ -486,6 +527,19 @@ def check_plain_edit(doc, before) -> None:
 		)
 
 
+def reset_plain_insert(doc, category: str | None = None) -> None:
+	"""A bill inserted without Vecto's Create (Desk, REST, the generic tools) is what the carrier billed and nothing
+	more: it starts Received, and the audit works out every check, agreed and approved amount from the load. Values
+	sent for them, a decision, a dispute or a Purchase Invoice would let the sender set what Approve pays."""
+	if (category if category is not None else category_of(doc.status)) not in (None, "Received"):
+		frappe.throw(
+			_("A new freight bill starts Received; Dispute and Approve move it in Vecto."), FreightBillError
+		)
+	doc.dispute_reason = doc.pay_amount = None
+	for row in doc.get("lines") or []:
+		row.check = row.agreed = row.approved = row.decision = row.reason = row.load_charge = None
+
+
 def _plain_status_move(before: str | None, after: str | None) -> bool:
 	"""Renaming within a category, cancelling an open bill, or reopening a cancelled one."""
 	return (
@@ -496,7 +550,7 @@ def _plain_status_move(before: str | None, after: str | None) -> bool:
 
 
 FIXED_ONCE_INVOICED = ("load_order", "carrier", "carrier_invoice", "currency", "bill_date", "due_date")
-TOTALS = ("billed_total", "agreed_total", "approved_total")
+TOTALS = ("billed_total", "agreed_total", "approved_total", "tax", "payable_total")
 
 
 def _lines_signature(doc) -> list:
@@ -620,11 +674,15 @@ def search(
 	if text:
 		like = f"%{text}%"
 		or_filters = {"bill_number": ["like", like], "carrier_invoice": ["like", like]}
-		loads = frappe.get_all("Load Order", filters={"load_number": ["like", like]}, pluck="name", limit=200)
+		# Only loads and carriers this user may read (a hidden load number mustn't find its bill), and every one of
+		# them: a cap here would drop bills past it from the results and the total.
+		loads = frappe.get_list(
+			"Load Order", filters={"load_number": ["like", like]}, pluck="name", limit_page_length=0
+		)
 		if loads:
 			or_filters["load_order"] = ["in", loads]
-		carriers = frappe.get_all(
-			"Carrier", filters={"carrier_name": ["like", like]}, pluck="name", limit=200
+		carriers = frappe.get_list(
+			"Carrier", filters={"carrier_name": ["like", like]}, pluck="name", limit_page_length=0
 		)
 		if carriers:
 			or_filters["carrier"] = ["in", carriers]
@@ -646,6 +704,8 @@ def search(
 			"billed_total",
 			"agreed_total",
 			"approved_total",
+			"tax",
+			"payable_total",
 			"purchase_invoice",
 			"creation",
 		],
@@ -702,6 +762,8 @@ def _items(rows) -> list[dict]:
 				"billed": flt(r.billed_total),
 				"agreed": flt(r.agreed_total),
 				"approved": flt(r.approved_total),
+				"tax": flt(r.tax),
+				"payable": flt(r.payable_total) or flt(flt(r.approved_total) + flt(r.tax), 2),
 				"difference": flt(flt(r.billed_total) - flt(r.agreed_total), 2),
 				"purchase_invoice": r.purchase_invoice,
 				"payment": payments.get(r.purchase_invoice),
@@ -779,6 +841,9 @@ def _shape(doc, load) -> dict:
 		"billed": flt(doc.billed_total),
 		"agreed": flt(doc.agreed_total),
 		"approved": flt(doc.approved_total),
+		"tax": flt(doc.tax),
+		# An invoiced bill pays what was stored with its invoice (rounded, for one posted before tax was added).
+		"payable": flt(doc.payable_total) if category in DONE and doc.payable_total else payable(doc),
 		"lines": lines,
 		"checks": checks(doc, load),
 		"dispute_reason": doc.dispute_reason,
@@ -890,7 +955,10 @@ def dispute_message(doc, load) -> str:
 		doc.carrier_invoice,
 		load.load_number,
 		cstr(doc.dispute_reason).strip(),
-		fmt_money(flt(doc.pay_amount), currency=doc.currency),
+		fmt_money(flt(doc.pay_amount), currency=doc.currency)
+		+ (
+			_(" plus {0} tax").format(fmt_money(flt(doc.tax), currency=doc.currency)) if flt(doc.tax) else ""
+		),  # the charges in dispute are before tax; the tax is paid as billed
 	)
 
 
@@ -1014,6 +1082,9 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 		values = {**values, "bill_date": today()}  # the site's business date, not the browser's or UTC
 	rows, line_errors = parse_lines(values.get("lines"))
 	errors += line_errors
+	tax = money(values.get("tax")) if values.get("tax") not in (None, "") else 0.0
+	if tax is None or tax < 0:
+		errors.append(_error("INVALID_VALUE", _("Tax is an amount, 0 or more."), field="tax"))
 	if errors:
 		result["errors"] = errors
 		return result
@@ -1027,9 +1098,14 @@ def create(values: dict, *, dry_run: bool = True) -> dict:
 			"bill_date": getdate(values.get("bill_date")),
 			"due_date": getdate(values["due_date"]) if values.get("due_date") else None,
 			"attachment": values.get("attachment") or None,
+			"tax": tax,
 			"lines": rows,
 		}
 	)
+	doc.flags.vecto_freight_bill_entered = (
+		True  # entered through Vecto: validate_bill keeps its lines as given
+	)
+	doc.flags.vecto_category = "Received"  # checked under the status lock when it saves (_set_status)
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_freight_bill")
 	try:
@@ -1150,13 +1226,13 @@ def approve(
 			)
 		]
 		return result
-	if expected is not None and flt(doc.approved_total, 2) != flt(expected, 2):
+	if expected is not None and payable(doc) != flt(expected, 2):  # what the invoice pays, tax included
 		result["errors"] = [
 			_error(
 				"RECORD_CHANGED",
 				_("{0} would now pay {1}, not the {2} you previewed.").format(
 					doc.bill_number,
-					fmt_money(doc.approved_total, currency=doc.currency),
+					fmt_money(payable(doc), currency=doc.currency),
 					fmt_money(flt(expected), currency=doc.currency),
 				),
 				_("The load changed since. Preview again."),
@@ -1240,6 +1316,7 @@ def _apply_edits(doc, lines: list[dict] | None) -> list[dict]:
 				)
 			)
 	doc.approved_total = flt(sum(flt(r.approved) for r in doc.lines), 2)
+	doc.payable_total = payable(doc)
 	if not errors and doc.approved_total <= 0:
 		errors.append(
 			_error("NOTHING_TO_PAY", _("Nothing on {0} is approved to pay.").format(doc.bill_number))
@@ -1292,6 +1369,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 		"bill_date": cstr(doc.bill_date),
 		"due_date": cstr(doc.due_date) if doc.due_date else None,
 		"lines": _invoice_lines(doc, load),
+		"tax": flt(doc.tax),
 		"dry_run": False,
 	}
 	if not main:
@@ -1313,7 +1391,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 		raise FreightBillError(invoice["errors"])
 	before_status = doc.status
 	# A submitted invoice fired its on_submit before the bill linked it, so the bill is Posted here.
-	doc.status = default_status("Posted" if invoice.get("submitted") else "Approved")
+	_set_status(doc, "Posted" if invoice.get("submitted") else "Approved")
 	doc.purchase_invoice = invoice["invoice"]
 	doc.flags.vecto_freight_bill = True
 	doc.save()
@@ -1330,7 +1408,7 @@ def _approve(doc, load) -> tuple[list[dict], list[str]]:
 			None,
 			"created",
 			None,
-			f"{invoice['invoice']} · {state} · {fmt_money(flt(doc.approved_total), currency=doc.currency)}",
+			f"{invoice['invoice']} · {state} · {fmt_money(payable(doc), currency=doc.currency)}",
 		),
 		field_change("Purchase Invoice", None, "items", None, items),
 		field_change("Load Order", load.name, "carrier_pay", before_buy, doc.approved_total),
@@ -1433,7 +1511,7 @@ def dispute(
 		]
 		return result
 	before = doc.status
-	doc.status = default_status("Disputed")
+	_set_status(doc, "Disputed")
 	doc.dispute_reason, doc.pay_amount = cstr(reason).strip(), pay
 	changes = [
 		field_change("Freight Bill", doc.name, "status", before, doc.status),
@@ -1451,11 +1529,12 @@ def resolve(
 	lines: list[dict] | None = None,
 	carrier_invoice: str | None = None,
 	bill_date: str | None = None,
+	tax: float | None = None,
 	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Resolve a disputed bill (207a, 207b): `corrected` records the carrier's corrected bill (its lines replace the
-	billed ones, audited again, back to Received); `accept_as_billed` approves every line at the billed amount.
+	billed ones, audited again, back to Received; `tax` its tax, when given); `accept_as_billed` approves every line at the billed amount.
 	`modified`: the bill as previewed; a bill changed since is refused (RECORD_CHANGED).
 	Codes: NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, INVALID_VALUE, NO_LINES, UNKNOWN_CHARGE, DUPLICATE_INVOICE, and
 	approve's."""
@@ -1489,6 +1568,9 @@ def resolve(
 			edits.append(edit)
 		return approve(doc.name, edits, modified=modified, dry_run=dry_run)
 	rows, errors = parse_lines(lines)
+	new_tax = doc.tax if tax in (None, "") else money(tax)
+	if new_tax is None or new_tax < 0:
+		errors.append(_error("INVALID_VALUE", _("Tax is an amount, 0 or more."), field="tax"))
 	invoice = cstr(carrier_invoice).strip() or doc.carrier_invoice
 	if invoice != doc.carrier_invoice and duplicate_of(doc.carrier, invoice, doc.name):
 		errors.append(
@@ -1504,8 +1586,14 @@ def resolve(
 		result["errors"] = errors
 		return result
 	load = frappe.get_doc("Load Order", doc.load_order)
-	before = {"status": doc.status, "billed_total": doc.billed_total, "carrier_invoice": doc.carrier_invoice}
+	before = {
+		"status": doc.status,
+		"billed_total": doc.billed_total,
+		"tax": doc.tax,
+		"carrier_invoice": doc.carrier_invoice,
+	}
 	doc.carrier_invoice = invoice
+	doc.tax = new_tax
 	if bill_date and getdate(bill_date) != getdate(doc.bill_date):
 		from_terms = doc.due_date and cstr(doc.due_date) == cstr(due_from_terms(doc.carrier, doc.bill_date))
 		doc.bill_date = getdate(bill_date)
@@ -1513,7 +1601,7 @@ def resolve(
 			doc.due_date = (
 				None  # came from the carrier's terms: worked out again from the new date (validate_bill)
 			)
-	doc.status = default_status("Received")
+	_set_status(doc, "Received")
 	doc.set("lines", rows)
 	audit(doc, load)
 	changes = [
@@ -1614,7 +1702,7 @@ def approve_matched(
 				{
 					**row,
 					"carrier_title": _carrier_title(doc.carrier),
-					"amount": flt(check["bill"]["approved"]),
+					"amount": flt(check["bill"]["payable"]),  # what its invoice pays, tax included
 					"currency": doc.currency,
 					"modified": cstr(doc.modified),
 				}
@@ -1703,6 +1791,17 @@ def on_purchase_invoice_gone(doc, method=None) -> None:
 	_follow_invoice(doc.name, "Received", clear=True)
 
 
+def keep_bill_tax(doc, method=None) -> None:
+	"""Purchase Invoice before_validate: an invoice a freight bill approved into keeps the bill's tax. ERPNext doesn't
+	add Item Tax Template taxes to it on a later save, as it didn't when Approve made it (billing.set_freight_tax)."""
+	if (
+		doc.get("vecto_load_order")
+		and not doc.is_new()
+		and frappe.db.exists("Freight Bill", {"purchase_invoice": doc.name})
+	):
+		doc.flags.dont_auto_add_taxes = True
+
+
 def check_purchase_invoice(doc, method=None) -> None:
 	"""Purchase Invoice before_submit: an invoice a freight bill approved into pays what the bill approved. Edited in
 	ERPNext since (another amount), it is refused until it matches again or the bill is approved anew."""
@@ -1711,7 +1810,7 @@ def check_purchase_invoice(doc, method=None) -> None:
 	bill = frappe.db.get_value(
 		"Freight Bill",
 		{"purchase_invoice": doc.name},
-		["bill_number", "approved_total", "carrier", "currency", "load_order"],
+		["bill_number", "approved_total", "tax", "carrier", "currency", "load_order"],
 		as_dict=True,
 	)
 	if not bill:
@@ -1733,7 +1832,8 @@ def check_purchase_invoice(doc, method=None) -> None:
 			FreightBillError,
 			title=_("Not What Was Approved"),
 		)
-	if flt(doc.net_total, 2) != flt(bill.approved_total, 2):
+	precision = doc.precision("net_total") or 2
+	if flt(doc.net_total, precision) != flt(bill.approved_total, precision):
 		frappe.throw(
 			_("{0} is for freight bill {1}, approved at {2}; it now comes to {3}.").format(
 				doc.name, bill.bill_number, flt(bill.approved_total, 2), flt(doc.net_total, 2)
@@ -1741,6 +1841,98 @@ def check_purchase_invoice(doc, method=None) -> None:
 			FreightBillError,
 			title=_("Not What Was Approved"),
 		)
+	# Taxes added to the total are the bill's tax, no more; a deduction only ERPNext's withholding (from the
+	# Supplier's Tax Withholding Category), never one typed onto the invoice to pay less than approved.
+	legit = _withholding_accounts(doc)
+	typed = [
+		t
+		for t in doc.get("taxes") or []
+		if t.add_deduct_tax == "Deduct"
+		and billing.posted_tax(t)  # a withholding row ERPNext cleared when TDS was turned off deducts nothing
+		and not (t.get("is_tax_withholding_account") and t.account_head in legit)
+	]
+	if typed:
+		frappe.throw(
+			_(
+				"{0} is for freight bill {1}: a deduction other than tax withholding isn't on the approved bill."
+			).format(doc.name, bill.bill_number),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+	added = flt(
+		sum(
+			billing.posted_tax(t)
+			for t in doc.get("taxes") or []
+			if t.add_deduct_tax != "Deduct" and t.category in ("Total", "Valuation and Total")
+		),
+		precision,
+	)
+	if flt(doc.get("write_off_amount"), precision):
+		frappe.throw(
+			_(
+				"{0} is for freight bill {1}: a write-off isn't on the approved bill. Settle a difference on payment."
+			).format(doc.name, bill.bill_number),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+	withheld = flt(
+		sum(
+			billing.posted_tax(t)
+			for t in doc.get("taxes") or []
+			if t.add_deduct_tax == "Deduct"
+			and t.get("is_tax_withholding_account")
+			and t.account_head in legit
+		),
+		precision,
+	)
+	# What the supplier is owed, rounded as ERPNext pays it, plus what is withheld for tax: the approved lines and tax.
+	owed = flt(
+		doc.grand_total if doc.disable_rounded_total else (doc.rounded_total or doc.grand_total), precision
+	)
+	if added == flt(bill.tax, precision) and flt(owed + withheld, precision) != flt(
+		flt(bill.approved_total) + flt(bill.tax), precision
+	):
+		frappe.throw(
+			_("{0} is for freight bill {1}, to pay {2}; it now pays {3}.").format(
+				doc.name, bill.bill_number, flt(flt(bill.approved_total) + flt(bill.tax), 2), owed
+			),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+	if added != flt(bill.tax, precision):
+		frappe.throw(
+			_("{0} is for freight bill {1}, with {2} tax; its taxes now come to {3}.").format(
+				doc.name, bill.bill_number, flt(bill.tax, 2), added
+			),
+			FreightBillError,
+			title=_("Not What Was Approved"),
+		)
+
+
+def _withholding_accounts(doc) -> set:
+	"""The accounts ERPNext withholds tax to on this invoice (ERPNext v16): those of the Tax Withholding Categories its
+	items and withholding entries name, for the company, when the invoice applies withholding (ERPNext works out the
+	amounts on save). A deduction marked withholding on any other account was typed in."""
+	if not doc.get("apply_tds") or doc.get("override_tax_withholding_entries"):
+		return set()  # none, or amounts typed over ERPNext's: not the withholding ERPNext works out
+	categories = {r.get("tax_withholding_category") for r in doc.get("items") or []} | {
+		r.get("tax_withholding_category") for r in doc.get("tax_withholding_entries") or []
+	}
+	categories.discard(None)
+	categories.discard("")
+	if not categories:
+		return set()
+	return set(
+		frappe.get_all(
+			"Tax Withholding Account",
+			filters={
+				"parent": ["in", list(categories)],
+				"parenttype": "Tax Withholding Category",
+				"company": doc.company,
+			},
+			pluck="account",
+		)
+	)
 
 
 def check_delete(doc) -> None:
@@ -1759,10 +1951,25 @@ def check_delete(doc) -> None:
 def _follow_invoice(invoice: str, category: str, clear: bool = False) -> None:
 	if not frappe.db.exists("DocType", "Freight Bill"):
 		return
-	for bill in frappe.get_all("Freight Bill", filters={"purchase_invoice": invoice}, pluck="name"):
+	for bill, approved, tax in frappe.get_all(
+		"Freight Bill",
+		filters={"purchase_invoice": invoice},
+		fields=["name", "approved_total", "tax"],
+		as_list=True,
+	):
 		values = {"status": default_status(category)}
+		if (
+			_locked_category(values["status"]) != category
+		):  # moved in Settings meanwhile: the invoice action retries
+			frappe.throw(
+				_("{0} was moved to another category in Settings just now. Try again.").format(
+					values["status"]
+				),
+				FreightBillError,
+			)
 		if clear:
-			values["purchase_invoice"] = None
+			# Open again: it pays its approved lines and tax, not what the gone invoice posted.
+			values.update(purchase_invoice=None, payable_total=flt(flt(approved) + flt(tax), 2))
 		# ERPNext's own action on the invoice decides the bill's state: who submits or cancels the invoice may not
 		# edit freight bills, and the bill only mirrors it, so it is set directly (not a user edit).
 		frappe.db.set_value("Freight Bill", bill, values)

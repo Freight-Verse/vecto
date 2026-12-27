@@ -21,6 +21,9 @@
   "agreed_total",
   "column_break_3",
   "approved_total",
+  "column_break_tax",
+  "tax",
+  "payable_total",
   "dispute_section",
   "dispute_reason",
   "pay_amount",
@@ -152,6 +155,26 @@
    "read_only": 1
   },
   {
+   "fieldname": "column_break_tax",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tax",
+   "fieldtype": "Currency",
+   "label": "Tax",
+   "options": "currency",
+   "non_negative": 1,
+   "description": "The tax on the carrier's invoice. It goes on the Purchase Invoice through the carrier's purchase tax template."
+  },
+  {
+   "fieldname": "payable_total",
+   "fieldtype": "Currency",
+   "label": "To Pay",
+   "options": "currency",
+   "read_only": 1,
+   "description": "To Approve plus Tax."
+  },
+  {
    "fieldname": "dispute_section",
    "fieldtype": "Section Break",
    "label": "Dispute",
@@ -193,7 +216,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2026-12-27 22:38:04.384567",
  "modified_by": "Administrator",
  "module": "Vecto Billing",
  "name": "Freight Bill",

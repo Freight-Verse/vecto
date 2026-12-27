@@ -307,6 +307,21 @@ def keep_one_active(doctype: str, name: str, category: str) -> None:
 		frappe.throw(_("{0} is the last active status in category {1}.").format(name, category))
 
 
+def other_default(doctype: str, name: str, category: str) -> str | None:
+	"""Another default of the category, read with the category's statuses locked in name order (as keep_one_active
+	does), so two people marking two statuses default at once are served one after the other."""
+	table = frappe.qb.DocType(doctype)
+	rows = (
+		frappe.qb.from_(table)
+		.select(table.name, table.is_default_for_category)
+		.where(table.category == category)
+		.orderby(table.name)
+		.for_update()
+		.run(as_dict=True)
+	)
+	return next((r.name for r in rows if r.is_default_for_category and r.name != name), None)
+
+
 def refuse_merge(doctype: str, merge: bool) -> None:
 	"""Statuses are renamed, never merged: a merge rewrites every linked record to another status, possibly in another
 	category, without the checks a status change runs."""

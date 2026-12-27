@@ -652,6 +652,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			load="L-NOPE",
 			carrier_invoice="X-1",
 			lines=[{"charge": "Linehaul", "billed": 100}],
+			tax=10,  # the carrier's tax is an argument of its own
 		)
 		self.assertEqual(undated["errors"][0]["code"], "NOT_PERMITTED")
 		run = self.call("vecto.api.freight_bill.approve_matched", bills=[])

@@ -19,6 +19,7 @@ beforeEach(() => {
 	searches = []
 	saves = []
 	onNew.mockClear()
+	apiRef.current = undefined
 	vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 		const reply = (message: unknown) => ({ ok: true, status: 200, json: async () => ({ message }) })
@@ -33,6 +34,8 @@ beforeEach(() => {
 	})
 })
 afterEach(() => vi.useRealTimers())
+
+const apiRef: { current?: ReturnType<typeof useRecordList<{ name: string }>> } = {}
 
 async function list(path: string) {
 	let api!: ReturnType<typeof useRecordList<{ name: string }>>
@@ -52,6 +55,7 @@ async function list(path: string) {
 				csvName: "x",
 				onNew,
 			})
+			apiRef.current = api
 			return () => h("div")
 		},
 	})
@@ -101,6 +105,17 @@ it("?new=1 opens the New dialog once and leaves the address clean", async () => 
 	await router.push("/list?q=acme&new=1")
 	await flushPromises()
 	expect(onNew).toHaveBeenCalledTimes(2)
+})
+
+it("?new=1 waits for the first answer, which says whether the user may create", async () => {
+	// The pages read can_create from that answer, in a value set up after the list: asking during setup crashed them.
+	let answered: unknown = "not called"
+	onNew.mockImplementation(() => (answered = apiRef.current?.last.value))
+	const { api } = await list("/list?new=1")
+	expect(onNew).toHaveBeenCalledTimes(1)
+	expect(answered).toBe(api.last.value)
+	expect(answered).toBeTruthy()
+	onNew.mockReset()
 })
 
 it("ignores what the next page is asked while leaving", async () => {

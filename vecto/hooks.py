@@ -105,6 +105,7 @@ doc_events = {
 		],
 	},
 	"Purchase Invoice": {
+		"before_validate": "vecto.services.freight_bill.keep_bill_tax",
 		"validate": "vecto.services.billing.set_main_key",
 		"on_update": "vecto.services.billing.main_key_moved",
 		"before_submit": "vecto.services.freight_bill.check_purchase_invoice",
