@@ -42,7 +42,10 @@ paths:
 - Redact secrets before writing audit logs; take locks atomically; resolve batch references in one query.
 - A check made under a row lock reads with `for_update` (`frappe.get_doc(..., for_update=True)`, `frappe.db.get_value(...,
   for_update=True)`, `frappe.qb … .for_update()`): MariaDB's REPEATABLE READ keeps the transaction's first snapshot, so a
-  plain read after the lock can miss what another request committed while this one waited.
+  plain read after the lock can miss what another request committed while this one waited. Lock only rows read by
+  primary key: a locked search on a non-unique field takes gap locks, and requests for unrelated records then deadlock.
+  Take shared locks in one order (a batch locks all its rows first, sorted). "Only one X per Y" is a unique key in the
+  database (`install.MAIN_KEY`), not a read-then-insert check.
 - A dry run that saves inside a savepoint takes `mark = realtime_mark()` before the savepoint and rolls back with
   `rollback_quietly(name, mark)` (`services/preview.py`), not `frappe.db.rollback(save_point=…)`: a savepoint
   rollback keeps the live updates Frappe queued for after the commit.

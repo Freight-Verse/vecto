@@ -10,7 +10,7 @@ everything inside a savepoint and rolls back, so the preview carries ERPNext's o
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, flt, get_url_to_form, getdate, nowdate
+from frappe.utils import cint, cstr, flt, get_url_to_form, getdate, nowdate
 from frappe.utils.messages import clear_last_message
 
 from vecto.services import charges
@@ -501,6 +501,24 @@ def _create(
 		)
 		result["errors"] = [error(code, cstr(e))]
 		return result
+	except frappe.UniqueValidationError as e:
+		if "vecto_main_of" not in cstr(e):
+			rollback_quietly("vecto_billing", mark)
+			clear_last_message()
+			result["errors"] = [error("VALIDATION", cstr(e) or _("ERPNext refused the invoice."))]
+			return result
+		# Another request made the load's main invoice of this kind while this one waited: the database's unique key
+		# (`vecto_main_of`) refuses a second, whatever this transaction's snapshot shows.
+		rollback_quietly("vecto_billing", mark)
+		clear_last_message()
+		result["errors"] = [
+			error(
+				"ALREADY_INVOICED" if side == "sales" else "ALREADY_BILLED",
+				_("{0} already has a {1}.").format(load.load_number, _(DOCTYPE[side])),
+				_("Reload to see it."),
+			)
+		]
+		return result
 	except frappe.ValidationError as e:
 		rollback_quietly("vecto_billing", mark)
 		clear_last_message()
@@ -722,6 +740,71 @@ def locked_draft(load_name: str, row) -> str | None:
 			):
 				return name
 	return None
+
+
+def set_main_key(doc, method=None) -> None:
+	"""Sales or Purchase Invoice validate (every insert and save, also through REST): a main invoice made from a load (by
+	Vecto, in Desk, or amended from a cancelled one) holds the load's main-invoice key, worked out from its load and
+	supplemental flag as they are now; a supplemental one has none. The database then refuses a second open main
+	invoice of that kind for the load (install.MAIN_KEY). A cancelled invoice has given its key up."""
+	if doc.docstatus == 2 or not frappe.db.has_column(doc.doctype, "vecto_main_of"):
+		return
+	main = doc.get("vecto_load_order") and not cint(doc.get("vecto_supplemental"))
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if (
+		main
+		and before
+		and not before.get("vecto_main_of")
+		and before.get("vecto_load_order") == doc.vecto_load_order
+		and not cint(before.get("vecto_supplemental"))
+	):
+		return  # a second main invoice from before the key, unchanged: it waits for the key (_hand_over_main_key)
+	doc.vecto_main_of = doc.vecto_load_order if main else None
+
+
+def release_main_key(doc, method=None) -> None:
+	"""Sales or Purchase Invoice on_cancel / on_trash: the invoice gives up the load's main-invoice key, so a replacement
+	can be made. On a site that already had two open main invoices for the load (from before the key), the other one
+	takes it over."""
+	load_name = doc.get("vecto_main_of")
+	if load_name:
+		frappe.db.set_value(doc.doctype, doc.name, "vecto_main_of", None, update_modified=False)
+		_hand_over_main_key(doc.doctype, load_name, doc.name)
+
+
+def main_key_moved(doc, method=None) -> None:
+	"""Sales or Purchase Invoice on_update: a draft that gave up its key (made supplemental, or moved to another load)
+	hands it to the load's other open main invoice, if one is left from before the key."""
+	before = doc.get_doc_before_save()
+	old = before.get("vecto_main_of") if before else None
+	if old and old != doc.get("vecto_main_of"):
+		_hand_over_main_key(doc.doctype, old, doc.name)
+
+
+def _hand_over_main_key(doctype: str, load_name: str, exclude: str) -> None:
+	"""The load's oldest other open main invoice without a key takes it. One conditional update: the invoice is checked
+	again as it is when written, so one made supplemental or moved meanwhile doesn't take it."""
+	for name in frappe.get_all(
+		doctype,
+		filters={
+			"vecto_load_order": load_name,
+			"vecto_supplemental": 0,
+			"docstatus": ["<", 2],
+			"name": ["!=", exclude],
+		},
+		pluck="name",
+		order_by="creation asc",
+	):
+		table = frappe.qb.DocType(doctype)
+		frappe.qb.update(table).set(table.vecto_main_of, load_name).where(
+			(table.name == name)
+			& table.vecto_main_of.isnull()
+			& (table.vecto_load_order == load_name)
+			& (table.vecto_supplemental == 0)
+			& (table.docstatus < 2)
+		).run()
+		if frappe.db.sql("select row_count()")[0][0]:
+			return
 
 
 def clear_charge_links(doc, method=None) -> None:

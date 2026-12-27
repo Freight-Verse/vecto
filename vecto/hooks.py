@@ -89,17 +89,29 @@ doc_events = {
 	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
 	"Sales Invoice": {
 		"before_insert": "vecto.services.billing.check_sales_invoice_pod",
-		"on_cancel": "vecto.services.billing.on_sales_invoice_gone",
-		"on_trash": "vecto.services.billing.on_sales_invoice_gone",
+		"validate": "vecto.services.billing.set_main_key",
+		"on_update": "vecto.services.billing.main_key_moved",
+		"on_cancel": [
+			"vecto.services.billing.release_main_key",
+			"vecto.services.billing.on_sales_invoice_gone",
+		],
+		"on_trash": [
+			"vecto.services.billing.release_main_key",
+			"vecto.services.billing.on_sales_invoice_gone",
+		],
 	},
 	"Purchase Invoice": {
+		"validate": "vecto.services.billing.set_main_key",
+		"on_update": "vecto.services.billing.main_key_moved",
 		"before_submit": "vecto.services.freight_bill.check_purchase_invoice",
 		"on_submit": "vecto.services.freight_bill.on_purchase_invoice_submit",
 		"on_cancel": [
+			"vecto.services.billing.release_main_key",
 			"vecto.services.billing.clear_charge_links",
 			"vecto.services.freight_bill.on_purchase_invoice_gone",
 		],
 		"on_trash": [
+			"vecto.services.billing.release_main_key",
 			"vecto.services.billing.clear_charge_links",
 			"vecto.services.freight_bill.on_purchase_invoice_gone",
 		],

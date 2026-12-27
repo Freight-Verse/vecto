@@ -146,6 +146,111 @@ class TestBilling(FrappeTestCase):
 		frappe.db.set_value("Load Order", bare.name, "status", default_status("Delivered"))
 		self.assertEqual(billing.purchase_invoice(bare.name)["errors"][0]["code"], "NO_CARRIER")
 
+	def test_the_database_refuses_a_second_main_invoice_made_while_waiting(self):
+		"""Two requests for one load: the second's snapshot read misses the first one's invoice (simulated by an empty
+		open_invoices). The unique key on the invoice refuses its insert all the same."""
+		load = self.delivered("_TBIL-K1")
+		pi = billing.purchase_invoice(load.name, bill_no="HX-K1", bill_date="2026-12-14", dry_run=False)[
+			"invoice"
+		]
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"), load.name)
+		with patch.object(billing, "open_invoices", return_value=[]):
+			second = billing.purchase_invoice(
+				load.name, bill_no="HX-K2", bill_date="2026-12-14", dry_run=False
+			)
+		self.assertEqual(second["errors"][0]["code"], "ALREADY_BILLED")
+		self.assertEqual(
+			frappe.get_all("Purchase Invoice", filters={"vecto_load_order": load.name}, pluck="name"), [pi]
+		)
+		si = billing.sales_invoice(load.name, dry_run=False)["invoice"]
+		self.assertEqual(frappe.db.get_value("Sales Invoice", si, "vecto_main_of"), load.name)
+
+	def test_a_cancelled_or_deleted_main_invoice_frees_the_key(self):
+		load = self.delivered("_TBIL-K2")
+		pi = billing.purchase_invoice(
+			load.name, bill_no="HX-K3", bill_date="2026-12-14", submit=True, dry_run=False
+		)["invoice"]
+		cancelled = frappe.get_doc("Purchase Invoice", pi)
+		cancelled.cancel()
+		self.assertIsNone(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"))
+		amended = frappe.copy_doc(cancelled)  # ERPNext's Amend
+		amended.amended_from, amended.docstatus = pi, 0
+		amended.vecto_load_order, amended.vecto_supplemental = load.name, 0
+		amended.insert()
+		self.assertEqual(amended.vecto_main_of, load.name)  # the amendment holds the key again
+		with patch.object(billing, "open_invoices", return_value=[]):
+			self.assertEqual(
+				billing.purchase_invoice(load.name, dry_run=False)["errors"][0]["code"], "ALREADY_BILLED"
+			)
+		frappe.delete_doc("Purchase Invoice", amended.name)
+		again = billing.purchase_invoice(load.name, bill_no="HX-K4", bill_date="2026-12-14", dry_run=False)
+		self.assertTrue(again["ok"], again["errors"])
+		frappe.delete_doc("Purchase Invoice", again["invoice"])
+		self.assertTrue(billing.purchase_invoice(load.name)["ok"])  # deleted: the key goes with the row
+
+	def test_the_key_follows_a_draft_saved_through_rest_and_a_text_flag(self):
+		load, other = self.delivered("_TBIL-K4"), self.delivered("_TBIL-K5")
+		pi = billing.purchase_invoice(load.name, bill_no="HX-K6", bill_date="2026-12-14", dry_run=False)[
+			"invoice"
+		]
+		doc = frappe.get_doc("Purchase Invoice", pi)
+		doc.vecto_supplemental = "1"  # REST sends text
+		doc.save()
+		self.assertIsNone(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"))
+		doc.vecto_supplemental, doc.vecto_load_order = "0", other.name
+		doc.save()
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"), other.name)
+
+	def test_a_second_open_main_invoice_from_before_the_key_takes_it_over(self):
+		load = self.delivered("_TBIL-K6")
+		first = billing.purchase_invoice(load.name, bill_no="HX-K7", bill_date="2026-12-14", dry_run=False)[
+			"invoice"
+		]
+		second = frappe.copy_doc(frappe.get_doc("Purchase Invoice", first))
+		second.bill_no = "HX-K8"
+		second.vecto_load_order, second.vecto_supplemental = load.name, 0
+		second.vecto_main_of = None
+		with patch.object(billing, "set_main_key"):  # made before the key existed
+			second.insert()
+		self.assertIsNone(frappe.db.get_value("Purchase Invoice", second.name, "vecto_main_of"))
+		frappe.get_doc("Purchase Invoice", second.name).save()  # saved unchanged: still waits, no error
+		self.assertIsNone(frappe.db.get_value("Purchase Invoice", second.name, "vecto_main_of"))
+		doc = frappe.get_doc("Purchase Invoice", first)
+		doc.vecto_supplemental = 1  # gives the key up by an edit: the other open main invoice takes it
+		doc.save()
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", second.name, "vecto_main_of"), load.name)
+		doc.vecto_supplemental = 0
+		doc.vecto_main_of = None
+		with patch.object(billing, "set_main_key"):
+			doc.save()
+		frappe.delete_doc("Purchase Invoice", second.name)  # deleted: the key goes to the first again
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", first, "vecto_main_of"), load.name)
+
+	def test_the_patch_keys_invoices_made_before_it(self):
+		from vecto.patches.v0_2 import invoice_main_key
+
+		load = self.delivered("_TBIL-K3")
+		pi = billing.purchase_invoice(load.name, bill_no="HX-K5", bill_date="2026-12-14", dry_run=False)[
+			"invoice"
+		]
+		frappe.db.set_value("Purchase Invoice", pi, "vecto_main_of", None)  # as before the key existed
+		real = frappe.db.has_column
+
+		def without_supplemental(doctype, column):
+			return column != "vecto_supplemental" and real(doctype, column)
+
+		with (
+			patch.object(frappe.db, "has_column", side_effect=without_supplemental),
+			patch.object(frappe, "get_all", wraps=frappe.get_all) as get_all,
+		):
+			invoice_main_key.execute()  # a v0.1.1 site: no supplemental column yet
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"), load.name)
+		self.assertFalse(
+			any("vecto_supplemental" in (c.kwargs.get("filters") or {}) for c in get_all.call_args_list)
+		)
+		invoice_main_key.execute()  # again: nothing changes, nothing fails
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", pi, "vecto_main_of"), load.name)
+
 	def test_carrier_bill_merges_same_items_when_buying_settings_refuse_them(self):
 		load = self.delivered("_TBIL-9")
 		item = frappe.db.get_value("Accessorial", "Lumper", "item")

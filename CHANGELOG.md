@@ -38,8 +38,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ### Fixed
 - Billing and charges, from a review of the whole app:
   - A load's invoice summary asked for with no load no longer lists every invoice not made from a load.
-  - Two customer invoice requests for one load at the same moment can't both make an invoice, and a charge saved
-    while an invoice is made keeps the invoice's links: the load is read as it is after waiting for its lock.
+  - Two invoice requests for one load at the same moment can't both make an invoice, customer or carrier: the database
+    keeps one open main invoice of each kind per load. A charge saved while an invoice is made keeps the invoice's
+    links: the load is read as it is after waiting for its lock.
   - Create Invoices makes only what its preview showed: a load whose amount, currency, customer or submit mode
     changed since is refused, checked on the invoice as it is built.
   - A charge saved in Desk with quantity 0 is refused rather than billed as one unit.
