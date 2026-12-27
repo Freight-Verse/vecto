@@ -458,6 +458,27 @@ class TestTripReviewFixes(TestFleet):
 		):
 			self.assertRaises(frappe.UniqueValidationError, later.insert)
 
+	def test_a_driver_id_in_other_letter_case_is_still_busy(self):
+		"""Frappe stores a link as the record's own name before validate runs; this keeps it that way."""
+		load = self.load(8)
+		self.assertTrue(dispatch.plan_trip(load, self.own, self.truck, dry_run=False)["ok"])
+		spare = ensure(
+			"TMS Vehicle",
+			"_TDB-221",
+			{"plate_number": "_TDB-221", "status": "Active", "vehicle_type": "Truck"},
+		).name
+		trip = frappe.get_doc(
+			{
+				"doctype": "Trip",
+				"status": "Planned",
+				"trip_date": DAY,
+				"driver": self.own.upper(),
+				"vehicle": spare,
+				"loads": [{"sequence": 1, "load_order": load}],
+			}
+		)
+		self.assertRaisesRegex(frappe.ValidationError, "already on", trip.insert)
+
 	def test_a_trip_the_snapshot_cant_load_is_named_another_trip(self):
 		with patch.object(dispatch.frappe, "has_permission", side_effect=frappe.DoesNotExistError):
 			self.assertEqual(dispatch._trip_title(frappe._dict(name="x", trip_number="T-1")), "another trip")
@@ -486,6 +507,7 @@ class TestTripReviewFixes(TestFleet):
 		with patch.object(dispatch.frappe, "get_list", side_effect=hide_carrier):
 			(item,) = dispatch.search_capacity(DAY)["items"]
 		self.assertEqual((item["compliance"], item["compliance_reasons"]), (None, []))
+		self.assertEqual((item["fits"], item["near"]), ([], []))
 		(shown,) = dispatch.search_capacity(DAY)["items"]
 		self.assertEqual(shown["compliance"], "compliant")
 

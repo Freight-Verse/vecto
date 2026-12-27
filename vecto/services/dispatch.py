@@ -613,7 +613,11 @@ def set_day_keys(doc) -> None:
 		if doc.status == "Completed" or not value:
 			doc.set(key, None)
 			continue
-		doc.set(key, None if _key_holder(key, value, doc.name) else value)
+		# Only a trip saved before the keys existed stays unkeyed when another holds its key; a new trip, or one
+		# that held the key, takes it, and the database refuses a second holder.
+		before = None if doc.is_new() else doc.get_doc_before_save()
+		legacy = before is not None and not before.get(key)
+		doc.set(key, None if legacy and _key_holder(key, value, doc.name) else value)
 
 
 def _key_holder(key: str, value: str, name: str | None) -> str | None:
@@ -725,8 +729,9 @@ def search_capacity(day: str | date | None = None, mine: bool = False) -> dict:
 	for p in posts:
 		compliance = states.get(p.carrier, {})
 		state = compliance.get("state")
-		fits, near = ([], []) if state == "blocked" else _matches(p, needs)
-		if p.carrier not in readable:
+		hidden = p.carrier not in readable  # no matches either: they would tell a blocked carrier apart
+		fits, near = ([], []) if hidden or state == "blocked" else _matches(p, needs)
+		if hidden:
 			state, compliance = None, {}
 		items.append(
 			{
