@@ -10,7 +10,7 @@ everything inside a savepoint and rolls back, so the preview carries ERPNext's o
 
 import frappe
 from frappe import _
-from frappe.utils import cstr, flt, get_url_to_form, getdate, nowdate
+from frappe.utils import cint, cstr, flt, get_url_to_form, getdate, nowdate
 from frappe.utils.messages import clear_last_message
 
 from vecto.services import charges
@@ -32,6 +32,40 @@ class BillingError(frappe.ValidationError):
 
 class TotalsMismatch(BillingError):
 	pass
+
+
+class ChangedSincePreview(BillingError):
+	pass
+
+
+def _flag(value) -> bool | None:
+	"""A yes/no sent as JSON or text; anything else is None, which matches nothing."""
+	if isinstance(value, bool):
+		return value
+	return {"1": True, "true": True, "0": False, "false": False}.get(cstr(value).strip().lower())
+
+
+def _differs(expect: dict, load, doc, party: str, created, submit: bool, precision: int) -> bool:
+	"""The invoice about to be made isn't the one a preview showed: amount, currency, submit mode, the load's shipper
+	(read under the lock), or its ERPNext party. A preview that created the party (`party_new`) has no name for it:
+	then the invoice must create it too, or use one this request created for an earlier load of the same shipper."""
+	if not isinstance(expect, dict) or "party" not in expect:
+		return True  # a preview always says its party: null when it creates one
+	# A preview that showed no party (`party` null) created it; `party_new` says so too.
+	if expect.get("party_new") or not expect.get("party"):
+		made_here = frappe.flags.get("vecto_parties_created") or {}
+		if not created and made_here.get(load.shipper) != party:
+			return True  # the shipper was linked to an existing customer since the preview
+		if created and cstr(expect.get("customer_title")) != cstr(doc.get("customer_name")):
+			return True  # the shipper was renamed since: the customer made isn't the one the preview named
+	return (
+		not isinstance(expect, dict)
+		or cstr(expect.get("shipper")) != cstr(load.shipper)
+		or flt(expect.get("amount"), precision) != flt(doc.net_total, precision)
+		or cstr(expect.get("currency")) != cstr(doc.currency)
+		or _flag(expect.get("submit")) != submit
+		or (bool(expect.get("party")) and cstr(expect.get("party")) != cstr(party))
+	)
 
 
 # --- lines ----------------------------------------------------------------------------------------------------
@@ -122,10 +156,17 @@ def _line(item_code: str, description: str, qty: float, rate: float) -> dict:
 
 # --- open invoices ----------------------------------------------------------------------------------------------
 def open_invoices(
-	doctype: str, load_name: str, exclude: str | None = None, *, supplemental: bool | None = False
+	doctype: str,
+	load_name: str,
+	exclude: str | None = None,
+	*,
+	supplemental: bool | None = False,
 ) -> list[str]:
 	"""Draft or submitted (not cancelled) invoices of `doctype` that link the load: the main one by default,
-	supplemental ones with supplemental=True, both with None."""
+	supplemental ones with supplemental=True, both with None. A plain read: a locking one on this non-unique index takes
+	gap locks, and two requests invoicing different loads could deadlock on their inserts."""
+	if not load_name:
+		return []
 	filters = {"vecto_load_order": load_name, "docstatus": ["<", 2]}
 	if supplemental is not None:
 		filters["vecto_supplemental"] = 1 if supplemental else 0
@@ -153,8 +194,8 @@ def load_invoices(load_name: str) -> list[dict]:
 	summary of the load's own invoices: number, status, date, totals; no party and no link (maintainer, 2026-12-15:
 	ERPNext has no read-only invoice role, and its permissions stay untouched).
 	"""
-	if not frappe.has_permission("Load Order", "read", load_name):
-		return []
+	if not load_name or not frappe.has_permission("Load Order", "read", load_name):
+		return []  # an empty name would read the DocType's permission and match every invoice without a load
 	out = []
 	for doctype, party in (("Sales Invoice", "customer"), ("Purchase Invoice", "supplier")):
 		full = bool(frappe.has_permission(doctype, "read"))
@@ -178,12 +219,16 @@ def load_invoices(load_name: str) -> list[dict]:
 
 
 # --- create -------------------------------------------------------------------------------------------------------
-def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool = True) -> dict:
-	"""Preview or create the customer's draft Sales Invoice; the load moves to Billing.
+def sales_invoice(
+	load_name: str, *, submit: bool | None = None, expect: dict | None = None, dry_run: bool = True
+) -> dict:
+	"""Preview or create the customer's draft Sales Invoice; the load moves to Billing. `expect` ({amount, currency,
+	shipper, party, submit} from a preview) refuses an invoice that would differ from it, checked on the invoice as built
+	under the load's lock.
 
-	Returns {ok, dry_run, replayed, load, invoice, invoice_url, lines, net_total, currency, party_created, preview,
-	errors}. Codes: NOT_BILLABLE, NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, BILLING_SETUP, TOTALS_MISMATCH,
-	VALIDATION.
+	Returns {ok, dry_run, replayed, load, invoice, invoice_url, lines, net_total, currency, shipper, party, party_created,
+	preview, errors}. Codes: NOT_BILLABLE, NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, BILLING_SETUP, TOTALS_MISMATCH,
+	CHANGED_SINCE_PREVIEW, VALIDATION.
 	"""
 	load = _load(load_name, "Sales Invoice")
 	result = _result(load, dry_run)
@@ -209,7 +254,7 @@ def sales_invoice(load_name: str, *, submit: bool | None = None, dry_run: bool =
 	if errors:
 		result["errors"] = errors
 		return result
-	return _create(load, "sales", result, dry_run, submit=submit)
+	return _create(load, "sales", result, dry_run, submit=submit, expect=expect)
 
 
 def sales_blockers(load, status=None) -> list[dict]:
@@ -358,6 +403,7 @@ def _create(
 	bill_amount: float | None = None,
 	supplemental: bool = False,
 	given_lines: list[dict] | None = None,
+	expect: dict | None = None,
 	**extra,
 ) -> dict:
 	"""Build, check and insert the invoice. `submit` None follows TMS Settings → New Invoices; an explicit submit
@@ -411,6 +457,18 @@ def _create(
 			raise TotalsMismatch(
 				_("The invoice comes to {0} but the load's total is {1}.").format(doc.net_total, expected)
 			)
+		if created and not dry_run:  # a preview's party is rolled back: only one really made counts
+			# For this shipper only: another shipper with the same name may find it by name, and isn't its owner.
+			frappe.flags.vecto_parties_created = {
+				**(frappe.flags.get("vecto_parties_created") or {}),
+				load.shipper: party,
+			}
+		if expect is not None and _differs(expect, load, doc, party, created, bool(submit), precision):
+			raise ChangedSincePreview(
+				_("{0} changed since the preview: preview again to see what it invoices now.").format(
+					load.load_number
+				)
+			)
 		doc.insert()
 		for line in lines:
 			for charge in line.get("charges") or []:
@@ -434,8 +492,32 @@ def _create(
 			changes.append(field_change("Load Order", load.name, "status", before, after))
 	except BillingError as e:
 		rollback_quietly("vecto_billing", mark)
-		code = "TOTALS_MISMATCH" if isinstance(e, TotalsMismatch) else "VALIDATION"
+		code = (
+			"TOTALS_MISMATCH"
+			if isinstance(e, TotalsMismatch)
+			else "CHANGED_SINCE_PREVIEW"
+			if isinstance(e, ChangedSincePreview)
+			else "VALIDATION"
+		)
 		result["errors"] = [error(code, cstr(e))]
+		return result
+	except frappe.UniqueValidationError as e:
+		if "vecto_main_of" not in cstr(e):
+			rollback_quietly("vecto_billing", mark)
+			clear_last_message()
+			result["errors"] = [error("VALIDATION", cstr(e) or _("ERPNext refused the invoice."))]
+			return result
+		# Another request made the load's main invoice of this kind while this one waited: the database's unique key
+		# (`vecto_main_of`) refuses a second, whatever this transaction's snapshot shows.
+		rollback_quietly("vecto_billing", mark)
+		clear_last_message()
+		result["errors"] = [
+			error(
+				"ALREADY_INVOICED" if side == "sales" else "ALREADY_BILLED",
+				_("{0} already has a {1}.").format(load.load_number, _(DOCTYPE[side])),
+				_("Reload to see it."),
+			)
+		]
 		return result
 	except frappe.ValidationError as e:
 		rollback_quietly("vecto_billing", mark)
@@ -446,6 +528,8 @@ def _create(
 		ok=True,
 		submitted=bool(submit),
 		net_total=doc.net_total,
+		party=party,
+		shipper=load.shipper,
 		party_created=({"doctype": created[0], "name": created[1]} if created else None),
 		preview=preview(changes=changes, notifications=notes),
 	)
@@ -658,6 +742,71 @@ def locked_draft(load_name: str, row) -> str | None:
 	return None
 
 
+def set_main_key(doc, method=None) -> None:
+	"""Sales or Purchase Invoice validate (every insert and save, also through REST): a main invoice made from a load (by
+	Vecto, in Desk, or amended from a cancelled one) holds the load's main-invoice key, worked out from its load and
+	supplemental flag as they are now; a supplemental one has none. The database then refuses a second open main
+	invoice of that kind for the load (install.MAIN_KEY). A cancelled invoice has given its key up."""
+	if doc.docstatus == 2 or not frappe.db.has_column(doc.doctype, "vecto_main_of"):
+		return
+	main = doc.get("vecto_load_order") and not cint(doc.get("vecto_supplemental"))
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	if (
+		main
+		and before
+		and not before.get("vecto_main_of")
+		and before.get("vecto_load_order") == doc.vecto_load_order
+		and not cint(before.get("vecto_supplemental"))
+	):
+		return  # a second main invoice from before the key, unchanged: it waits for the key (_hand_over_main_key)
+	doc.vecto_main_of = doc.vecto_load_order if main else None
+
+
+def release_main_key(doc, method=None) -> None:
+	"""Sales or Purchase Invoice on_cancel / on_trash: the invoice gives up the load's main-invoice key, so a replacement
+	can be made. On a site that already had two open main invoices for the load (from before the key), the other one
+	takes it over."""
+	load_name = doc.get("vecto_main_of")
+	if load_name:
+		frappe.db.set_value(doc.doctype, doc.name, "vecto_main_of", None, update_modified=False)
+		_hand_over_main_key(doc.doctype, load_name, doc.name)
+
+
+def main_key_moved(doc, method=None) -> None:
+	"""Sales or Purchase Invoice on_update: a draft that gave up its key (made supplemental, or moved to another load)
+	hands it to the load's other open main invoice, if one is left from before the key."""
+	before = doc.get_doc_before_save()
+	old = before.get("vecto_main_of") if before else None
+	if old and old != doc.get("vecto_main_of"):
+		_hand_over_main_key(doc.doctype, old, doc.name)
+
+
+def _hand_over_main_key(doctype: str, load_name: str, exclude: str) -> None:
+	"""The load's oldest other open main invoice without a key takes it. One conditional update: the invoice is checked
+	again as it is when written, so one made supplemental or moved meanwhile doesn't take it."""
+	for name in frappe.get_all(
+		doctype,
+		filters={
+			"vecto_load_order": load_name,
+			"vecto_supplemental": 0,
+			"docstatus": ["<", 2],
+			"name": ["!=", exclude],
+		},
+		pluck="name",
+		order_by="creation asc",
+	):
+		table = frappe.qb.DocType(doctype)
+		frappe.qb.update(table).set(table.vecto_main_of, load_name).where(
+			(table.name == name)
+			& table.vecto_main_of.isnull()
+			& (table.vecto_load_order == load_name)
+			& (table.vecto_supplemental == 0)
+			& (table.docstatus < 2)
+		).run()
+		if frappe.db.sql("select row_count()")[0][0]:
+			return
+
+
 def clear_charge_links(doc, method=None) -> None:
 	"""Sales or Purchase Invoice on_cancel / on_trash: its charges are open to invoice again."""
 	field = "sales_invoice" if doc.doctype == "Sales Invoice" else "purchase_invoice"
@@ -667,10 +816,12 @@ def clear_charge_links(doc, method=None) -> None:
 
 # --- parties (G5: created on first use) --------------------------------------------------------------------
 def ensure_customer(load, shipper: str) -> tuple[str, tuple | None]:
-	linked = frappe.db.get_value("Shipper", shipper, "erpnext_customer")
+	# A locking read by key: the link and name as they are now, not as before the load's lock. Always after the load's
+	# lock (a batch takes its loads', then its shippers', each in ID order), so two requests can't wait on each other.
+	row = frappe.db.get_value("Shipper", shipper, ["erpnext_customer", "shipper_name"], for_update=True)
+	linked, name = row or (None, None)
 	if linked:
 		return linked, None
-	name = frappe.db.get_value("Shipper", shipper, "shipper_name")
 	existing = frappe.db.get_value("Customer", {"customer_name": name})
 	created = None
 	if not existing:
@@ -830,9 +981,13 @@ def _load(load_name: str, doctype: str):
 		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(load_name))
 	if not frappe.has_permission(doctype, "create"):
 		raise frappe.PermissionError(_("Not permitted to create a {0}").format(_(doctype)))
-	# Row lock until the transaction ends, so two users can't both pass the "already invoiced" check.
-	frappe.db.get_value("Load Order", load_name, "name", for_update=True)
-	return frappe.get_doc("Load Order", load_name)
+	# Row lock until the transaction ends, so two users can't both pass the "already invoiced" check; the load is
+	# read with the lock too, since a plain read keeps the snapshot from before the wait. Read permission is checked
+	# again on that version: a field it depends on (the shipper) may have changed while this request waited.
+	doc = frappe.get_doc("Load Order", load_name, for_update=True)
+	if not frappe.has_permission("Load Order", "read", doc):
+		raise frappe.PermissionError(_("Not permitted to read Load Order {0}").format(load_name))
+	return doc
 
 
 def _items() -> dict:

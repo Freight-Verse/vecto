@@ -9,7 +9,7 @@ doesn't enforce `read_only`, so each guard compares the document with the saved 
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime
+from frappe.utils import cint, flt, get_datetime
 
 from vecto.services.status import category_of
 
@@ -101,9 +101,9 @@ def money_unlocked(doc) -> None:
 	before = doc.get_doc_before_save()
 	if not before or category_of(before.status) not in MONEY_LOCKED_CATEGORIES:
 		return
-	fields = MONEY_FIELDS + (OVERRIDE_FIELDS if before.get("rate_override") else ())
+	fields = MONEY_FIELDS + (OVERRIDE_FIELDS if cint(before.get("rate_override")) else ())
 	changed = [f for f in fields if flt(doc.get(f)) != flt(before.get(f))]
-	if bool(doc.get("rate_override")) != bool(before.get("rate_override")):
+	if cint(doc.get("rate_override")) != cint(before.get("rate_override")):  # "0" from an API call is off
 		changed.append("rate_override")
 	# The charges service adds unplanned charges and approves them after billing (brief 0038); nothing else may.
 	if not doc.flags.get("vecto_charges") and _rows(doc.get("accessorials"), ACCESSORIAL_FIELDS) != _rows(

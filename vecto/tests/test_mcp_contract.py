@@ -610,6 +610,24 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(run["dry_run"])
 		self.assertEqual(set(run["errors"][0]), {"code", "message", "hint", "field"})
 		self.assertEqual(run["errors"][0]["code"], "NO_LOADS")
+		args = {
+			"loads": ["x"],
+			"expected": "[]",
+			"dry_run": True,
+		}  # expected is the preview's map, or left out
+		bad = self.request(
+			{
+				"jsonrpc": "2.0",
+				"id": 2,
+				"method": "tools/call",
+				"params": {
+					"name": "call_method",
+					"arguments": {"method": "vecto.api.billing.create_invoices", "args": args},
+				},
+			}
+		).json["result"]
+		self.assertTrue(bad.get("isError"))
+		self.assertIn("expected", bad["content"][0]["text"])
 
 	def test_freight_bill_tools(self):
 		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)

@@ -6,6 +6,7 @@
 from typing import Literal
 
 import frappe
+from frappe import _
 from frappe.utils import sbool
 
 from vecto.mcp.registry import vecto_tool
@@ -67,6 +68,7 @@ def queue(
 @vecto_tool(read_only=False, idempotent=True)
 def create_invoices(
 	loads: list[str] | str,
+	expected: dict | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -80,15 +82,29 @@ def create_invoices(
 
 	Args:
 		loads: Load Order IDs or load numbers, at most 50.
+		expected: On the confirming call, what the preview showed: {load ID: {amount, currency, customer,
+			customer_title, party, submit}} from preview.create; party null means the preview creates the ERPNext
+			Customer. A load that would now invoice a different amount, currency, customer or ERPNext Customer, be
+			submitted differently, or that isn't in it, is not invoiced (CHANGED_SINCE_PREVIEW). Leave it out to
+			invoice whatever each load bills now.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended run.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {create: [{load, load_number, customer_title, amount, currency, submit}],
+		{ok, dry_run, replayed, preview: {create: [{load, load_number, customer, customer_title, party, amount,
+		currency, submit}],
 		skip: [{load, load_number, code, reason, invoice (the existing one when ALREADY_INVOICED)}]}, results: [{load, load_number, ok, invoice, errors}], errors}.
 		Codes: NO_LOADS, TOO_MANY_LOADS, NOTHING_TO_INVOICE, IDEMPOTENCY_KEY_REQUIRED; per skipped load NOT_FOUND,
-		NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, NOT_BILLABLE, BILLING_SETUP.
+		NO_POD, NO_CUSTOMER_RATE, ALREADY_INVOICED, NOT_BILLABLE, BILLING_SETUP; per result CHANGED_SINCE_PREVIEW.
 	"""
 	if isinstance(loads, str):
 		loads = frappe.parse_json(loads) if loads.strip().startswith("[") else [loads]
-	return billing_queue.create_invoices(resolve_loads(loads or []), dry_run=sbool(dry_run))
+	if isinstance(expected, str):
+		expected = frappe.parse_json(expected) if expected.strip() else None
+		if expected is None:
+			expected = "invalid"  # "null" or "": a value was sent, and it isn't a preview
+	if expected is not None and not isinstance(expected, dict):
+		raise frappe.ValidationError(_("expected is the preview's {load: {...}} map, or left out."))
+	return billing_queue.create_invoices(
+		resolve_loads(loads or []), expected=expected, dry_run=sbool(dry_run)
+	)  # {} checks too: only leaving it out invoices whatever each load bills now

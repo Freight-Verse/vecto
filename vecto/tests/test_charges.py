@@ -151,6 +151,92 @@ class TestCharges(FrappeTestCase):
 		frappe.set_user(user_with("TMS Finance"))
 		self.assertTrue(charges.add(load.name, "Lumper", rate=10)["ok"])
 
+	# --- whole-app review fixes ------------------------------------------------------------------------------------
+	def test_invoice_summaries_need_a_load(self):
+		load = self.delivered("_TCHG-R1")
+		invoice = billing.sales_invoice(load.name, dry_run=False)["invoice"]
+		frappe.db.set_value(
+			"Sales Invoice", invoice, "vecto_load_order", None
+		)  # an invoice not made from a load
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(billing.load_invoices(""), [])  # not every invoice without a load
+
+	def test_invoicing_reads_the_load_with_the_lock(self):
+		"""Read with the lock, the load is as committed while this request waited: a first customer invoice moved it to
+		Billing, so a second request is refused. Invoice tables aren't read with locks (gap locks could deadlock)."""
+		load = self.delivered("_TCHG-R2")
+		real_get_doc = frappe.get_doc
+		with patch.object(frappe, "get_doc", side_effect=real_get_doc) as get_doc:
+			self.assertTrue(billing.sales_invoice(load.name, dry_run=False)["ok"])
+		self.assertTrue(
+			any(
+				c.args[:2] == ("Load Order", load.name) and c.kwargs.get("for_update")
+				for c in get_doc.call_args_list
+			)
+		)
+
+	def test_a_desk_charge_with_quantity_0_is_refused_and_empty_is_one(self):
+		load = self.delivered("_TCHG-R3")
+		load.append(
+			"accessorials", {"accessorial": "_Test Hourly", "quantity": 0, "rate": 60, "billable_to": "Both"}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			load.save()  # not billed as one unit
+		load = self.reload(load)
+		load.append("accessorials", {"accessorial": "_Test Hourly", "rate": 60, "billable_to": "Both"})
+		load.save()
+		self.assertEqual(float(self.reload(load).accessorials[0].quantity), 1)
+
+	def test_a_rejected_charge_with_a_new_receipt_goes_back_to_finance(self):
+		load = self.delivered("_TCHG-R4")
+		added = charges.add(load.name, "Lumper", rate=80, billable_to="Both", dry_run=False)
+		self.assertTrue(charges.reject(load.name, added["charge"], reason="No receipt", dry_run=False)["ok"])
+		receipt = frappe.get_doc(
+			{"doctype": "File", "file_name": "_tchgr4.txt", "content": "receipt", "is_private": 1}
+		).insert(ignore_permissions=True)
+		load = self.reload(load)
+		load.accessorials[0].receipt = receipt.file_url  # within Lumper's automatic approval, with a receipt
+		load.save()
+		row = self.reload(load).accessorials[0]
+		self.assertEqual(
+			(row.approval, row.approval_note), ("Pending", "No receipt")
+		)  # who rejected it and why stay
+		load = self.reload(load)
+		load.accessorials[0].rate = 70  # a second edit: still finance's to decide
+		load.save()
+		self.assertEqual(self.reload(load).accessorials[0].approval, "Pending")
+
+	def test_a_planned_charge_in_typed_totals_cant_change_after_delivery(self):
+		load = make_load(po_number="_TCHG-R5", sell_rate=1000, currency="USD")
+		charges.add(load.name, "_Test Hourly", quantity=1, rate=40, billable_to="Both", dry_run=False)
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{"rate_override": 1, "total_sell": 1200, "total_buy": 900, "status": default_status("Delivered")},
+		)
+		load = self.reload(load)
+		load.accessorials[0].rate = 60
+		with self.assertRaises(frappe.ValidationError):
+			load.save()  # its 40 is in the 1,200 typed: changed, it would count again
+		self.assertEqual(float(self.reload(load).total_sell), 1200)
+		load = self.reload(load)
+		load.accessorials = []
+		with self.assertRaises(frappe.ValidationError):
+			load.save()  # removed, its 40 would stay in the totals and a new charge count again
+
+	def test_rate_override_sent_as_text_0_is_off_and_locked_in_billing(self):
+		load = self.delivered("_TCHG-R6")
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{"rate_override": 1, "total_sell": 1500, "status": default_status("Billing")},
+		)
+		load = self.reload(load)
+		load.rate_override = "0"  # as a hand-made API call sends it
+		with self.assertRaises(frappe.ValidationError):
+			load.save()  # turning the override off in Billing would recompute the totals
+		self.assertEqual(float(self.reload(load).total_sell), 1500)
+
 	def test_desk_rows_are_classified_and_approval_is_protected(self):
 		load = self.delivered("_TCHG-6")
 		load.append(
@@ -358,11 +444,12 @@ class TestCharges(FrappeTestCase):
 
 	def test_charge_writes_take_the_load_lock(self):
 		load = self.delivered("_TCHG-25")
-		with patch.object(charges.frappe.db, "get_value", wraps=frappe.db.get_value) as spy:
+		real_get_doc = frappe.get_doc
+		with patch.object(frappe, "get_doc", side_effect=real_get_doc) as spy:
 			charges.add(load.name, "_Test Hourly", quantity=1)
-		self.assertTrue(
+		self.assertTrue(  # read with the lock: the charges' invoice links committed while this request waited
 			any(
-				c.args[:3] == ("Load Order", load.name, "name") and c.kwargs.get("for_update")
+				c.args[:2] == ("Load Order", load.name) and c.kwargs.get("for_update")
 				for c in spy.call_args_list
 			)
 		)

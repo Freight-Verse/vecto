@@ -31,6 +31,8 @@ Kinds of finding that came back on several PRs. The full rules are in `.claude/r
 - [ ] A DocType that Vecto's actions change has a plain-save allow-list per status category (as Freight Bill does), not
   a guard per field.
 - [ ] What a lock protects (a balance, a duplicate check) is read with `for_update` after taking it, not from the snapshot.
+- [ ] Locking reads go by primary key only (no `for_update` search on a non-unique field: gap locks deadlock unrelated
+  requests); a batch takes its locks first, in one order; "only one per load" is a unique key, not a check.
 - [ ] Edge data handled: ties, midnight and overnight, equal open and close, missing first values, rounding, currency, caps,
   and a load with totals entered by hand (`rate_override`) and no lines.
 - [ ] Datetimes sent to the SPA carry their offset, or the SPA reads them in the system time zone, not the browser's.

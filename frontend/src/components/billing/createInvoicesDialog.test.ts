@@ -38,6 +38,8 @@ const preview = {
 			{
 				load: "a",
 				load_number: "L-00110",
+				customer: "acme",
+				party: "Acme Retail",
 				customer_title: "Acme Retail",
 				amount: 1090,
 				currency: "USD",
@@ -46,6 +48,8 @@ const preview = {
 			{
 				load: "b",
 				load_number: "L-00048",
+				customer: "brightline",
+				party: "Brightline Home",
 				customer_title: "Brightline Home",
 				amount: 1740,
 				currency: "USD",
@@ -100,7 +104,15 @@ describe("CreateInvoicesDialog", () => {
 			.trigger("click")
 		await flushPromises()
 		const commit = vi.mocked(post).mock.calls[1][1] as Record<string, unknown>
-		expect(commit).toMatchObject({ loads: ["a", "b"], dry_run: false }) // only what the preview will create
+		expect(commit).toMatchObject({
+			loads: ["a", "b"],
+			// what the preview showed: a load that changed since is refused, not invoiced unseen
+			expected: {
+				a: { amount: 1090, currency: "USD", customer: "acme", party: "Acme Retail", submit: false },
+				b: { amount: 1740, currency: "USD", customer: "brightline", party: "Brightline Home", submit: false },
+			},
+			dry_run: false,
+		}) // only what the preview will create
 		expect(commit.idempotency_key).toBeTruthy()
 		expect(text()).toContain("1 created, 2 skipped")
 		expect(row("L-00110")).toBe("Acme Retail · $1,090.00 · SINV-0413 Draft")

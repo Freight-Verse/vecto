@@ -129,6 +129,21 @@ BILLING_ITEMS = {
 VECTO_FINANCE_ROLES = ("TMS Finance", "Accounts User", "Sales User", "Purchase Master Manager")
 
 
+# The load of an open main (not supplemental) invoice, unique: two requests for one load can't both make one, even when
+# each read the invoices before the other committed. Cleared when the invoice is cancelled (billing.release_main_key).
+MAIN_KEY = {
+	"fieldname": "vecto_main_of",
+	"label": "Main Invoice Of",
+	"fieldtype": "Data",
+	"insert_after": "vecto_supplemental",
+	"read_only": 1,
+	"hidden": 1,
+	"no_copy": 1,
+	"unique": 1,
+	"description": "Set by Vecto on a load's main invoice while it is open: one per load and kind.",
+}
+
+
 def setup_billing():
 	"""Load Order link on ERPNext invoices, the invoice line Items, and the Vecto Finance Role Profile."""
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
@@ -142,6 +157,7 @@ def setup_billing():
 		"read_only": 1,
 		"in_standard_filter": 1,
 		"no_copy": 1,
+		"search_index": 1,  # billing reads a load's invoices with FOR UPDATE: indexed, it locks only that load's rows
 	}
 	supplemental = {
 		"fieldname": "vecto_supplemental",
@@ -154,8 +170,8 @@ def setup_billing():
 	}
 	create_custom_fields(
 		{
-			"Sales Invoice": [link, supplemental],
-			"Purchase Invoice": [{**link, "insert_after": "supplier"}, supplemental],
+			"Sales Invoice": [link, supplemental, MAIN_KEY],
+			"Purchase Invoice": [{**link, "insert_after": "supplier"}, supplemental, MAIN_KEY],
 		},
 		update=True,
 	)
