@@ -1,4 +1,5 @@
 // Cell formatting for lists (brief 0012), matching the canvas: "$2,300", "Mon 14 Dec", "38,000 lb".
+import { __ } from "@/translate"
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" })
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
@@ -112,4 +113,24 @@ export function formatStamp(value: string | null | undefined): string {
 	const date = value ? parse(value) : null
 	if (!date) return "—"
 	return `${DAY_MONTH.format(date)} ${date.getFullYear()}, ${TIME.format(date)}`
+}
+
+/** "Page totals · Revenue $29,600 · CA$500 · Margin …": one amount per currency, largest first, never converted. */
+export function pageTotalsByCurrency(
+	rows: { currency: string | null; sell: number | null; margin: number | null }[],
+	fallback: string | null,
+): string {
+	if (!rows.length) return ""
+	const by = new Map<string, { sell: number; margin: number }>()
+	for (const r of rows) {
+		const key = r.currency || fallback || "USD"
+		const t = by.get(key) ?? { sell: 0, margin: 0 }
+		t.sell += r.sell || 0
+		t.margin += r.margin || 0
+		by.set(key, t)
+	}
+	const parts = [...by.entries()].sort((a, b) => b[1].sell - a[1].sell)
+	const sell = parts.map(([c, t]) => formatMoney(t.sell, c)).join(" · ")
+	const margin = parts.map(([c, t]) => formatMoney(t.margin, c)).join(" · ")
+	return __("Page totals · Revenue {0} · Margin {1}", [sell, margin])
 }

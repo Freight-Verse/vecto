@@ -6,7 +6,7 @@
 from typing import Literal
 
 import frappe
-from frappe.utils import sbool
+from frappe.utils import flt, sbool
 
 from vecto.mcp.registry import vecto_tool
 from vecto.services import tendering
@@ -88,6 +88,7 @@ def respond(
 	reason: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
+	expected_rate: float | str | None = None,
 ) -> dict:
 	"""WRITE: record a carrier's answer to a tender.
 
@@ -98,17 +99,26 @@ def respond(
 		tender: Tender ID.
 		answer: accept or reject.
 		reason: Why the carrier rejected (required for reject).
+		expected_rate: For accept: the offered rate the preview showed. If the offer changed since (a counter was
+			recorded), accept is refused with RATE_CHANGED. Send it when committing.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, tender, load, preview, compliance_check, warnings, errors}. accept runs the same
+		{ok, dry_run, replayed, tender, load, offered_rate (accept: the offer to send back as expected_rate),
+		preview, compliance_check, warnings, errors}. accept runs the same
 		compliance check as create (FMCSA first when out of date). Codes: INVALID_ANSWER, TENDER_CLOSED,
-		TENDER_EXPIRED, ALREADY_COVERED, CARRIER_BLOCKED (accept only, no override), COMPLIANCE_REVIEW (accept
+		TENDER_EXPIRED, RATE_CHANGED, ALREADY_COVERED, CARRIER_BLOCKED (accept only, no override), COMPLIANCE_REVIEW (accept
 		only: the carrier now needs a review and the tender was sent without an override reason), REASON_REQUIRED,
 		IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return tendering.respond(tender, answer, reason, dry_run=sbool(dry_run))
+	return tendering.respond(
+		tender,
+		answer,
+		reason,
+		expected_rate=None if expected_rate in (None, "") else flt(expected_rate),
+		dry_run=sbool(dry_run),
+	)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -118,6 +118,25 @@ describe("NewLoadDialog", () => {
 		expect(w.emitted("created")?.[0]).toEqual([{ load: "id-9", load_number: "L-00200" }, false])
 	})
 
+	it("Cancel while the check runs creates nothing", async () => {
+		let release!: () => void
+		post.mockImplementation((_m: string, args: Record<string, unknown>) =>
+			args.dry_run
+				? new Promise((resolve) => (release = () => resolve({ ok: true })))
+				: Promise.resolve({ ok: true, load: "id-9", load_number: "L-00200" }),
+		)
+		const w = mount(NewLoadDialog, { props: { open: true } })
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Create Load")!
+			.trigger("click")
+		await w.setProps({ open: false }) // Cancel while the preview is out
+		release()
+		await flushPromises()
+		expect(post.mock.calls.filter((c) => c[1].dry_run === false)).toHaveLength(0)
+		expect(w.emitted("created")).toBeUndefined()
+	})
+
 	it("retries a lost answer with the same key, so the server replays instead of creating twice", async () => {
 		let commits = 0
 		post.mockImplementation(async (_m: string, args: Record<string, unknown>) => {

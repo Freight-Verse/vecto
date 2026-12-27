@@ -1,6 +1,13 @@
 import type { Column } from "@/list/columns"
 import { dateRange, isComplete, type Condition, type FilterField } from "@/list/filters"
-import { formatDay, formatMoney, formatNumber, formatPercent, formatWeight } from "@/list/format"
+import {
+	formatDay,
+	formatMoney,
+	formatNumber,
+	formatPercent,
+	formatWeight,
+	pageTotalsByCurrency,
+} from "@/list/format"
 import { timeAgo } from "@/notifications"
 import { STATUS_CATEGORIES, type LoadRow } from "@/types"
 import { __ } from "@/translate"
@@ -162,6 +169,14 @@ export function loadColumns(currency: string | null): Column<LoadRow>[] {
 }
 
 // --- toolbar: filters, sort, group (brief 0012, canvas boards 05–07) --------------------------------------
+
+// The footer's page totals: per currency, each in its own (a page of USD and EUR loads shows both).
+export function pageTotalsText(rows: LoadRow[], siteCurrency: string | null): string {
+	return pageTotalsByCurrency(
+		rows.map((r) => ({ currency: r.currency, sell: r.total_sell, margin: r.margin })),
+		siteCurrency,
+	)
+}
 
 export const LOAD_FILTER_FIELDS: FilterField[] = [
 	{

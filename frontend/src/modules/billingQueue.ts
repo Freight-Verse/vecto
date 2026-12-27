@@ -1,7 +1,7 @@
 // The Billing Queue (brief 0040 part 1, boards 28, 210–210b): delivered loads to invoice. Pure logic for the list
 // and the Create Invoices dialog; the server decides each load's invoice state and what can be invoiced.
 import type { Column } from "@/list/columns"
-import { formatAmount, formatDay, formatMoney, formatPercent } from "@/list/format"
+import { formatAmount, formatDay, formatMoney, formatPercent, pageTotalsByCurrency } from "@/list/format"
 import { isComplete, type Condition, type FilterField } from "@/list/filters"
 import type { Tone } from "@/list/tones"
 import { __ } from "@/translate"
@@ -224,21 +224,12 @@ export const QUEUE_GROUPS: QueueGroup[] = [
 	},
 ]
 
-/** "Revenue $29,600 · Margin $5,170": the page's totals (board 28), one amount per currency, never converted. */
+/** The page's totals (board 28), one amount per currency, never converted. */
 export function pageTotals(rows: QueueRow[]): string {
-	if (!rows.length) return ""
-	const by = new Map<string, { sell: number; margin: number }>()
-	for (const r of rows) {
-		const key = r.currency || "USD"
-		const t = by.get(key) ?? { sell: 0, margin: 0 }
-		t.sell += r.customer_rate
-		t.margin += r.margin
-		by.set(key, t)
-	}
-	const parts = [...by.entries()].sort((a, b) => b[1].sell - a[1].sell)
-	const sell = parts.map(([c, t]) => formatMoney(t.sell, c)).join(" · ")
-	const margin = parts.map(([c, t]) => formatMoney(t.margin, c)).join(" · ")
-	return __("Page totals · Revenue {0} · Margin {1}", [sell, margin])
+	return pageTotalsByCurrency(
+		rows.map((r) => ({ currency: r.currency, sell: r.customer_rate, margin: r.margin })),
+		"USD",
+	)
 }
 
 // --- Create Invoices (boards 210a, 210b) ------------------------------------------------------------------------

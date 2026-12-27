@@ -205,7 +205,7 @@
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ColumnSettings from "@/components/list/ColumnSettings.vue"
@@ -241,7 +241,6 @@ import { usePublishRecord } from "@/registry/context"
 import { useRefreshModes } from "@/registry/data"
 import { useLive } from "@/realtime"
 import { listBusy } from "@/list/useRecordList"
-import { formatMoney } from "@/list/format"
 import { useListRoute } from "@/list/listRoute"
 import { usePageLayout } from "@/list/pageLayout"
 import type { Condition } from "@/list/filters"
@@ -254,6 +253,7 @@ import {
 	LOAD_SORTS,
 	loadColumns,
 	loadSearchArgs,
+	pageTotalsText,
 } from "@/modules/loads"
 import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
@@ -322,18 +322,9 @@ const searchArgs = computed(() => ({
 	...loadSearchArgs(layout.state.value.filters),
 }))
 const appliedQuery = ref(String(route.query.q || ""))
-const pageTotals = computed(() => {
-	if (!rows.value.length) return ""
-	const sum = (pick: (r: LoadRow) => number | null) => rows.value.reduce((a, r) => a + (pick(r) || 0), 0)
-	return `Page totals · Revenue ${formatMoney(
-		sum((r) => r.total_sell),
-		currency,
-	)} · Margin ${formatMoney(
-		sum((r) => r.margin),
-		currency,
-	)}`
-})
+const pageTotals = computed(() => (rows.value.length ? pageTotalsText(rows.value, currency) : ""))
 
+let lookup = 0 // the latest calendar preview lookup (previewByNumber); start() drops one on its way
 let latest = 0 // an older answer arriving later never replaces a newer one
 // quiet: someone else changed a load (brief 0031). The rows, selection and preview stay while it reads, and a network
 // failure leaves them as they were.
@@ -382,6 +373,7 @@ function start() {
 	cursors.value = [null]
 	clearSelection()
 	previewRow.value = null
+	lookup++ // a calendar lookup still on its way doesn't open a preview in the new view
 	fetchPage(0)
 }
 
@@ -503,10 +495,14 @@ function preview(row: LoadRow) {
 	if (shellLayout.chat.open && !shellLayout.locked("chat.open")) shellLayout.set("chat.open", false)
 }
 
-// Calendar events carry the load number: find the load's row and open its Record Preview.
+// Calendar events carry the load number: find the load's row and open its Record Preview. Only the latest lookup
+// lands: another selection, closing the preview or changing the view since drops an answer still on its way.
+watch(previewRow, () => lookup++)
 async function previewByNumber(loadNumber: string) {
+	const mine = ++lookup
 	try {
 		const result = await get<SearchResult>("vecto.api.load.search", { query: loadNumber, limit: 5 })
+		if (mine !== lookup) return
 		const row = result.items.find((r) => r.load_number === loadNumber)
 		if (row) preview(row)
 	} catch {

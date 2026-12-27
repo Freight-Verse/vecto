@@ -460,7 +460,14 @@ def create_tender(
 	return result
 
 
-def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run: bool = True) -> dict:
+def respond(
+	tender_name: str,
+	answer: str,
+	reason: str | None = None,
+	*,
+	expected_rate: float | None = None,
+	dry_run: bool = True,
+) -> dict:
 	"""Record the carrier's answer. Accept assigns the carrier and buy rate and moves the load to Covered; reject
 	moves the load back to Planning when no other tender is open. Accept runs the compliance gate (brief 0028): a
 	Review carrier passes only when the tender was sent with an override reason."""
@@ -474,6 +481,23 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 	errors = _check_open(tender)
 	if not errors and answer == "accept":
 		errors = _currency_errors(tender, load)  # a rejection applies no rate: it can always be recorded
+	if (
+		not errors
+		and answer == "accept"
+		and expected_rate is not None
+		and flt(tender.offered_rate, tender.precision("offered_rate"))
+		!= flt(expected_rate, tender.precision("offered_rate"))
+	):
+		# The offer the person confirmed, read under the tender's lock: a counter recorded since isn't accepted unseen.
+		errors = [
+			error(
+				"RATE_CHANGED",
+				_("The offer is now {0}, not the {1} you previewed.").format(
+					flt(tender.offered_rate, 2), flt(expected_rate, 2)
+				),
+				_("Preview again to accept the current offer."),
+			)
+		]
 	if not errors and answer == "accept" and category_of(load.status) not in TENDERABLE_FROM:
 		errors = [
 			error(
@@ -506,6 +530,9 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 
 	carrier_title = frappe.db.get_value("Carrier", tender.carrier, "carrier_name")
 	if answer == "accept":
+		result["offered_rate"] = flt(
+			tender.offered_rate
+		)  # send back as expected_rate when committing (0: none yet)
 		total_buy, margin, _pct = margin_at(
 			load, tender.offered_rate if tender.offered_rate else load.buy_rate
 		)

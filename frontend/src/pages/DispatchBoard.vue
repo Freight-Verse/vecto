@@ -306,7 +306,11 @@
 			:method="answer.kind === 'accept' ? 'vecto.api.tender.respond' : 'vecto.api.tender.cancel'"
 			:args="
 				answer.kind === 'accept'
-					? { tender: answer.row.tender!.tender, answer: 'accept' }
+					? {
+							tender: answer.row.tender!.tender,
+							answer: 'accept',
+							expected_rate: answer.row.tender!.offered_rate ?? 0,
+						}
 					: { tender: answer.row.tender!.tender, reason: withdrawReason.trim() || undefined }
 			"
 			:title="
@@ -354,7 +358,7 @@ import TenderDialog from "@/components/loads/TenderDialog.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import DispatchSidePanel from "@/components/dispatch/DispatchSidePanel.vue"
 import { ApiError, get } from "@/api"
-import { formatMoney } from "@/list/format"
+import { formatAmount, formatMoney } from "@/list/format"
 import type { Tone } from "@/list/tones"
 import { useLive } from "@/realtime/live"
 import { useRefreshModes } from "@/registry/data"
@@ -549,7 +553,7 @@ const MONEY = new Set(["total_buy", "margin", "offered_rate"])
 const previewLabel = (field: string) => LABELS[field] ?? field
 function previewShow(field: string, value: unknown, currency: string | null) {
 	if (value === null || value === undefined || value === "") return "—"
-	if (MONEY.has(field)) return money(Number(value), currency)
+	if (MONEY.has(field)) return formatAmount(Number(value), currency) // exact: a write preview
 	if (field === "assigned_carrier" && answer.value?.row.tender?.carrier === value)
 		return answer.value.row.tender.carrier_title
 	return __(String(value))

@@ -245,8 +245,12 @@ watch(code, (c) => {
 	stop.value = ""
 })
 
+// The description this dialog wrote from a stop's times: replaced when the stop or charge changes, kept once typed over.
+let suggested = ""
 watch([stop, codeName], async ([s, name]) => {
 	suggestion.value = null
+	if (suggested && description.value === suggested) description.value = ""
+	suggested = ""
 	if (!s || !name || !hourly.value) return
 	const asked = `${s}|${name}`
 	const got = await get<Suggestion>("vecto.api.charge.suggest_quantity", {
@@ -259,6 +263,7 @@ watch([stop, codeName], async ([s, name]) => {
 	if (got.quantity && !description.value) {
 		const place = props.load.stops?.find((x) => String(x.sequence) === s)?.location_title
 		description.value = __("Stop {0} · {1}, {2} at stop", [s, place || "", hoursText(got.hours)])
+		suggested = description.value
 	}
 })
 

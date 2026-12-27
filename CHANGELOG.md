@@ -40,6 +40,17 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Loads screens:
+  - The Loads page totals add up each currency on its own.
+  - Accepting a tender is refused if a counter changed the offer since the preview.
+  - Tender and counter previews show exact amounts, not whole dollars.
+  - Unsaved stop edits keep stops someone else added meanwhile.
+  - A driver, vehicle or trailer picked but not dispatched survives a refresh.
+  - Moving to another load hides the previous load's actions while it reads.
+  - Edits typed during a save preview stay unsaved instead of being dropped.
+  - New Load creates nothing after Cancel.
+  - A detention charge's description follows its stop.
+  - Late answers no longer replace newer carrier options, calendar previews or Record Previews.
 - Freight bills: a bill entered in Desk or through the REST API starts Received, with no decisions or amounts to pay,
   and takes its number from Document Numbers. A line's approved amount follows a new agreed amount when it was the
   default. Changing a status's category, or the default of a category, can't race a bill moving into it. Search no

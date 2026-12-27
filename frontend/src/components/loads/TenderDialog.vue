@@ -100,7 +100,7 @@ import {
 	refusalNotice,
 	resultNotice,
 } from "@/complianceGate"
-import { formatMoney } from "@/list/format"
+import { formatAmount } from "@/list/format"
 import { useSession } from "@/stores/session"
 import { __ } from "@/translate"
 import type { ComplianceState } from "@/types"
@@ -149,7 +149,7 @@ function label(field: string) {
 }
 function show(field: string, value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
-	if (MONEY.has(field)) return formatMoney(Number(value), props.load.currency)
+	if (MONEY.has(field)) return formatAmount(Number(value), props.load.currency) // exact: a write preview
 	if ((field === "carrier" || field === "assigned_carrier") && value === props.option?.carrier)
 		return props.option.carrier_title
 	return __(String(value))

@@ -30,6 +30,8 @@ function preview_and_answer(frm, answer, reason) {
 		return;
 	}
 	const args = { tender: frm.doc.name, answer, reason };
+	// The offer this form shows (none yet: 0): a counter recorded before Confirm is refused, not accepted unseen.
+	if (answer === "accept") args.expected_rate = frm.doc.offered_rate || 0;
 	const show_errors = (res) =>
 		frappe.msgprint({
 			title: __("Answer not recorded"),
