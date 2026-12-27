@@ -277,19 +277,19 @@
 							<div :class="FOOT">
 								<template v-if="editable">
 									<span class="text-meta text-vecto-ink-muted">{{
-										footNote(changeCount)
+										footNote(settingsChangeCount)
 									}}</span>
 									<span class="flex-1" />
 									<Button
-										v-if="changeCount"
+										v-if="settingsChangeCount"
 										variant="ghost"
 										:label="__('Discard')"
-										@click="discard"
+										@click="discardSettings"
 									/>
 									<Button
 										variant="solid"
 										:label="__('Save Changes')"
-										:disabled="!changeCount"
+										:disabled="!settingsChangeCount"
 										@click="saving = true"
 									/>
 								</template>
@@ -522,6 +522,7 @@ import {
 	runPanel,
 	showSetting,
 	withProgress,
+	keepingBaselines,
 	type Draft,
 	type RegionsOverview,
 } from "@/complianceRegion"
@@ -578,6 +579,8 @@ const changes = computed(() => (summary.value ? changesOf(summary.value.settings
 const policyChangeCount = computed(() =>
 	summary.value?.policy ? policyChanges(summary.value.policy, policyDraft.value).length : 0,
 )
+// This tab's own changes: its footer counts, saves and discards only these.
+const settingsChangeCount = computed(() => Object.keys(changes.value).length)
 // Unsaved work on either tab: leaving asks first.
 const changeCount = computed(() => Object.keys(changes.value).length + policyChangeCount.value)
 const checksTabLabel = computed(() =>
@@ -633,27 +636,41 @@ const effectsOf = (result: WriteResult | null) =>
 // `progressOnly`: the poll while a run is going. With unsaved changes it takes only the run and the counts, so the
 // draft keeps the settings and `modified` it was made from: a save then can't undo someone else's change unseen, and
 // the server still refuses it with REGION_CHANGED.
+let reads = 0
 async function load(region?: string, progressOnly = false) {
+	const ticket = ++reads // only the latest read is applied: an older one may be for the region the user left
 	loading.value = true
 	try {
 		const got = await get<RegionsOverview>(GET_METHOD, region ? { region } : {})
+		if (ticket !== reads) return
 		error.value = null
 		const mine = overview.value?.region
 		if (progressOnly && changeCount.value && mine && got.region?.name === mine.name) {
 			overview.value = { ...got, region: withProgress(mine, got.region) }
 			return
 		}
-		// Same region: a draft with unsaved changes is kept, so saving one tab never drops the other tab's edits.
+		// Same region: a tab with unsaved changes keeps its draft, and the settings or policy (with its `modified`) that
+		// draft started from, so saving one tab never drops the other tab's edits, and the other tab's next save still
+		// refuses what someone else changed meanwhile instead of undoing it.
 		const same = !!mine && got.region?.name === mine.name
 		const keepSettings = same && Object.keys(changes.value).length > 0
 		const keepPolicy = same && policyChangeCount.value > 0
-		overview.value = got
+		overview.value =
+			got.region && mine && (keepSettings || keepPolicy)
+				? {
+						...got,
+						region: keepingBaselines(mine, got.region, {
+							settings: keepSettings,
+							policy: keepPolicy,
+						}),
+					}
+				: got
 		if (got.region && !keepSettings) draft.value = draftOf(got.region.settings)
 		if (got.region?.policy && !keepPolicy) policyDraft.value = policyDraftOf(got.region.policy)
 	} catch (e) {
-		error.value = e as ApiError
+		if (ticket === reads) error.value = e as ApiError
 	} finally {
-		loading.value = false
+		if (ticket === reads) loading.value = false
 	}
 }
 
@@ -685,8 +702,12 @@ onBeforeRouteLeave((to) => {
 	return false
 })
 
-function discard() {
+function discardSettings() {
 	if (summary.value) draft.value = draftOf(summary.value.settings)
+}
+
+function discard() {
+	discardSettings()
 	if (summary.value?.policy) policyDraft.value = policyDraftOf(summary.value.policy)
 }
 
@@ -712,8 +733,13 @@ function onSaved(result: WriteResult) {
 			: __("{0} region saved · {1} changes", [regionTitle.value, n]),
 	)
 	if (result.region && overview.value) {
-		overview.value.region = result.region as RegionsOverview["region"]
-		draft.value = draftOf(overview.value.region!.settings)
+		// Unsaved policy edits keep the policy they started from (see load).
+		const policy = policyChangeCount.value ? overview.value.region?.policy : undefined
+		overview.value.region = {
+			...(result.region as NonNullable<RegionsOverview["region"]>),
+			...(policy && { policy }),
+		}
+		draft.value = draftOf(overview.value.region.settings)
 	}
 	load(summary.value?.name)
 }

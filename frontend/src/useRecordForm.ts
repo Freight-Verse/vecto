@@ -46,14 +46,25 @@ export function useRecordForm<R extends { modified: string }>(config: RecordForm
 	const fieldErrors = computed(() => errorsByField(save.value.state.errors))
 	const errorList = computed(() => save.value.state.errors.map((e) => e.message))
 
-	async function fetchRecord(keepEdits = false) {
+	// keepEdits: the user's edits are kept on the newer record (Load Latest after a conflict). infoOnly: something beside
+	// the form changed (a registry check ran); unsaved edits keep the record and `modified` they started from, so a save
+	// still refuses what someone else changed meanwhile instead of replacing it.
+	let reads = 0
+	async function fetchRecord(keepEdits = false, infoOnly = false) {
+		const mine = ++reads
+		const id = config.id()
 		error.value = null
 		try {
-			const fresh = await get<R>(config.getMethod, { [config.idArg]: config.id() })
+			const fresh = await get<R>(config.getMethod, { [config.idArg]: id })
+			if (mine !== reads || id !== config.id()) return // another record, or a newer read
+			if (infoOnly && dirty.value && record.value) {
+				record.value = { ...fresh, modified: record.value.modified }
+				return
+			}
 			resetDraft(fresh, keepEdits)
 			record.value = fresh
 		} catch (e) {
-			error.value = e as ApiError
+			if (mine === reads && id === config.id()) error.value = e as ApiError
 		}
 	}
 

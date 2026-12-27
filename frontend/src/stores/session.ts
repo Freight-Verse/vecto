@@ -12,6 +12,8 @@ export type StatusRow = {
 
 // Who is signed in, plus the Load Status list (names, colours, order) that badges and Kanban use. Boot data comes
 // from the www page; the status list is read at start-up and again whenever statuses change (refreshStatuses).
+let statusReads = 0
+
 export const useSession = defineStore("session", {
 	state: () => ({ boot: (window.vecto_boot || null) as Boot | null, statuses: [] as StatusRow[] }),
 	getters: {
@@ -31,12 +33,14 @@ export const useSession = defineStore("session", {
 		},
 		/** Reads the Load Status list again: after a status is saved, added or reordered, or another admin changed one. */
 		async refreshStatuses() {
-			this.statuses = await get<StatusRow[]>("frappe.client.get_list", {
+			const mine = ++statusReads // only the latest read's answer is kept: an older one could undo a new status
+			const statuses = await get<StatusRow[]>("frappe.client.get_list", {
 				doctype: "Load Status",
 				fields: ["name", "color", "category", "sequence", "is_active"],
 				order_by: "sequence asc",
 				limit_page_length: 0,
 			})
+			if (mine === statusReads) this.statuses = statuses
 		},
 	},
 })

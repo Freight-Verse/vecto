@@ -255,5 +255,20 @@ export function withProgress(mine: RegionSummary, got: RegionSummary): RegionSum
 	return { ...mine, last_run: got.last_run, running: got.running, affected: got.affected }
 }
 
+/** A fresh read of the same region applied under unsaved changes: a tab with edits keeps the settings (and `modified`)
+ * or the policy its draft started from, so the next save of that tab refuses what someone else changed meanwhile
+ * instead of undoing it. The rest is the fresh read. */
+export function keepingBaselines(
+	mine: RegionSummary,
+	got: RegionSummary,
+	keep: { settings: boolean; policy: boolean },
+): RegionSummary {
+	return {
+		...got,
+		...(keep.settings && { settings: mine.settings, modified: mine.modified }),
+		...(keep.policy && { policy: mine.policy }),
+	}
+}
+
 /** How often the screen asks again while a run is going (until realtime refresh, ADR-0010). */
 export const POLL_MS = 4000

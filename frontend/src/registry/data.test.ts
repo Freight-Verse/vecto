@@ -141,6 +141,24 @@ describe("live reads (brief 0031)", () => {
 		expect(entry.state.data).toBe("after")
 	})
 
+	it("a manual refresh during a quiet read wins, whichever answer comes last", async () => {
+		mocked.mockResolvedValueOnce("first")
+		const layer = createDataLayer()
+		const entry = layer.acquire("m", args("1"), { doctypes: ["Load Order"] })
+		await vi.runAllTimersAsync()
+		let quiet: (v: unknown) => void = () => {}
+		mocked.mockImplementationOnce(() => new Promise((resolve) => (quiet = resolve)) as never)
+		mocked.mockResolvedValue("manual")
+		fire("list_update", { doctype: "Load Order", name: "L1" })
+		await vi.advanceTimersByTimeAsync(0)
+		layer.refresh(entry) // the page's Refresh, while the quiet read is out
+		await vi.advanceTimersByTimeAsync(0)
+		expect(entry.state.data).toBe("manual")
+		quiet("stale")
+		await vi.advanceTimersByTimeAsync(0)
+		expect(entry.state.data).toBe("manual")
+	})
+
 	it("keeps the data when a quiet read fails on the network, and drops a read nobody shows", async () => {
 		mocked.mockResolvedValueOnce("kept")
 		const layer = createDataLayer()

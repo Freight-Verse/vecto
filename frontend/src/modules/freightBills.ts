@@ -439,3 +439,14 @@ export function invalidAmounts(lines: BillLine[], edits: Record<string, LineEdit
 		return !decision && e?.approved !== undefined && parseAmount(e.approved) === null
 	})
 }
+
+/** A live read of the open bill: applied, unless this page holds decisions and the bill changed since they were made
+ * (a correction replaces its lines). Then it waits for Load Latest, so the decisions keep the bill and `modified` they
+ * were made on, and a save refuses what changed instead of applying them to other lines. */
+export function liveBill(
+	current: { modified: string } | null,
+	got: { modified: string },
+	edited: boolean,
+): "apply" | "hold" {
+	return edited && current && got.modified !== current.modified ? "hold" : "apply"
+}

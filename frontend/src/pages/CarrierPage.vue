@@ -92,7 +92,7 @@
 							:editable="record.editable && record.can_edit_compliance"
 							:field-errors="fieldErrors"
 							:currency="currency"
-							@checked="loadLatest"
+							@checked="fetchRecord(true, true)"
 						/>
 					</TabPanel>
 					<TabPanel value="details" class="flex flex-col gap-3 [&[hidden]]:hidden">
@@ -272,22 +272,34 @@ const overlayRail = useBelow(OVERLAY_PANELS_BELOW)
 const railOpen = ref(false)
 const currency = session.boot?.currency ?? null
 
-const { record, error, draft, dirty, save, fieldErrors, errorList, tab, startSave, confirmSave, loadLatest } =
-	useRecordForm<CarrierDetail>({
-		id: () => props.carrierId,
-		getMethod: "vecto.api.carrier.get",
-		updateMethod: "vecto.api.carrier.update",
-		idArg: "carrier_id",
-		conflictCode: "CARRIER_CHANGED",
-		shape: SHAPE,
-		editable: (c) => c.editable,
-		title: (c) => c.carrier_name,
-		routeName: "carrier",
-		routeParam: "carrierId",
-		tabs: TABS.map((t) => t.value),
-		tab: () => props.tab,
-		noun: "carrier",
-	})
+const {
+	record,
+	error,
+	draft,
+	dirty,
+	save,
+	fieldErrors,
+	errorList,
+	tab,
+	fetchRecord,
+	startSave,
+	confirmSave,
+	loadLatest,
+} = useRecordForm<CarrierDetail>({
+	id: () => props.carrierId,
+	getMethod: "vecto.api.carrier.get",
+	updateMethod: "vecto.api.carrier.update",
+	idArg: "carrier_id",
+	conflictCode: "CARRIER_CHANGED",
+	shape: SHAPE,
+	editable: (c) => c.editable,
+	title: (c) => c.carrier_name,
+	routeName: "carrier",
+	routeParam: "carrierId",
+	tabs: TABS.map((t) => t.value),
+	tab: () => props.tab,
+	noun: "carrier",
+})
 
 const badge = computed(() => COMPLIANCE[record.value?.compliance ?? "review"])
 // Uploaded files attach to this carrier.

@@ -34,9 +34,13 @@ export function post<T>(method: string, args: Args = {}): Promise<T> {
 	})
 }
 
+const UNREADABLE = Symbol("unreadable")
+
 async function send<T>(url: string, init: RequestInit): Promise<T> {
 	const response = await fetch(url, { ...init, headers: { Accept: "application/json", ...init.headers } })
-	const data = await response.json().catch(() => ({}))
+	const data = await response.json().catch(() => (response.ok ? UNREADABLE : {}))
+	// A success that isn't JSON (a login page, a cut-off body) is no answer: the caller can't tell what happened.
+	if (data === UNREADABLE) throw new Error(`Unreadable answer from the server (HTTP ${response.status})`)
 	if (!response.ok) throw new ApiError(parseFrappeError(data, response.status))
 	const message = (data as { message?: unknown }).message
 	if (isFailure(message)) throw new ApiError(message.errors, message as Record<string, unknown>)

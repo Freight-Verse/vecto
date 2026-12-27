@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
 	approvedOf,
 	billSearchArgs,
+	liveBill,
 	editsToSend,
 	linesToSend,
 	linesTotal,
@@ -165,4 +166,13 @@ describe("amounts to approve", () => {
 		expect(invalidAmounts(lines, { a: { approved: "0" } })).toEqual([]) // an explicit 0 pays nothing
 		expect(invalidAmounts(lines, { a: { approved: "", decision: "Cut" } })).toEqual([])
 	})
+})
+
+it("a live read waits while the page holds decisions and the bill changed; otherwise it applies", () => {
+	const seen = { modified: "2026-12-28 10:00:00" }
+	const corrected = { modified: "2026-12-28 10:05:00" }
+	expect(liveBill(seen, corrected, true)).toBe("hold")
+	expect(liveBill(seen, corrected, false)).toBe("apply")
+	expect(liveBill(seen, { ...seen }, true)).toBe("apply")
+	expect(liveBill(null, corrected, true)).toBe("apply")
 })

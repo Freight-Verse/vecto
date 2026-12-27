@@ -40,4 +40,55 @@ describe("createWriteFlow", () => {
 		flow.back()
 		expect(flow.state.key).toBe("")
 	})
+
+	it("after a lost answer, a new preview of the same values (Back, or the dialog opened again) reuses the key", async () => {
+		const send = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: true })
+			.mockRejectedValueOnce(new TypeError("Failed to fetch")) // written, but the answer never came
+			.mockResolvedValue({ ok: true })
+		const flow = createWriteFlow("vecto.api.charge.add", send)
+		await flow.runPreview({ load: "L-9", amount: 150 })
+		const key = flow.state.key
+		await flow.confirm()
+		flow.back()
+		await flow.runPreview({ load: "L-9", amount: 150 })
+		expect(flow.state.key).toBe(key)
+		const again = createWriteFlow("vecto.api.charge.add", send) // the dialog opened again
+		await again.runPreview({ load: "L-9", amount: 150 })
+		expect(again.state.key).toBe(key)
+		await again.confirm() // answers: the key is released
+		const later = createWriteFlow("vecto.api.charge.add", send)
+		await later.runPreview({ load: "L-9", amount: 150 })
+		expect(later.state.key).not.toBe(key)
+	})
+
+	it("a refusal wrote nothing: the next preview gets a new key", async () => {
+		const { ApiError } = await import("@/api")
+		const send = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: true })
+			.mockRejectedValueOnce(new ApiError([{ code: "X", message: "no" }]))
+			.mockResolvedValue({ ok: true })
+		const flow = createWriteFlow("vecto.api.charge.add", send)
+		await flow.runPreview({ load: "L-10" })
+		const key = flow.state.key
+		await flow.confirm()
+		flow.back()
+		await flow.runPreview({ load: "L-10" })
+		expect(flow.state.key).not.toBe(key)
+	})
+
+	it("an answer that isn't a write result is no preview, and no finished write", async () => {
+		const send = vi.fn().mockResolvedValueOnce(undefined)
+		const flow = createWriteFlow("m2", send)
+		await flow.runPreview({})
+		expect(flow.state.step).toBe("input")
+		expect(flow.state.error).toBeTruthy()
+		send.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({})
+		await flow.runPreview({})
+		await flow.confirm()
+		expect(flow.state.step).toBe("preview")
+		expect(flow.state.error).toBeTruthy()
+	})
 })

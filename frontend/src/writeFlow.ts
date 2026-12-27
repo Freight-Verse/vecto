@@ -17,6 +17,12 @@ export type WriteResult = {
 	[key: string]: unknown
 }
 
+// Commits whose answer never came (the network, not a refusal), by tool and values: they may have been written. A
+// later preview of the same values, in this flow or a dialog opened again, reuses the key, so confirming replays on the
+// server instead of writing twice. Cleared once a commit with that key answers.
+const uncertainKeys = new Map<string, string>()
+const requestId = (method: string, args: Record<string, unknown>) => `${method} ${JSON.stringify(args)}`
+
 export function createWriteFlow(method: string, send: typeof post = post) {
 	const state = reactive({
 		step: "input" as "input" | "preview" | "done",
@@ -27,15 +33,23 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		key: "",
 		args: {} as Record<string, unknown>,
 	})
+	// A write tool answers {ok: true, …}; anything else isn't a preview or a result to go on from.
+	const valid = (r: unknown): r is WriteResult =>
+		typeof r === "object" && r !== null && (r as { ok?: unknown }).ok === true
 
 	async function runPreview(args: Record<string, unknown>) {
 		if (state.busy) return
 		state.busy = true
 		state.error = null
 		try {
-			state.preview = await send<WriteResult>(method, { ...args, dry_run: true })
+			const preview = await send<WriteResult>(method, { ...args, dry_run: true })
+			if (!valid(preview)) throw new Error("The server's preview couldn't be read. Try again.")
+			state.preview = preview
 			state.args = args
-			state.key = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+			state.key =
+				uncertainKeys.get(requestId(method, args)) ??
+				globalThis.crypto?.randomUUID?.() ??
+				`${Date.now()}-${Math.random()}`
 			state.step = "preview"
 		} catch (e) {
 			state.error = e as ApiError
@@ -49,13 +63,19 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		state.busy = true
 		state.error = null
 		try {
-			state.result = await send<WriteResult>(method, {
+			const result = await send<WriteResult>(method, {
 				...state.args,
 				dry_run: false,
 				idempotency_key: state.key,
 			})
+			if (!valid(result)) throw new Error("The server's answer couldn't be read; it may have been saved.")
+			state.result = result
+			uncertainKeys.delete(requestId(method, state.args))
 			state.step = "done"
 		} catch (e) {
+			// Not a refusal: it may have been written. A refusal wrote nothing, so a new key is fine.
+			if (!(e instanceof ApiError)) uncertainKeys.set(requestId(method, state.args), state.key)
+			else uncertainKeys.delete(requestId(method, state.args))
 			state.error = e as ApiError
 		} finally {
 			state.busy = false
@@ -64,7 +84,7 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 
 	function back() {
 		state.step = "input"
-		state.key = ""
+		state.key = "" // a lost answer's key is in uncertainKeys, for the next preview of the same values
 		state.error = null
 	}
 

@@ -256,14 +256,18 @@ const record = computed<Record<string, unknown>>(() =>
 	facility.value ? { ...facility.value, shipper: facility.value.customer } : {},
 )
 
+let reads = 0
 async function fetchFacility(keepEdits = false) {
+	const mine = ++reads
+	const id = props.facilityId
 	error.value = null
 	try {
-		const fresh = await get<FacilityDetail>("vecto.api.facility.get", { facility_id: props.facilityId })
+		const fresh = await get<FacilityDetail>("vecto.api.facility.get", { facility_id: id })
+		if (mine !== reads || id !== props.facilityId) return // another facility, or a newer read
 		resetDraft(fresh, keepEdits)
 		facility.value = fresh
 	} catch (e) {
-		error.value = e as ApiError
+		if (mine === reads && id === props.facilityId) error.value = e as ApiError
 	}
 }
 

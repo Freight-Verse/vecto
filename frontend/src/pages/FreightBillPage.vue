@@ -25,6 +25,20 @@
 			</template>
 		</Teleport>
 
+		<!-- Someone changed the bill while this page holds decisions: they stay on the version they were made on. -->
+		<div
+			v-if="newer && bill"
+			class="flex items-center gap-2 border-b border-vecto-line bg-vecto-warning-tint px-3.5 py-2 text-meta text-vecto-warning-ink"
+			role="status"
+			data-part="vecto.billing.freight_bill.newer"
+		>
+			<span class="flex-1">{{
+				__(
+					"Someone changed this bill. Your decisions aren't saved; Load Latest keeps those on lines still there.",
+				)
+			}}</span>
+			<Button size="sm" :label="__('Load Latest')" @click="loadLatest" />
+		</div>
 		<ErrorState v-if="error && !bill" :error="error" class="m-4" />
 		<div v-else-if="!bill" class="flex gap-4 p-4" aria-busy="true">
 			<div class="h-96 w-[440px] animate-pulse rounded-4 bg-vecto-line" />
@@ -531,6 +545,7 @@ import {
 	auditTone,
 	editsToSend,
 	invalidAmounts,
+	liveBill,
 	needsReason,
 	parseAmount,
 	paymentText,
@@ -557,6 +572,7 @@ const SEG =
 const bill = ref<BillDetail | null>(null)
 const error = ref<ApiError | null>(null)
 const edits = ref<Record<string, LineEdit>>({})
+const newer = ref<BillDetail | null>(null) // a newer version held back while this page has decisions
 const approveOpen = ref(false)
 const disputeOpen = ref(false)
 const correctedOpen = ref(false)
@@ -576,21 +592,38 @@ async function load() {
 	try {
 		const got = await get<BillDetail>("vecto.api.freight_bill.get", { name: ref_ })
 		if (mine !== ticket || ref_ !== props.billRef) return
-		// A live refresh keeps this page's edits on lines that are still there.
-		const keep = new Set(got.lines.map((l) => l.name))
-		edits.value = Object.fromEntries(Object.entries(edits.value).filter(([k]) => keep.has(k)))
-		bill.value = got
 		error.value = null
+		// With decisions on screen, a newer version waits: the decisions and `modified` stay on the bill they were made
+		// on (a save then refuses what changed instead of applying them to other lines), until the user loads it.
+		if (liveBill(bill.value, got, edited.value) === "hold") {
+			newer.value = got
+			return
+		}
+		apply(got)
 	} catch (e) {
 		if (mine !== ticket) return
 		error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 	}
 }
+function apply(got: BillDetail) {
+	// Edits are kept on lines that are still there.
+	const keep = new Set(got.lines.map((l) => l.name))
+	edits.value = Object.fromEntries(Object.entries(edits.value).filter(([k]) => keep.has(k)))
+	bill.value = got
+	newer.value = null
+}
+function loadLatest() {
+	if (newer.value) apply(newer.value)
+}
 watch(
 	() => props.billRef,
 	() => {
 		bill.value = null
+		newer.value = null
 		edits.value = {}
+		// Another bill: no dialog stays open with this one's inputs.
+		approveOpen.value = disputeOpen.value = correctedOpen.value = acceptOpen.value = false
+		reason.value = payAmount.value = ""
 		void load()
 	},
 	{ immediate: true },
@@ -604,6 +637,10 @@ const manage = computed(
 )
 const editable = computed(() => open.value && manage.value)
 const edited = computed(() => Object.keys(edits.value).length > 0)
+// Decisions cleared (or saved): nothing holds the newer version back any more.
+watch(edited, (value) => {
+	if (!value) loadLatest()
+})
 const approveTotal = computed(() => (bill.value ? toApprove(bill.value.lines, edits.value) : 0))
 // What Approve's Purchase Invoice pays: the approved lines plus the carrier's tax.
 const payTotal = computed(() => approveTotal.value + (bill.value?.tax ?? 0))

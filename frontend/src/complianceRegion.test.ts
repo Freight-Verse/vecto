@@ -11,6 +11,7 @@ import {
 	runPanel,
 	showSetting,
 	withProgress,
+	keepingBaselines,
 	type ComplianceRun,
 	type RegionSummary,
 } from "./complianceRegion"
@@ -213,6 +214,20 @@ describe("region cards", () => {
 })
 
 describe("polling under unsaved changes", () => {
+	it("a tab with unsaved edits keeps the settings or policy its draft started from", () => {
+		const mine = { ...summary(), policy: { modified: "p0" } } as unknown as RegionSummary
+		const theirs = {
+			...summary({ modified: "2026-12-18 12:00:00", settings: { ...settings, freshness_hours: 48 } }),
+			policy: { modified: "p1" },
+		} as unknown as RegionSummary
+		const policyOnly = keepingBaselines(mine, theirs, { settings: false, policy: true })
+		expect(policyOnly.policy).toBe(mine.policy) // a Block another admin saved isn't counted as this user's revert
+		expect([policyOnly.modified, policyOnly.settings.freshness_hours]).toEqual(["2026-12-18 12:00:00", 48])
+		const settingsOnly = keepingBaselines(mine, theirs, { settings: true, policy: false })
+		expect([settingsOnly.modified, settingsOnly.settings]).toEqual([mine.modified, mine.settings])
+		expect(settingsOnly.policy).toBe(theirs.policy)
+	})
+
 	it("takes the run and the counts, keeping the settings and version the draft came from", () => {
 		const mine = summary()
 		const theirs = summary({

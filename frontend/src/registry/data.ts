@@ -59,6 +59,8 @@ export function createDataLayer(): DataLayer {
 
 	// A quiet run (a change elsewhere) keeps the data on screen while it reads, and keeps it if the network fails.
 	async function run(entry: Entry, quiet = false) {
+		// A newer run (a manual refresh during a quiet one) replaces the older: its answer would be the staler.
+		entry.controller?.abort()
 		const controller = new AbortController()
 		entry.controller = controller
 		if (!quiet) entry.state.loading = true
