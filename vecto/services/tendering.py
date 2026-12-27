@@ -10,7 +10,7 @@ the registry (ADR-0003).
 
 import frappe
 from frappe import _
-from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime
+from frappe.utils import add_to_date, cint, cstr, flt, get_datetime, get_system_timezone, now_datetime
 
 from vecto.services import carrier as carrier_service
 from vecto.services import compliance_gate, transition_rules
@@ -19,6 +19,7 @@ from vecto.services.load import compute_load_totals
 from vecto.services.load_lifecycle import move_to_category
 from vecto.services.preview import field_change, preview
 from vecto.services.status import LifecycleError, category_of, default_status, error
+from vecto.services.time_zones import LocalTimeError, to_system
 
 TENDERABLE_FROM = ("Draft", "Planning", "Tendering")
 OPEN = ("Pending",)
@@ -26,11 +27,13 @@ MAX_OPTIONS = 50
 
 
 def _load(load_name: str, ptype: str = "write"):
+	"""The load, read under its row lock: every tender action locks the load first, then its tenders, so two actions
+	on one load run one after the other and each sees what the other committed (a locking read is a current read)."""
 	if not frappe.db.exists("Load Order", load_name):
 		raise frappe.DoesNotExistError(_("Load Order {0} not found").format(load_name))
 	if not frappe.has_permission("Load Order", ptype, load_name):
 		raise frappe.PermissionError(_("Not permitted to tender Load Order {0}").format(load_name))
-	return frappe.get_doc("Load Order", load_name)
+	return frappe.get_doc("Load Order", load_name, for_update=True)
 
 
 def margin_at(load, offer: float) -> tuple[float, float, float]:
@@ -158,6 +161,146 @@ def _blocked_reason(state: dict) -> str | None:
 	return reason["message"]
 
 
+PLAIN_EDITABLE = ("notes",)  # a saved tender changed outside Vecto's actions: only its notes
+
+
+def check_plain_edit(tender) -> None:
+	"""Tender validate for a save outside Vecto's tender actions (Desk, REST, MCP's generic tools). A new tender is a
+	Pending offer, with no answer or counters, and an override reason only from someone who may override. A saved
+	tender keeps everything but its notes: answers, counters, the rate, carrier, expiry and override go through
+	`respond`, `counter` and `cancel_tender`, which run the compliance gate and move the load."""
+	if tender.is_new():
+		refused = [f for f in ("counters", "response_datetime", "responded_by") if tender.get(f)]
+		if tender.status not in OPEN:
+			refused.append("status")
+		if (tender.compliance_override_reason or "").strip() and not carrier_service.can_edit_compliance():
+			refused.append("compliance_override_reason")
+		if tender.expiry_datetime:
+			try:
+				# An ISO time with an offset ("Z", "+05:30") is that moment, stored in system time.
+				tender.expiry_datetime = to_system(tender.expiry_datetime, get_system_timezone())
+			except ValueError, TypeError, LocalTimeError:
+				refused.append("expiry_datetime")
+			else:
+				if tender.expiry_datetime <= now_datetime():
+					refused.append("expiry_datetime")
+		if refused:
+			_refuse(tender, refused, _("A new tender is a Pending offer: send it from the load in Vecto."))
+		return
+	before = tender.get_doc_before_save()
+	if not before:
+		return
+	refused = [
+		f.fieldname
+		for f in tender.meta.fields
+		if f.fieldname not in PLAIN_EDITABLE
+		and f.fieldtype not in ("Section Break", "Column Break", "Tab Break", "Table")
+		and not _same_value(f, tender.get(f.fieldname), before.get(f.fieldname))
+	]
+	if _counter_rows(tender) != _counter_rows(before):
+		refused.append("counters")
+	if refused:
+		_refuse(
+			tender,
+			refused,
+			_("Answer, counter or cancel a tender with its actions in Vecto."),
+		)
+
+
+def _counter_rows(doc) -> list:
+	"""Every stored field of each counter, in order: the negotiation history, attribution and notes included."""
+	meta = frappe.get_meta("Tender Counter Detail")
+	return [
+		(
+			row.idx,
+			row.name,
+			*(
+				flt(row.get(f.fieldname))
+				if f.fieldtype in ("Currency", "Float")
+				else cstr(row.get(f.fieldname))
+				for f in meta.fields
+			),
+		)
+		for row in doc.counters
+	]
+
+
+def keep_currency(tender) -> None:
+	"""Tender validate: an offer is in the load's currency when it is made, and stays in it, however it is saved."""
+	if tender.is_new():
+		# A current read under the load's row lock (the tender actions hold it already): the currency as committed.
+		tender.currency = frappe.db.get_value("Load Order", tender.load_order, "currency", for_update=True)
+		return
+	before = tender.get_doc_before_save()
+	if before:
+		tender.currency = before.currency
+
+
+def set_open_key(tender) -> None:
+	"""Tender validate: one open offer per carrier per load, kept by the database (`open_key` is unique), so two
+	requests at once can't both open one. A second open offer saved before the key keeps none while its load and
+	carrier don't change (the `tender_open_key` patch keys the oldest)."""
+	key = f"{tender.load_order}:{tender.carrier}" if tender.status in OPEN else None
+	before = None if tender.is_new() else tender.get_doc_before_save()
+	if (
+		key
+		and before
+		and not before.open_key
+		and before.status in OPEN
+		and (before.load_order, before.carrier) == (tender.load_order, tender.carrier)
+	):
+		key = None
+	tender.open_key = key
+
+
+def hand_over_open_key(tender, deleted: bool = False) -> None:
+	"""Tender on_update and on_trash: a tender that closes or is deleted gives its open key to another open offer to
+	the same carrier for the load left without one from before the key, so the database keeps refusing a third."""
+	before = tender if deleted else tender.get_doc_before_save()
+	if not (before and before.open_key) or (not deleted and tender.open_key):
+		return
+	if deleted:
+		frappe.db.set_value("Tender", tender.name, "open_key", None, update_modified=False)
+	t = frappe.qb.DocType("Tender")
+	for name in frappe.get_all(
+		"Tender",
+		filters={
+			"load_order": before.load_order,
+			"carrier": before.carrier,
+			"status": ["in", OPEN],
+			"open_key": ["is", "not set"],
+			"name": ["!=", tender.name],
+		},
+		order_by="creation asc",
+		pluck="name",
+	):
+		(
+			frappe.qb.update(t)
+			.set(t.open_key, before.open_key)
+			.where((t.name == name) & t.open_key.isnull() & t.status.isin(OPEN))
+			.run()
+		)
+		if frappe.db.sql("select row_count()")[0][0]:
+			return
+
+
+def _same_value(df, new, old) -> bool:
+	if df.fieldtype in ("Currency", "Float"):
+		return flt(new) == flt(old)  # as stored: a sub-cent change is still a change
+	if df.fieldtype == "Datetime":
+		return (get_datetime(new) if new else None) == (get_datetime(old) if old else None)
+	return cstr(new) == cstr(old)
+
+
+def _refuse(tender, fields: list, hint: str) -> None:
+	labels = ", ".join(dict.fromkeys(_(tender.meta.get_label(f)) for f in fields))
+	frappe.throw(
+		_("{0} can't be changed here. {1}").format(labels, hint),
+		frappe.ValidationError,
+		title="TENDER_NOT_EDITABLE",
+	)
+
+
 def check_compliance(tender) -> None:
 	"""Tender validate: the carrier rules of `create_tender` for every other way to save one (Desk, REST, MCP's
 	generic tools). Checked when the offer is made or changed, so an answer to an existing offer still saves.
@@ -237,6 +380,13 @@ def create_tender(
 		]
 	elif offered_rate is not None and flt(offered_rate) < 0:
 		result["errors"] = [error("INVALID_NUMBER", _("The offer can't be negative."))]
+	elif expiry_hours not in (None, "") and not 0 < flt(expiry_hours) <= MAX_EXPIRY_HOURS:
+		result["errors"] = [
+			error(
+				"INVALID_EXPIRY",
+				_("The offer must last more than 0 and at most {0} hours.").format(MAX_EXPIRY_HOURS),
+			)
+		]
 	else:
 		result["errors"] = refused
 	if result["errors"]:
@@ -270,10 +420,30 @@ def create_tender(
 			"carrier": carrier,
 			"offered_rate": offered_rate,
 			"status": "Pending",
+			"currency": load.currency,
 			"expiry_datetime": add_to_date(now_datetime(), hours=flt(expiry_hours) or 2),
 			"compliance_override_reason": override_reason if state["state"] == "review" else None,
 		}
-	).insert()
+	)
+	tender.flags.via_tendering = True
+	frappe.db.savepoint("tender_create")
+	try:
+		tender.insert()
+	except frappe.UniqueValidationError as e:
+		if "open_key" not in cstr(e):
+			raise
+		# Another request offered the load to this carrier while this one waited (the open key is unique).
+		frappe.db.rollback(save_point="tender_create")
+		frappe.clear_last_message()
+		result["errors"] = [
+			error(
+				"TENDER_EXISTS",
+				_("{0} already has an open tender for {1}.").format(
+					carrier_doc.carrier_name, load.load_number
+				),
+			)
+		]
+		return result
 	if state["state"] == "review":
 		# The override shows in the load's activity (brief 0022).
 		frappe.get_doc("Load Order", load.name).add_comment(
@@ -294,8 +464,7 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 	"""Record the carrier's answer. Accept assigns the carrier and buy rate and moves the load to Covered; reject
 	moves the load back to Planning when no other tender is open. Accept runs the compliance gate (brief 0028): a
 	Review carrier passes only when the tender was sent with an override reason."""
-	tender = _tender(tender_name)
-	load = _load(tender.load_order)
+	tender, load = _tender(tender_name)
 	result = _result(
 		dry_run=bool(dry_run), tender=tender.name, load=load.name, compliance_check=None, warnings=[]
 	)
@@ -303,6 +472,8 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 		result["errors"] = [error("INVALID_ANSWER", _("Answer accept or reject."))]
 		return result
 	errors = _check_open(tender)
+	if not errors and answer == "accept":
+		errors = _currency_errors(tender, load)  # a rejection applies no rate: it can always be recorded
 	if not errors and answer == "accept" and category_of(load.status) not in TENDERABLE_FROM:
 		errors = [
 			error(
@@ -354,6 +525,7 @@ def respond(tender_name: str, answer: str, reason: str | None = None, *, dry_run
 	tender.status = "Accepted" if answer == "accept" else "Rejected"
 	if reason:
 		tender.notes = "\n".join(filter(None, [tender.notes, reason]))
+	tender.flags.via_tendering = True
 	tender.save()  # the Accepted hook applies the carrier (on_accepted)
 	if answer == "reject":
 		_back_to_planning(load.name, strict=True)
@@ -378,6 +550,7 @@ def _cover_rule_errors(load, tender) -> list[dict]:
 
 
 COUNTER_SIDES = ("Carrier", "Us")
+MAX_EXPIRY_HOURS = 24 * 30
 
 
 def counter(
@@ -392,10 +565,9 @@ def counter(
 	"""Record a counter offer on a Pending tender (brief 0033): the carrier's or ours. The tender stays Pending and its
 	offered rate becomes the counter, so accepting it accepts the latest rate. The preview shows the load's margin and
 	band now and after; a Low band is a warning, never a refusal. Nothing is sent to the carrier."""
-	tender = _tender(tender_name)
-	load = _load(tender.load_order, "read")  # the counter changes the tender, not the load
+	tender, load = _tender(tender_name, "read")  # the counter changes the tender, not the load
 	result = _result(dry_run=bool(dry_run), tender=tender.name, load=load.name, margin=None, warnings=[])
-	errors = _check_open(tender)
+	errors = _check_open(tender) or _currency_errors(tender, load)
 	if not errors and category_of(load.status) not in TENDERABLE_FROM:
 		errors = [
 			error(
@@ -408,7 +580,14 @@ def counter(
 		errors = [error("INVALID_RATE", _("Give the counter rate, above zero."))]
 	if not errors and side not in COUNTER_SIDES:
 		errors = [error("INVALID_SIDE", _("Side is Carrier or Us."))]
-	expiry_at = get_datetime(expiry) if expiry else None
+	try:
+		# An ISO time with an offset is that moment; without one it is system time.
+		expiry_at = to_system(expiry, get_system_timezone()) if expiry else None
+	except ValueError, TypeError, LocalTimeError:
+		expiry_at = None
+		errors = errors or [
+			error("INVALID_EXPIRY", _("Give the new expiry as a date and time, like 2027-01-05 14:00."))
+		]
 	if not errors and expiry_at and expiry_at <= now_datetime():
 		errors = [error("INVALID_EXPIRY", _("The new expiry must be in the future."))]
 	if not errors and rate == flt(tender.offered_rate):
@@ -472,14 +651,14 @@ def counter(
 	tender.offered_rate = rate
 	if expiry_at:
 		tender.expiry_datetime = expiry_at
+	tender.flags.via_tendering = True
 	tender.save()
 	result["ok"] = True
 	return result
 
 
 def cancel_tender(tender_name: str, reason: str | None = None, *, dry_run: bool = True) -> dict:
-	tender = _tender(tender_name)
-	_load(tender.load_order)
+	tender, _load_doc = _tender(tender_name)
 	result = _result(dry_run=bool(dry_run), tender=tender.name, load=tender.load_order)
 	if tender.status not in OPEN:
 		result["errors"] = [error("TENDER_CLOSED", _("This tender is already {0}.").format(_(tender.status)))]
@@ -496,6 +675,7 @@ def cancel_tender(tender_name: str, reason: str | None = None, *, dry_run: bool 
 	tender.status = "Cancelled"
 	if reason:
 		tender.notes = "\n".join(filter(None, [tender.notes, reason]))
+	tender.flags.via_tendering = True
 	tender.save()
 	_back_to_planning(tender.load_order, strict=True)
 	result["ok"] = True
@@ -521,33 +701,40 @@ def on_accepted(tender) -> None:
 	moved = move_to_category(load.name, "Covered", source="System")
 	if not moved["ok"]:
 		frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
-	# The other open offers for this load end here.
-	for other in frappe.get_all(
-		"Tender",
-		filters={"load_order": load.name, "status": ["in", OPEN], "name": ["!=", tender.name]},
-		pluck="name",
-	):
-		doc = frappe.get_doc("Tender", other)
+	# The other open offers for this load end here: a current read, so an offer committed while this request waited
+	# for the load's lock is closed too.
+	for other in sorted(set(_open_tenders(load.name)) - {tender.name}):
+		doc = frappe.get_doc("Tender", other, for_update=True)
 		doc.status = "Cancelled"
 		doc.notes = "\n".join(
 			filter(None, [doc.notes, _("Load covered by {0}.").format(tender.tender_number)])
 		)
+		doc.flags.via_tendering = True
 		doc.save()
 
 
 def expire_pending() -> int:
 	"""Scheduler: Pending tenders past their expiry become Expired; a load left with no open tender goes back to
-	Planning through the lifecycle (G2)."""
-	names = frappe.get_all(
-		"Tender", filters={"status": "Pending", "expiry_datetime": ["<", now_datetime()]}, pluck="name"
+	Planning through the lifecycle (G2). Each load is locked before its tenders, as the tender actions do."""
+	rows = frappe.get_all(
+		"Tender",
+		filters={"status": "Pending", "expiry_datetime": ["<", now_datetime()]},
+		fields=["name", "load_order"],
 	)
-	loads = set()
-	for name in names:
-		doc = frappe.get_doc("Tender", name)
-		doc.status = "Expired"
-		doc.save()  # the scheduler runs as Administrator
-		loads.add(doc.load_order)
-	for load in loads:
+	by_load: dict[str, list[str]] = {}
+	for row in rows:
+		by_load.setdefault(row.load_order, []).append(row.name)
+	expired = 0
+	for load in sorted(by_load):
+		frappe.db.get_value("Load Order", load, "name", for_update=True)
+		for name in sorted(by_load[load]):
+			doc = frappe.get_doc("Tender", name, for_update=True)
+			if doc.status != "Pending" or get_datetime(doc.expiry_datetime) >= now_datetime():
+				continue  # answered or countered to a later expiry while the scheduler waited for the lock
+			doc.status = "Expired"
+			doc.flags.via_tendering = True
+			doc.save()  # the scheduler runs as Administrator
+			expired += 1
 		moved = _back_to_planning(load)
 		if moved and not moved["ok"]:
 			# The tender has expired either way; the load waits in Tendering and says why (brief 0034).
@@ -557,7 +744,7 @@ def expire_pending() -> int:
 					moved["errors"][0]["message"]
 				),
 			)
-	return len(names)
+	return expired
 
 
 def resolve_tender(ref: str | None) -> str | None:
@@ -567,12 +754,14 @@ def resolve_tender(ref: str | None) -> str | None:
 	return frappe.db.get_value("Tender", {"tender_number": ref}, "name") or ref
 
 
-def _tender(name: str):
+def _tender(name: str, ptype: str = "write"):
+	"""The tender and its load, locked in that order (load, then tender). Returns (tender, load)."""
 	if not frappe.db.exists("Tender", name):
 		raise frappe.DoesNotExistError(_("Tender {0} not found").format(name))
 	if not frappe.has_permission("Tender", "write", name):
 		raise frappe.PermissionError(_("Not permitted to change Tender {0}").format(name))
-	return frappe.get_doc("Tender", name)
+	load = _load(frappe.db.get_value("Tender", name, "load_order"), ptype)
+	return frappe.get_doc("Tender", name, for_update=True), load
 
 
 def check_answer(tender) -> None:
@@ -602,6 +791,22 @@ def _blocked_since_sent(tender) -> list[dict]:
 	return compliance_gate.compliance_errors(title, state, "accept", None)
 
 
+def _currency_errors(tender, load) -> list[dict]:
+	"""An offer is in the currency the load had when it was sent; a load changed to another currency since can't take
+	it as is (Vecto doesn't convert)."""
+	if tender.currency and load.currency and tender.currency != load.currency:
+		return [
+			error(
+				"CURRENCY_CHANGED",
+				_("This offer is in {0}, but {1} is now in {2}.").format(
+					tender.currency, load.load_number, load.currency
+				),
+				_("Cancel this tender and send a new one in {0}.").format(load.currency),
+			)
+		]
+	return []
+
+
 def _check_open(tender, status: str | None = None) -> list[dict]:
 	"""`status` is the one before this save, when `tender` already carries the answer."""
 	status = status or tender.status
@@ -617,14 +822,29 @@ def _back_to_planning(load_name: str, *, strict: bool = False) -> dict | None:
 	count: in Tendering it can only be from an earlier round (an accept moves the load to Covered). Returns the move's
 	result, or None when there is no move. `strict` raises when a transition rule refuses it, so the action that
 	closed the last tender is rolled back with it (its preview checks first, `_planning_refusal`)."""
-	if category_of(frappe.db.get_value("Load Order", load_name, "status")) != "Tendering":
+	# Current reads under the load's lock: two requests closing the load's last two offers each see the other's.
+	if category_of(frappe.db.get_value("Load Order", load_name, "status", for_update=True)) != "Tendering":
 		return None
-	if frappe.db.exists("Tender", {"load_order": load_name, "status": ["in", OPEN]}):
+	if _open_tenders(load_name):
 		return None
 	moved = move_to_category(load_name, "Planning", source="System")
 	if strict and not moved["ok"]:
 		frappe.throw(moved["errors"][0]["message"], frappe.ValidationError)
 	return moved
+
+
+def _open_tenders(load_name: str) -> list[str]:
+	"""The load's open tenders, as committed now. A locking read on the load's own tenders, taken after the load's
+	row lock that every tender action takes first. It may briefly hold up a tender insert for a load whose id sorts
+	next (a gap lock), but can't deadlock with it: nothing here then waits on that other load."""
+	tender = frappe.qb.DocType("Tender")
+	return (
+		frappe.qb.from_(tender)
+		.select(tender.name)
+		.where((tender.load_order == load_name) & tender.status.isin(OPEN))
+		.for_update()
+		.run(pluck=True)
+	)
 
 
 def _planning_refusal(load_name: str, closing: str) -> list[dict]:
