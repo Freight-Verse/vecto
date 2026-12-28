@@ -487,6 +487,17 @@ def contact(email="_q.buyer@example.com"):
 	)
 
 
+def blank_pdf() -> bytes:
+	from io import BytesIO
+
+	from pypdf import PdfWriter
+
+	writer, out = PdfWriter(), BytesIO()
+	writer.add_blank_page(width=200, height=200)
+	writer.write(out)
+	return out.getvalue()
+
+
 class TestQuoteActions(QuoteCase):
 	"""Send, approval, won and lost, the load and expiry (brief 0041 part 2b)."""
 
@@ -497,6 +508,7 @@ class TestQuoteActions(QuoteCase):
 		self.mail.start()
 		self.sent = patch("frappe.core.doctype.communication.email.make", return_value={"name": "COMM-1"})
 		self.make = self.sent.start()
+		patch("vecto.services.quote._pdf", return_value=blank_pdf()).start()  # no PDF renderer in tests
 
 	def tearDown(self):
 		patch.stopall()
@@ -526,7 +538,11 @@ class TestQuoteActions(QuoteCase):
 		self.assertEqual(out["quote"]["status_category"], "Sent")
 		self.assertTrue(out["quote"]["sent_on"])
 		self.assertEqual(self.make.call_args.kwargs["subject"], "Your price")
-		self.assertEqual(self.make.call_args.kwargs["print_format"], "Quote")
+		self.assertNotIn("print_format", self.make.call_args.kwargs)  # never a print reference rendered later
+		attached = frappe.get_doc("File", self.make.call_args.kwargs["attachments"][0])
+		self.assertEqual(
+			(attached.file_name, attached.attached_to_name), (f"{q['quote_number']}.pdf", q["name"])
+		)
 
 	def test_send_needs_an_email_account_and_a_valid_date(self):
 		q = self.create(contact=self.contact, valid_until=add_days(today(), -1))
@@ -601,6 +617,17 @@ class TestQuoteActions(QuoteCase):
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertEqual(out["quote"]["fuel_percent"], 12)
 		self.assertEqual(out["quote"]["approval"], "Pending")
+
+	def test_send_drops_an_approval_for_other_totals(self):
+		q = self.create(contact=self.contact, quoted_buy_rate=1900)
+		quote.request_approval(q["name"], dry_run=False)
+		quote.decide_approval(q["name"], "Approved", dry_run=False)
+		quote.save(
+			q["name"], {"quoted_buy_rate": 1500}, dry_run=False
+		)  # now above the minimum: no approval needed
+		out = quote.send(q["name"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertIsNone(out["quote"]["approval"])
 
 	def test_send_keeps_the_fuel_it_was_checked_at(self):
 		q = self.create(contact=self.contact)

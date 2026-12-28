@@ -191,7 +191,7 @@ def validate_quote(doc) -> None:
 		doc.fuel_percent = before.fuel_percent  # sent or decided: the figures the customer saw stay
 	# Leaving Draft (Send, Mark Lost): the fuel the action priced at, read fresh by _reprice, is the one kept.
 	apply_totals(doc)
-	if category == "Draft" and before:
+	if before and category_of(before.status) == "Draft":  # a Draft, or one leaving Draft (Send)
 		_follow_the_price(doc, before)
 
 
@@ -1189,6 +1189,11 @@ def _outgoing_account() -> bool:
 		return False
 
 
+def _pdf(doc) -> bytes:
+	"""The customer's PDF: the Quote print format only."""
+	return frappe.get_print(DOCTYPE, doc.name, print_format=PRINT_FORMAT, doc=doc, as_pdf=True)
+
+
 def _print_format_ready() -> bool:
 	"""The customer's PDF: never Frappe's Standard print, which shows buy rates and the margin."""
 	return bool(frappe.db.exists("Print Format", {"name": PRINT_FORMAT, "doc_type": DOCTYPE, "disabled": 0}))
@@ -1273,6 +1278,18 @@ def send(
 			return None
 		from frappe.core.doctype.communication.email import make
 
+		# The PDF is rendered now and attached as a file: a queued print reference would be rendered later and could
+		# fall back to the standard print, which shows buy rates and the margin.
+		attachment = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"{doc.quote_number}.pdf",
+				"attached_to_doctype": DOCTYPE,
+				"attached_to_name": doc.name,
+				"is_private": 1,
+				"content": _pdf(doc),
+			}
+		).insert()
 		out = make(
 			doctype=DOCTYPE,
 			name=doc.name,
@@ -1280,7 +1297,7 @@ def send(
 			subject=subject,
 			recipients=to,
 			send_email=True,
-			print_format=PRINT_FORMAT,
+			attachments=[attachment.name],
 		)
 		return {"communication": out.get("name")}
 
