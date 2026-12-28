@@ -405,7 +405,11 @@ async function onLive() {
 	try {
 		const fresh = await get<QuoteDetail>("vecto.api.quote.get", { name: ref_ })
 		if (mine !== liveReads || ref_ !== props.quoteRef || !quote.value) return
-		if (fresh.modified === quote.value.modified) return
+		if (fresh.modified === quote.value.modified) {
+			// The same version, but what can be done may differ (a draft is judged at today's fuel).
+			quote.value.actions = fresh.actions
+			return
+		}
 		if (dirty.value || save.value.state.step !== "idle") pending.value = fresh
 		else apply(fresh)
 	} catch {
@@ -661,8 +665,11 @@ function openAction(a: QuoteAction) {
 function onActionDone(result: WriteResult) {
 	const done = action.value
 	const after = result.quote as QuoteDetail | undefined
-	if (after && after.name === quote.value?.name) apply(after)
-	else void fetchQuote()
+	// Edits started after the dialog closed, while it finished: they stay, and the banner offers Load Latest.
+	if (after && after.name === quote.value?.name) {
+		if (dirty.value || save.value.state.step !== "idle") pending.value = after
+		else apply(after)
+	} else void fetchQuote()
 	if (done === "create_load" && result.load_number) {
 		toast.success(__("Created {0}", [String(result.load_number)]))
 		if (result.suggested_carrier)
