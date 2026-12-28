@@ -293,10 +293,17 @@ class TestQuote(FrappeTestCase):
 		self.assertEqual((q["accessorials"][0]["rate"], q["accessorials"][0]["total"]), (10, 1000))
 
 	def test_a_weight_gets_its_unit(self):
-		default = frappe.db.get_single_value("TMS Settings", "default_weight_uom")
-		q = self.create(weight=40000)
-		self.assertEqual(q["weight_uom"], default)
-		self.assertTrue(q["weight_uom"])
+		saved = frappe.db.get_single_value("TMS Settings", "default_weight_uom")
+		try:
+			frappe.db.set_single_value("TMS Settings", "default_weight_uom", "Kg")
+			self.assertEqual(self.create(weight=40000)["weight_uom"], "Kg")
+			frappe.db.set_single_value(
+				"TMS Settings", "default_weight_uom", None
+			)  # none set: the unit is asked for
+			out = quote.save(None, self.values(weight=40000), dry_run=True)
+			self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+		finally:
+			frappe.db.set_single_value("TMS Settings", "default_weight_uom", saved)
 
 	def test_the_money_change_is_left_out_when_the_currency_changes(self):
 		q = self.create()
