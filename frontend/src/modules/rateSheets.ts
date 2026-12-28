@@ -455,7 +455,7 @@ export type ImportResult = {
 	rows?: ImportRow[]
 	counts?: { new: number; update: number; same: number; error: number }
 	removed?: { idx: number; lane: string; base_rate: number; rate_unit: string }[]
-	columns?: string[]
+	columns?: Record<string, string> // field → the header it matched
 	notes?: string[]
 	errors: { code: string; message: string; hint?: string | null }[]
 	[key: string]: unknown

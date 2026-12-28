@@ -175,7 +175,7 @@
 				<Button
 					variant="solid"
 					:label="counts ? importLabel(counts) : __('Import Lines')"
-					:disabled="flow.state.step !== 'preview'"
+					:disabled="!current"
 					:loading="flow.state.busy && flow.state.step === 'preview'"
 					@click="confirm"
 				/>
@@ -237,6 +237,8 @@ const MODES = [
 const file = ref<{ name: string; url: string } | null>(null)
 const mode = ref<"add" | "replace">("add")
 const flow = ref(createWriteFlow("vecto.api.rate_sheet.import_lines"))
+// The mode and file of the preview last asked for, refused or not.
+const asked = ref<{ mode: string; url: string } | null>(null)
 
 // Each time it opens: no file and a fresh flow, so a retry key never carries over to another import.
 watch(
@@ -245,6 +247,7 @@ watch(
 		if (!isOpen) return
 		file.value = null
 		mode.value = "add"
+		asked.value = null
 		flow.value = createWriteFlow("vecto.api.rate_sheet.import_lines")
 	},
 	{ immediate: true },
@@ -257,13 +260,28 @@ const answer = computed<ImportResult | null>(
 const rows = computed(() => answer.value?.rows ?? [])
 const counts = computed(() => answer.value?.counts ?? null)
 const removed = computed(() => answer.value?.removed ?? [])
-const columns = computed(() => answer.value?.columns ?? [])
+// The server maps each field to the header it matched in the file.
+const columns = computed(() => Object.values(answer.value?.columns ?? {}))
 const notes = computed(() => answer.value?.notes ?? [])
 
+// Confirm sends only a preview of the mode and file on screen: a mode changed while a preview was loading would
+// otherwise commit the other mode (Replace All Lines removes lines this screen no longer names).
+const current = computed(
+	() =>
+		flow.value.state.step === "preview" &&
+		!!file.value &&
+		flow.value.state.args.mode === mode.value &&
+		flow.value.state.args.file_url === file.value.url,
+)
 function preview() {
 	if (!file.value) return
 	const f = flow.value
+	if (f.state.busy) return // re-run when it lands (below)
+	asked.value = { mode: mode.value, url: file.value.url }
 	if (f.state.step === "preview") f.back()
+	// The last answer goes, so a refused preview never shows another file's or mode's rows.
+	f.state.preview = null
+	f.state.error = null
 	void f.runPreview({
 		name: props.sheet.name,
 		file_url: file.value.url,
@@ -279,8 +297,16 @@ function onUploaded(uploaded: { file_url: string; file_name?: string }) {
 	preview()
 }
 watch(mode, preview)
+watch(
+	() => flow.value.state.busy,
+	(busy) => {
+		if (busy || !file.value || !asked.value) return
+		if (asked.value.mode !== mode.value || asked.value.url !== file.value.url) preview()
+	},
+)
 
 async function confirm() {
+	if (!current.value) return
 	await flow.value.confirm()
 	const result = flow.value.state.result
 	if (flow.value.state.step === "done" && result) {
