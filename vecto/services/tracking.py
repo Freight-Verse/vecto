@@ -94,12 +94,15 @@ def every_hours() -> int:
 	return cint(value) if value not in (None, "", 0) else DEFAULT_EVERY_HOURS
 
 
+def _utc(value):
+	"""A stored (system-time) datetime as an aware UTC moment, so differences count elapsed time."""
+	return get_datetime(value).replace(tzinfo=ZoneInfo(get_system_timezone())).astimezone(ZoneInfo("UTC"))
+
+
 def _after(value, hours: int) -> str:
 	"""`hours` elapsed after a stored (system-time) moment, as ISO 8601 with its offset: counted on UTC, so a
 	daylight saving change in between doesn't shorten or lengthen it."""
-	system = ZoneInfo(get_system_timezone())
-	start = get_datetime(value).replace(tzinfo=system).astimezone(ZoneInfo("UTC"))
-	return (start + timedelta(hours=hours)).astimezone(system).isoformat()
+	return (_utc(value) + timedelta(hours=hours)).astimezone(ZoneInfo(get_system_timezone())).isoformat()
 
 
 def _offset(value) -> str | None:
@@ -146,16 +149,17 @@ def get(load_ref: str) -> dict:
 	names = _user_names({e.owner for e in events})
 	by_stop = {s.name: s for s in stops}
 	# Both read past the events shown: a long history of notes keeps the ETA and the last contact.
-	open_stops = [s.name for s in stops if not s.actual_datetime]
+	# The ETA is for the next stop not reached; ETAs logged for later stops wait until theirs is next.
+	next_stop = next((s.name for s in stops if not s.actual_datetime), None)
 	eta_rows = (
 		frappe.get_list(
 			DOCTYPE,
-			filters={"load_order": name, "eta": ["is", "set"], "eta_stop": ["in", open_stops]},
+			filters={"load_order": name, "eta": ["is", "set"], "eta_stop": next_stop},
 			fields=["name", "eta", "eta_stop"],
 			order_by="event_time desc, creation desc",
 			limit_page_length=1,
 		)
-		if open_stops
+		if next_stop
 		else []
 	)
 	eta = _eta(eta_rows, by_stop, zones)
@@ -266,7 +270,7 @@ def _eta(events, by_stop: dict, zones: dict) -> dict | None:
 		zone = zones.get(stop.location) or get_system_timezone()
 		late = None
 		if stop.window_end:
-			late = round((get_datetime(e.eta) - get_datetime(stop.window_end)).total_seconds() / 60)
+			late = round((_utc(e.eta) - _utc(stop.window_end)).total_seconds() / 60)
 		return {
 			"at": _local(e.eta, zone),
 			"zone": zone,

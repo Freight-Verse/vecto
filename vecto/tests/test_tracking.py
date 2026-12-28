@@ -218,3 +218,25 @@ class TestTracking(FrappeTestCase):
 		with patch("vecto.services.tracking.get_system_timezone", return_value="America/New_York"):
 			# 01:30 EST on the spring-forward day: two hours later is 04:30 EDT, not 03:30
 			self.assertEqual(tracking._after("2027-03-14 01:30:00", 2), "2027-03-14T04:30:00-04:00")
+
+	def test_the_eta_is_for_the_next_stop_not_the_last_reported(self):
+		third = ensure(
+			"TMS Location", "_Test Final TR", {"location_name": "_Test Final TR", "location_type": "Customer"}
+		)
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Planning"))
+		self.load.reload()
+		self.load.append("stops", {"sequence": 3, "stop_type": "Delivery", "location": third.name})
+		self.load.save(ignore_permissions=True)
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("In Transit"))
+		final = next(s for s in self.load.stops if s.sequence == 3)
+		eta = iso(to_local(add_to_date(self.window_end, minutes=-15), ZONE))
+		self.log(eta=eta, eta_stop=self.delivery.name, at=str(add_to_date(now_datetime(), minutes=-20)))
+		self.log(eta="2027-06-01 10:00", eta_stop=final.name)  # later, for the stop after it
+		got = tracking.get(self.load.name)
+		self.assertEqual((got["eta"]["stop"], got["eta"]["at"]), (self.delivery.name, eta))
+
+	def test_minutes_late_count_elapsed_time_across_a_clock_change(self):
+		row = frappe._dict(eta="2027-03-14 03:30:00", eta_stop="s", name="e")
+		stop = frappe._dict(location=None, window_end="2027-03-14 01:30:00", actual_datetime=None, name="s")
+		with patch("vecto.services.tracking.get_system_timezone", return_value="America/New_York"):
+			self.assertEqual(tracking._eta([row], {"s": stop}, {})["minutes_late"], 60)

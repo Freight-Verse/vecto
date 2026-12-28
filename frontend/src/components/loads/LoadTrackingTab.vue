@@ -137,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Button } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -211,6 +211,13 @@ useLive(
 	() => fetchTracking(),
 	() => ({ doctypes: ["Load Event"], busy: () => logOpen.value }),
 )
+
+// The clock moves on its own, so "Next due" turns into "Overdue" without a new read.
+let clock: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+	clock = setInterval(() => (now.value = new Date()), 30_000)
+})
+onBeforeUnmount(() => clearInterval(clock))
 
 const dueText = computed(() => (data.value ? nextDueText(data.value, now.value) : ""))
 const overdue = computed(() => !!data.value?.next_due && new Date(data.value.next_due) <= now.value)
