@@ -71,7 +71,7 @@
 										)
 							}}
 						</span>
-						<Button :label="__('Load Latest')" @click="loadLatest" />
+						<Button :label="__('Load Latest')" :disabled="save.state.busy" @click="loadLatest" />
 					</div>
 					<div
 						v-if="errorList.length"
@@ -156,7 +156,11 @@
 						:sell="draftSell"
 						:buy="draftBuy"
 						:valid-until="(draft?.fields.valid_until as string) ?? null"
-						:fuel-line="fuelText(sources?.fuel ?? null, quote.currency)"
+						:fuel-line="
+							draft
+								? fuelText(sources?.fuel ?? null, quote.currency)
+								: __('Fuel: {0}% of linehaul, as quoted.', [String(quote.fuel_percent ?? 0)])
+						"
 						:pending="estimating"
 						:problem="estimateProblem"
 						:variable="variableCharges"
@@ -324,6 +328,8 @@ const CHARGE_COLUMNS: RowColumn[] = [
 ]
 // A charge's totals are the server's, for the draft while editing: the same row of the latest totals.
 function chargeTotal(i: number): string {
+	// While edits are being priced, or couldn't be, the rows on screen may not be the rows priced: no total yet.
+	if (dirty.value && (estimating.value || !estimated.value)) return "—"
 	const row = shown.value?.accessorials[i]
 	if (!row || row.total === undefined) return "—"
 	return formatAmount(row.total, shown.value?.currency ?? null)
@@ -407,6 +413,8 @@ function apply(fresh: QuoteDetail, keepEdits = false) {
 let keptPick: string | null = null
 
 async function loadLatest() {
+	// A save preview on its way was made from this version's values: it lands first, then Load Latest can run.
+	if (save.value.state.busy) return
 	if (pending.value) {
 		save.value.reset()
 		return apply(pending.value, true)
@@ -533,6 +541,8 @@ async function loadSources() {
 			fuel: { percent: null, table_name: null, price: null, price_date: null, reason: null },
 			sources: [],
 		}
+		sourcesLoading.value = false
+		sourcesError.value = null
 		return
 	}
 	sourcesLoading.value = true
