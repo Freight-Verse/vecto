@@ -382,6 +382,7 @@ useLive(onLive, () => (quote.value ? { doc: { doctype: "Quote", name: quote.valu
 /** Show `fresh`. With `keepEdits`, your unsaved changes go on top of it (Load Latest): the baseline and `modified`
  * become the latest, so Save compares with and saves against what is there now. */
 function apply(fresh: QuoteDetail, keepEdits = false) {
+	++liveReads // a live read started before this version was shown is older than it
 	const before = original.value
 	const mine = draft.value
 	const pick = keepEdits ? sourcePick.value : null
@@ -412,10 +413,28 @@ function apply(fresh: QuoteDetail, keepEdits = false) {
 }
 let keptPick: string | null = null
 
+// The latest version can't be edited any more (sent, decided or expired): your edits can't go on it.
+function confirmDrop(fresh: QuoteDetail) {
+	dialog.danger({
+		title: __("This quote can no longer be edited"),
+		message: __("{0} is now {1}. Your unsaved changes can't be kept on it.", [
+			fresh.quote_number,
+			fresh.status,
+		]),
+		confirmLabel: __("Discard Changes"),
+		cancelLabel: __("Keep Editing"),
+		onConfirm: () => {
+			save.value.reset()
+			apply(fresh)
+		},
+	})
+}
+
 async function loadLatest() {
 	// A save preview on its way was made from this version's values: it lands first, then Load Latest can run.
 	if (save.value.state.busy) return
 	if (pending.value) {
+		if (!pending.value.can_edit && dirty.value) return confirmDrop(pending.value)
 		save.value.reset()
 		return apply(pending.value, true)
 	}
@@ -423,6 +442,7 @@ async function loadLatest() {
 	try {
 		const fresh = await get<QuoteDetail>("vecto.api.quote.get", { name: ref_ })
 		if (ref_ !== props.quoteRef) return
+		if (!fresh.can_edit && dirty.value) return confirmDrop(fresh)
 		save.value.reset() // the conflict stays on screen until the latest version is here
 		apply(fresh, true)
 	} catch {
@@ -687,7 +707,11 @@ function showValue(field: string, value: unknown, side: "from" | "to"): string {
 	if (value === null || value === undefined || value === "") return "—"
 	if (MONEY.has(field)) return formatAmount(Number(value), quote.value?.currency ?? null)
 	if (DATES.has(field)) return formatDay(String(value))
-	if (field === "accessorials") return __("{0} rows", [String(value)])
+	if (field === "accessorials") {
+		const preview = save.value.state.preview as { quote?: QuoteDetail } | null
+		const rows = (side === "from" ? quote.value : preview?.quote)?.accessorials ?? []
+		return rows.length ? rows.map(chargeLine).join("; ") : __("None")
+	}
 	if (field === "rate_sheet_sell" || field === "rate_sheet_buy") return sheetText(String(value))
 	// A link shows its title: the saved one before, the preview's after.
 	const titleKey = TITLES[field]
@@ -696,6 +720,17 @@ function showValue(field: string, value: unknown, side: "from" | "to"): string {
 	if (titleKey && source && (source as Record<string, unknown>)[field] === value)
 		return String((source as Record<string, unknown>)[titleKey] || value)
 	return String(value)
+}
+// One charge as the preview lists it: code, quantity, the customer and carrier rates, who it's billed to.
+function chargeLine(r: QuoteDetail["accessorials"][number]): string {
+	const cur = quote.value?.currency ?? null
+	return __("{0} × {1}: {2} / {3}, {4}", [
+		String(r.accessorial_title || r.accessorial || "—"),
+		String(r.quantity ?? 1),
+		formatAmount(Number(r.rate ?? 0), cur),
+		formatAmount(Number(r.carrier_rate ?? 0), cur),
+		String(r.billable_to || "—"),
+	])
 }
 // A rate sheet link reads as its number: the price sources name the sheets on this lane.
 function sheetText(id: string): string {
