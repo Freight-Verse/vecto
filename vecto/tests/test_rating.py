@@ -660,10 +660,16 @@ class TestRating(FrappeTestCase):
 		self.assertEqual(sheet_url("RS-0805"), "/vecto/rate-sheets/RS-0805")
 
 	def test_search_sorts_and_keeps_the_sheets_pricing_today_in_the_active_view(self):
-		make_sheet(party=self.shipper, rate_sheet_name="_B Active")
+		make_sheet(party=self.shipper, rate_sheet_name="_B Active", end=add_days(today(), 365))
 		make_sheet(party=self.shipper, active=False, rate_sheet_name="_A Draft", start=add_days(today(), 400))
 		got = rate_sheet.search(sort=[{"field": "rate_sheet_name", "dir": "asc"}])
 		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_A Draft", "_B Active"])
+		make_sheet(
+			party=self.shipper,
+			rate_sheet_name="_C Later",
+			start=add_days(today(), 800),
+			end=add_days(today(), 900),
+		)  # activated ahead of its start: not pricing today
 		got = rate_sheet.search(view="active")
 		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_B Active"])
 		self.assertRaises(frappe.ValidationError, rate_sheet.search, sort=[{"field": "party"}])

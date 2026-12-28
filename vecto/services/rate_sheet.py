@@ -429,8 +429,14 @@ def search(
 	items = [_item(r) for r in rows]
 	if status:
 		items = [i for i in items if i["status"] == status]
-	elif view == "active":
-		items = [i for i in items if i["status"] in ("Active", "Expiring")]
+	elif view == "active":  # pricing today: an activated sheet that starts later isn't
+		now = getdate(today())
+		items = [
+			i
+			for i in items
+			if i["status"] in ("Active", "Expiring")
+			and (not i["effective_date"] or getdate(i["effective_date"]) <= now)
+		]
 	items = _sorted(items, sort)
 	start = cint(cursor) if cursor else 0
 	size = max(1, min(cint(limit) or 30, 50))
