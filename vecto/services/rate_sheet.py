@@ -23,7 +23,6 @@ from vecto.services.preview import field_change, preview, realtime_mark, rollbac
 DOCTYPE = "Rate Sheet"
 RATE_TYPE = {"Customer": "Customer Sell", "Carrier": "Carrier Buy"}
 UNITS = ("Flat", "Per Mile", "Per CWT")
-MODES = ("FTL", "LTL", "Partial")
 EXPIRING_DAYS = 30
 USED_DAYS = 90
 MAX_IMPORT_ROWS = 5000
@@ -150,10 +149,12 @@ def clean_line(values: dict, known: dict) -> tuple[dict, list[dict]]:
 			)
 		)
 	mode = cstr(values.get("mode") or "FTL").strip().upper()
-	mode = next((m for m in MODES if m.upper() == mode), None)
+	mode = next((m for m in modes() if m.upper() == mode), None)
 	clean["mode"] = mode
 	if not mode:
-		errors.append(_error("INVALID_VALUE", _("The mode is FTL, LTL or Partial."), field="mode"))
+		errors.append(
+			_error("INVALID_VALUE", _("The mode is one of {0}.").format(", ".join(modes())), field="mode")
+		)
 	unit = UNIT_WORDS.get(cstr(values.get("rate_unit")).strip().lower())
 	clean["rate_unit"] = unit
 	if not unit:
@@ -178,13 +179,23 @@ def clean_line(values: dict, known: dict) -> tuple[dict, list[dict]]:
 	return clean, errors
 
 
+def modes() -> list[str]:
+	"""The load modes, from the Load Order's own `load_type` options, so a line can match any mode a load can have."""
+	field = frappe.get_meta("Load Order").get_field("load_type")
+	return [o for o in (field.options or "").split("\n") if o.strip()]
+
+
+AMOUNT = re.compile(r"^\$?\s*(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
+
+
 def money(value) -> float | None:
-	"""A typed amount ("$2,100.00", "2100") as a number, or None when it isn't one."""
+	"""A typed amount ("$2,100.00", "2100") as a number, or None when it isn't one ("2,50" and "1$20" aren't)."""
 	if isinstance(value, (int, float)):
 		return flt(value, 2)
-	text = cstr(value).strip().replace("$", "").replace(",", "")
-	if not text:
+	text = cstr(value).strip()
+	if not text or not AMOUNT.match(text):
 		return None
+	text = text.replace("$", "").replace(",", "").strip()
 	try:
 		return flt(float(text), 2)
 	except ValueError:
@@ -713,6 +724,7 @@ def test_lane(
 			weight_uom=weight_uom,
 			carrier=carrier,
 			on_date=date,
+			currency=doc.currency,  # the carrier side as a load in this sheet's currency would get it
 		)["buy"]
 	return out
 
@@ -1340,12 +1352,14 @@ def read_file(file_url: str) -> tuple[list, dict, dict | None]:
 				"INVALID_FILE", _("The file couldn't be read."), _("Download the template and try again.")
 			),
 		)
-	table = [row for row in (table or []) if any(cstr(c).strip() for c in row)]
+	# Blank rows are skipped but keep the spreadsheet's row numbers, so an error points at the right row.
+	table = [(n, row) for n, row in enumerate(table or [], start=1) if any(cstr(c).strip() for c in row)]
 	if not table:
 		return [], {}, _error("INVALID_FILE", _("The file has no rows."), field="file_url")
 	if len(table) < 2:
 		return [], {}, _error("INVALID_FILE", _("The file has no rows below the header."), field="file_url")
-	header = [cstr(c).strip().lower() for c in table[0]]
+	header_row = table[0][1]
+	header = [cstr(c).strip().lower() for c in header_row]
 	index = {COLUMNS[h]: i for i, h in enumerate(header) if h in COLUMNS}
 	missing = [f for f in REQUIRED_COLUMNS if f not in index]
 	if missing:
@@ -1362,9 +1376,9 @@ def read_file(file_url: str) -> tuple[list, dict, dict | None]:
 	if len(table) - 1 > MAX_IMPORT_ROWS:
 		return [], {}, _error("TOO_MANY_ROWS", _("A file can have up to {0} rows.").format(MAX_IMPORT_ROWS))
 	rows = []
-	for n, raw in enumerate(table[1:], start=2):
+	for n, raw in table[1:]:
 		rows.append((n, {f: (raw[i] if i < len(raw) else None) for f, i in index.items()}))
-	columns = {f: table[0][i] for f, i in index.items()}
+	columns = {f: header_row[i] for f, i in index.items()}
 	return rows, columns, None
 
 

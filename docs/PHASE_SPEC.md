@@ -663,7 +663,7 @@ prices from the sheet in force on its first pickup date; changing a sheet never 
 | destination_type | Select | Zip\nState\nZone |
 | destination_value | Data | |
 | equipment_type | Link | Equipment Type |
-| mode | Select | FTL\nLTL\nPartial (the Load Order's `load_type` values) |
+| mode | Data | one of the Load Order's `load_type` options (FTL, LTL, Partial), checked on save |
 | base_rate | Currency | above 0 |
 | rate_unit | Select | Flat\nPer Mile\nPer CWT (per hundred pounds) |
 | min_charge | Currency | floor before fuel; Per Mile and Per CWT only |

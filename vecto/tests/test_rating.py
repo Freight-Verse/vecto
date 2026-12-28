@@ -613,6 +613,20 @@ class TestRating(FrappeTestCase):
 		)["sell"]
 		self.assertEqual((side["matched"], side["total"], side["needs"]), (False, None, "quantity"))
 
+	def test_malformed_amounts_and_row_numbers_after_a_blank_row(self):
+		self.assertIsNone(rate_sheet.money("2,50"))
+		self.assertIsNone(rate_sheet.money("1$20"))
+		self.assertEqual(rate_sheet.money("$2,100.00"), 2100)
+		sheet = make_sheet(party=self.shipper)
+		url = self.upload(
+			"Origin Type,Origin,Destination Type,Destination,Equipment,Base Rate,Unit\n"
+			"State,TX,State,TN,Dry Van,2000,Flat\n"
+			",,,,,,\n"
+			'State,TX,State,FL,Dry Van,"2,50",Flat\n'
+		)
+		out = rate_sheet.import_lines(sheet.name, url)
+		self.assertEqual([(r["row"], r["kind"]) for r in out["rows"]], [(4, "error"), (2, "new")])
+
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
 		url = self.upload("Origin,Destination\nTX,GA\n")
