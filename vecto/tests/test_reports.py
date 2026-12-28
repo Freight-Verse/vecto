@@ -573,7 +573,19 @@ class TestReports(FrappeTestCase):
 		self.assertTrue(reports.margin(**rng())["range"])  # Dispatchers read the other reports
 		with self.assertRaises(frappe.PermissionError):
 			reports.aging()
+		from vecto.install import grant_finance_reads
+
+		frappe.set_user("Administrator")
+		grant_finance_reads()  # install and the patch give TMS Finance the invoice read
+		frappe.clear_cache(doctype="Sales Invoice")
 		finance = user_with("TMS Finance")
+		frappe.set_user(finance)
+		self.assertIn("kpis", reports.aging())
+		frappe.set_user("Administrator")
+		frappe.db.delete(
+			"Custom DocPerm", {"parent": "Sales Invoice", "role": "TMS Finance"}
+		)  # an admin removed it
+		frappe.clear_cache(doctype="Sales Invoice")
 		frappe.set_user(finance)
 		with self.assertRaises(frappe.PermissionError):  # ERPNext's own Sales Invoice read is needed too
 			reports.aging()
