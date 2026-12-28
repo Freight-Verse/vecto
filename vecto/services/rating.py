@@ -89,15 +89,20 @@ def end_matches(kind: str, value: str, end: dict, zone_map: dict) -> bool:
 	)
 
 
-def best_line(lines, origin: dict, destination: dict, equipment_type: str | None, mode: str | None):
+def best_line(
+	lines,
+	origin: dict,
+	destination: dict,
+	equipment_type: str | None,
+	mode: str | None,
+	zone_map: dict | None = None,
+):
 	"""(line, steps) for the most specific line matching the lane, or (None, steps). Ties go to the earlier line.
 
 	`steps` says, per level (a line's level is its most specific end), whether a line at that level matched, so the
 	lane test can show "Zip line: no line · State line: matched · Zone line: not checked"."""
-	zone_map = zones(
-		[ln.origin_value for ln in lines if ln.origin_type == "Zone"]
-		+ [ln.destination_value for ln in lines if ln.destination_type == "Zone"]
-	)
+	if zone_map is None:
+		zone_map = line_zones(lines)
 	best, best_score = None, 0
 	for ln in lines:
 		if ln.equipment_type != equipment_type or ln.mode != (mode or "FTL"):
@@ -122,6 +127,14 @@ def best_line(lines, origin: dict, destination: dict, equipment_type: str | None
 			state = "not_checked"
 		steps.append({"level": lvl, "state": state, "lane": lane_text(best) if state == "matched" else None})
 	return best, steps
+
+
+def line_zones(lines) -> dict:
+	"""The zones a set of lines names, in one query."""
+	return zones(
+		[ln.origin_value for ln in lines if ln.origin_type == "Zone"]
+		+ [ln.destination_value for ln in lines if ln.destination_type == "Zone"]
+	)
 
 
 def level(line) -> str:
@@ -379,7 +392,13 @@ def fuel_now(on_date=None) -> dict:
 		"row": None,
 		"reason": None,
 	}
-	table = frappe.get_all("FSC Table", filters={"is_active": 1}, fields=["name", "table_name"], limit=1)
+	table = frappe.get_all(
+		"FSC Table",
+		filters={"is_active": 1},
+		or_filters=[["effective_date", "is", "not set"], ["effective_date", "<=", date]],
+		fields=["name", "table_name"],
+		limit=1,
+	)
 	price = frappe.get_all(
 		"Diesel Price",
 		filters={"price_date": ["<=", date]},
@@ -390,7 +409,7 @@ def fuel_now(on_date=None) -> dict:
 	if price:
 		out.update(price=flt(price[0].price, 3), price_date=str(price[0].price_date), source=price[0].source)
 	if not table:
-		out["reason"] = _("No fuel surcharge table is active.")
+		out["reason"] = _("No fuel surcharge table is active on this date.")
 		return out
 	out.update(table=table[0].name, table_name=table[0].table_name)
 	if not price:

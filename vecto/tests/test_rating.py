@@ -542,6 +542,28 @@ class TestRating(FrappeTestCase):
 		self.assertEqual(rate_sheet.used_counts(tariff).get(tariff.lines[0].name, 0), before + 1)
 		self.assertTrue(load.name)
 
+	def test_a_header_only_file_replaces_nothing(self):
+		sheet = make_sheet([line()], party=self.shipper, active=False)
+		url = self.upload("Origin Type,Origin,Destination Type,Destination,Equipment,Base Rate,Unit\n")
+		out = rate_sheet.import_lines(sheet.name, url, mode="replace", dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "INVALID_FILE")
+		self.assertEqual(len(frappe.get_doc("Rate Sheet", sheet.name).lines), 1)
+
+	def test_a_table_not_yet_in_effect_sets_no_surcharge(self):
+		fuel_surcharge.save_table(
+			None,
+			{
+				"table_name": "_Next",
+				"effective_date": add_days(today(), 30),
+				"rows": [{"diesel_price_low": 3, "diesel_price_high": 4, "surcharge_rate": 15}],
+			},
+			activate=True,
+			dry_run=False,
+		)
+		fuel_surcharge.set_price(today(), 3.5, dry_run=False)
+		self.assertIsNone(rating.fuel_now()["percent"])
+		self.assertEqual(rating.fuel_now(add_days(today(), 30))["percent"], 15)
+
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
 		url = self.upload("Origin,Destination\nTX,GA\n")

@@ -571,7 +571,7 @@ def used_counts(doc) -> dict:
 	if not doc.lines:
 		return {}
 	since = add_days(today(), -USED_DAYS)
-	filters = {"pickup_date": [">=", since]}
+	filters = {"pickup_date": ["between", [since, today()]]}
 	if doc.party_type == "Carrier":
 		filters["carrier"] = doc.carrier
 	elif doc.shipper:
@@ -611,6 +611,7 @@ def used_counts(doc) -> dict:
 		)
 	}
 	lines = list(doc.lines)
+	zone_map = rating.line_zones(lines)
 	counts: dict = {}
 	for ld in loads:
 		o, d = places.get(ld.origin), places.get(ld.destination)
@@ -622,6 +623,7 @@ def used_counts(doc) -> dict:
 			{"zip": rating.zip5(d.zip_code), "state": rating.state_code(d.state)},
 			ld.equipment_type,
 			ld.load_type or "FTL",
+			zone_map,
 		)
 		if line:
 			counts[line.name] = counts.get(line.name, 0) + 1
@@ -1330,6 +1332,8 @@ def read_file(file_url: str) -> tuple[list, dict, dict | None]:
 	table = [row for row in (table or []) if any(cstr(c).strip() for c in row)]
 	if not table:
 		return [], {}, _error("INVALID_FILE", _("The file has no rows."), field="file_url")
+	if len(table) < 2:
+		return [], {}, _error("INVALID_FILE", _("The file has no rows below the header."), field="file_url")
 	header = [cstr(c).strip().lower() for c in table[0]]
 	index = {COLUMNS[h]: i for i, h in enumerate(header) if h in COLUMNS}
 	missing = [f for f in REQUIRED_COLUMNS if f not in index]
