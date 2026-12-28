@@ -53,7 +53,8 @@ def queue(
 ) -> dict:
 	"""The loads in the Billing Queue that this user may read. Returns {items: [{name, load_number, customer,
 	customer_title, carrier, carrier_title, delivered (ISO with the facility's offset), pod_received, customer_rate,
-	carrier_cost, margin, margin_percent, currency, invoice_status, invoice, carrier_bill, purchase_invoice}], total,
+	carrier_cost, margin, margin_percent, currency, invoice_status, invoice, invoice_cancelled, carrier_bill,
+	purchase_invoice}], total,
 	next_cursor, has_more, can_invoice}. With no invoice_status (or to_invoice) only loads with no open customer
 	invoice are listed (brief 0040, Ready to Invoice); all lists every state."""
 	invoice_status = invoice_status or "to_invoice"
@@ -62,7 +63,15 @@ def queue(
 	wanted = {"to_invoice": TO_INVOICE, "all": INVOICE_STATES}.get(invoice_status, (invoice_status,))
 	if not frappe.has_permission("Load Order", "read"):
 		raise frappe.PermissionError(_("Not permitted to read loads"))
-	statuses = frappe.get_all("Load Status", filters={"category": ["in", QUEUE_CATEGORIES]}, pluck="name")
+	category = dict(
+		frappe.get_all(
+			"Load Status",
+			filters={"category": ["in", QUEUE_CATEGORIES]},
+			fields=["name", "category"],
+			as_list=True,
+		)
+	)
+	statuses = list(category)
 	filters = [["Load Order", "status", "in", statuses or [""]]]
 	if customer:
 		filters.append(["Load Order", "shipper", "=", customer])
@@ -89,6 +98,7 @@ def queue(
 			"total_sell",
 			"total_buy",
 			"pod_received",
+			"status",
 		],
 		order_by="load_number asc",
 		limit=0,  # every queued load: the status filter, sort and paging run below, so a cap would hide some
@@ -124,6 +134,8 @@ def queue(
 				"currency": r.currency,
 				"invoice_status": state,
 				"invoice": invoice.name if invoice else None,
+				# still in Billing with no open customer invoice: its invoice was cancelled, to invoice again
+				"invoice_cancelled": not invoice and category.get(r.status) == "Billing",
 				"carrier_bill": ("submitted" if bill.docstatus == 1 else "draft") if bill else "waiting",
 				"purchase_invoice": bill.name if bill else None,
 			}

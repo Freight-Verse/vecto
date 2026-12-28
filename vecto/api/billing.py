@@ -49,7 +49,9 @@ def queue(
 	Returns:
 		{items: [{name, load_number, customer, customer_title, carrier, carrier_title, delivered (ISO 8601 with the
 		facility's offset), pod_received, customer_rate, carrier_cost, margin, margin_percent, currency,
-		invoice_status, invoice, carrier_bill, purchase_invoice}], total, next_cursor, has_more, can_invoice}.
+		invoice_status, invoice, invoice_cancelled, carrier_bill, purchase_invoice}], total, next_cursor, has_more,
+		can_invoice}. invoice_cancelled: the load is still in Billing but its customer invoice was cancelled; invoice
+		it again.
 	"""
 	if isinstance(sort, str):
 		sort = frappe.parse_json(sort) if sort else None

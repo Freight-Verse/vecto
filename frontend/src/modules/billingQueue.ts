@@ -25,6 +25,8 @@ export type QueueRow = {
 	currency: string | null
 	invoice_status: InvoiceState
 	invoice: string | null
+	/** Still in Billing with no open customer invoice: its invoice was cancelled, to invoice again. */
+	invoice_cancelled?: boolean
 	carrier_bill: CarrierBill
 	purchase_invoice: string | null
 }
@@ -51,6 +53,11 @@ export function invoiceLabel(state: InvoiceState): string {
 		// Vecto doesn't send it: the customer invoice is submitted in ERPNext (brief 0040, decision 5).
 		submitted: __("Submitted"),
 	}[state]
+}
+
+/** The Invoice Status cell: a cancelled invoice says so, whatever the load needs next. */
+export function rowInvoiceLabel(r: Pick<QueueRow, "invoice_status" | "invoice_cancelled">): string {
+	return r.invoice_cancelled ? __("Invoice Cancelled") : invoiceLabel(r.invoice_status)
 }
 
 export const INVOICE_TONE: Record<InvoiceState, Tone> = {
@@ -145,10 +152,16 @@ export function queueColumns(): Column<QueueRow>[] {
 			width: 136,
 			kind: "badge",
 			sortField: "invoice_status",
-			value: (r) => invoiceLabel(r.invoice_status),
+			value: (r) => rowInvoiceLabel(r),
 			title: (r) =>
-				r.invoice ? `${invoiceLabel(r.invoice_status)} · ${r.invoice}` : invoiceLabel(r.invoice_status),
-			tone: (r) => INVOICE_TONE[r.invoice_status],
+				r.invoice
+					? `${invoiceLabel(r.invoice_status)} · ${r.invoice}`
+					: r.invoice_cancelled
+						? __("Its customer invoice was cancelled. {0}: invoice it again.", [
+								invoiceLabel(r.invoice_status),
+							])
+						: invoiceLabel(r.invoice_status),
+			tone: (r) => (r.invoice_cancelled ? "warning" : INVOICE_TONE[r.invoice_status]),
 		},
 		{
 			key: `${ID}carrier_bill`,

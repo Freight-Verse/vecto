@@ -327,6 +327,51 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertEqual(nothing["errors"][0]["code"], "NOTHING_TO_INVOICE")
 		self.assertEqual(nothing["preview"]["skip"][0]["code"], "NO_POD")
 
+	def test_a_load_left_in_billing_by_a_cancel_is_invoiced_again(self):
+		load = self.load("RI")
+		first = billing.sales_invoice(load.name, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		real = frappe.has_permission
+
+		def no_load_write(doctype=None, ptype="read", doc=None, *args, **kwargs):
+			if doctype == "Load Order" and ptype == "write":
+				return False  # the person cancelling may not change loads
+			return real(doctype, ptype, doc, *args, **kwargs)
+
+		invoice = frappe.get_doc("Sales Invoice", first["invoice"])
+		invoice.submit()
+		with patch("frappe.has_permission", side_effect=no_load_write):
+			invoice.cancel()
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Billing")
+		row = self.rows()[load.load_number]  # back in the default view, to invoice
+		self.assertTrue(row["invoice_cancelled"])
+		self.assertEqual(row["invoice_status"], "ready")
+		again = billing.sales_invoice(load.name, dry_run=False)
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertNotEqual(again["invoice"], first["invoice"])
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Billing")
+		self.assertFalse(self.rows(invoice_status="all")[load.load_number]["invoice_cancelled"])
+
+	def test_a_load_left_in_billing_still_needs_its_pod(self):
+		load = self.load("RP", category="Billing", pod=False)
+		got = billing.sales_invoice(load.name, dry_run=True)
+		self.assertIn("NO_POD", [e["code"] for e in got["errors"]])
+
+	def test_tms_finance_reads_invoices_and_payments_but_cant_change_them(self):
+		from vecto.install import FINANCE_READS, grant_finance_reads
+
+		for doctype in FINANCE_READS:
+			frappe.db.delete("Custom DocPerm", {"parent": doctype, "role": "TMS Finance"})
+		frappe.clear_cache()
+		self.assertEqual(grant_finance_reads(), list(FINANCE_READS))
+		self.assertEqual(grant_finance_reads(), [])  # once: a rule already there is left alone
+		user = user_with("TMS Finance")
+		frappe.set_user(user)
+		for doctype in FINANCE_READS:
+			self.assertTrue(frappe.has_permission(doctype, "read"), doctype)
+			for ptype in ("create", "write", "submit", "cancel", "delete"):
+				self.assertFalse(frappe.has_permission(doctype, ptype), (doctype, ptype))
+
 	def test_who_may_read_the_queue_and_invoice_from_it(self):
 		self.load("18")
 		frappe.set_user(user_with("Dispatcher"))

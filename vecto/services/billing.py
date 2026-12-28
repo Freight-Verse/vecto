@@ -19,6 +19,9 @@ from vecto.services.preview import field_change, preview, realtime_mark, rollbac
 from vecto.services.status import default_status, error, get_status
 
 SALES_FROM = ("Delivered",)  # plus a billable cancellation
+# A load whose customer invoice was cancelled stays in Billing when the person who cancelled may not change it; it
+# is invoiced again from there (maintainer decision 2026-12-29), with the same POD and rate checks.
+REINVOICE_FROM = ("Billing",)
 PURCHASE_FROM = ("Delivered", "Billing", "Closed")
 CUSTOMER_SIDE = charges.CUSTOMER_SIDE
 CARRIER_SIDE = charges.CARRIER_SIDE
@@ -239,7 +242,8 @@ def sales_invoice(
 	status = get_status(load.status)
 	errors = []
 	if not status or not (
-		status.category in SALES_FROM or (status.category == "Cancelled" and status.billable_cancellation)
+		status.category in (*SALES_FROM, *REINVOICE_FROM)
+		or (status.category == "Cancelled" and status.billable_cancellation)
 	):
 		errors.append(
 			error(
@@ -266,7 +270,7 @@ def sales_blockers(load, status=None) -> list[dict]:
 	POD, then the customer rate. The Billing tab shows the same list, so the screen and the rule agree."""
 	status = status or get_status(load.status)
 	out = []
-	if status and status.category in SALES_FROM and not load.pod_received:
+	if status and status.category in (*SALES_FROM, *REINVOICE_FROM) and not load.pod_received:
 		# A billable cancellation has no delivery, so it needs no POD.
 		out.append(
 			error(
@@ -516,7 +520,7 @@ def _create(
 		]
 		if created:
 			changes.insert(0, field_change(created[0], None, "created", None, created[1]))
-		if sales and not supplemental:
+		if sales and not supplemental and (get_status(load.status) or {}).get("category") != "Billing":
 			before = load.status
 			moved = move_to_category(load.name, "Billing", source="System")
 			if not moved["ok"]:
@@ -1078,9 +1082,9 @@ def on_sales_invoice_gone(doc, method=None) -> None:
 	if not status or status.category != "Billing":
 		return
 	previous = _status_before_billing(load)
-	note = _("Customer invoice {0} was cancelled; move {1} back to {2}.").format(
-		doc.name, load.load_number, previous
-	)
+	note = _(
+		"Customer invoice {0} was cancelled. {1} stays in {2} and is back in the Billing Queue to invoice again."
+	).format(doc.name, load.load_number, load.status)
 	if not frappe.has_permission("Load Order", "write", load_name):
 		load.add_comment("Comment", note)
 		return

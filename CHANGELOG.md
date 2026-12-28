@@ -86,6 +86,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   the result for each load. New tools `vecto_billing_queue` and `vecto_billing_create_invoices`.
 
 ### Changed
+- TMS Finance can read ERPNext's Sales Invoices and Payment Entries (read only), so the role alone opens Receivables
+  Aging. Set once on install and on upgrade; an admin who removes it keeps that choice.
+- A load whose customer invoice was cancelled by someone who may not change loads stays in Billing, shows Invoice
+  Cancelled in the Billing Queue and can be invoiced again from there.
 - Freight bills edited in Desk or through the REST API: while a bill is open, only what the carrier's invoice says
   can be corrected (invoice number, dates, the PDF, and on a Received bill a line's description and billed amount);
   an approved, posted or cancelled bill only its PDF. A bill is cancelled or reopened by its status; everything else goes through its
