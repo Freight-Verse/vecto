@@ -617,6 +617,15 @@ class TestQuoteActions(QuoteCase):
 		self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED")
 		self.assertNotIn("email", out)
 
+	def test_send_needs_a_price_and_the_quote_print_format(self):
+		q = self.create(contact=self.contact, quoted_sell_rate=0, quoted_buy_rate=0)
+		with patch("vecto.services.quote.fuel_percent", return_value=0):
+			self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NO_PRICE")
+		q = self.create(contact=self.contact)
+		with patch("vecto.services.quote._print_format_ready", return_value=False):
+			self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NO_PRINT_FORMAT")
+		self.assertTrue(quote._print_format_ready())  # installed with the app
+
 	def test_a_quote_above_the_minimum_needs_no_approval(self):
 		q = self.create()
 		self.assertEqual(

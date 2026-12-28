@@ -1180,7 +1180,18 @@ def _email(doc) -> tuple[str, str]:
 
 
 def _outgoing_account() -> bool:
-	return bool(frappe.db.exists("Email Account", {"enable_outgoing": 1}))
+	"""Frappe can send this quote's email: the account it would pick (by DocType, then the default, then site_config)."""
+	from frappe.email.doctype.email_account.email_account import EmailAccount
+
+	try:
+		return bool(EmailAccount.find_outgoing(match_by_doctype=DOCTYPE))
+	except Exception:
+		return False
+
+
+def _print_format_ready() -> bool:
+	"""The customer's PDF: never Frappe's Standard print, which shows buy rates and the margin."""
+	return bool(frappe.db.exists("Print Format", {"name": PRINT_FORMAT, "doc_type": DOCTYPE, "disabled": 0}))
 
 
 def send(
@@ -1193,7 +1204,7 @@ def send(
 ) -> dict:
 	"""Email the quote with its PDF to its contact and move it to Sent. Below the minimum margin it needs an approval
 	for these exact totals. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED,
-	NEEDS_APPROVAL, NO_EMAIL_ACCOUNT, VALIDATION."""
+	NO_PRICE, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION."""
 	result, doc = _start(ref, dry_run, modified, "email")
 	if not doc:
 		return result
@@ -1220,12 +1231,27 @@ def send(
 			field="valid_until",
 		)
 	_reprice(doc)  # checked at the totals it is sent with
+	if flt(doc.total_sell, MONEY) <= 0:
+		return _refuse(
+			result,
+			"NO_PRICE",
+			_("The quote has no price to send."),
+			_("Enter the linehaul sell."),
+			field="quoted_sell_rate",
+		)
 	if below_minimum(doc) and not (doc.approval == "Approved" and _approved_for(doc)):
 		return _refuse(
 			result,
 			"NEEDS_APPROVAL",
 			_("The margin is below the {0}% minimum.").format(flt(margin.limits()[0])),
 			_("Request approval, or raise the price."),
+		)
+	if not _print_format_ready():
+		return _refuse(
+			result,
+			"NO_PRINT_FORMAT",
+			_("The Quote print format is missing or disabled."),
+			_("Ask a System Manager to enable it; Vecto won't attach the standard print."),
 		)
 	if not _outgoing_account():
 		return _refuse(

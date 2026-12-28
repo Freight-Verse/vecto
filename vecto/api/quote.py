@@ -200,8 +200,8 @@ def send(
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes}, email: {to, subject, message, attachment}, communication?, quote,
-		errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED, NEEDS_APPROVAL,
-		NO_EMAIL_ACCOUNT, VALIDATION.
+		errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED, NO_PRICE,
+		NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION.
 	"""
 	return quote.send(name, subject=subject, message=message, modified=modified, dry_run=sbool(dry_run))
 
