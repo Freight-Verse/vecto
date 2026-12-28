@@ -166,10 +166,15 @@ def validate_quote(doc) -> None:
 	if cint(doc.pieces) < 0:
 		frappe.throw(_("Pieces is 0 or more."), QuoteError)
 	_check_rows(doc)
+	if doc.weight and not doc.weight_uom:
+		doc.weight_uom = frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
+		if not doc.weight_uom:
+			frappe.throw(_("Pick the weight unit."), QuoteError)
 	category = moved_to
 	if category == "Draft":
 		# A draft prices at today's fuel: the percent for its pickup date is read again on every save.
 		doc.fuel_percent = fuel_percent(doc.pickup_date)
+		_check_contract(doc)
 	elif before:
 		doc.fuel_percent = before.fuel_percent  # sent or decided: the figures the customer saw stay
 	apply_totals(doc)
@@ -644,7 +649,7 @@ def _recent_loads(values: dict, currency: str | None) -> dict:
 	if not (origin and destination):
 		out["reason"] = _("Pick the origin and destination.")
 		return out
-	base = {"pickup_date": [">=", add_days(nowdate(), -LANE_DAYS)], "currency": currency}
+	base = {"pickup_date": ["between", [add_days(nowdate(), -LANE_DAYS), nowdate()]], "currency": currency}
 	if values.get("equipment_type"):
 		base["equipment_type"] = values["equipment_type"]
 	live = frappe.get_all(
@@ -689,7 +694,7 @@ def _recent_loads(values: dict, currency: str | None) -> dict:
 
 def _loads(filters: dict) -> list:
 	return frappe.get_list(
-		"Load Order", filters=filters, fields=["sell_rate", "buy_rate"], limit_page_length=500
+		"Load Order", filters=filters, fields=["sell_rate", "buy_rate"], limit_page_length=0
 	)
 
 
@@ -776,7 +781,7 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		for row in values["accessorials"] or []:
 			doc.append("accessorials", {f: row.get(f) for f in ROW_FIELDS})
 		_fill_code_rates(doc)
-	_sheet_of_source(doc)
+	doc.flags.vecto_contract = doc.price_source == "Contract" and values.get("price_source") == "Contract"
 	doc.flags.vecto_quote = True
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_quote_save")
@@ -807,12 +812,17 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		rollback_quietly("vecto_quote_save", mark)
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
-	money_change = {
-		"currency": doc.currency,
-		"sell_delta": flt(flt(doc.total_sell) - flt(old["total_sell"]), MONEY),
-		"buy_delta": flt(flt(doc.total_buy) - flt(old["total_buy"]), MONEY),
-		"margin_delta": flt(flt(doc.margin) - flt(old["margin"]), MONEY),
-	}
+	same_currency = not name or cstr(old["currency"]) == cstr(doc.currency)
+	money_change = (
+		None
+		if not same_currency
+		else {
+			"currency": doc.currency,
+			"sell_delta": flt(flt(doc.total_sell) - flt(old["total_sell"]), MONEY),
+			"buy_delta": flt(flt(doc.total_buy) - flt(old["total_buy"]), MONEY),
+			"margin_delta": flt(flt(doc.margin) - flt(old["margin"]), MONEY),
+		}
+	)
 	result.update(ok=True, preview=preview(changes=changes, money=money_change), quote=shape(doc))
 	if dry_run:
 		rollback_quietly("vecto_quote_save", mark)
@@ -912,11 +922,22 @@ def _fill_code_rates(doc) -> None:
 			)
 
 
-def _sheet_of_source(doc) -> None:
-	"""The rate sheet behind a Contract price: the customer's sheet that prices this lane now. Other sources have none."""
+def _check_contract(doc) -> None:
+	"""A Draft's Contract price is the customer's sheet pricing this lane now at this linehaul sell; the sheet is
+	recorded. Asked for and not so, Save is refused with the contract's price; a lane or rate changed since (a plain
+	save) makes the price Entered. Other sources have no sheet."""
 	doc.rate_sheet_sell = doc.rate_sheet_buy = None
-	if doc.price_source != "Contract" or not (doc.origin and doc.destination):
+	if doc.price_source != "Contract":
 		return
-	contract = _contract(doc.as_dict(), doc.currency or _default_currency())
-	if contract.get("sheet"):
+	contract = _contract(doc.as_dict(), doc.currency)
+	if contract.get("available") and flt(contract["sell"], MONEY) == flt(doc.quoted_sell_rate, MONEY):
 		doc.rate_sheet_sell = contract["sheet"]["name"]
+		return
+	if doc.flags.vecto_contract:
+		frappe.throw(
+			_("The contract prices this lane at {0}.").format(contract["sell"])
+			if contract.get("available")
+			else contract.get("reason") or _("No contract prices this lane."),
+			QuoteError,
+		)
+	doc.price_source = "Entered"

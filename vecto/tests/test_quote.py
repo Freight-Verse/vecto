@@ -148,6 +148,29 @@ class TestQuote(FrappeTestCase):
 		q = quote.save(q["name"], {"price_source": "Entered"}, dry_run=False)["quote"]
 		self.assertIsNone(q["rate_sheet_sell"])
 
+	def test_contract_is_refused_at_another_price_and_follows_the_lane(self):
+		make_sheet([line(rate=2050)], party=self.shipper)
+		out = quote.save(None, self.values(price_source="Contract", quoted_sell_rate=2100), dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+		self.assertIn("2050", out["errors"][0]["message"])
+		q = self.create(price_source="Contract", quoted_sell_rate=2050)
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.destination = place("_Q Miami", "Miami", "FL", "33101")  # the sheet has no line to Florida
+		doc.save()
+		self.assertEqual((doc.price_source, doc.rate_sheet_sell), ("Entered", None))
+
+	def test_a_weight_gets_its_unit(self):
+		default = frappe.db.get_single_value("TMS Settings", "default_weight_uom")
+		q = self.create(weight=40000)
+		self.assertEqual(q["weight_uom"], default)
+		self.assertTrue(q["weight_uom"])
+
+	def test_the_money_change_is_left_out_when_the_currency_changes(self):
+		q = self.create()
+		out = quote.save(q["name"], {"currency": "EUR"}, dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertIsNone(out["preview"]["money"])
+
 	# --- price sources ----------------------------------------------------------------------------------------
 	def test_price_sources_contract_recent_loads_and_the_ones_not_available(self):
 		make_sheet([line(rate=2050)], party=self.shipper, rate_sheet_name="_Acme 2026")
@@ -168,6 +191,21 @@ class TestQuote(FrappeTestCase):
 					"stops": [{"sequence": 1, "stop_type": "Pickup", "location": self.dallas}],
 				}
 			).insert(ignore_permissions=True).db_set("status", planning)
+		frappe.get_doc(
+			{
+				"doctype": "Load Order",
+				"shipper": self.shipper,
+				"origin": self.dallas,
+				"destination": self.atlanta,
+				"load_type": "FTL",
+				"equipment_type": "Dry Van",
+				"currency": "USD",
+				"pickup_date": add_days(today(), 5),  # not picked up yet: not a recent load
+				"sell_rate": 9000,
+				"buy_rate": 9000,
+				"stops": [{"sequence": 1, "stop_type": "Pickup", "location": self.dallas}],
+			}
+		).insert(ignore_permissions=True).db_set("status", planning)
 		out = quote.price_sources(self.values())
 		sources = {s["source"]: s for s in out["sources"]}
 		self.assertEqual(out["fuel"]["percent"], 16)
