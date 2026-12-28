@@ -180,6 +180,7 @@ def send(
 	name: str,
 	subject: str | None = None,
 	message: str | None = None,
+	total: float | None = None,
 	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
@@ -194,6 +195,8 @@ def send(
 		name: Quote ID or number.
 		subject: The email subject; empty for the default ("Quote Q-0001: Dallas, TX → Atlanta, GA").
 		message: The email body as plain text; empty for the default (lane, all-in price, pickup, valid until).
+		total: On the commit, the quote's total_sell from the dry run: if fuel moved it since, the send is refused
+			(PRICE_CHANGED) so the customer gets the price that was confirmed.
 		modified: The quote's modified time as read.
 		dry_run: Preview only; nothing is sent. Defaults to true.
 		idempotency_key: Required when dry_run is false.
@@ -201,9 +204,11 @@ def send(
 	Returns:
 		{ok, dry_run, replayed, preview: {changes}, email: {to, subject, message, attachment}, communication?, quote,
 		errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED, NO_PRICE,
-		NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION.
+		PRICE_CHANGED, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION.
 	"""
-	return quote.send(name, subject=subject, message=message, modified=modified, dry_run=sbool(dry_run))
+	return quote.send(
+		name, subject=subject, message=message, total=total, modified=modified, dry_run=sbool(dry_run)
+	)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -335,7 +340,9 @@ def create_load(
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes}, load, load_number, load_url, suggested_carrier, quote, errors}.
+		{ok, dry_run, replayed, preview: {changes}, proposed_load: {shipper, origin, destination, pickup_date,
+		equipment_type, sell_rate, buy_rate, fsc_sell, fsc_buy, currency, stops, charges}, load, load_number,
+		load_url, suggested_carrier, quote, errors}.
 		Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_WON, ALREADY_CREATED, VALIDATION.
 	"""
 	return quote.create_load(name, modified=modified, dry_run=sbool(dry_run))

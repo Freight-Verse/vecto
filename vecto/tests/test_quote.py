@@ -629,6 +629,15 @@ class TestQuoteActions(QuoteCase):
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertIsNone(out["quote"]["approval"])
 
+	def test_send_refuses_a_price_other_than_the_preview(self):
+		q = self.create(contact=self.contact)
+		shown = quote.send(q["name"], dry_run=True)["quote"]["total_sell"]
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
+		self.assertEqual(
+			quote.send(q["name"], total=shown, dry_run=False)["errors"][0]["code"], "PRICE_CHANGED"
+		)
+		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", q["name"], "status")), "Draft")
+
 	def test_send_keeps_the_fuel_it_was_checked_at(self):
 		q = self.create(contact=self.contact)
 		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
@@ -681,6 +690,8 @@ class TestQuoteActions(QuoteCase):
 		before = frappe.db.count("Load Order")
 		out = quote.create_load(s["name"], dry_run=True)
 		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["proposed_load"]["sell_rate"], 2000)
+		self.assertEqual(len(out["proposed_load"]["stops"]), 2)
 		self.assertEqual(frappe.db.count("Load Order"), before)  # a dry run makes no load
 		self.assertIsNone(frappe.db.get_value("Quote", s["name"], "load_order"))
 		out = quote.create_load(s["name"], dry_run=False)

@@ -1184,7 +1184,8 @@ def _outgoing_account() -> bool:
 	from frappe.email.doctype.email_account.email_account import EmailAccount
 
 	try:
-		return bool(EmailAccount.find_outgoing(match_by_doctype=DOCTYPE))
+		sender = frappe.db.get_value("User", frappe.session.user, "email")  # as Communication picks it
+		return bool(EmailAccount.find_outgoing(match_by_email=sender, match_by_doctype=DOCTYPE))
 	except Exception:
 		return False
 
@@ -1204,12 +1205,14 @@ def send(
 	*,
 	subject: str | None = None,
 	message: str | None = None,
+	total: float | None = None,
 	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Email the quote with its PDF to its contact and move it to Sent. Below the minimum margin it needs an approval
 	for these exact totals. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED,
-	NO_PRICE, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION."""
+	NO_PRICE, PRICE_CHANGED, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION. `total` is the total_sell
+	the preview showed: a commit at any other total (fuel moved) is refused, so the customer gets the price confirmed."""
 	result, doc = _start(ref, dry_run, modified, "email")
 	if not doc:
 		return result
@@ -1236,6 +1239,13 @@ def send(
 			field="valid_until",
 		)
 	_reprice(doc)  # checked at the totals it is sent with
+	if total not in (None, "") and flt(total, MONEY) != flt(doc.total_sell, MONEY):
+		return _refuse(
+			result,
+			"PRICE_CHANGED",
+			_("The price is now {0}: fuel changed since the preview.").format(flt(doc.total_sell, MONEY)),
+			_("Preview the email again."),
+		)
 	if flt(doc.total_sell, MONEY) <= 0:
 		return _refuse(
 			result,
@@ -1491,11 +1501,38 @@ def create_load(ref: str, *, modified: str | None = None, dry_run: bool = True) 
 
 	out = _finish(result, doc, [], dry_run, after=insert)
 	if out.get("ok"):
+		shown = (
+			"shipper",
+			"origin",
+			"destination",
+			"pickup_date",
+			"equipment_type",
+			"sell_rate",
+			"buy_rate",
+			"fsc_sell",
+			"fsc_buy",
+			"currency",
+		)
 		out["preview"]["changes"] = [
 			field_change(
 				DOCTYPE, doc.name, "load_order", before["load_order"], None if dry_run else load.name
-			)
+			),
+			*(
+				field_change("Load Order", None, f, None, load.get(f))
+				for f in shown
+				if load.get(f) not in (None, "")
+			),
 		]
+		out["proposed_load"] = {
+			**{f: load.get(f) for f in shown},
+			"stops": [
+				{"sequence": s.sequence, "stop_type": s.stop_type, "location": s.location} for s in load.stops
+			],
+			"charges": [
+				{"accessorial": a.accessorial, "description": a.description, "quantity": a.quantity}
+				for a in load.accessorials
+			],
+		}
 		if dry_run:
 			out["load"] = None
 		else:
