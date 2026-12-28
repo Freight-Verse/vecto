@@ -67,7 +67,8 @@
    "fieldtype": "Currency",
    "label": "Base Rate",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "options": "currency"
   },
   {
    "fieldname": "rate_unit",
@@ -83,7 +84,8 @@
    "fieldtype": "Currency",
    "label": "Min Charge",
    "depends_on": "eval:doc.rate_unit!='Flat'",
-   "description": "The least a load on this lane is charged, before fuel. Per Mile and Per CWT only."
+   "description": "The least a load on this lane is charged, before fuel. Per Mile and Per CWT only.",
+   "options": "currency"
   }
  ],
  "links": [],

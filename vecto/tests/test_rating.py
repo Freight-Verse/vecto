@@ -627,6 +627,27 @@ class TestRating(FrappeTestCase):
 		out = rate_sheet.import_lines(sheet.name, url)
 		self.assertEqual([(r["row"], r["kind"]) for r in out["rows"]], [(4, "error"), (2, "new")])
 
+	def test_a_blank_shipper_is_the_general_tariff_for_the_overlap_check(self):
+		first = make_sheet(party=None, rate_sheet_name="_Tariff A")
+		frappe.db.set_value("Rate Sheet", first.name, "shipper", "")  # as an older Desk save can leave it
+		second = make_sheet(party=None, active=False, rate_sheet_name="_Tariff B")
+		self.assertEqual(rate_sheet.activate(second.name)["errors"][0]["code"], "OVERLAPS_ACTIVE")
+
+	def test_a_new_sheet_defaults_to_the_company_currency_and_shows_rates_in_its_own(self):
+		out = rate_sheet.save(
+			None,
+			{"rate_sheet_name": "_NoCurrency", "party_type": "Customer", "effective_date": today()},
+			dry_run=False,
+		)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Rate Sheet", out["rate_sheet"], "currency"), rate_sheet.company_currency()
+		)
+		eur = make_sheet(party=self.shipper, currency="EUR", active=False, rate_sheet_name="_EUR")
+		res = rate_sheet.save_line(eur.name, None, line(dest="TN", rate=1500), dry_run=False)
+		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
+		self.assertTrue(res["ok"])
+
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
 		url = self.upload("Origin,Destination\nTX,GA\n")

@@ -233,6 +233,9 @@ def validate_sheet(doc) -> None:
 	doc.rate_type = RATE_TYPE[doc.party_type]
 	if doc.party_type == "Customer":
 		doc.carrier = None
+		doc.shipper = (
+			doc.shipper or None
+		)  # blank is the general tariff, stored as NULL like the overlap check reads it
 	else:
 		doc.shipper = None
 		if not doc.carrier:
@@ -261,8 +264,8 @@ def validate_sheet(doc) -> None:
 			_fail("NO_LINES", _("A sheet with no lines can't be active."))
 		party_changed = before and (
 			before.party_type != doc.party_type
-			or before.shipper != doc.shipper
-			or before.carrier != doc.carrier
+			or (before.shipper or None) != (doc.shipper or None)
+			or (before.carrier or None) != (doc.carrier or None)
 		)
 		if party_changed:
 			_fail("ACTIVE_PARTY", _("The party of an active sheet can't change."))
@@ -337,7 +340,7 @@ def overlapping(doc, *, lock: bool = False) -> list:
 		if doc.party_type == "Carrier"
 		else (sheet.shipper == doc.shipper)
 		if doc.shipper
-		else sheet.shipper.isnull()
+		else (sheet.shipper.isnull() | (sheet.shipper == ""))
 	)
 	start = getdate(doc.effective_date)
 	end = getdate(doc.expiry_date) if doc.expiry_date else None
@@ -858,6 +861,7 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 			)
 		]
 		return result
+	values = {**values, "currency": values.get("currency") or company_currency()}
 	errors = _check_new(values)
 	if errors:
 		result["errors"] = errors
@@ -866,6 +870,14 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		{"doctype": DOCTYPE, **{k: v for k, v in values.items() if v not in (None, "")}, "is_active": 0}
 	)
 	return _insert(doc, result, dry_run, _("Sheet created as a Draft"))
+
+
+def company_currency() -> str | None:
+	"""The default company's currency: a new sheet's currency unless one is given."""
+	from erpnext import get_company_currency, get_default_company
+
+	company = get_default_company()
+	return get_company_currency(company) if company else None
 
 
 def _check_new(values: dict) -> list[dict]:
@@ -987,13 +999,21 @@ def save_line(
 			return result
 		old = {f: row.get(f) for f in LINE_FIELDS}
 		row.update(clean)
-		comment = _("Line {0} changed {1} → {2}").format(line_text(row), _rate_text(old), _rate_text(clean))
+		comment = _("Line {0} changed {1} → {2}").format(
+			line_text(row), _rate_text(old, doc.currency), _rate_text(clean, doc.currency)
+		)
 	else:
 		row = doc.append("lines", clean)
 		changes = [
-			field_change("Rate Line Detail", None, "line", None, f"{line_text(clean)} · {_rate_text(clean)}")
+			field_change(
+				"Rate Line Detail",
+				None,
+				"line",
+				None,
+				f"{line_text(clean)} · {_rate_text(clean, doc.currency)}",
+			)
 		]
-		comment = _("Line {0} added at {1}").format(line_text(clean), _rate_text(clean))
+		comment = _("Line {0} added at {1}").format(line_text(clean), _rate_text(clean, doc.currency))
 	notes = _takeover_notes(doc, row)
 	result["line"] = row.name if not dry_run and not row.is_new() else None
 	out = _commit(doc, result, dry_run, changes, comment, notes)
@@ -1003,8 +1023,8 @@ def save_line(
 	return out
 
 
-def _rate_text(line) -> str:
-	rate = frappe.format_value(flt(line.get("base_rate"), 2), {"fieldtype": "Currency"})
+def _rate_text(line, currency: str | None) -> str:
+	rate = frappe.format_value(flt(line.get("base_rate"), 2), {"fieldtype": "Currency"}, currency=currency)
 	return f"{rate} {_(line.get('rate_unit'))}"
 
 
@@ -1069,7 +1089,7 @@ def remove_line(name: str, line: str, *, modified: str | None = None, dry_run: b
 	if not row:
 		result["errors"] = [_error("NOT_FOUND", _("That line isn't on this sheet."), field="line")]
 		return result
-	text = f"{line_text(row)} · {_rate_text(row)}"
+	text = f"{line_text(row)} · {_rate_text(row, doc.currency)}"
 	doc.remove(row)
 	for i, r in enumerate(doc.lines, start=1):
 		r.idx = i
