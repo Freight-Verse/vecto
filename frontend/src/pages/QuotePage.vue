@@ -378,13 +378,20 @@ useLive(onLive, () => (quote.value ? { doc: { doctype: "Quote", name: quote.valu
 function apply(fresh: QuoteDetail, keepEdits = false) {
 	const before = original.value
 	const mine = draft.value
+	const pick = keepEdits ? sourcePick.value : null
 	pending.value = null
 	quote.value = fresh
 	original.value = fresh.can_edit ? quoteDraft(fresh) : null
 	draft.value = fresh.can_edit ? quoteDraft(fresh) : null
 	if (keepEdits && before && mine && draft.value) {
-		const { draft: rebased, dropped } = rebase(before, mine, draft.value)
+		const latest = draft.value
+		const { draft: rebased, dropped } = rebase(before, mine, latest)
 		draft.value = rebased
+		// A price picked in this draft belongs to the lane it was picked on: if someone else moved the lane, it's
+		// dropped and the rates count as typed in (Entered); otherwise the pick still stands.
+		const laneMoved = LANE_KEYS.some((k) => before.fields[k] !== latest.fields[k])
+		if (pick && rebased.fields.price_source === pick && !laneMoved) keptPick = pick
+		else if (pick && rebased.fields.price_source === pick) rebased.fields.price_source = "Entered"
 		if (dropped.length)
 			toast.warning(
 				__("Someone else changed {0} too: their version is kept, your edit there was dropped.", [
@@ -394,18 +401,24 @@ function apply(fresh: QuoteDetail, keepEdits = false) {
 	}
 	estimated.value = null
 	estimateProblem.value = null
-	sourcePick.value = null
+	sourcePick.value = keptPick
+	keptPick = null
 }
+let keptPick: string | null = null
 
 async function loadLatest() {
-	save.value.reset()
-	if (pending.value) return apply(pending.value, true)
+	if (pending.value) {
+		save.value.reset()
+		return apply(pending.value, true)
+	}
 	const ref_ = props.quoteRef
 	try {
 		const fresh = await get<QuoteDetail>("vecto.api.quote.get", { name: ref_ })
-		if (ref_ === props.quoteRef) apply(fresh, true)
-	} catch (e) {
-		if (ref_ === props.quoteRef) error.value = e instanceof ApiError ? e : null
+		if (ref_ !== props.quoteRef) return
+		save.value.reset() // the conflict stays on screen until the latest version is here
+		apply(fresh, true)
+	} catch {
+		if (ref_ === props.quoteRef) toast.error(__("Couldn't load the latest version. Try again."))
 	}
 }
 
@@ -572,7 +585,7 @@ async function startSave() {
 	const sent = JSON.stringify(payload.value)
 	await save.value.runPreview(payload.value, quote.value.modified)
 	// Edited while the preview loaded: it shows the older values, so it can't be confirmed.
-	if (save.value.state.step === "preview" && JSON.stringify(payload.value) !== sent) {
+	if ((save.value.state.step as string) === "preview" && JSON.stringify(payload.value) !== sent) {
 		save.value.reset()
 		toast.warning(__("You changed the quote while the preview loaded. Save again to see it."))
 	}
