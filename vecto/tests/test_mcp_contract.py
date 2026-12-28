@@ -747,6 +747,23 @@ class TestVectoToolsOverMcp(McpTestCase):
 			self.assertFalse(out["ok"])
 			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
 			self.assertEqual(out["errors"][0]["code"], "INVALID_FIELD")
+			# The actions: each dry run answers in the write shape; the refusals in the error shape.
+			out = self.call("vecto.api.quote.send", name=made["name"])
+			self.assertEqual(out["errors"][0]["code"], "NO_RECIPIENT")
+			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+			out = self.call("vecto.api.quote.request_approval", name=made["name"])
+			self.assertEqual(out["errors"][0]["code"], "NOT_BELOW_MINIMUM")
+			out = self.call("vecto.api.quote.decide_approval", name=made["name"], decision="Approved")
+			self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED")  # a Dispatcher doesn't approve
+			out = self.call("vecto.api.quote.mark_won", name=made["name"])
+			self.assertEqual(out["errors"][0]["code"], "NOT_SENT")
+			out = self.call("vecto.api.quote.create_load", name=made["name"])
+			self.assertEqual(out["errors"][0]["code"], "NOT_WON")
+			out = self.call("vecto.api.quote.mark_lost", name=made["name"], reason="Price")
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			self.assertEqual(out["quote"]["status_category"], "Lost")
+			self.assertEqual(frappe.db.get_value("Quote", made["name"], "status"), "Draft")  # dry run
 		finally:
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Quote", made["name"], force=True, ignore_permissions=True)
