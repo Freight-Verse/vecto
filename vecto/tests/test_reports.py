@@ -107,9 +107,9 @@ class TestReports(FrappeTestCase):
 		self.assertEqual(
 			reports.date_range("custom", "2017-01-01", "2018-12-31")[1], date(2018, 12, 31)
 		)  # 2 years
-		for missing in (None, ""):  # getdate(None) would be today: a missing end isn't "to today"
+		for missing in (None, "", "2026-01", "2026-1-5", "05/01/2026"):  # not today, not a guess at a day
 			with self.assertRaises(VectoError):
-				reports.date_range("custom", str(today - timedelta(days=5)), missing)
+				reports.date_range("custom", "2025-12-01", missing)
 
 	# --- margin ---
 	def test_margin_counts_delivered_loads_in_the_range_in_one_currency(self):
@@ -151,6 +151,21 @@ class TestReports(FrappeTestCase):
 		got = reports.margin(**rng(currency="USD"))
 		self.assertEqual((got["kpis"]["loads"], got["kpis"]["margin"]), (1, 300.0))
 		self.assertEqual([c["title"] for c in got["customers"]], ["_Test Shipper RP B"])
+
+	def test_never_saved_settings_get_their_defaults_stored_and_saved_zeros_stay(self):
+		frappe.db.delete(
+			"Singles",
+			{"doctype": "TMS Settings", "field": ["in", ["on_time_grace_minutes", "scorecard_good_from"]]},
+		)
+		frappe.db.set_single_value("TMS Settings", "scorecard_watch_from", 0)  # a real choice
+		stored = settings.store_defaults()
+		self.assertIn("on_time_grace_minutes", stored)
+		self.assertNotIn("scorecard_watch_from", stored)
+		values = frappe.db.get_singles_dict("TMS Settings")
+		self.assertEqual((int(values.on_time_grace_minutes), float(values.scorecard_good_from)), (30, 90.0))
+		self.assertEqual(float(values.scorecard_watch_from), 0.0)
+		frappe.get_doc("TMS Settings").save(ignore_permissions=True)  # a Desk save keeps them
+		self.assertEqual(reports.grace_minutes(), 30)
 
 	def test_reports_are_for_the_report_roles(self):
 		for role in ("Tracking Rep", "Carrier Manager"):  # they read loads, but not reports

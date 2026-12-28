@@ -332,6 +332,21 @@ def _fill_defaults(doc) -> None:
 				doc.set(field, default)
 
 
+def store_defaults() -> list[str]:
+	"""Install and migrate: store the default of each setting never saved, so a save from Desk (which writes the
+	whole Single, a missing number as 0) keeps the value the reports and rules use. A saved value, 0 included, is
+	never changed. Returns the fields stored."""
+	stored = frappe.db.get_singles_dict("TMS Settings")
+	meta = frappe.get_meta("TMS Settings")
+	done = []
+	for field in FIELDS:
+		df = meta.get_field(field)
+		if df and stored.get(field) in (None, "") and df.default not in (None, ""):
+			frappe.db.set_single_value("TMS Settings", field, _default(df))
+			done.append(field)
+	return done
+
+
 def _apply(doc, changes: dict) -> list[dict]:
 	diff = []
 	for field in FIELDS:

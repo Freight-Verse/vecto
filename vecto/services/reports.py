@@ -122,12 +122,7 @@ def date_range(period: str | None = None, date_from=None, date_to=None) -> tuple
 		return add_days(today, -89), today
 	if period == "year":
 		return date(today.year, 1, 1), today
-	first = last = None
-	if date_from and date_to:  # getdate(None) is today, so the raw values are checked first
-		try:
-			first, last = getdate(date_from), getdate(date_to)
-		except Exception:
-			first = last = None
+	first, last = _day(date_from), _day(date_to)
 	if not first or not last:
 		raise VectoError("INVALID_RANGE", _("Custom needs a From and a To date."))
 	if first > last:
@@ -140,6 +135,16 @@ def date_range(period: str | None = None, date_from=None, date_to=None) -> tuple
 def can_read_reports(user: str | None = None) -> bool:
 	user = user or frappe.session.user
 	return user == "Administrator" or bool(REPORT_ROLES & set(frappe.get_roles(user)))
+
+
+def _day(value) -> date | None:
+	"""A whole YYYY-MM-DD date, or None. Not getdate: it reads None as today and "2026-01" as this day of January."""
+	if isinstance(value, date):
+		return value
+	try:
+		return date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
+	except ValueError:
+		return None
 
 
 def _check_read() -> None:

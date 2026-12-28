@@ -181,6 +181,7 @@ def after_install():
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
+	store_setting_defaults()
 	sync_ui()
 	set_default_app()
 	frappe.db.commit()
@@ -201,7 +202,14 @@ def after_migrate():
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
+	store_setting_defaults()
 	sync_ui()
+
+
+def store_setting_defaults() -> None:
+	from vecto.services.settings import store_defaults
+
+	store_defaults()
 
 
 def set_default_app() -> bool:
