@@ -1244,6 +1244,19 @@ def send(
 		)
 	if doc.contact and not frappe.has_permission("Contact", "read", doc.contact):
 		return _refuse(result, "NOT_PERMITTED", _("You can't read this quote's contact."), field="contact")
+	# The PDF names the shipper and both facilities: only someone who may read them sends it.
+	for doctype, field in (
+		("Shipper", "shipper"),
+		("TMS Location", "origin"),
+		("TMS Location", "destination"),
+	):
+		if doc.get(field) and not frappe.has_permission(doctype, "read", doc.get(field)):
+			return _refuse(
+				result,
+				"NOT_PERMITTED",
+				_("You can't read this quote's {0}.").format(_(doc.meta.get_label(field))),
+				field=field,
+			)
 	to = _recipient(doc)
 	if not to:
 		return _refuse(

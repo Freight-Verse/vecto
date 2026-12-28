@@ -658,6 +658,13 @@ class TestQuoteActions(QuoteCase):
 		self.assertEqual(out["errors"][0]["code"], "PREVIEW_CHANGED")
 		self.make.assert_not_called()
 
+	def test_send_needs_read_access_to_the_shipper_and_facilities(self):
+		q = self.create(contact=self.contact)
+		with patch("frappe.has_permission", side_effect=lambda doctype, *a, **k: doctype != "TMS Location"):
+			out = quote.send(q["name"], dry_run=True)
+		self.assertEqual((out["errors"][0]["code"], out["errors"][0]["field"]), ("NOT_PERMITTED", "origin"))
+		self.assertNotIn("email", out)
+
 	def test_send_keeps_the_fuel_it_was_checked_at(self):
 		q = self.create(contact=self.contact)
 		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
