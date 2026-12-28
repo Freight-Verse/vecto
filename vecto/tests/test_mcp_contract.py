@@ -632,13 +632,24 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def test_rate_sheet_and_fuel_tools(self):
 		found = self.call("vecto.api.rate_sheet.search", limit=5)
 		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})
-		self.assertFalse(found["can_create"])  # the MCP user is a Dispatcher: reads rate sheets, doesn't edit them
+		self.assertFalse(
+			found["can_create"]
+		)  # the MCP user is a Dispatcher: reads rate sheets, doesn't edit them
 		zones = self.call("vecto.api.rate_zone.search")
 		self.assertEqual(set(zones), {"zones", "can_edit"})
 		fuel = self.call("vecto.api.fuel.get")
 		self.assertEqual(
 			set(fuel),
-			{"table", "tables", "fuel", "prices", "next_update", "loads_using", "can_edit", "can_enter_price"},
+			{
+				"table",
+				"tables",
+				"fuel",
+				"prices",
+				"next_update",
+				"loads_using",
+				"can_edit",
+				"can_enter_price",
+			},
 		)
 		for method, args in (
 			("vecto.api.rate_sheet.save", {"values": {"rate_sheet_name": "_X", "party_type": "Customer"}}),

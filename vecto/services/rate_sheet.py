@@ -284,6 +284,12 @@ def validate_zone(doc) -> None:
 			frappe.throw(_("Rate lines use zone {0}, so its name can't change.").format(before.zone_name))
 
 
+def check_zone_delete(doc) -> None:
+	"""Rate Zone on_trash: rate lines name zones as text, so Frappe's link check can't keep a used zone."""
+	if zone_in_use(doc.zone_name):
+		_fail("ZONE_IN_USE", _("Rate lines use zone {0}, so it can't be deleted.").format(doc.zone_name))
+
+
 def zone_in_use(name: str) -> bool:
 	line = frappe.qb.DocType("Rate Line Detail")
 	return bool(
@@ -547,6 +553,18 @@ def history(name: str, limit: int = 20) -> list[dict]:
 	]
 
 
+def _own_sheet(ld, own) -> bool:
+	"""Whether the load's customer had an active sheet of its own in force on its pickup date (then the general
+	tariff didn't price it)."""
+	day = getdate(ld.pickup_date)
+	return any(
+		o.shipper == ld.shipper
+		and getdate(o.effective_date) <= day
+		and (not o.expiry_date or getdate(o.expiry_date) >= day)
+		for o in own
+	)
+
+
 def used_counts(doc) -> dict:
 	"""{line name: loads that would price from it}, for loads picking up in the last 90 days that the user may read,
 	of the sheet's party (a general tariff: customers with no active sheet of their own)."""
@@ -558,25 +576,29 @@ def used_counts(doc) -> dict:
 		filters["carrier"] = doc.carrier
 	elif doc.shipper:
 		filters["shipper"] = doc.shipper
-	else:
-		own = frappe.get_all(
+	own = (
+		frappe.get_all(
 			DOCTYPE,
 			filters={"party_type": "Customer", "is_active": 1, "shipper": ["is", "set"]},
-			pluck="shipper",
+			fields=["shipper", "effective_date", "expiry_date"],
 		)
-		if own:
-			filters["shipper"] = ["not in", list(set(own))]
+		if doc.party_type == "Customer" and not doc.shipper
+		else []
+	)
 	loads = frappe.get_list(
 		"Load Order",
 		filters=filters,
-		fields=["name", "origin", "destination", "equipment_type", "load_type", "pickup_date"],
+		fields=["name", "shipper", "origin", "destination", "equipment_type", "load_type", "pickup_date"],
 		limit_page_length=0,
 	)
 	start, end = getdate(doc.effective_date), getdate(doc.expiry_date) if doc.expiry_date else None
 	loads = [
 		ld
 		for ld in loads
-		if ld.pickup_date and getdate(ld.pickup_date) >= start and (not end or getdate(ld.pickup_date) <= end)
+		if ld.pickup_date
+		and getdate(ld.pickup_date) >= start
+		and (not end or getdate(ld.pickup_date) <= end)
+		and not _own_sheet(ld, own)
 	]
 	places = {
 		r.name: r
@@ -664,6 +686,9 @@ def test_lane(
 			out["total"] = flt(haul["amount"] + flt(out["fuel"]), 2)
 		else:
 			out["reason"] = _("Enter the miles.") if haul["needs"] == "miles" else _("Enter the weight.")
+	elif not equipment_type:
+		out["needs"] = "equipment"
+		out["reason"] = _("Pick the equipment: lines are priced per equipment type.")
 	else:
 		out["reason"] = _("No line on this sheet matches. A load on this lane is priced by hand.")
 	if carrier:
@@ -1220,6 +1245,17 @@ def import_lines(
 		columns=columns,
 	)
 	todo = [e for e in out if e["kind"] in ("new", "update")]
+	if mode == "replace" and counts["error"]:
+		result["errors"] = [
+			_error(
+				"ROWS_WITH_ERRORS",
+				_(
+					"{0} rows have an error. Replace All Lines would remove their lanes: fix them first."
+				).format(counts["error"]),
+				_("Or import with Add and Update, which skips them."),
+			)
+		]
+		return result
 	if not todo and not removed:
 		result["errors"] = [
 			_error("NO_CHANGE", _("Nothing to import: every row is the same or has an error."))

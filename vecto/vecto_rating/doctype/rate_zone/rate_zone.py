@@ -13,3 +13,6 @@ class RateZone(Document):
 
 	def validate(self):
 		rate_sheet.validate_zone(self)
+
+	def on_trash(self):
+		rate_sheet.check_zone_delete(self)

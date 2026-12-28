@@ -100,10 +100,8 @@ def best_line(lines, origin: dict, destination: dict, equipment_type: str | None
 	)
 	best, best_score = None, 0
 	for ln in lines:
-		if equipment_type and ln.equipment_type != equipment_type:
-			continue
-		if mode and ln.mode != mode:
-			continue
+		if ln.equipment_type != equipment_type or ln.mode != (mode or "FTL"):
+			continue  # equipment and mode are never wildcards: a lane is priced for one of each
 		if not end_matches(ln.origin_type, ln.origin_value, origin, zone_map):
 			continue
 		if not end_matches(ln.destination_type, ln.destination_value, destination, zone_map):
@@ -190,7 +188,7 @@ def sheet_lines(sheet: str) -> list:
 # --- pricing ------------------------------------------------------------------------------------------------------
 def pounds(weight, uom: str | None) -> float | None:
 	"""The weight in pounds, or None when the unit isn't pounds or kilograms (Per CWT can't price it)."""
-	if not flt(weight):
+	if flt(weight) <= 0:
 		return None
 	unit = cstr(uom).strip().lower()
 	if not unit or unit in POUNDS:
@@ -207,7 +205,7 @@ def linehaul(line, miles=None, weight=None, weight_uom=None) -> dict:
 	if line.rate_unit == "Flat":
 		return {"amount": base, "needs": None, "min_applied": False}
 	if line.rate_unit == "Per Mile":
-		if not flt(miles):
+		if flt(miles) <= 0:
 			return {"amount": None, "needs": "miles", "min_applied": False}
 		amount = flt(base * flt(miles), MONEY)
 	else:  # Per CWT: per hundred pounds
@@ -314,8 +312,15 @@ def _side(
 	if not sheet:
 		side["reason"] = _("No active rate sheet is in force on {0}.").format(frappe.format(date, "Date"))
 		return side
+	if not frappe.has_permission("Rate Sheet", "read", sheet.name):
+		side["reason"] = _("You can't read the rate sheet that prices this side.")
+		return side
 	side["sheet"] = sheet
 	side["currency"] = sheet.currency
+	if not equipment_type:
+		side["needs"] = "equipment"
+		side["reason"] = _("Pick the equipment: lines are priced per equipment type.")
+		return side
 	if currency and sheet.currency != currency:
 		side["reason"] = _("{0} is in {1}, not {2}.").format(
 			sheet.rate_sheet_number, sheet.currency, currency

@@ -352,12 +352,22 @@ class TestRating(FrappeTestCase):
 		ensure(
 			"TMS Location",
 			"_Test Dallas RS",
-			{"location_name": "_Test Dallas RS", "location_type": "Warehouse", "state": "TX", "zip_code": "75247"},
+			{
+				"location_name": "_Test Dallas RS",
+				"location_type": "Warehouse",
+				"state": "TX",
+				"zip_code": "75247",
+			},
 		)
 		ensure(
 			"TMS Location",
 			"_Test Atlanta RS",
-			{"location_name": "_Test Atlanta RS", "location_type": "Customer", "state": "GA", "zip_code": "30308"},
+			{
+				"location_name": "_Test Atlanta RS",
+				"location_type": "Customer",
+				"state": "GA",
+				"zip_code": "30308",
+			},
 		)
 		sheet = make_sheet(party=self.shipper)
 		out = rate_sheet.save_line(sheet.name, None, line("Zip", "75247", "Zip", "30308", rate=2100))
@@ -448,6 +458,89 @@ class TestRating(FrappeTestCase):
 		self.assertEqual([r["idx"] for r in out["removed"]], [2])
 		rate_sheet.import_lines(sheet.name, url, mode="replace", dry_run=False)
 		self.assertEqual(len(frappe.get_doc("Rate Sheet", sheet.name).lines), 1)
+
+	def test_replace_with_error_rows_is_refused_so_no_lane_is_removed_by_mistake(self):
+		sheet = make_sheet([line(), line(dest="TN")], party=self.shipper)
+		url = self.upload(
+			"Origin Type,Origin,Destination Type,Destination,Equipment,Base Rate,Unit\n"
+			"State,TX,State,GA,Dry Van,2000,Flat\n"
+			"State,TX,State,TN,Dry Van,0,Flat\n"
+		)
+		out = rate_sheet.import_lines(sheet.name, url, mode="replace", dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "ROWS_WITH_ERRORS")
+		self.assertEqual(len(frappe.get_doc("Rate Sheet", sheet.name).lines), 2)
+
+	def test_equipment_is_never_a_wildcard_and_negative_quantities_dont_price(self):
+		make_sheet([line(rate=2.15, unit="Per Mile")], party=self.shipper)
+		side = rating.rate_lane(DALLAS, ATLANTA, shipper=self.shipper, miles=500)["sell"]
+		self.assertEqual((side["matched"], side["needs"]), (False, "equipment"))
+		side = rating.rate_lane(DALLAS, ATLANTA, equipment_type="Dry Van", shipper=self.shipper, miles=-500)[
+			"sell"
+		]
+		self.assertEqual((side["matched"], side["needs"]), (False, "miles"))
+
+	def test_a_zone_in_use_cant_be_deleted(self):
+		zone = frappe.get_doc({"doctype": "Rate Zone", "zone_name": "_Used", "states": "TX"}).insert()
+		make_sheet([line("Zone", "_Used", "State", "GA")], party=self.shipper)
+		self.assertRaises(frappe.ValidationError, zone.delete)
+
+	def test_a_sheet_the_user_cant_read_prices_nothing_for_them(self):
+		c = carrier("_Test Carrier RS Hidden")
+		hidden = make_sheet([line(rate=1600)], party=c, party_type="Carrier", rate_sheet_name="_Hidden")
+		shown = make_sheet(party=self.shipper)
+		user = user_with("Dispatcher")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "Rate Sheet", "for_value": shown.name}
+		).insert(ignore_permissions=True)
+		try:
+			frappe.set_user(user)
+			out = rate_sheet.test_lane(shown.name, DALLAS, ATLANTA, equipment_type="Dry Van", carrier=c)
+			self.assertFalse(out["carrier_side"]["matched"])
+			self.assertIsNone(out["carrier_side"]["linehaul"])
+			self.assertIsNone(out["carrier_side"]["sheet"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})
+		self.assertTrue(hidden.name)
+
+	def test_general_tariff_usage_counts_a_customer_whose_own_sheet_starts_later(self):
+		tariff = make_sheet(party=None, rate_sheet_name="_Tariff")
+		make_sheet(party=self.shipper, start=add_days(today(), 30), rate_sheet_name="_Later")
+		dallas = ensure(
+			"TMS Location",
+			"_Test Dallas RS",
+			{
+				"location_name": "_Test Dallas RS",
+				"location_type": "Warehouse",
+				"state": "TX",
+				"zip_code": "75247",
+			},
+		)
+		atlanta = ensure(
+			"TMS Location",
+			"_Test Atlanta RS",
+			{
+				"location_name": "_Test Atlanta RS",
+				"location_type": "Customer",
+				"state": "GA",
+				"zip_code": "30308",
+			},
+		)
+		before = rate_sheet.used_counts(tariff).get(tariff.lines[0].name, 0)
+		load = frappe.get_doc(
+			{
+				"doctype": "Load Order",
+				"shipper": self.shipper,
+				"origin": dallas.name,
+				"destination": atlanta.name,
+				"equipment_type": "Dry Van",
+				"load_type": "FTL",
+				"pickup_date": add_days(today(), -5),
+				"stops": [{"sequence": 1, "stop_type": "Pickup", "location": dallas.name}],
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(rate_sheet.used_counts(tariff).get(tariff.lines[0].name, 0), before + 1)
+		self.assertTrue(load.name)
 
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
