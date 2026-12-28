@@ -2,7 +2,8 @@
 # For license information, please see license.txt
 
 """Report tools (brief 0043): margin, carrier scorecards, on-time and receivables aging. Thin: the rules are in
-vecto.services.reports."""
+vecto.services.reports. Margin, carrier scorecards and on-time are for Account Managers, Dispatchers, TMS Finance,
+TMS Admins and System Managers; receivables aging for the last three."""
 
 import frappe
 
@@ -22,6 +23,7 @@ def margin(
 	by margin and the top lanes by loads.
 
 	Use it for "what did we make last quarter?", "which customers bring the most margin?" or "our busiest lanes".
+	For Account Managers, Dispatchers, TMS Finance, TMS Admins and System Managers (also carriers and on_time).
 	Counts only the loads the user may read, in one currency (default the company's); loads in other currencies are
 	counted in left_out, never converted. Cancelled and draft loads never count.
 
@@ -128,6 +130,6 @@ def aging(
 		{range, as_of, company, currency, currencies, left_out, kpis: {open, overdue, overdue_pct, days_to_pay,
 		over_60, over_60_invoices}, buckets: [{bucket, amount}], customers: [{customer, title, current, 1_30, 31_60,
 		61_90, over_90, total}]}. Invoices posted for a later date aren't counted. Errors: INVALID_RANGE,
-		NO_COMPANY (no default company: never a sum over several); PermissionError for other roles.
+		NO_COMPANY (no no billing company in TMS Settings or ERPNext: never a sum over several); PermissionError for other roles.
 	"""
 	return reports.aging(period, date_from, date_to, currency)

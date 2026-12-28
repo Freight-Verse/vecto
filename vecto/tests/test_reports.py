@@ -152,6 +152,14 @@ class TestReports(FrappeTestCase):
 		self.assertEqual((got["kpis"]["loads"], got["kpis"]["margin"]), (1, 300.0))
 		self.assertEqual([c["title"] for c in got["customers"]], ["_Test Shipper RP B"])
 
+	def test_reports_are_for_the_report_roles(self):
+		for role in ("Tracking Rep", "Carrier Manager"):  # they read loads, but not reports
+			frappe.set_user(user_with(role))
+			with self.assertRaises(frappe.PermissionError):
+				reports.margin(**rng())
+		frappe.set_user(user_with("Account Manager"))
+		self.assertIn("kpis", reports.carriers(**rng()))
+
 	def test_reads_need_permission(self):
 		portal = "_test_rp_portal@example.com"
 		if not frappe.db.exists("User", portal):
@@ -467,10 +475,19 @@ class TestReports(FrappeTestCase):
 		self.assertEqual((lane["origin"], lane["destination"]), (None, None))
 
 	def test_aging_needs_a_default_company(self):
-		with patch("erpnext.get_default_company", return_value=None):
+		with patch.object(reports, "company", return_value=None):
 			with self.assertRaises(VectoError) as e:
 				reports.aging()
 		self.assertEqual(e.exception.code, "NO_COMPANY")
+
+	def test_the_company_is_the_one_vecto_bills_in(self):
+		billing = frappe.db.get_value("Company", {}, "name")
+		frappe.db.set_single_value("TMS Settings", "default_company", billing)
+		with patch("erpnext.get_default_company", return_value="_Some Other Company"):
+			self.assertEqual(reports.company(), billing)
+		frappe.db.set_single_value("TMS Settings", "default_company", None)
+		with patch("erpnext.get_default_company", return_value="_Some Other Company"):
+			self.assertEqual(reports.company(), "_Some Other Company")
 
 	def test_only_finance_and_admins_read_aging(self):
 		frappe.set_user(user_with("Dispatcher"))

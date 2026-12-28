@@ -41,6 +41,7 @@ MAX_WEEKS = 26
 GRACE_DEFAULT = 30
 GRADE_DEFAULTS = (95.0, 90.0, 80.0)  # excellent, good, watch
 AGING_ROLES = {"TMS Finance", "TMS Admin", "System Manager"}
+REPORT_ROLES = AGING_ROLES | {"Account Manager", "Dispatcher"}  # margin, scorecards and on-time (brief 0043)
 BUCKETS = ("current", "1_30", "31_60", "61_90", "over_90")
 NO_REASON = "No Reason"
 
@@ -136,9 +137,14 @@ def date_range(period: str | None = None, date_from=None, date_to=None) -> tuple
 	return first, last
 
 
+def can_read_reports(user: str | None = None) -> bool:
+	user = user or frappe.session.user
+	return user == "Administrator" or bool(REPORT_ROLES & set(frappe.get_roles(user)))
+
+
 def _check_read() -> None:
-	if not frappe.has_permission("Load Order", "read"):
-		raise frappe.PermissionError(_("Not permitted to read loads"))
+	if not can_read_reports() or not frappe.has_permission("Load Order", "read"):
+		raise frappe.PermissionError(_("Not permitted to read reports"))
 
 
 def _precision(currency: str | None = None, doctype: str = "Load Order", field: str = "total_sell") -> int:
@@ -164,10 +170,18 @@ def _loads(first: date, last: date) -> list:
 	)
 
 
-def _company_currency() -> str | None:
-	from vecto.services.rate_sheet import company_currency
+def company() -> str | None:
+	"""The company Vecto bills in (TMS Settings), else ERPNext's default company."""
+	from erpnext import get_default_company
 
-	return company_currency()
+	return frappe.db.get_single_value("TMS Settings", "default_company") or get_default_company()
+
+
+def _company_currency() -> str | None:
+	from erpnext import get_company_currency
+
+	name = company()
+	return (get_company_currency(name) if name else None) or frappe.db.get_default("currency")
 
 
 def _pick(rows, currency: str | None, key: str = "currency") -> tuple[str | None, list, dict]:
@@ -601,11 +615,9 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	the range. TMS Finance, TMS Admins and System Managers."""
 	if not can_read_aging():
 		raise frappe.PermissionError(_("Only TMS Finance or a TMS Admin reads receivables aging."))
-	from erpnext import get_default_company
-
 	first, last = date_range(period, date_from, date_to)
-	company = get_default_company()
-	if not company:  # never one sum over several companies
+	company_name = company()
+	if not company_name:  # never one sum over several companies
 		raise VectoError(
 			"NO_COMPANY",
 			_("Set a default company to read receivables aging."),
@@ -616,7 +628,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	filters = {
 		"docstatus": 1,
 		"outstanding_amount": [">", 0],
-		"company": company,
+		"company": company_name,
 		"posting_date": ["<=", today],
 	}
 	invoices = frappe.get_list(
@@ -674,7 +686,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	return {
 		"range": {"from": str(first), "to": str(last), "period": period or "90d", "basis": "payment_date"},
 		"as_of": now_datetime().replace(tzinfo=ZoneInfo(get_system_timezone())).isoformat(),
-		"company": company,
+		"company": company_name,
 		"currency": currency,
 		"currencies": picked["currencies"],
 		"left_out": picked["left_out"],
@@ -682,7 +694,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 			"open": open_total,
 			"overdue": overdue,
 			"overdue_pct": _pct_amount(overdue, open_total),
-			"days_to_pay": _days_to_pay(first, last, currency, company),
+			"days_to_pay": _days_to_pay(first, last, currency, company_name),
 			"over_60": flt(totals["61_90"] + totals["over_90"], p),
 			"over_60_invoices": over_60,
 		},
