@@ -27,6 +27,7 @@
   "margin_low_below",
   "column_break_margin",
   "margin_good_from",
+  "quote_valid_days",
   "refresh_section",
   "refresh_interval",
   "billing_section",
@@ -193,6 +194,14 @@
    "label": "Good Margin From",
    "default": "15",
    "description": "A margin at or above this percent is Good; between the two it is Fair."
+  },
+  {
+   "fieldname": "quote_valid_days",
+   "fieldtype": "Int",
+   "label": "Quotes Valid For (Days)",
+   "default": "7",
+   "non_negative": 1,
+   "description": "A new quote without a Valid Until date is valid for this many days."
   },
   {
    "fieldname": "refresh_section",
@@ -363,7 +372,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-24 10:00:00.000000",
+ "modified": "2026-12-28 13:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

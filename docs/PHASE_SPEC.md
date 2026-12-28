@@ -764,7 +764,7 @@ plain save from Desk or REST (allow-list).
 | status | Link | Quote Status (category Draft, Sent, Won, Lost, Expired) |
 | shipper | Link | Shipper | required |
 | contact | Link | Contact (the email's To) |
-| valid_until | Date | a Draft or Sent quote past it expires |
+| valid_until | Date | a Draft or Sent quote past it expires; a new quote without one gets TMS Settings `quote_valid_days` (default 7) |
 | price_source | Select | Contract\nRecent Loads\nEntered |
 | currency | Link | Currency (default: the company's) |
 | origin | Link | TMS Location | required |
@@ -776,6 +776,7 @@ plain save from Desk or REST (allow-list).
 | pieces | Int | |
 | miles | Float | prices Per Mile lines |
 | commodity | Link | Commodity |
+| carrier | Link | Carrier; optional, prices the Contract buy from its rate sheet |
 | quoted_sell_rate | Currency | linehaul sell |
 | quoted_buy_rate | Currency | linehaul buy |
 | fuel_percent | Percent | read-only; the active FSC table's percent for the pickup date, refreshed on each save of a Draft |

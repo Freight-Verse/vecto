@@ -16,7 +16,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, cstr, flt, get_datetime, getdate, nowdate
 
-from vecto.services import charges, margin, rating
+from vecto.services import charges, margin, rating, settings
 from vecto.services.load_edit import _error
 from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
 
@@ -26,6 +26,7 @@ CATEGORIES = ("Draft", "Sent", "Won", "Lost", "Expired")
 OPEN = ("Draft", "Sent")
 SOURCES = ("Contract", "Recent Loads", "Entered")
 LANE_DAYS = 90
+VALID_DAYS = 7  # a new quote's validity when Settings has none (TMS Settings quote_valid_days)
 MONEY = 2
 
 # What the quote form edits (a Draft only). Totals, fuel, the sheets that priced it, the status, approval, sent, won
@@ -43,6 +44,7 @@ EDIT_FIELDS = (
 	"pieces",
 	"miles",
 	"commodity",
+	"carrier",
 	"currency",
 	"quoted_sell_rate",
 	"quoted_buy_rate",
@@ -158,6 +160,8 @@ def validate_quote(doc) -> None:
 		from vecto.services.rate_sheet import company_currency
 
 		doc.currency = company_currency()
+	if doc.is_new() and not doc.valid_until:
+		doc.valid_until = add_days(nowdate(), settings.int_setting("quote_valid_days", VALID_DAYS))
 	if doc.origin and doc.origin == doc.destination:
 		frappe.throw(_("The origin and destination are the same facility."), QuoteError)
 	for field in NUMBERS:
@@ -194,7 +198,8 @@ def _check_rows(doc) -> None:
 		if not code:
 			frappe.throw(_("Row {0}: pick the charge code.").format(row.idx), QuoteError)
 		row.description = cstr(row.description).strip() or code.accessorial_name
-		if row.quantity is None or flt(row.quantity) <= 0:
+		# Checked as stored: a quantity that rounds to 0 would bill as 1 (charges.side_amount).
+		if row.quantity is None or flt(row.quantity, 3) <= 0:
 			frappe.throw(_("Row {0}: the quantity is more than 0.").format(row.idx), QuoteError)
 		if flt(row.rate) < 0 or flt(row.carrier_rate) < 0:
 			frappe.throw(_("Row {0}: rates are 0 or more.").format(row.idx), QuoteError)
@@ -481,6 +486,7 @@ def shape(doc) -> dict:
 			"equipment_title": _titles("Equipment Type", "equipment_name", [doc.equipment_type]).get(
 				doc.equipment_type
 			),
+			"carrier_title": _titles("Carrier", "carrier_name", [doc.carrier]).get(doc.carrier),
 			"price_source": doc.price_source,
 			"rate_sheet_sell": doc.rate_sheet_sell,
 			"rate_sheet_buy": doc.rate_sheet_buy,
@@ -619,9 +625,23 @@ def _contract(values: dict, currency: str | None) -> dict:
 		weight=values.get("weight"),
 		weight_uom=values.get("weight_uom"),
 		shipper=values.get("shipper"),
+		carrier=values.get("carrier"),
 		on_date=values.get("pickup_date"),
 		currency=currency,
 	)
+	buy = lane.get("buy")
+	if buy:  # a carrier named: its sheet prices the buy side
+		out["buy_sheet"] = (
+			{
+				"name": buy["sheet"].name,
+				"rate_sheet_number": buy["sheet"].rate_sheet_number,
+				"rate_sheet_name": buy["sheet"].rate_sheet_name,
+			}
+			if buy.get("sheet")
+			else None
+		)
+		out["buy"] = buy["linehaul"] if buy.get("matched") else None
+		out["buy_reason"] = None if buy.get("matched") else buy.get("reason")
 	side = lane["sell"]
 	sheet = side.get("sheet")
 	if sheet:
@@ -944,6 +964,9 @@ def _check_contract(doc) -> None:
 	contract = _contract(doc.as_dict(), doc.currency)
 	if contract.get("available") and flt(contract["sell"], MONEY) == flt(doc.quoted_sell_rate, MONEY):
 		doc.rate_sheet_sell = contract["sheet"]["name"]
+		# The carrier's sheet when its price is the buy; a buy typed over it is the user's own.
+		if contract.get("buy") is not None and flt(contract["buy"], MONEY) == flt(doc.quoted_buy_rate, MONEY):
+			doc.rate_sheet_buy = contract["buy_sheet"]["name"]
 		return
 	if doc.flags.vecto_contract:
 		frappe.throw(

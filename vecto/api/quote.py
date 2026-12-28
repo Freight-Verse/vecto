@@ -69,7 +69,7 @@ def get(name: str) -> dict:
 		name: Quote ID or number, e.g. Q-1191.
 
 	Returns:
-		{name, quote_number, status, status_category, status_color, shipper, shipper_title, contact, origin,
+		{name, quote_number, status, status_category, status_color, shipper, shipper_title, contact, carrier, carrier_title, origin,
 		origin_title, destination, destination_title, equipment_type, equipment_title, load_type, pickup_date, weight,
 		weight_uom, pieces, miles, commodity, currency, price_source, rate_sheet_sell, rate_sheet_buy, quoted_sell_rate,
 		quoted_buy_rate, fuel_percent, fsc_sell, fsc_buy, accessorials: [{name, idx, accessorial, accessorial_title,
@@ -87,6 +87,7 @@ def price_sources(
 	origin: str | None = None,
 	destination: str | None = None,
 	shipper: str | None = None,
+	carrier: str | None = None,
 	equipment_type: str | None = None,
 	load_type: str | None = None,
 	pickup_date: str | None = None,
@@ -106,7 +107,8 @@ def price_sources(
 	Args:
 		origin: TMS Location ID of the pickup.
 		destination: TMS Location ID of the delivery.
-		shipper: Shipper ID: whose rate sheet prices the Contract source.
+		shipper: Shipper ID: whose rate sheet prices the Contract source's sell.
+		carrier: Carrier ID: whose rate sheet prices the Contract source's buy. Without one, Contract has no buy.
 		equipment_type: Equipment Type ID, e.g. Dry Van.
 		load_type: Mode: FTL, LTL or Partial. Defaults to FTL.
 		pickup_date: ISO date the sheet and fuel are read for. Defaults to today.
@@ -117,13 +119,15 @@ def price_sources(
 
 	Returns:
 		{fuel: {percent, table_name, price, price_date, reason}, sources: [{source: Contract|Recent Loads|Carrier
-		Quote|Market Rate, available, title, sell, buy, detail, reason, sheet?, needs?, loads?, match?}]}.
+		Quote|Market Rate, available, title, sell, buy, detail, reason, sheet?, buy_sheet?, buy_reason?, needs?, loads?,
+		match?}]}.
 	"""
 	return quote.price_sources(
 		{
 			"origin": origin,
 			"destination": destination,
 			"shipper": shipper,
+			"carrier": carrier,
 			"equipment_type": equipment_type,
 			"load_type": load_type,
 			"pickup_date": pickup_date,
@@ -153,7 +157,7 @@ def save(
 
 	Args:
 		values: {shipper, contact, origin, destination, equipment_type, load_type: FTL|LTL|Partial, pickup_date,
-			weight, weight_uom, pieces, miles, commodity, currency, quoted_sell_rate, quoted_buy_rate, valid_until, notes,
+			weight, weight_uom, pieces, miles, commodity, carrier, currency, quoted_sell_rate, quoted_buy_rate, valid_until, notes,
 			price_source: Contract|Recent Loads|Entered, accessorials: [{accessorial, description, quantity, rate,
 			carrier_rate, billable_to: Customer|Carrier|Both}]}. Only the fields sent change; accessorials, when sent,
 			is every charge row. A charge without a rate takes its charge code's.

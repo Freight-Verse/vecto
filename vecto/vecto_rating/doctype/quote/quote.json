@@ -24,6 +24,7 @@
   "pieces",
   "miles",
   "commodity",
+  "carrier",
   "section_pricing",
   "quoted_sell_rate",
   "quoted_buy_rate",
@@ -183,6 +184,13 @@
    "fieldtype": "Link",
    "label": "Commodity",
    "options": "Commodity"
+  },
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "description": "Optional: prices the buy side from this carrier's rate sheet."
   },
   {
    "fieldname": "section_pricing",

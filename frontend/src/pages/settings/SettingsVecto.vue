@@ -170,6 +170,15 @@
 						:disabled="!data.can_edit"
 					/>
 				</div>
+				<div class="grid grid-cols-2 gap-3">
+					<NumberRow
+						v-model="draft.quote_valid_days"
+						:label="__('Quotes Valid For')"
+						:unit="__('days')"
+						:help="__('A new quote without a Valid Until date')"
+						:disabled="!data.can_edit"
+					/>
+				</div>
 				<p v-if="low > good" class="text-meta text-vecto-danger-ink">
 					{{ __("Low Margin Below can't be higher than Good Margin From.") }}
 				</p>
@@ -405,6 +414,7 @@ const LABELS: Record<string, string> = {
 	idempotency_retention_hours: __("Idempotency Retention (Hours)"),
 	margin_low_below: __("Low Margin Below (%)"),
 	margin_good_from: __("Good Margin From (%)"),
+	quote_valid_days: __("Quotes Valid For (Days)"),
 	credit_warning_percent: __("Credit Warning At (%)"),
 	refresh_interval: __("Refresh Interval (Seconds)"),
 	attention_pickup_hours: __("Flag Uncovered Loads (Hours Before Pickup)"),

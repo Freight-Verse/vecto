@@ -169,6 +169,41 @@ class TestQuote(FrappeTestCase):
 		out = quote.save(q["name"], {"quoted_buy_rate": 1500}, dry_run=False)
 		self.assertEqual(out["quote"]["price_source"], "Entered")
 
+	def test_a_quantity_that_rounds_to_0_is_refused(self):
+		out = quote.save(
+			None,
+			self.values(accessorials=[{"accessorial": self.unload, "quantity": 0.0004, "rate": 100}]),
+			dry_run=False,
+		)
+		self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+
+	def test_a_new_quote_is_valid_for_the_days_in_settings(self):
+		frappe.db.set_single_value("TMS Settings", "quote_valid_days", 10)
+		try:
+			self.assertEqual(self.create()["valid_until"], add_days(today(), 10))
+			self.assertEqual(
+				self.create(valid_until=add_days(today(), 2))["valid_until"], add_days(today(), 2)
+			)
+		finally:
+			frappe.db.set_single_value("TMS Settings", "quote_valid_days", 7)
+
+	def test_a_carrier_prices_the_contract_buy(self):
+		from vecto.tests.test_tendering import carrier
+
+		c = carrier("_Test Carrier Q")
+		make_sheet([line(rate=2050)], party=self.shipper)
+		buy_sheet = make_sheet([line(rate=1650)], party=c, party_type="Carrier", rate_sheet_name="_Q Carrier")
+		contract = quote.price_sources(self.values(carrier=c))["sources"][0]
+		self.assertEqual((contract["sell"], contract["buy"]), (2050, 1650))
+		self.assertIsNone(quote.price_sources(self.values())["sources"][0]["buy"])  # no carrier, no buy
+		q = self.create(carrier=c, price_source="Contract", quoted_sell_rate=2050, quoted_buy_rate=1650)
+		self.assertEqual(q["rate_sheet_buy"], buy_sheet.name)
+		self.assertTrue(q["carrier_title"])
+		q = quote.save(q["name"], {"quoted_buy_rate": 1600, "price_source": "Contract"}, dry_run=False)[
+			"quote"
+		]
+		self.assertIsNone(q["rate_sheet_buy"])  # a buy typed over the sheet's is the user's own
+
 	def test_a_charge_rate_is_kept_to_the_cent(self):
 		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
 		self.assertEqual((q["accessorials"][0]["rate"], q["accessorials"][0]["total"]), (10, 1000))
