@@ -621,3 +621,51 @@ class TestExceptions(FrappeTestCase):
 		exceptions.resolve_exception(row.name, "Carrier Delay", dry_run=False)
 		exceptions.run_rules()
 		self.assertEqual(self.mine("late_delivery"), [])
+
+	def test_a_second_carrier_drop_off_opens_after_the_first_was_resolved(self):
+		self.status("Planning")
+		name = carrier("_Test Carrier EX")
+		first = frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": name, "status": "Pending"}
+		).insert()
+		frappe.db.set_value(
+			"Tender",
+			first.name,
+			{"status": "Accepted", "response_datetime": add_to_date(now_datetime(), hours=-5)},
+		)
+		exceptions.run_rules()
+		row = self.mine("carrier_fell_off")[0]
+		exceptions.resolve_exception(row.name, "Carrier Delay", dry_run=False)
+		frappe.db.set_value("Load Exception", row.name, "resolved_at", add_to_date(now_datetime(), hours=-4))
+		second = frappe.get_doc(
+			{
+				"doctype": "Tender",
+				"load_order": self.load.name,
+				"carrier": carrier("_Test Carrier EX Two"),
+				"status": "Pending",
+			}
+		).insert()
+		frappe.db.set_value(
+			"Tender",
+			second.name,
+			{"status": "Accepted", "response_datetime": add_to_date(now_datetime(), hours=-2)},
+		)
+		exceptions.run_rules()  # covered and dropped again between two runs
+		now_open = self.mine("carrier_fell_off")
+		self.assertEqual(len(now_open), 1)
+		self.assertNotEqual(now_open[0].name, row.name)
+
+	def test_act_by_counts_elapsed_minutes(self):
+		with patch(
+			"vecto.services.exceptions._later", return_value=get_datetime("2030-01-01 00:00:00")
+		) as later:
+			doc = frappe.get_doc(
+				{
+					"doctype": "Load Exception",
+					"load_order": self.load.name,
+					"exception_type": "Other",
+					"title": "x",
+				}
+			).insert()
+		later.assert_called_once()
+		self.assertEqual(get_datetime(doc.act_by), get_datetime("2030-01-01 00:00:00"))

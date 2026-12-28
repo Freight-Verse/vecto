@@ -86,7 +86,7 @@ def validate_exception(doc) -> None:
 		if not doc.flags.get("via_exceptions"):
 			_reset_plain_insert(doc, kind)
 		doc.opened_at = doc.opened_at or now_datetime()
-		doc.act_by = add_to_date(get_datetime(doc.opened_at), minutes=cint(kind.act_within_minutes))
+		doc.act_by = _later(doc.opened_at, cint(kind.act_within_minutes))  # elapsed, across clock changes
 		return
 	if doc.flags.get("via_exceptions"):
 		return
@@ -559,6 +559,8 @@ def _find(rules: list[str], now) -> dict:
 					"carrier_fell_off",
 					_("{0} fell off the load").format(names.get(t.carrier) or t.carrier),
 					_("The load is back in planning; tender it again."),
+					None,
+					t.response_datetime,  # which accept fell through: a later one is a new occurrence
 				)
 
 	if "pod_missing" in rules:
@@ -1011,7 +1013,7 @@ def snooze(ref: str, minutes: int = 60, *, modified: str | None = None, dry_run:
 			_("Snooze between 5 minutes and 7 days."),
 			field="minutes",
 		)
-	until = add_to_date(now_datetime(), minutes=minutes)
+	until = _later(now_datetime(), minutes)
 	changes = [
 		field_change(DOCTYPE, doc.name, "status", doc.status, "Snoozed"),
 		field_change(DOCTYPE, doc.name, "snoozed_until", _offset(doc.snoozed_until), _offset(until)),
@@ -1158,7 +1160,8 @@ def resolve_exception(
 			recipients=email["to"],
 			send_email=True,
 		)
-		return {"communication": out.get("name")}
+		# Frappe leaves out addresses it won't mail (unsubscribed, blocked): say so, don't claim it was sent.
+		return {"communication": out.get("name"), "emails_not_sent_to": out.get("emails_not_sent_to") or []}
 
 	return _save(result, doc, changes, dry_run, after=after, notifications=notifications)
 

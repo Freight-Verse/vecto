@@ -200,7 +200,7 @@ def resolve(
 
 	Returns:
 		{ok, dry_run, replayed, preview, exception, item, email: {to, name, subject, message}, confirm,
-		communication, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, RESOLVED, REQUIRED, INVALID_REASON,
+		communication, emails_not_sent_to (addresses Frappe left out), errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, RESOLVED, REQUIRED, INVALID_REASON,
 		NO_RECIPIENT, NO_EMAIL_ACCOUNT, PREVIEW_CHANGED, VALIDATION.
 	"""
 	return exceptions.resolve_exception(
