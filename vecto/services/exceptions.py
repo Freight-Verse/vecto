@@ -141,6 +141,29 @@ def _active_types() -> dict:
 	return out
 
 
+def check_reason(doc) -> None:
+	"""Exception Reason validate, by every door: the only Cleared reason keeps its category."""
+	if doc.is_new():
+		return
+	before = doc.get_doc_before_save()
+	if before and before.category == CLEARED and doc.category != CLEARED and not _other_cleared(doc.name):
+		frappe.throw(
+			_("This is the only Cleared reason; Vecto needs one to close exceptions."), ExceptionError
+		)
+
+
+def check_reason_delete(doc) -> None:
+	"""Exception Reason on_trash, by every door: the only Cleared reason can't be deleted."""
+	if doc.category == CLEARED and not _other_cleared(doc.name):
+		frappe.throw(
+			_("This is the only Cleared reason; Vecto needs one to close exceptions."), ExceptionError
+		)
+
+
+def _other_cleared(name: str) -> bool:
+	return bool(frappe.db.exists(REASON_DOCTYPE, {"category": CLEARED, "name": ["!=", name]}))
+
+
 def _cleared_reason() -> str | None:
 	return frappe.db.get_value(
 		REASON_DOCTYPE, {"category": CLEARED}, "name", order_by="is_active desc, sequence asc"
@@ -155,33 +178,43 @@ def pod_due_hours() -> int:
 # The rules job ------------------------------------------------------------------------------------------------------
 def run_rules(now=None) -> dict:
 	"""Every 5 minutes: open what the rules find, close what they no longer find, wake snoozed ones. One transaction
-	per load, so a failure keeps the others. Idempotent: a second run changes nothing. {opened, closed, woke}."""
+	per load, so a failure keeps the others. Idempotent: a second run changes nothing.
+
+	An exception holds its `open_key` until its cause is gone, also after someone resolves it: resolving doesn't
+	bring it back while the same cause lasts. A rule whose types are all off opens nothing, but its exceptions still
+	clear. {opened, refreshed, closed, released, woke}."""
 	now = get_datetime(now) if now else now_datetime()
 	types = _active_types()
-	evaluated = [r for r in RULES if r != "manual" and r in types]
-	wanted = _find(evaluated, now)
-	open_rows = frappe.get_all(
+	wanted = _find([r for r in RULES if r != "manual"], now)
+	held = frappe.get_all(
 		DOCTYPE,
-		filters={"status": ["in", OPEN], "open_key": ["is", "set"], "rule": ["in", evaluated or [""]]},
-		fields=["name", "open_key", "load_order", "title", "detail", "cause_at"],
+		filters={"open_key": ["is", "set"]},
+		fields=["name", "status", "open_key", "load_order", "title", "detail", "cause_at", "stop"],
 	)
-	have = {r.open_key: r for r in open_rows}
+	have = {r.open_key: r for r in held}
 	reason = _cleared_reason()
-	# One pass groups the work by load: {load: {open: [spec], close: [row], refresh: [(row, spec)]}}.
+	# One pass groups the work by load: {load: {open: [spec], refresh: [(row, spec)], close: [row], release: [row]}}.
 	work: dict = {}
+
+	def todo(load):
+		return work.setdefault(load, {"open": [], "refresh": [], "close": [], "release": []})
+
 	for key, spec in wanted.items():
 		row = have.get(key)
 		if not row:
-			work.setdefault(spec["load"], {"open": [], "close": [], "refresh": []})["open"].append(spec)
-		elif _stale(row, spec):
-			work.setdefault(spec["load"], {"open": [], "close": [], "refresh": []})["refresh"].append(
-				(row, spec)
-			)
-	if reason:
-		for key, row in have.items():
-			if key not in wanted:
-				work.setdefault(row.load_order, {"open": [], "close": [], "refresh": []})["close"].append(row)
-	counts = {"opened": 0, "closed": 0, "refreshed": 0, "woke": 0}
+			if spec["rule"] in types:
+				todo(spec["load"])["open"].append(spec)
+		elif row.status in OPEN and _stale(row, spec):
+			todo(spec["load"])["refresh"].append((row, spec))
+	for key, row in have.items():
+		if key in wanted:
+			continue
+		if row.status in OPEN:
+			if reason:
+				todo(row.load_order)["close"].append(row)
+		else:
+			todo(row.load_order)["release"].append(row)  # resolved by hand; the cause is gone now
+	counts = {"opened": 0, "refreshed": 0, "closed": 0, "released": 0, "woke": 0}
 	for load in sorted(work):
 		todo = work[load]
 		frappe.db.savepoint("exception_rules")
@@ -192,6 +225,8 @@ def run_rules(now=None) -> dict:
 				counts["refreshed"] += _refresh(row.name, spec)
 			for row in todo["close"]:
 				counts["closed"] += _clear(row.name, reason, now)
+			for row in todo["release"]:
+				counts["released"] += _release(row.name)
 		except Exception:
 			frappe.db.rollback(save_point="exception_rules")
 			frappe.log_error(title=_("Exception rules failed for {0}").format(load))
@@ -217,6 +252,7 @@ def _stale(row, spec: dict) -> bool:
 	return (
 		cstr(row.title) != cstr(spec["title"][:140])
 		or cstr(row.detail) != cstr(spec.get("detail"))
+		or cstr(row.stop) != cstr(spec.get("stop"))
 		or (get_datetime(row.cause_at) if row.cause_at else None)
 		!= (get_datetime(spec["cause_at"]) if spec.get("cause_at") else None)
 	)
@@ -229,14 +265,16 @@ def _refresh(name: str, spec: dict) -> int:
 		return 0
 	doc.title = spec["title"][:140]
 	doc.detail = spec.get("detail")
+	doc.stop = spec.get("stop")
 	doc.cause_at = spec.get("cause_at")
 	doc.flags.via_exceptions = True
 	doc.save(ignore_permissions=True)  # the scheduler job updates it (ADR-0002: system action)
 	return 1
 
 
-def _key(load: str, rule: str, stop: str | None = None) -> str:
-	return f"{load}|{rule}|{stop or ''}"
+def _key(load: str, rule: str) -> str:
+	"""One open exception per load and rule (brief 0042); a stop rule names its earliest stop."""
+	return f"{load}|{rule}"
 
 
 def _open_from_rule(spec: dict, kind, now) -> int:
@@ -251,7 +289,7 @@ def _open_from_rule(spec: dict, kind, now) -> int:
 			"cause_at": spec.get("cause_at"),
 			"opened_at": now,
 			"status": "Open",
-			"open_key": _key(spec["load"], spec["rule"], spec.get("stop")),
+			"open_key": _key(spec["load"], spec["rule"]),
 		}
 	)
 	doc.flags.via_exceptions = True
@@ -261,6 +299,17 @@ def _open_from_rule(spec: dict, kind, now) -> int:
 	except frappe.UniqueValidationError:
 		frappe.db.rollback(save_point="exception_open")  # another run opened it first
 		return 0
+	return 1
+
+
+def _release(name: str) -> int:
+	"""A resolved exception gives up its key once its cause is gone: the next occurrence opens a new one."""
+	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+	if doc.status in OPEN or not doc.open_key:
+		return 0
+	doc.open_key = None
+	doc.flags.via_exceptions = True
+	doc.save(ignore_permissions=True)  # the scheduler job (ADR-0002: system action)
 	return 1
 
 
@@ -323,7 +372,9 @@ def _find(rules: list[str], now) -> dict:
 	found: dict = {}
 
 	def add(load, rule, title, detail=None, stop=None, cause_at=None):
-		found[_key(load, rule, stop)] = {
+		if _key(load, rule) in found:
+			return  # stops come in order: the earliest one stands for the load
+		found[_key(load, rule)] = {
 			"load": load,
 			"rule": rule,
 			"stop": stop,
@@ -467,9 +518,6 @@ def _find(rules: list[str], now) -> dict:
 				)
 			)
 			for t in accepted:
-				key = _key(t.load_order, "carrier_fell_off")
-				if key in found:
-					continue
 				add(
 					t.load_order,
 					"carrier_fell_off",
@@ -1039,8 +1087,7 @@ def resolve_exception(
 	doc.reason = row.name
 	doc.resolved_at = now
 	doc.resolved_by = frappe.session.user
-	doc.snoozed_until = None
-	doc.open_key = None  # the rule may open a new one if the cause comes back
+	doc.snoozed_until = None  # the key stays until the cause is gone, so the same cause doesn't open it again
 	if note:
 		doc.note = note
 	notifications = [_("Emails {0} ({1})").format(email["name"], email["to"])] if email else []
@@ -1165,7 +1212,7 @@ def save_vocab(
 		and name
 		and doc.category == CLEARED
 		and clean.get("category", CLEARED) != CLEARED
-		and not frappe.db.exists(REASON_DOCTYPE, {"category": CLEARED, "name": ["!=", doc.name]})
+		and not _other_cleared(doc.name)
 	):
 		errors.append(
 			_error(

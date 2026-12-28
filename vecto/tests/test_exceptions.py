@@ -104,12 +104,24 @@ class TestExceptions(FrappeTestCase):
 		exceptions.run_rules()
 		self.assertEqual([r.rule for r in self.mine()], ["missed_appointment"])
 
-	def test_a_rule_whose_type_is_off_neither_opens_nor_closes(self):
+	def test_a_rule_whose_type_is_off_opens_nothing_but_still_clears(self):
 		row = self.late_pickup()
 		frappe.db.set_value("Exception Type", "Late for Pickup", "is_active", 0)
 		self.stop(self.pickup, actual_datetime=now_datetime())
 		exceptions.run_rules()
-		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "status"), "Open")
+		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "status"), "Resolved")
+		self.stop(
+			self.delivery, window_end=add_to_date(now_datetime(), hours=-1)
+		)  # not a pickup: still nothing
+		other = make_load()
+		frappe.db.set_value("Load Order", other.name, "status", default_status("Covered"))
+		frappe.db.set_value(
+			"Load Stop Detail", other.stops[0].name, "window_end", add_to_date(now_datetime(), hours=-1)
+		)
+		exceptions.run_rules()
+		self.assertFalse(
+			frappe.db.exists("Load Exception", {"load_order": other.name, "rule": "late_pickup"})
+		)
 
 	def test_an_overdue_check_call_opens_and_a_check_call_clears_it(self):
 		self.status("In Transit")
@@ -313,15 +325,12 @@ class TestExceptions(FrappeTestCase):
 			self.assertTrue(done["ok"], done["errors"])
 			self.assertEqual(make.call_args.kwargs["recipients"], "dana@example.com")
 			self.assertEqual(make.call_args.kwargs["doctype"], "Load Order")
-		other = self.late_pickup_again()
+		other = exceptions.open_exception(
+			{"load": self.load.name, "exception_type": "Other", "title": "x"}, dry_run=False
+		)["exception"]
 		with patch("frappe.core.doctype.communication.email.make") as make:
 			exceptions.resolve_exception(other, "Carrier Delay", dry_run=False)
 			make.assert_not_called()  # no email unless chosen
-
-	def late_pickup_again(self):
-		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-2))
-		exceptions.run_rules()
-		return self.mine("late_pickup")[0].name
 
 	# --- every door ---
 	def test_a_plain_save_changes_only_the_note(self):
@@ -457,3 +466,48 @@ class TestExceptions(FrappeTestCase):
 		frappe.rename_doc("Exception Type", "Document Problem", "Paperwork", force=True)
 		create_default_exception_vocabulary()
 		self.assertFalse(frappe.db.exists("Exception Type", "Document Problem"))
+
+	def test_a_resolved_exception_stays_resolved_while_its_cause_lasts(self):
+		row = self.late_pickup()
+		exceptions.resolve_exception(row.name, "Carrier Delay", note="Called", dry_run=False)
+		exceptions.run_rules()
+		self.assertEqual(self.mine("late_pickup"), [])  # not opened again for the same cause
+		self.stop(self.pickup, actual_datetime=now_datetime())
+		exceptions.run_rules()  # the cause is gone: the key is released
+		self.assertIsNone(frappe.db.get_value("Load Exception", row.name, "open_key"))
+		self.stop(self.pickup, actual_datetime=None, window_end=add_to_date(now_datetime(), hours=-2))
+		exceptions.run_rules()  # a new occurrence opens a new one
+		self.assertEqual(len(self.mine("late_pickup")), 1)
+
+	def test_one_open_exception_per_load_and_rule_naming_the_earliest_stop(self):
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Planning"))
+		self.load.reload()
+		self.load.append(
+			"stops",
+			{
+				"sequence": 3,
+				"stop_type": "Pickup",
+				"location": self.dest.name,
+				"window_end": add_to_date(now_datetime(), hours=-1),
+			},
+		)
+		self.load.save(ignore_permissions=True)
+		self.status("Covered")
+		row = self.late_pickup()
+		self.assertEqual(len(self.mine("late_pickup")), 1)
+		self.assertEqual(row.stop, self.pickup.name)
+		self.stop(
+			self.pickup, actual_datetime=now_datetime()
+		)  # the first is reached: it names the next late pickup
+		exceptions.run_rules()
+		after = self.mine("late_pickup")
+		self.assertEqual((len(after), after[0].name), (1, row.name))
+		self.assertNotEqual(after[0].stop, self.pickup.name)
+
+	def test_the_only_cleared_reason_is_kept_by_every_door(self):
+		doc = frappe.get_doc("Exception Reason", "Cleared")
+		doc.category = "Other"
+		with self.assertRaises(exceptions.ExceptionError):
+			doc.save()
+		with self.assertRaises(exceptions.ExceptionError):
+			frappe.delete_doc("Exception Reason", "Cleared")

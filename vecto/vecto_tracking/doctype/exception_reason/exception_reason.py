@@ -3,6 +3,12 @@
 
 from frappe.model.document import Document
 
+from vecto.services import exceptions
+
 
 class ExceptionReason(Document):
-	pass
+	def validate(self):
+		exceptions.check_reason(self)
+
+	def on_trash(self):
+		exceptions.check_reason_delete(self)
