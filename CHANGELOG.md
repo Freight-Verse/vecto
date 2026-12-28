@@ -20,6 +20,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   customer's contact is optional. Exception types and reasons can be renamed; Vecto uses their fixed rule and
   category. Numbers X-0001, set in Settings → Number Formats. New tools `vecto_exception_*`,
   `vecto_exception_type_*` and `vecto_exception_reason_*`.
+- Exceptions workbench under Operations: the open exceptions by time left to act, filtered by type and by Everyone,
+  Assigned to Me or Unassigned, with the picked one's facts, timeline and actions: Assign to Me, Snooze 1 h, Open
+  Load and Resolve with a reason (and the optional customer email), each previewed first. Settings → Exception Types
+  and Exception Reasons.
 - Quotes (backend): a price for one load on a lane, numbered Q-0001 (Settings → Number Formats), with its linehaul
   sell and buy, the fuel surcharge for the pickup date, charges on each side, totals and the margin against the
   minimum and target. Price it from the customer's rate sheet (Contract), the average of your recent loads on the

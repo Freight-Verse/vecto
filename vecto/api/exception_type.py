@@ -18,11 +18,16 @@ def search() -> dict:
 	Use it to list or pick one. Not for exceptions themselves (use vecto_exception_search).
 
 	Returns:
-		{items: [{name, rule, severity, color, act_within_minutes, is_active, sequence, modified}], can_edit}.
+		{items: [{name, rule, severity, color, act_within_minutes, is_active, sequence, modified}], can_edit,
+		options: {rule, severity, color}} (the values a save accepts; an empty color takes the severity's).
 	"""
 	if not frappe.has_permission("Exception Type", "read"):
 		raise frappe.PermissionError
-	return {"items": exceptions.types(), "can_edit": bool(frappe.has_permission("Exception Type", "write"))}
+	return {
+		"items": exceptions.types(),
+		"can_edit": bool(frappe.has_permission("Exception Type", "write")),
+		"options": exceptions.vocab_options("Exception Type"),
+	}
 
 
 @frappe.whitelist(methods=["POST"])

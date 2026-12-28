@@ -1194,6 +1194,13 @@ def _note_on_timeline(doc, load, text: str) -> None:
 
 
 # Vocabulary saves (Settings → Exception Types and Exception Reasons) -------------------------------------------------
+def vocab_options(doctype: str) -> dict:
+	"""The values a save of this vocabulary accepts, for a form's pickers."""
+	return {
+		field: list(values) for field, values in VOCAB[doctype]["choices"].items()
+	}  # "" for color: from severity
+
+
 VOCAB = {
 	TYPE_DOCTYPE: {
 		"name_field": "exception_type_name",

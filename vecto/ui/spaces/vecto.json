@@ -30,6 +30,12 @@
      "page": "dispatch"
     },
     {
+     "id": "vecto.nav.exceptions",
+     "label": "Exceptions",
+     "icon": "exceptions",
+     "page": "exceptions"
+    },
+    {
      "id": "vecto.nav.customers",
      "label": "Customers",
      "icon": "customers",
@@ -496,6 +502,60 @@
     {
      "instance": "b6f33001-b65d-4676-b63f-cfd9a46658b2",
      "component": "vecto.settings.vecto",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "exceptions",
+   "slug": "exceptions",
+   "title": "Exceptions",
+   "legacy_path": "/exceptions",
+   "blocks": [
+    {
+     "instance": "7d470f4d-9783-4580-89ec-bfefebf65dff",
+     "component": "vecto.tracking.exceptions",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-exception-types",
+   "slug": "settings-exception-types",
+   "title": "Exception Types",
+   "legacy_path": "/settings/exception-types",
+   "blocks": [
+    {
+     "instance": "b3558147-88f9-413d-839a-1389932be645",
+     "component": "vecto.settings.exception_types",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-exception-reasons",
+   "slug": "settings-exception-reasons",
+   "title": "Exception Reasons",
+   "legacy_path": "/settings/exception-reasons",
+   "blocks": [
+    {
+     "instance": "1dbc740f-91c1-4d60-9617-61dca83965bb",
+     "component": "vecto.settings.exception_reasons",
      "version": "^1.0",
      "layout": {
       "x": 0,
