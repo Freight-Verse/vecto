@@ -511,6 +511,13 @@ class TestReports(FrappeTestCase):
 		self.assertIsNone(reports.average_days_to_pay(*args, precision=3))
 		self.assertEqual(reports.average_days_to_pay(*args, precision=2), 9)
 
+	def test_a_prepaid_invoice_takes_zero_days(self):
+		paid = [frappe._dict(name="SI-PRE", posting_date=date(2019, 3, 20), due=100)]
+		payments = {"SI-PRE": [("PE-1", date(2019, 3, 10), 100)]}  # an advance reconciled later
+		self.assertEqual(
+			reports.average_days_to_pay(paid, payments, {"PE-1"}, date(2019, 3, 4), date(2019, 3, 31)), 0
+		)
+
 	def test_lane_names_need_location_read(self):
 		self.load()
 		real = frappe.has_permission

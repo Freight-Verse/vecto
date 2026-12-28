@@ -787,6 +787,7 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 		"is_return": 0,
 		"party_account_currency": currency,
 		"company": company,
+		"posting_date": ["<=", min(last, getdate(nowdate()))],  # never a future invoice
 	}
 	paid = frappe.get_list(
 		"Sales Invoice",
@@ -850,5 +851,7 @@ def average_days_to_pay(
 			continue
 		last_paid = max(d for _e, d, _a in rows)
 		if first <= last_paid <= last:
-			days.append((last_paid - getdate(r.posting_date)).days)
+			days.append(
+				max(0, (last_paid - getdate(r.posting_date)).days)
+			)  # prepaid: paid on the day it posted
 	return round(sum(days) / len(days)) if days else None
