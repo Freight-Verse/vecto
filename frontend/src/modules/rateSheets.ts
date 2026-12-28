@@ -446,9 +446,10 @@ export type ImportRow = {
 	destination_value: string | null
 	equipment_type: string | null
 	mode: string | null
-	base_rate: number | null
+	// A row refused for an error keeps the file's own text, which may not be a number.
+	base_rate: number | string | null
 	rate_unit: string | null
-	min_charge: number | null
+	min_charge: number | string | null
 }
 export type ImportResult = {
 	ok: boolean
@@ -462,6 +463,12 @@ export type ImportResult = {
 }
 
 /** "Updates line 1: $2,100.00 → $2,150.00", "Same as line 2", "New line", or the row's error (board 237). */
+/** An import row's amount: a number as money, the file's own text as it was, nothing as a dash. */
+export function rowAmount(value: number | string | null | undefined, currency: string | null): string {
+	if (value === null || value === undefined || value === "") return "—"
+	return typeof value === "number" ? formatAmount(value, currency) : value
+}
+
 export function importResultText(r: ImportRow, currency: string | null): string {
 	if (r.kind === "error") return r.error || __("Error")
 	if (r.kind === "same") return __("Same as line {0}", [r.line_idx ?? "?"])
@@ -469,7 +476,7 @@ export function importResultText(r: ImportRow, currency: string | null): string 
 		return __("Updates line {0}: {1} → {2}", [
 			r.line_idx ?? "?",
 			formatAmount(r.old_rate, currency),
-			formatAmount(r.base_rate, currency),
+			rowAmount(r.base_rate, currency),
 		])
 	return __("New line")
 }

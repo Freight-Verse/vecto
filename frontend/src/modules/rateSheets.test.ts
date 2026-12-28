@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
 	bandRows,
+	rowAmount,
 	dieselText,
 	endError,
 	errorRowsCsv,
@@ -193,5 +194,11 @@ describe("Fuel Surcharge", () => {
 		expect(bars.map((b) => b.date)).toEqual(["2026-10-06", "2026-12-08"])
 		expect(bars[0].height).toBe(1)
 		expect(bars[1].height).toBeCloseTo(0.4)
+	})
+
+	it("shows a refused row's amounts as the file had them", () => {
+		expect(rowAmount(2100, "USD")).toBe("$2,100.00")
+		expect(rowAmount("2,1OO", "USD")).toBe("2,1OO")
+		expect(rowAmount(null, "USD")).toBe("—")
 	})
 })

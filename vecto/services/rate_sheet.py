@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
@@ -74,6 +76,11 @@ class RateSheetError(frappe.ValidationError):
 	def __init__(self, code: str, message: str):
 		super().__init__(message)
 		self.code = code
+
+
+def sheet_url(number: str) -> str:
+	"""The sheet page's link. A number format may add `/`, `#` or `?`, so the number is one encoded path segment."""
+	return "/vecto/rate-sheets/" + quote(number or "", safe="")
 
 
 def _fail(code: str, message: str):
@@ -484,7 +491,7 @@ def _item(r) -> dict:
 		"is_active": cint(r.is_active),
 		"status": status_of(r),
 		"modified": str(r.modified),
-		"url": f"/vecto/rate-sheets/{r.rate_sheet_number}",
+		"url": sheet_url(r.rate_sheet_number),
 	}
 
 
@@ -791,7 +798,7 @@ def _result(doc, dry_run: bool) -> dict:
 		"rate_sheet": doc.name if doc and not doc.is_new() else None,
 		"rate_sheet_number": doc.rate_sheet_number if doc else None,
 		"modified": cstr(doc.modified) if doc and not doc.is_new() else None,
-		"url": f"/vecto/rate-sheets/{doc.rate_sheet_number}" if doc and not doc.is_new() else None,
+		"url": sheet_url(doc.rate_sheet_number) if doc and not doc.is_new() else None,
 		"preview": None,
 		"notes": [],
 		"errors": [],
@@ -998,7 +1005,7 @@ def _insert(doc, result: dict, dry_run: bool, comment: str) -> dict:
 		rate_sheet=None if dry_run else doc.name,
 		rate_sheet_number=doc.rate_sheet_number,
 		modified=None if dry_run else cstr(doc.modified),
-		url=None if dry_run else f"/vecto/rate-sheets/{doc.rate_sheet_number}",
+		url=None if dry_run else sheet_url(doc.rate_sheet_number),
 		preview=preview(changes=changes),
 		notes=[_("A Draft prices nothing until it is activated.")],
 	)

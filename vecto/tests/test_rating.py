@@ -653,6 +653,12 @@ class TestRating(FrappeTestCase):
 		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
 		self.assertTrue(res["ok"])
 
+	def test_a_sheet_link_keeps_a_number_with_a_slash_in_one_segment(self):
+		from vecto.services.rate_sheet import sheet_url
+
+		self.assertEqual(sheet_url("RS/2026/0001"), "/vecto/rate-sheets/RS%2F2026%2F0001")
+		self.assertEqual(sheet_url("RS-0805"), "/vecto/rate-sheets/RS-0805")
+
 	def test_search_sorts_and_keeps_the_sheets_pricing_today_in_the_active_view(self):
 		make_sheet(party=self.shipper, rate_sheet_name="_B Active")
 		make_sheet(party=self.shipper, active=False, rate_sheet_name="_A Draft", start=add_days(today(), 400))

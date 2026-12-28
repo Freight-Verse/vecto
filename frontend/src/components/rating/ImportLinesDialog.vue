@@ -113,15 +113,11 @@
 									<td :class="TD">{{ r.equipment_type || "—" }}</td>
 									<td :class="TD">{{ r.mode || "—" }}</td>
 									<td :class="[TD, 'text-right tabular-nums']">
-										{{
-											r.base_rate === null
-												? "—"
-												: formatAmount(r.base_rate, sheet.currency)
-										}}
+										{{ rowAmount(r.base_rate, sheet.currency) }}
 									</td>
 									<td :class="TD">{{ r.rate_unit ? __(r.rate_unit) : "—" }}</td>
 									<td :class="[TD, 'text-right tabular-nums']">
-										{{ r.min_charge ? formatAmount(r.min_charge, sheet.currency) : "—" }}
+										{{ r.min_charge ? rowAmount(r.min_charge, sheet.currency) : "—" }}
 									</td>
 									<td :class="TD">
 										<span class="flex items-start gap-1.5">
@@ -197,6 +193,7 @@ import {
 	importLabel,
 	importResultText,
 	importTone,
+	rowAmount,
 	templateCsv,
 	type ImportResult,
 	type RateSheetDetail,
