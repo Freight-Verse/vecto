@@ -934,8 +934,10 @@ def _check_values(values: dict) -> list[dict]:
 		value = values.get(field)
 		if value not in (None, ""):
 			try:
-				getdate(value)
+				parsed = getdate(value)  # None for a sentinel such as 0000-00-00
 			except Exception:
+				parsed = None
+			if not parsed:
 				errors.append(_error("INVALID_DATE", _("{0} isn't a date.").format(value), field=field))
 	rows = values.get("accessorials")
 	if rows is not None and not isinstance(rows, list):

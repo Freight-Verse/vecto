@@ -246,6 +246,8 @@ class TestQuote(FrappeTestCase):
 		doc.currency = None  # a site with no company and no default currency
 		with patch("vecto.services.rate_sheet.company_currency", return_value=None):
 			self.assertRaises(quote.QuoteError, quote.validate_quote, doc)
+		out = quote.save(None, self.values(pickup_date="0000-00-00"), dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "INVALID_DATE")
 		for pieces in ("abc", 2.9, -1):
 			out = quote.save(None, self.values(pieces=pieces), dry_run=True)
 			self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE", pieces)
