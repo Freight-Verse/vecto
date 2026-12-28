@@ -221,6 +221,12 @@
 						:unit="__('days after delivery')"
 						:disabled="!data.can_edit"
 					/>
+					<NumberRow
+						v-model="draft.check_call_every_hours"
+						:label="__('Check Calls Every')"
+						:unit="__('hours in transit')"
+						:disabled="!data.can_edit"
+					/>
 					<label class="flex min-w-0 flex-col gap-1">
 						<span :class="LBL">{{ __("Default Weight Unit") }}</span>
 						<LinkValue
@@ -419,6 +425,7 @@ const LABELS: Record<string, string> = {
 	refresh_interval: __("Refresh Interval (Seconds)"),
 	attention_pickup_hours: __("Flag Uncovered Loads (Hours Before Pickup)"),
 	attention_uninvoiced_days: __("Flag Uninvoiced Loads (Days After Delivery)"),
+	check_call_every_hours: __("Check Calls Every (Hours)"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }

@@ -23,6 +23,7 @@
   "attention_pickup_hours",
   "column_break_home",
   "attention_uninvoiced_days",
+  "check_call_every_hours",
   "margin_section",
   "margin_low_below",
   "column_break_margin",
@@ -317,6 +318,14 @@
    "label": "Default Weight UOM",
    "options": "UOM",
    "description": "Used when a load's weight has no unit."
+  },
+  {
+   "fieldname": "check_call_every_hours",
+   "fieldtype": "Int",
+   "label": "Check Calls Every (Hours)",
+   "default": "2",
+   "non_negative": 1,
+   "description": "While a load is in transit, a check call is due this many hours after the last one."
   }
  ],
  "permissions": [
@@ -372,7 +381,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-28 13:00:00.000000",
+ "modified": "2026-12-28 15:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

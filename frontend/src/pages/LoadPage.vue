@@ -128,6 +128,9 @@
 							@dirty="dispatchDirty = $event"
 						/>
 					</TabPanel>
+					<TabPanel value="tracking" class="flex flex-col gap-3 [&[hidden]]:hidden">
+						<LoadTrackingTab :load="load" />
+					</TabPanel>
 					<TabPanel value="billing" class="flex flex-col gap-3 [&[hidden]]:hidden">
 						<LoadBillingTab :load="load" @changed="fetchLoad(true)" @mark-pod="podOpen = true" />
 					</TabPanel>
@@ -256,6 +259,7 @@ import LoadDetails from "@/components/loads/LoadDetails.vue"
 import LoadRail from "@/components/loads/LoadRail.vue"
 import LoadBillingTab from "@/components/loads/LoadBillingTab.vue"
 import LoadTenderTab from "@/components/loads/LoadTenderTab.vue"
+import LoadTrackingTab from "@/components/loads/LoadTrackingTab.vue"
 import MissingSummary from "@/components/loads/MissingSummary.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { dispatchMove, fixSection, type MissingAction, type MissingItem } from "@/loadMissing"
@@ -283,10 +287,11 @@ import { useLiveActivity } from "@/record/liveActivity"
 import { useSession } from "@/stores/session"
 
 const props = defineProps<{ loadRef: string; tab?: string }>()
-// Only built tabs show (brief 0013): Tracking and Documents come with their epics; Billing with brief 0020.
+// Only built tabs show (brief 0013): Documents comes with its epic; Billing came with brief 0020, Tracking with 0042.
 const TABS = [
 	{ value: "details", label: __("Details") },
 	{ value: "tender", label: __("Tender and Dispatch") },
+	{ value: "tracking", label: __("Tracking") },
 	{ value: "billing", label: __("Billing") },
 ]
 // The open tab follows the URL (/loads/L-00042/billing) and switching tabs updates it; Details has no suffix.
