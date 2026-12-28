@@ -28,8 +28,8 @@ three fixes, released on 2026-12-19.
    and the quote page with pricing, price sources and charges) is merged (#277); 3b (Send, approval, won and lost,
    Create Load Order on the page, and Settings → Quote Statuses) is merged (#278). That finishes brief 0041.
 10. Tracking and Exceptions (brief 0042): part 1, tracking (check calls, ETA and the load's Tracking tab), is merged
-    (#279). Part 2, the exceptions backend and rules job, is in review; part 3 (the Exceptions workbench and Settings →
-    Exception Types and Exception Reasons) follows.
+    (#279), and so is part 2, the exceptions backend and rules job (#280). Part 3, the Exceptions workbench and
+    Settings → Exception Types and Exception Reasons, is in review.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

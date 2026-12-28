@@ -94,12 +94,15 @@ class TestVectoToolsOverMcp(McpTestCase):
 			)
 			self.assertTrue(resolved["ok"] and resolved["dry_run"], resolved["errors"])
 			types = self.call("vecto.api.exception_type.search")
-			self.assertEqual(set(types), {"items", "can_edit"})
+			self.assertEqual(set(types), {"items", "can_edit", "options"})
+			self.assertIn("manual", types["options"]["rule"])
+			self.assertEqual(types["options"]["severity"], ["Critical", "Warning", "Info"])
 			self.assertTrue({"rule", "severity", "act_within_minutes"} <= set(types["items"][0]))
 			refused = self.call("vecto.api.exception_type.save", values={"exception_type_name": "X"})
 			self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")  # TMS Admins only
 			reasons = self.call("vecto.api.exception_reason.search")
 			self.assertTrue({"name", "category"} <= set(reasons["items"][0]))
+			self.assertIn("Cleared", reasons["options"]["category"])
 			again = self.call("vecto.api.exception_reason.save", name="Other", values={"sequence": 5})
 			self.assertEqual(again["errors"][0]["code"], "NOT_PERMITTED")
 		finally:

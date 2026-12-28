@@ -339,6 +339,51 @@
    ]
   },
   {
+   "id": "vecto.tracking.exceptions",
+   "version": "1.0.0",
+   "title": "Exceptions",
+   "description": "Loads at risk, most urgent first: assign, snooze and resolve with a reason.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Exception",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.exception_types",
+   "version": "1.0.0",
+   "title": "Exception Types",
+   "description": "Exception Types: names, severity, color and act-within time, each with its fixed rule.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Exception Type",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.exception_reasons",
+   "version": "1.0.0",
+   "title": "Exception Reasons",
+   "description": "Exception Reasons: the reason codes exceptions are resolved with, each with its fixed category.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Exception Reason",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.fuel",
    "version": "1.0.0",
    "title": "Fuel Surcharge",

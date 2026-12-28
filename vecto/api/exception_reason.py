@@ -18,13 +18,15 @@ def search() -> dict:
 	Use it to list or pick one. Not for exceptions themselves (use vecto_exception_search).
 
 	Returns:
-		{items: [{name, category, is_active, sequence, modified}], can_edit}.
+		{items: [{name, category, is_active, sequence, modified}], can_edit, options: {category}} (the values a save
+		accepts; Cleared is the job's own and can't be picked to resolve).
 	"""
 	if not frappe.has_permission("Exception Reason", "read"):
 		raise frappe.PermissionError
 	return {
 		"items": exceptions.reasons(),
 		"can_edit": bool(frappe.has_permission("Exception Reason", "write")),
+		"options": exceptions.vocab_options("Exception Reason"),
 	}
 
 
