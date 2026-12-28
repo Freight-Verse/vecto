@@ -13,6 +13,11 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   quote is valid for the days set in Settings (Quotes Valid For, default 7). Quote statuses are configurable over five fixed categories (Draft,
   Sent, Won, Lost, Expired). New tools `vecto_quote_search`, `vecto_quote_get`, `vecto_quote_price_sources` and
   `vecto_quote_save`.
+- Quote actions (backend): send a quote by email with its PDF; a quote below the minimum margin needs a TMS Admin's
+  approval for its exact totals first; mark it won or lost (with the reason); turn a won quote into a load once, with
+  its stops, rates, fuel and charges (the quote's carrier is suggested for the tender, not assigned). Open quotes past
+  their Valid Until date expire each day. New tools `vecto_quote_send`, `vecto_quote_request_approval`,
+  `vecto_quote_decide_approval`, `vecto_quote_mark_won`, `vecto_quote_mark_lost` and `vecto_quote_create_load`.
 - Rate Sheets screens: the Rate Sheets list (All Sheets and Active Sheets) under a new Sales section in the sidebar,
   New Rate Sheet, and the sheet page with its lines, how many loads each priced in the last 90 days, the history and
   Test a Lane. Add, Edit and Remove Line, Edit Dates, Activate Sheet, Copy to New Sheet and Import Lines (each row's

@@ -3,6 +3,8 @@
 
 """Quotes, part 2a (brief 0041): totals, price sources, the lane's last 90 days, Save and the plain-save guard."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
@@ -50,7 +52,7 @@ def clean_quotes():
 	frappe.db.delete("Quote Accessorial Detail")
 
 
-class TestQuote(FrappeTestCase):
+class QuoteCase(FrappeTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		clean_rating()
@@ -84,6 +86,8 @@ class TestQuote(FrappeTestCase):
 		self.assertTrue(out["ok"], out["errors"])
 		return out["quote"]
 
+
+class TestQuote(QuoteCase):
 	# --- totals -----------------------------------------------------------------------------------------------
 	def test_totals_are_linehaul_fuel_and_charges_on_each_side(self):
 		q = self.create(accessorials=[{"accessorial": self.unload}])
@@ -466,3 +470,161 @@ class TestQuote(FrappeTestCase):
 		frappe.set_user(website_user())
 		self.assertRaises(frappe.PermissionError, quote.search)
 		self.assertRaises(frappe.PermissionError, quote.price_sources, self.values())
+
+
+def contact(email="_q.buyer@example.com"):
+	name = frappe.db.get_value("Contact Email", {"email_id": email}, "parent")
+	if name:
+		return name
+	return (
+		frappe.get_doc(
+			{"doctype": "Contact", "first_name": "Dana", "email_ids": [{"email_id": email, "is_primary": 1}]}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
+class TestQuoteActions(QuoteCase):
+	"""Send, approval, won and lost, the load and expiry (brief 0041 part 2b)."""
+
+	def setUp(self):
+		super().setUp()
+		self.contact = contact()
+		self.mail = patch("vecto.services.quote._outgoing_account", return_value=True)
+		self.mail.start()
+		self.sent = patch("frappe.core.doctype.communication.email.make", return_value={"name": "COMM-1"})
+		self.make = self.sent.start()
+
+	def tearDown(self):
+		patch.stopall()
+		super().tearDown()
+
+	def sent_quote(self, **kw):
+		q = self.create(contact=self.contact, **kw)
+		out = quote.send(q["name"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		return out["quote"]
+
+	def test_send_previews_the_email_then_sends_and_moves_to_sent(self):
+		q = self.create()
+		self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NO_RECIPIENT")
+		quote.save(q["name"], {"contact": self.contact}, dry_run=False)
+		out = quote.send(q["name"], dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["email"]["to"], "_q.buyer@example.com")
+		self.assertIn(q["quote_number"], out["email"]["subject"])
+		self.assertIn("Hi Dana", out["email"]["message"])
+		self.assertEqual(
+			frappe.db.get_value("Quote", q["name"], "status"), "Draft"
+		)  # the dry run sent nothing
+		self.make.assert_not_called()
+		out = quote.send(q["name"], subject="Your price", dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["status_category"], "Sent")
+		self.assertTrue(out["quote"]["sent_on"])
+		self.assertEqual(self.make.call_args.kwargs["subject"], "Your price")
+		self.assertEqual(self.make.call_args.kwargs["print_format"], "Quote")
+
+	def test_send_needs_an_email_account_and_a_valid_date(self):
+		q = self.create(contact=self.contact, valid_until=add_days(today(), -1))
+		self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "EXPIRED")
+		quote.save(q["name"], {"valid_until": add_days(today(), 5)}, dry_run=False)
+		self.mail.stop()
+		with patch("vecto.services.quote._outgoing_account", return_value=False):
+			self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NO_EMAIL_ACCOUNT")
+		self.mail.start()
+
+	def test_below_the_minimum_needs_an_approval_for_the_exact_totals(self):
+		q = self.create(contact=self.contact, quoted_buy_rate=1900)  # margin about 5%
+		self.assertTrue(q["below_minimum"])
+		self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NEEDS_APPROVAL")
+		frappe.set_user(user_with("Dispatcher"))
+		out = quote.request_approval(q["name"], note="Strategic lane", dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["approval"], "Pending")
+		self.assertEqual(
+			quote.decide_approval(q["name"], "Approved", dry_run=True)["errors"][0]["code"], "NOT_PERMITTED"
+		)
+		frappe.set_user("Administrator")
+		self.assertEqual(
+			quote.decide_approval(q["name"], "Rejected", dry_run=True)["errors"][0]["code"], "REASON_REQUIRED"
+		)
+		out = quote.decide_approval(q["name"], "Approved", dry_run=False)
+		self.assertEqual(
+			(out["quote"]["approval"], out["quote"]["approved_by"]), ("Approved", "Administrator")
+		)
+		# A price change takes the approval away: it was for other totals.
+		changed = quote.save(q["name"], {"quoted_sell_rate": 2010}, dry_run=False)["quote"]
+		self.assertIsNone(changed["approval"])
+		self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NEEDS_APPROVAL")
+		quote.save(q["name"], {"quoted_sell_rate": 2000}, dry_run=False)
+		quote.request_approval(q["name"], dry_run=False)
+		quote.decide_approval(q["name"], "Approved", dry_run=False)
+		self.assertTrue(quote.send(q["name"], dry_run=False)["ok"])
+
+	def test_a_quote_above_the_minimum_needs_no_approval(self):
+		q = self.create()
+		self.assertEqual(
+			quote.request_approval(q["name"], dry_run=True)["errors"][0]["code"], "NOT_BELOW_MINIMUM"
+		)
+
+	def test_won_from_sent_and_lost_with_a_reason(self):
+		q = self.create(contact=self.contact)
+		self.assertEqual(quote.mark_won(q["name"], dry_run=True)["errors"][0]["code"], "NOT_SENT")
+		self.assertEqual(quote.mark_lost(q["name"], "", dry_run=True)["errors"][0]["code"], "REASON_REQUIRED")
+		lost = quote.mark_lost(q["name"], "Price", dry_run=False)["quote"]
+		self.assertEqual((lost["status_category"], lost["lost_reason"]), ("Lost", "Price"))
+		self.assertEqual(quote.mark_lost(q["name"], "Again", dry_run=True)["errors"][0]["code"], "NOT_OPEN")
+		s = self.sent_quote()
+		won = quote.mark_won(s["name"], dry_run=False)["quote"]
+		self.assertEqual(won["status_category"], "Won")
+		self.assertTrue(won["won_on"])
+
+	def test_a_won_quote_becomes_one_load(self):
+		from vecto.tests.test_tendering import carrier
+
+		c = carrier("_Test Carrier Q")
+		s = self.sent_quote(carrier=c, weight=40000, accessorials=[{"accessorial": self.unload}])
+		self.assertEqual(quote.create_load(s["name"], dry_run=True)["errors"][0]["code"], "NOT_WON")
+		quote.mark_won(s["name"], dry_run=False)
+		before = frappe.db.count("Load Order")
+		out = quote.create_load(s["name"], dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(frappe.db.count("Load Order"), before)  # a dry run makes no load
+		self.assertIsNone(frappe.db.get_value("Quote", s["name"], "load_order"))
+		out = quote.create_load(s["name"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["suggested_carrier"], c)
+		load = frappe.get_doc("Load Order", out["load"])
+		self.assertEqual(
+			(load.shipper, load.origin, load.destination), (self.shipper, self.dallas, self.atlanta)
+		)
+		self.assertEqual((load.sell_rate, load.buy_rate, load.fsc_sell, load.fsc_buy), (2000, 1600, 320, 256))
+		self.assertEqual(len(load.stops), 2)
+		self.assertFalse(load.assigned_carrier)  # a suggestion, not an assignment
+		self.assertEqual(load.accessorials[0].accessorial, self.unload)
+		self.assertEqual((load.accessorials[0].planned, load.accessorials[0].approval), (1, "Approved"))
+		self.assertEqual(load.total_sell, s["total_sell"])
+		self.assertEqual(out["quote"]["load_number"], load.load_number)
+		self.assertEqual(quote.create_load(s["name"], dry_run=False)["errors"][0]["code"], "ALREADY_CREATED")
+
+	def test_the_daily_job_expires_open_quotes_past_their_date(self):
+		old = self.create(valid_until=add_days(today(), 2))
+		frappe.db.set_value("Quote", old["name"], "valid_until", add_days(today(), -1))
+		fresh = self.create(valid_until=add_days(today(), 2))
+		self.assertEqual(quote.expire_quotes(), 1)
+		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", old["name"], "status")), "Expired")
+		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", fresh["name"], "status")), "Draft")
+
+	def test_a_lane_change_makes_a_recent_loads_price_entered(self):
+		q = self.create(price_source="Recent Loads")
+		out = quote.save(q["name"], {"equipment_type": equipment("Reefer")}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["price_source"], "Entered")
+
+	def test_the_quote_pdf_renders(self):
+		q = self.create(accessorials=[{"accessorial": self.unload}])
+		html = frappe.get_print("Quote", q["name"], print_format="Quote")
+		self.assertIn(q["quote_number"], html)
+		self.assertIn("2,395", html)

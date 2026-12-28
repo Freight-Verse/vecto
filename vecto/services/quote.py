@@ -190,6 +190,29 @@ def validate_quote(doc) -> None:
 	elif before:
 		doc.fuel_percent = before.fuel_percent  # sent or decided: the figures the customer saw stay
 	apply_totals(doc)
+	if category == "Draft" and before:
+		_follow_the_price(doc, before)
+
+
+LANE_FIELDS = ("origin", "destination", "equipment_type", "currency")
+
+
+def _follow_the_price(doc, before) -> None:
+	"""A Draft's lane changed under a Recent Loads price: the rates are the user's own now. Its price changed after an
+	approval was asked for or given: the approval is for other totals, so it goes (board 64)."""
+	if doc.price_source == "Recent Loads" and not doc.flags.vecto_recent:
+		if any(cstr(doc.get(f)) != cstr(before.get(f)) for f in LANE_FIELDS):
+			doc.price_source = "Entered"
+	if doc.approval and not _approved_for(doc):
+		doc.approval = doc.approved_by = doc.approval_note = None
+		doc.approved_sell = doc.approved_buy = None
+
+
+def _approved_for(doc) -> bool:
+	"""The approval (asked for or given) is for these exact totals."""
+	return flt(doc.approved_sell, MONEY) == flt(doc.total_sell, MONEY) and flt(
+		doc.approved_buy, MONEY
+	) == flt(doc.total_buy, MONEY)
 
 
 def _check_rows(doc, before=None) -> None:
@@ -395,8 +418,13 @@ def search(
 			raise frappe.ValidationError(_("Can't sort quotes by {0}").format(cstr((s or {}).get("field"))))
 		order.append(f"`tab{DOCTYPE}`.`{field}` {'asc' if cstr(s.get('dir')).lower() == 'asc' else 'desc'}")
 	order.append(f"`tab{DOCTYPE}`.`creation` desc")
-	names = frappe.get_list(
-		DOCTYPE, filters=filters, or_filters=or_filters, pluck="name", limit_page_length=0
+	total = cint(
+		(
+			frappe.get_list(
+				DOCTYPE, filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
+			)
+			or [{}]
+		)[0].get("total")
 	)
 	start = cint(cursor) if cursor else 0
 	size = max(1, min(cint(limit) or 30, 50))
@@ -427,10 +455,10 @@ def search(
 		limit_page_length=size,
 	)
 	items = _items(rows)
-	more = start + len(items) < len(names)
+	more = start + len(items) < total
 	return {
 		"items": items,
-		"total": len(names),
+		"total": total,
 		"next_cursor": str(start + len(items)) if more else None,
 		"has_more": more,
 		"can_create": bool(frappe.has_permission(DOCTYPE, "create")),
@@ -846,6 +874,7 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 			doc.append("accessorials", {f: row.get(f) for f in ROW_FIELDS})
 		_fill_code_rates(doc)
 	doc.flags.vecto_contract = doc.price_source == "Contract" and values.get("price_source") == "Contract"
+	doc.flags.vecto_recent = values.get("price_source") == "Recent Loads"  # picked again for the new lane
 	doc.flags.vecto_quote = True
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_quote_save")
@@ -1024,3 +1053,412 @@ def _check_contract(doc) -> None:
 			QuoteError,
 		)
 	doc.price_source = "Entered"
+
+
+# --- actions: send, approval, won and lost, the load, expiry (brief 0041 part 2b) -----------------------------------
+APPROVER_ROLES = {"TMS Admin", "System Manager"}
+PRINT_FORMAT = "Quote"
+
+
+def can_approve(user: str | None = None) -> bool:
+	"""Who approves a quote below the minimum margin (brief 0041: TMS Admin)."""
+	user = user or frappe.session.user
+	return user == "Administrator" or bool(APPROVER_ROLES & set(frappe.get_roles(user)))
+
+
+def below_minimum(doc) -> bool:
+	return flt(doc.margin_pct, MONEY) < flt(margin.limits()[0])
+
+
+def _start(ref: str, dry_run: bool, modified: str | None, ptype: str = "write"):
+	"""(result, doc) for an action, the quote locked; doc is None when the result already holds the error."""
+	result = _result(dry_run)
+	name = resolve(ref)
+	if not name:
+		result["errors"] = [_error("NOT_FOUND", _("Quote {0} not found.").format(ref))]
+		return result, None
+	if not frappe.has_permission(DOCTYPE, ptype, name):
+		result["errors"] = [_error("NOT_PERMITTED", _("You can't change this quote."), _("Ask a TMS Admin."))]
+		return result, None
+	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("Someone changed this quote since you opened it."),
+				_("Reload and try again."),
+			)
+		]
+		return result, None
+	return result, doc
+
+
+def _refuse(result: dict, code: str, message: str, hint: str | None = None, field: str | None = None) -> dict:
+	result["errors"] = [_error(code, message, hint, field=field)]
+	return result
+
+
+def _move(doc, category: str) -> None:
+	doc.status = default_status(category)
+	doc.flags.vecto_category = category
+
+
+def _finish(result: dict, doc, changes: list, dry_run: bool, after=None, notifications=None) -> dict:
+	"""Save the quote as the action set it, inside a savepoint; a dry run rolls back. `after` runs once it saved."""
+	doc.flags.vecto_quote = True
+	mark = realtime_mark()
+	frappe.db.savepoint("vecto_quote_action")
+	try:
+		doc.save()
+		extra = after() if after else None
+	except frappe.PermissionError:
+		rollback_quietly("vecto_quote_action", mark)
+		frappe.clear_last_message()
+		return _refuse(result, "NOT_PERMITTED", _("You can't do this for this quote."))
+	except frappe.ValidationError as e:
+		rollback_quietly("vecto_quote_action", mark)
+		frappe.clear_last_message()
+		return _refuse(result, "VALIDATION", cstr(e) or _("The quote couldn't be saved."))
+	result.update(
+		ok=True, preview=preview(changes=changes, notifications=notifications or []), quote=shape(doc)
+	)
+	if extra:
+		result.update(extra)
+	if dry_run:
+		rollback_quietly("vecto_quote_action", mark)
+	return result
+
+
+def _changes(doc, before: dict) -> list:
+	return [
+		field_change(DOCTYPE, doc.name, f, before[f], doc.get(f))
+		for f in before
+		if cstr(before[f]) != cstr(doc.get(f))
+	]
+
+
+def _snapshot(doc, fields) -> dict:
+	return {f: doc.get(f) for f in fields}
+
+
+# Send (board 65) ---------------------------------------------------------------------------------------------------
+def _recipient(doc) -> str | None:
+	return frappe.db.get_value("Contact", doc.contact, "email_id") if doc.contact else None
+
+
+def _email(doc) -> tuple[str, str]:
+	"""The default subject and body: lane, pickup, the all-in price and until when it holds."""
+	places = _places([doc.origin, doc.destination])
+	lane = f"{places.get(doc.origin) or ''} → {places.get(doc.destination) or ''}"
+	subject = _("Quote {0}: {1}").format(doc.quote_number, lane)
+	first = cstr(frappe.db.get_value("Contact", doc.contact, "first_name")) if doc.contact else ""
+	price = frappe.format_value(doc.total_sell, {"fieldtype": "Currency", "options": "currency"}, doc)
+	lines = [
+		_("Hi {0},").format(first) if first else _("Hello,"),
+		"",
+		_("Thank you for the opportunity. Our all-in price for {0} is {1}.").format(lane, price),
+	]
+	if doc.pickup_date:
+		lines.append(_("Pickup: {0}.").format(frappe.utils.formatdate(doc.pickup_date)))
+	if doc.valid_until:
+		lines.append(_("This quote is valid until {0}.").format(frappe.utils.formatdate(doc.valid_until)))
+	lines += ["", _("The quote is attached. Reply to this email to book the load.")]
+	return subject, "\n".join(lines)
+
+
+def _outgoing_account() -> bool:
+	return bool(frappe.db.exists("Email Account", {"enable_outgoing": 1}))
+
+
+def send(
+	ref: str,
+	*,
+	subject: str | None = None,
+	message: str | None = None,
+	modified: str | None = None,
+	dry_run: bool = True,
+) -> dict:
+	"""Email the quote with its PDF to its contact and move it to Sent. Below the minimum margin it needs an approval
+	for these exact totals. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED,
+	NEEDS_APPROVAL, NO_EMAIL_ACCOUNT, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified, "email")
+	if not doc:
+		return result
+	category = category_of(doc.status)
+	if category not in OPEN:
+		return _refuse(
+			result,
+			"NOT_SENDABLE",
+			_("{0} is {1}: only a Draft or Sent quote is sent.").format(doc.quote_number, doc.status),
+		)
+	to = _recipient(doc)
+	if not to:
+		return _refuse(
+			result, "NO_RECIPIENT", _("Pick the contact to send to, with an email address."), field="contact"
+		)
+	if doc.valid_until and getdate(doc.valid_until) < getdate(nowdate()):
+		return _refuse(
+			result,
+			"EXPIRED",
+			_("The quote was valid until {0}.").format(doc.valid_until),
+			_("Set a new Valid Until date first."),
+			field="valid_until",
+		)
+	if below_minimum(doc) and not (doc.approval == "Approved" and _approved_for(doc)):
+		return _refuse(
+			result,
+			"NEEDS_APPROVAL",
+			_("The margin is below the {0}% minimum.").format(flt(margin.limits()[0])),
+			_("Request approval, or raise the price."),
+		)
+	if not _outgoing_account():
+		return _refuse(
+			result,
+			"NO_EMAIL_ACCOUNT",
+			_("No email account sends mail from this site."),
+			_("Ask a System Manager to set up an outgoing Email Account."),
+		)
+	default_subject, default_body = _email(doc)
+	subject = cstr(subject).strip() or default_subject
+	body = cstr(message).strip() or default_body
+	before = _snapshot(doc, ("status", "sent_on"))
+	_move(doc, "Sent")
+	doc.sent_on = frappe.utils.now_datetime()
+	result["email"] = {"to": to, "subject": subject, "message": body, "attachment": f"{doc.quote_number}.pdf"}
+
+	def mail():
+		if dry_run:
+			return None
+		from frappe.core.doctype.communication.email import make
+
+		out = make(
+			doctype=DOCTYPE,
+			name=doc.name,
+			content=frappe.utils.escape_html(body).replace("\n", "<br>"),
+			subject=subject,
+			recipients=to,
+			send_email=True,
+			print_format=PRINT_FORMAT,
+		)
+		return {"communication": out.get("name")}
+
+	return _finish(result, doc, _changes(doc, before), dry_run, after=mail)
+
+
+# Approval (board 64) -----------------------------------------------------------------------------------------------
+def request_approval(
+	ref: str, *, note: str | None = None, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""Ask a TMS Admin to approve a Draft below the minimum margin at its current totals. Codes: NOT_FOUND,
+	NOT_PERMITTED, RECORD_CHANGED, NOT_DRAFT, NOT_BELOW_MINIMUM, ALREADY_PENDING, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified)
+	if not doc:
+		return result
+	if category_of(doc.status) != "Draft":
+		return _refuse(result, "NOT_DRAFT", _("Only a Draft quote asks for approval."))
+	if not below_minimum(doc):
+		return _refuse(result, "NOT_BELOW_MINIMUM", _("The margin meets the minimum: no approval is needed."))
+	if doc.approval in ("Pending", "Approved") and _approved_for(doc):
+		return _refuse(
+			result, "ALREADY_PENDING", _("Approval is already {0} for these totals.").format(_(doc.approval))
+		)
+	before = _snapshot(doc, ("approval", "approved_sell", "approved_buy", "approval_note"))
+	doc.approval, doc.approved_by = "Pending", None
+	doc.approved_sell, doc.approved_buy = doc.total_sell, doc.total_buy  # what is asked for
+	doc.approval_note = cstr(note).strip() or None
+	admins = _approvers()
+	subject = _("Approve quote {0}: margin {1}%").format(doc.quote_number, flt(doc.margin_pct, 1))
+
+	def notify():
+		if not dry_run and admins:
+			from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
+
+			make_notification_logs(
+				{
+					"type": "Alert",
+					"subject": frappe.utils.escape_html(subject),
+					"document_type": DOCTYPE,
+					"document_name": doc.name,
+					"from_user": frappe.session.user,
+				},
+				admins,
+			)
+
+	notes = [_("{0} TMS Admins are asked to approve.").format(len(admins))] if admins else []
+	return _finish(result, doc, _changes(doc, before), dry_run, after=notify, notifications=notes)
+
+
+def _approvers() -> list[str]:
+	users = frappe.get_all(
+		"Has Role", filters={"role": ["in", list(APPROVER_ROLES)], "parenttype": "User"}, pluck="parent"
+	)
+	return sorted(
+		u
+		for u in set(users)
+		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+	)
+
+
+def decide_approval(
+	ref: str, decision: str, *, note: str | None = None, modified: str | None = None, dry_run: bool = True
+) -> dict:
+	"""A TMS Admin approves or rejects (with a reason) a pending approval. Codes: NOT_FOUND, NOT_PERMITTED,
+	RECORD_CHANGED, NOT_PENDING, PRICE_CHANGED, INVALID_VALUE, REASON_REQUIRED, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified, "read")
+	if not doc:
+		return result
+	if not can_approve():
+		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin approves quotes."))
+	if decision not in ("Approved", "Rejected"):
+		return _refuse(result, "INVALID_VALUE", _("The decision is Approved or Rejected."), field="decision")
+	if doc.approval != "Pending" or category_of(doc.status) != "Draft":
+		return _refuse(result, "NOT_PENDING", _("{0} has no approval waiting.").format(doc.quote_number))
+	if not _approved_for(doc):
+		return _refuse(result, "PRICE_CHANGED", _("The price changed since approval was asked for."))
+	if decision == "Rejected" and not cstr(note).strip():
+		return _refuse(result, "REASON_REQUIRED", _("Say why the quote is rejected."), field="note")
+	before = _snapshot(doc, ("approval", "approved_by", "approval_note"))
+	doc.approval, doc.approved_by = decision, frappe.session.user
+	doc.approval_note = cstr(note).strip() or doc.approval_note
+	return _finish(result, doc, _changes(doc, before), dry_run)
+
+
+# Won and lost (board 66) -------------------------------------------------------------------------------------------
+def mark_won(ref: str, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""The customer accepted a Sent quote. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENT, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified)
+	if not doc:
+		return result
+	if category_of(doc.status) != "Sent":
+		return _refuse(result, "NOT_SENT", _("Only a Sent quote is won."))
+	before = _snapshot(doc, ("status", "won_on"))
+	_move(doc, "Won")
+	doc.won_on = frappe.utils.now_datetime()
+	return _finish(result, doc, _changes(doc, before), dry_run)
+
+
+def mark_lost(ref: str, reason: str, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""The customer turned down a Draft or Sent quote, with the reason. Codes: NOT_FOUND, NOT_PERMITTED,
+	RECORD_CHANGED, NOT_OPEN, REASON_REQUIRED, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified)
+	if not doc:
+		return result
+	if category_of(doc.status) not in OPEN:
+		return _refuse(result, "NOT_OPEN", _("Only a Draft or Sent quote is lost."))
+	if not cstr(reason).strip():
+		return _refuse(result, "REASON_REQUIRED", _("Say why the quote was lost."), field="reason")
+	before = _snapshot(doc, ("status", "lost_reason"))
+	_move(doc, "Lost")
+	doc.lost_reason = cstr(reason).strip()
+	return _finish(result, doc, _changes(doc, before), dry_run)
+
+
+# The load (board 66) -----------------------------------------------------------------------------------------------
+def create_load(ref: str, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""A Won quote becomes a Draft Load Order, once: shipper, both stops, equipment, freight, linehaul and fuel both
+	sides and the quote's charges as planned charges. The quote's carrier is a suggestion for the dispatcher's
+	tender, not assigned. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_WON, ALREADY_CREATED, VALIDATION."""
+	result, doc = _start(ref, dry_run, modified)
+	if not doc:
+		return result
+	if not frappe.has_permission("Load Order", "create"):
+		return _refuse(result, "NOT_PERMITTED", _("You can't create loads."))
+	if category_of(doc.status) != "Won":
+		return _refuse(result, "NOT_WON", _("Only a Won quote becomes a load."))
+	if doc.load_order:
+		number = frappe.db.get_value("Load Order", doc.load_order, "load_number")
+		return _refuse(
+			result,
+			"ALREADY_CREATED",
+			_("Quote {0} is already load {1}.").format(doc.quote_number, number or doc.load_order),
+		)
+	load = frappe.get_doc(
+		{
+			"doctype": "Load Order",
+			"shipper": doc.shipper,
+			"load_type": doc.load_type,
+			"origin": doc.origin,
+			"destination": doc.destination,
+			"pickup_date": doc.pickup_date,
+			"equipment_type": doc.equipment_type,
+			"commodity": doc.commodity,
+			"weight": doc.weight,
+			"weight_uom": doc.weight_uom,
+			"pieces": doc.pieces,
+			"miles": doc.miles,
+			"currency": doc.currency,
+			"sell_rate": doc.quoted_sell_rate,
+			"buy_rate": doc.quoted_buy_rate,
+			"fsc_sell": doc.fsc_sell,
+			"fsc_buy": doc.fsc_buy,
+			"notes": _("From quote {0}.").format(doc.quote_number),
+			"stops": [
+				{"sequence": 1, "stop_type": "Pickup", "location": doc.origin},
+				{"sequence": 2, "stop_type": "Delivery", "location": doc.destination},
+			],
+			"accessorials": [
+				{
+					"accessorial": row.accessorial,
+					"description": row.description,
+					"quantity": row.quantity,
+					"rate": row.rate,
+					"carrier_rate": row.carrier_rate,
+					"billable_to": row.billable_to,
+					"planned": 1,
+				}
+				for row in doc.accessorials
+			],
+		}
+	)
+	before = _snapshot(doc, ("load_order",))
+
+	def insert():
+		if dry_run:  # no insert: a dry run doesn't use a load number (ADR-0008)
+			return {"load": None, "load_number": None, "load_url": None, "suggested_carrier": doc.carrier}
+		load.insert()  # the Draft category's status; planned charges are approved (charges.classify)
+		frappe.db.set_value(DOCTYPE, doc.name, "load_order", load.name, update_modified=False)  # unique: once
+		return {
+			"load": load.name,
+			"load_number": None if dry_run else load.load_number,
+			"load_url": None if dry_run else f"/vecto/loads/{load.load_number}",
+			"suggested_carrier": doc.carrier,
+		}
+
+	out = _finish(result, doc, [], dry_run, after=insert)
+	if out.get("ok"):
+		out["preview"]["changes"] = [
+			field_change(
+				DOCTYPE, doc.name, "load_order", before["load_order"], None if dry_run else load.name
+			)
+		]
+		if dry_run:
+			out["load"] = None
+		else:
+			out["quote"] = shape(frappe.get_doc(DOCTYPE, doc.name))
+	return out
+
+
+# Expiry (daily) -----------------------------------------------------------------------------------------------------
+def expire_quotes() -> int:
+	"""Move Draft and Sent quotes past their Valid Until date to the Expired category; how many moved."""
+	names = frappe.get_all(
+		DOCTYPE,
+		filters={"status": ["in", statuses_in(OPEN)], "valid_until": ["<", nowdate()]},
+		pluck="name",
+		order_by="name asc",
+	)
+	moved = 0
+	for name in names:
+		doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+		if (
+			category_of(doc.status) not in OPEN
+			or not doc.valid_until
+			or getdate(doc.valid_until) >= getdate(nowdate())
+		):
+			continue  # changed while the job waited
+		_move(doc, "Expired")
+		doc.flags.vecto_quote = True
+		doc.save()  # the scheduler runs as Administrator
+		moved += 1
+		frappe.db.commit()  # one quote at a time: a failure keeps the ones already expired
+	return moved

@@ -14,6 +14,13 @@ def expire_pending_tenders():
 	expire_pending()
 
 
+def expire_quotes():
+	"""Daily: Draft and Sent quotes past their Valid Until date move to Expired (brief 0041)."""
+	from vecto.services.quote import expire_quotes
+
+	expire_quotes()
+
+
 def recheck_carriers():
 	"""Daily: re-check active carriers against their region's registry and record what changed (brief 0029)."""
 	from vecto.services.compliance_monitor import run_daily

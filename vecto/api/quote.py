@@ -172,3 +172,170 @@ def save(
 		NO_CHANGE, VALIDATION.
 	"""
 	return quote.save(name, _json(values) or {}, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def send(
+	name: str,
+	subject: str | None = None,
+	message: str | None = None,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: email a Draft or Sent quote with its PDF to the quote's contact, and mark it Sent.
+
+	Use when the user says to send the quote. The dry run returns the email (to, subject, message, attachment) to
+	show before sending; nothing is sent until the commit. Below the minimum margin the quote needs an approval for
+	its exact totals first (vecto.api.quote.request_approval). Needs an outgoing email account on the site.
+
+	Args:
+		name: Quote ID or number.
+		subject: The email subject; empty for the default ("Quote Q-0001: Dallas, TX → Atlanta, GA").
+		message: The email body as plain text; empty for the default (lane, all-in price, pickup, valid until).
+		modified: The quote's modified time as read.
+		dry_run: Preview only; nothing is sent. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes}, email: {to, subject, message, attachment}, communication?, quote,
+		errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED, NEEDS_APPROVAL,
+		NO_EMAIL_ACCOUNT, VALIDATION.
+	"""
+	return quote.send(name, subject=subject, message=message, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def request_approval(
+	name: str,
+	note: str | None = None,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: ask a TMS Admin to approve a Draft quote whose margin is below the minimum, at its current totals.
+
+	Use when Send says NEEDS_APPROVAL and the user wants to keep the price. TMS Admins get a notification. Any later
+	change to the price cancels the request.
+
+	Args:
+		name: Quote ID or number.
+		note: Why this price, for the approver.
+		modified: The quote's modified time as read.
+		dry_run: Preview only. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes, notifications}, quote, errors}. Codes: NOT_FOUND, NOT_PERMITTED,
+		RECORD_CHANGED, NOT_DRAFT, NOT_BELOW_MINIMUM, ALREADY_PENDING, VALIDATION.
+	"""
+	return quote.request_approval(name, note=note, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def decide_approval(
+	name: str,
+	decision: Literal["Approved", "Rejected"],
+	note: str | None = None,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: a TMS Admin approves or rejects a quote's pending approval.
+
+	Use only for a quote whose approval is Pending. Approving lets it be sent at those exact totals; rejecting needs
+	a reason.
+
+	Args:
+		name: Quote ID or number.
+		decision: Approved or Rejected.
+		note: The reason; required to reject.
+		modified: The quote's modified time as read.
+		dry_run: Preview only. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes}, quote, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED,
+		NOT_PENDING, PRICE_CHANGED, INVALID_VALUE, REASON_REQUIRED, VALIDATION.
+	"""
+	return quote.decide_approval(name, decision, note=note, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def mark_won(
+	name: str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: the customer accepted a Sent quote; it moves to Won.
+
+	Use when the user says the customer booked or accepted. Then vecto.api.quote.create_load makes the load.
+
+	Args:
+		name: Quote ID or number.
+		modified: The quote's modified time as read.
+		dry_run: Preview only. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes}, quote, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED,
+		NOT_SENT, VALIDATION.
+	"""
+	return quote.mark_won(name, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def mark_lost(
+	name: str,
+	reason: str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: the customer turned down a Draft or Sent quote; it moves to Lost with the reason.
+
+	Args:
+		name: Quote ID or number.
+		reason: Why it was lost (price, service, no load); required.
+		modified: The quote's modified time as read.
+		dry_run: Preview only. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes}, quote, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED,
+		NOT_OPEN, REASON_REQUIRED, VALIDATION.
+	"""
+	return quote.mark_lost(name, reason, modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def create_load(
+	name: str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: turn a Won quote into a Draft Load Order, once.
+
+	The load gets the shipper, a pickup and a delivery stop, equipment, freight, linehaul and fuel both sides and
+	the quote's charges as planned charges. The quote's carrier is returned as suggested_carrier for the tender; the
+	load isn't assigned. A second call for the same quote is refused.
+
+	Args:
+		name: Quote ID or number.
+		modified: The quote's modified time as read.
+		dry_run: Preview only; no load or load number is made. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview: {changes}, load, load_number, load_url, suggested_carrier, quote, errors}.
+		Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_WON, ALREADY_CREATED, VALIDATION.
+	"""
+	return quote.create_load(name, modified=modified, dry_run=sbool(dry_run))
