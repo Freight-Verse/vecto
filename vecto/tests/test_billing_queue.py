@@ -58,7 +58,13 @@ class TestBillingQueue(FrappeTestCase):
 		return frappe.get_doc("Load Order", load.name)
 
 	def rows(self, **args):
-		return {r["load_number"]: r for r in billing_queue.queue(query=PO, limit=50, **args)["items"]}
+		out, cursor = {}, None
+		while True:  # every page: the class's tests add loads under the same PO prefix
+			got = billing_queue.queue(query=PO, limit=50, cursor=cursor, **args)
+			out.update({r["load_number"]: r for r in got["items"]})
+			cursor = got["next_cursor"]
+			if not cursor:
+				return out
 
 	def test_the_queue_shows_each_invoice_state_from_the_load_and_erpnext(self):
 		waiting = self.load("1", pod=False)
@@ -331,17 +337,7 @@ class TestBillingQueue(FrappeTestCase):
 		load = self.load("RI")
 		first = billing.sales_invoice(load.name, dry_run=False)
 		self.assertTrue(first["ok"], first["errors"])
-		real = frappe.has_permission
-
-		def no_load_write(doctype=None, ptype="read", doc=None, *args, **kwargs):
-			if doctype == "Load Order" and ptype == "write":
-				return False  # the person cancelling may not change loads
-			return real(doctype, ptype, doc, *args, **kwargs)
-
-		invoice = frappe.get_doc("Sales Invoice", first["invoice"])
-		invoice.submit()
-		with patch("frappe.has_permission", side_effect=no_load_write):
-			invoice.cancel()
+		self.cancel_without_load_write(first["invoice"])
 		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Billing")
 		row = self.rows()[load.load_number]  # back in the default view, to invoice
 		self.assertTrue(row["invoice_cancelled"])
@@ -351,6 +347,41 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertNotEqual(again["invoice"], first["invoice"])
 		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Billing")
 		self.assertFalse(self.rows(invoice_status="all")[load.load_number]["invoice_cancelled"])
+
+	def cancel_without_load_write(self, invoice_name):
+		invoice = frappe.get_doc("Sales Invoice", invoice_name)
+		invoice.submit()
+		real = frappe.has_permission
+
+		def no_load_write(doctype=None, ptype="read", doc=None, *args, **kwargs):
+			if doctype == "Load Order" and ptype == "write":
+				return False  # the person cancelling may not change loads
+			return real(doctype, ptype, doc, *args, **kwargs)
+
+		with patch("frappe.has_permission", side_effect=no_load_write):
+			invoice.cancel()
+
+	def test_a_billable_cancellation_left_in_billing_still_needs_no_pod(self):
+		from vecto.services.load_lifecycle import transition
+		from vecto.tests.test_load_lifecycle import tonu
+
+		load = self.load("TN", category="Planning", pod=False)
+		moved = transition(load.name, tonu(), reason="carrier turned away")
+		self.assertTrue(moved["ok"], moved["errors"])
+		first = billing.sales_invoice(load.name, dry_run=False)
+		self.assertTrue(first["ok"], first["errors"])
+		self.cancel_without_load_write(first["invoice"])
+		self.assertEqual(category_of(frappe.db.get_value("Load Order", load.name, "status")), "Billing")
+		row = self.rows()[load.load_number]
+		self.assertEqual(row["invoice_status"], "ready")  # not waiting for a POD it will never have
+		again = billing.sales_invoice(load.name, dry_run=False)
+		self.assertTrue(again["ok"], again["errors"])
+
+	def test_a_load_moved_to_billing_by_hand_isnt_marked_cancelled(self):
+		load = self.load("BH", category="Billing")
+		row = self.rows()[load.load_number]
+		self.assertFalse(row["invoice_cancelled"])  # no invoice was ever cancelled
+		self.assertEqual(row["invoice_status"], "ready")
 
 	def test_a_load_left_in_billing_still_needs_its_pod(self):
 		load = self.load("RP", category="Billing", pod=False)

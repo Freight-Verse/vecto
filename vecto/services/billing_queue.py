@@ -13,6 +13,7 @@ from frappe.utils import cint, cstr, flt, get_datetime, get_system_timezone
 from vecto.services import billing
 from vecto.services.load_edit import _error
 from vecto.services.preview import realtime_mark, rollback_quietly
+from vecto.services.status import get_status
 from vecto.services.time_zones import location_zones
 
 QUEUE_CATEGORIES = ("Delivered", "Billing")
@@ -105,13 +106,16 @@ def queue(
 	)
 	names = [r.name for r in found]
 	sales = _invoices("Sales Invoice", names)
+	reinvoice = [r.name for r in found if category.get(r.status) == "Billing" and r.name not in sales]
+	cancelled = _cancelled_invoices(reinvoice)
+	pod_needed = _pod_needed(reinvoice, category)
 	purchases = _invoices("Purchase Invoice", names)
 	delivered = _delivered(names)
 	titles = _titles(found)
 	rows = []
 	for r in found:
 		invoice = sales.get(r.name)
-		state = _invoice_state(r, invoice)
+		state = _invoice_state(r, invoice, pod_needed.get(r.name, True))
 		if state not in wanted:
 			continue
 		bill = purchases.get(r.name)
@@ -135,7 +139,7 @@ def queue(
 				"invoice_status": state,
 				"invoice": invoice.name if invoice else None,
 				# still in Billing with no open customer invoice: its invoice was cancelled, to invoice again
-				"invoice_cancelled": not invoice and category.get(r.status) == "Billing",
+				"invoice_cancelled": r.name in cancelled,
 				"carrier_bill": ("submitted" if bill.docstatus == 1 else "draft") if bill else "waiting",
 				"purchase_invoice": bill.name if bill else None,
 			}
@@ -357,14 +361,45 @@ def create_invoices(loads: list[str], *, expected: dict | None = None, dry_run: 
 	return result
 
 
-def _invoice_state(row, invoice) -> str:
+def _invoice_state(row, invoice, pod_needed: bool = True) -> str:
 	if invoice:
 		return "submitted" if invoice.docstatus == 1 else "draft"
 	if flt(row.total_sell) <= 0:
 		return "no_customer_rate"
-	if not row.pod_received:
+	if pod_needed and not row.pod_received:
 		return "waiting_for_pod"
 	return "ready"
+
+
+def _cancelled_invoices(loads: list[str]) -> set:
+	"""Loads in Billing with no open customer invoice that had one cancelled: a load moved to Billing by hand, with
+	no invoice yet, isn't one."""
+	if not loads:
+		return set()
+	return set(
+		frappe.get_all(
+			"Sales Invoice",
+			filters={"vecto_load_order": ["in", loads], "docstatus": 2, "vecto_supplemental": 0},
+			pluck="vecto_load_order",
+		)
+	)
+
+
+def _pod_needed(loads: list[str], category: dict) -> dict:
+	"""For loads in Billing with no open invoice: whether the next invoice needs the POD (billing.needs_pod), from
+	all their status logs in one query."""
+	if not loads:
+		return {}
+	logs: dict[str, list] = {name: [] for name in loads}
+	for row in frappe.get_all(
+		"Load Status Log",
+		filters={"parenttype": "Load Order", "parent": ["in", loads]},
+		fields=["parent", "status", "timestamp", "idx"],
+	):
+		logs[row.parent].append(row)
+	billing_status = next((s for s, c in category.items() if c == "Billing"), None)
+	status = get_status(billing_status) if billing_status else None
+	return {name: billing.needs_pod(status, rows) if status else True for name, rows in logs.items()}
 
 
 def _invoices(doctype: str, loads: list[str]) -> dict:

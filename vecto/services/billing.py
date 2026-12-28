@@ -265,12 +265,35 @@ def sales_invoice(
 	return _create(load, "sales", result, dry_run, submit=submit, expect=expect)
 
 
+def _status_log(load) -> list:
+	"""The load's Load Status Log rows; read from the database when the load came from a field query."""
+	rows = load.get("status_log")
+	if rows is None and load.get("name"):
+		rows = frappe.get_all(
+			"Load Status Log",
+			filters={"parenttype": "Load Order", "parent": load.name},
+			fields=["status", "timestamp", "idx"],
+		)
+	return rows or []
+
+
+def needs_pod(status, log_rows) -> bool:
+	"""A delivered load needs its POD for the customer invoice; a billable cancellation (no delivery) doesn't. A load
+	left in Billing by a cancelled invoice needs it as the status it had before Billing did."""
+	if status.category in SALES_FROM:
+		return True
+	if status.category in REINVOICE_FROM:
+		before = get_status(status_before_billing(log_rows)) or {}
+		return not (before.get("category") == "Cancelled" and before.get("billable_cancellation"))
+	return False
+
+
 def sales_blockers(load, status=None) -> list[dict]:
 	"""What keeps a load that may be invoiced from its customer invoice (brief 0040, boards 209, 209a, 210b): the
 	POD, then the customer rate. The Billing tab shows the same list, so the screen and the rule agree."""
 	status = status or get_status(load.status)
 	out = []
-	if status and status.category in (*SALES_FROM, *REINVOICE_FROM) and not load.pod_received:
+	if status and not load.pod_received and needs_pod(status, _status_log(load)):
 		# A billable cancellation has no delivery, so it needs no POD.
 		out.append(
 			error(
@@ -1058,7 +1081,7 @@ def check_sales_invoice_pod(doc, method=None) -> None:
 	if not name or doc.get("vecto_supplemental") or doc.get("is_return"):
 		return
 	load = frappe.db.get_value(
-		"Load Order", name, ["load_number", "status", "pod_received", "total_sell"], as_dict=True
+		"Load Order", name, ["name", "load_number", "status", "pod_received", "total_sell"], as_dict=True
 	)
 	if not load:
 		return
@@ -1102,7 +1125,13 @@ def on_sales_invoice_gone(doc, method=None) -> None:
 def _status_before_billing(load) -> str:
 	"""The status the load had before Billing (Delivered, or Cancelled for a billable cancellation); the Delivered
 	default when the log doesn't say."""
-	rows = sorted(load.get("status_log") or [], key=lambda r: (str(r.timestamp or ""), r.idx))
+	return status_before_billing(load.get("status_log") or [])
+
+
+def status_before_billing(log_rows) -> str:
+	"""_status_before_billing from the load's Load Status Log rows (status, timestamp, idx), so a list can read many
+	loads' logs in one query."""
+	rows = sorted(log_rows, key=lambda r: (str(r.timestamp or ""), r.idx))
 	for i in range(len(rows) - 1, 0, -1):
 		if (get_status(rows[i].status) or {}).get("category") == "Billing":
 			before = rows[i - 1].status
