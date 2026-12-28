@@ -200,7 +200,7 @@ import {
 	type PriceSources,
 	type QuoteDetail,
 } from "@/modules/quotes"
-import { createQuoteSave, estimate, newCharge, quoteChanges, quoteDraft } from "@/quoteEdit"
+import { createQuoteSave, estimate, newCharge, quoteChanges, quoteDraft, withPick } from "@/quoteEdit"
 import { useLive } from "@/realtime"
 import type { RecordDraft } from "@/recordDraft"
 import { useRecordTitle } from "@/recordTitle"
@@ -382,6 +382,7 @@ function apply(fresh: QuoteDetail, keepEdits = false) {
 		}
 	estimated.value = null
 	estimateProblem.value = null
+	sourcePick.value = null
 }
 
 async function loadLatest() {
@@ -412,6 +413,10 @@ const changes = computed(() =>
 	original.value && draft.value ? quoteChanges(original.value, draft.value) : {},
 )
 const dirty = computed(() => Object.keys(changes.value).length > 0)
+// A source picked in this draft is sent even when its name is the saved one (Contract again, on a new lane), so the
+// server checks the rates against that source instead of reading them as typed.
+const sourcePick = ref<string | null>(null)
+const payload = computed(() => withPick(changes.value, sourcePick.value, draft.value?.fields.price_source))
 const fieldErrors = computed(() => errorsByField(save.value.state.errors))
 const errorList = computed(() => save.value.state.errors.map((e) => e.message))
 
@@ -425,6 +430,7 @@ function setRates(sell: number | null, buy: number | null) {
 	draft.value.fields.quoted_sell_rate = sell
 	draft.value.fields.quoted_buy_rate = buy
 	draft.value.fields.price_source = "Entered"
+	sourcePick.value = null
 }
 
 // --- the server's totals for the draft -----------------------------------------------------------------------------
@@ -435,7 +441,8 @@ const shown = computed(() => (dirty.value ? estimated.value : null) ?? quote.val
 let estimates = 0
 let estimateTimer: ReturnType<typeof setTimeout> | undefined
 watch(
-	() => JSON.stringify(changes.value),
+	// The quote read again (Load Latest) prices the same edits on the new version.
+	() => [JSON.stringify(payload.value), quote.value?.modified],
 	() => {
 		clearTimeout(estimateTimer)
 		const mine = ++estimates
@@ -449,7 +456,7 @@ watch(
 			const q = quote.value
 			if (!q || mine !== estimates) return
 			try {
-				const got = await estimate(q.name, changes.value, q.modified)
+				const got = await estimate(q.name, payload.value, q.modified)
 				if (mine !== estimates || q !== quote.value) return // newer edits, or the quote was read again
 				estimated.value = got.quote ?? null
 				estimateProblem.value = null
@@ -521,6 +528,15 @@ watch(
 	(key, before) => {
 		if (!key) return
 		clearTimeout(sourcesTimer)
+		if (before) {
+			// The lane changed: the old lane's prices can't be picked, and an answer still on its way is dropped.
+			++sourceReads
+			sources.value = null
+			if (sourcePick.value && draft.value) {
+				draft.value.fields.price_source = "Entered"
+				sourcePick.value = null
+			}
+		}
 		sourcesTimer = setTimeout(loadSources, before ? 350 : 0)
 	},
 )
@@ -532,13 +548,15 @@ const picked = computed(() => {
 function pickSource(s: PriceSource) {
 	if (!draft.value) return
 	const next = sourceRates(s, { sell: draftSell.value, buy: draftBuy.value })
-	if (next) Object.assign(draft.value.fields, next)
+	if (!next) return
+	Object.assign(draft.value.fields, next)
+	sourcePick.value = s.source
 }
 
 // --- saving -------------------------------------------------------------------------------------------------------
 function startSave() {
 	if (!quote.value || !dirty.value || !quote.value.can_edit) return
-	if (save.value.state.step === "idle") save.value.runPreview(changes.value, quote.value.modified)
+	if (save.value.state.step === "idle") save.value.runPreview(payload.value, quote.value.modified)
 }
 async function confirmSave() {
 	if (!quote.value) return

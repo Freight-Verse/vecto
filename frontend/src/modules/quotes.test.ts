@@ -16,7 +16,7 @@ import {
 	type PriceSource,
 	type QuoteDetail,
 } from "@/modules/quotes"
-import { createQuoteSave, newCharge, quoteChanges, quoteDraft } from "@/quoteEdit"
+import { createQuoteSave, newCharge, quoteChanges, quoteDraft, withPick } from "@/quoteEdit"
 
 const contract: PriceSource = {
 	source: "Contract",
@@ -203,6 +203,17 @@ describe("quote draft and save", () => {
 			quantity: 1,
 			billable_to: "Both",
 		})
+	})
+	it("sends a source picked again under its saved name, so the server checks the rates against it", () => {
+		// Contract saved; the lane moved and Contract was picked again at the new lane's price.
+		expect(withPick({ origin: "o2", quoted_sell_rate: 2100 }, "Contract", "Contract")).toEqual({
+			origin: "o2",
+			quoted_sell_rate: 2100,
+			price_source: "Contract",
+		})
+		// Typed over afterwards: the draft is Entered, and the pick isn't sent.
+		expect(withPick({ quoted_sell_rate: 2111 }, "Contract", "Entered")).toEqual({ quoted_sell_rate: 2111 })
+		expect(withPick({ notes: "x" }, null, "Contract")).toEqual({ notes: "x" })
 	})
 	it("previews and commits with vecto.api.quote.save's `name` and `values`, one key for both", async () => {
 		const save = createQuoteSave("Q-1191")

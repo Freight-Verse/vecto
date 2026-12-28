@@ -53,6 +53,16 @@ export function quoteChanges(original: RecordDraft, draft: RecordDraft): Record<
 	return draftChanges(original, draft, QUOTE_SHAPE)
 }
 
+/** The values to send: the changes, plus a price source picked in this draft while the draft still uses it, even when
+ * its name is the saved one (Contract again, on a new lane), so the server checks the rates against that source. */
+export function withPick(
+	changes: Record<string, unknown>,
+	pick: string | null,
+	draftSource: unknown,
+): Record<string, unknown> {
+	return pick && draftSource === pick ? { ...changes, price_source: pick } : { ...changes }
+}
+
 export function newCharge(): DraftRow {
 	return { ...emptyRow(CHARGE_FIELDS), quantity: 1, billable_to: "Both" }
 }
