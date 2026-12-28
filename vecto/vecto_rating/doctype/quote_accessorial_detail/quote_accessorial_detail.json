@@ -1,0 +1,87 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "accessorial",
+  "description",
+  "quantity",
+  "rate",
+  "carrier_rate",
+  "billable_to",
+  "total",
+  "carrier_total"
+ ],
+ "fields": [
+  {
+   "fieldname": "accessorial",
+   "fieldtype": "Link",
+   "label": "Charge Code",
+   "options": "Accessorial",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "Description",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "quantity",
+   "fieldtype": "Float",
+   "label": "Quantity",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rate",
+   "fieldtype": "Currency",
+   "label": "Customer Rate",
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "carrier_rate",
+   "fieldtype": "Currency",
+   "label": "Carrier Rate",
+   "options": "currency",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "billable_to",
+   "fieldtype": "Select",
+   "label": "Billable To",
+   "options": "Customer\nCarrier\nBoth",
+   "default": "Both",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total",
+   "fieldtype": "Currency",
+   "label": "Customer Total",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "carrier_total",
+   "fieldtype": "Currency",
+   "label": "Carrier Total",
+   "options": "currency",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Rating",
+ "name": "Quote Accessorial Detail",
+ "owner": "Administrator",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "track_changes": 0,
+ "permissions": [],
+ "description": "A charge on a quote: what it bills the customer and pays the carrier (brief 0041)."
+}

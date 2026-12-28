@@ -1,0 +1,290 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Quotes, part 2a (brief 0041): totals, price sources, the lane's last 90 days, Save and the plain-save guard."""
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, today
+
+from vecto.services import fuel_surcharge, quote
+from vecto.tests.test_billing import charge_code
+from vecto.tests.test_load_lifecycle import ensure
+from vecto.tests.test_rating import clean_rating, equipment, line, make_sheet, shipper
+from vecto.tests.test_roles import user_with
+from vecto.tests.test_spa_page import website_user
+
+
+def place(name, city, state, zip_code):
+	return ensure(
+		"TMS Location",
+		name,
+		{
+			"location_name": name,
+			"location_type": "Warehouse",
+			"city": city,
+			"state": state,
+			"zip_code": zip_code,
+		},
+	).name
+
+
+def fsc():
+	fuel_surcharge.save_table(
+		None,
+		{
+			"table_name": "_DOE Q",
+			"rows": [
+				{"diesel_price_low": 3.00, "diesel_price_high": 3.59, "surcharge_rate": 12},
+				{"diesel_price_low": 3.60, "diesel_price_high": 3.79, "surcharge_rate": 16},
+			],
+		},
+		activate=True,
+		dry_run=False,
+	)
+	fuel_surcharge.set_price(add_days(today(), -2), 3.71, dry_run=False)
+
+
+def clean_quotes():
+	frappe.db.delete("Quote")
+	frappe.db.delete("Quote Accessorial Detail")
+
+
+class TestQuote(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		clean_rating()
+		clean_quotes()
+		fsc()
+		self.shipper = shipper("_Test Shipper Q")
+		self.dallas = place("_Q Dallas DC", "Dallas", "TX", "75247")
+		self.atlanta = place("_Q Atlanta Store", "Atlanta", "GA", "30308")
+		self.unload = charge_code("_Q Driver Unload", default_amount=75)
+		equipment()
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def values(self, **kw):
+		return {
+			"shipper": self.shipper,
+			"origin": self.dallas,
+			"destination": self.atlanta,
+			"equipment_type": "Dry Van",
+			"load_type": "FTL",
+			"pickup_date": add_days(today(), 3),
+			"currency": "USD",
+			"quoted_sell_rate": 2000,
+			"quoted_buy_rate": 1600,
+			**kw,
+		}
+
+	def create(self, **kw):
+		out = quote.save(None, self.values(**kw), dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		return out["quote"]
+
+	# --- totals -----------------------------------------------------------------------------------------------
+	def test_totals_are_linehaul_fuel_and_charges_on_each_side(self):
+		q = self.create(accessorials=[{"accessorial": self.unload}])
+		self.assertEqual(q["fuel_percent"], 16)
+		self.assertEqual((q["fsc_sell"], q["fsc_buy"]), (320, 256))
+		self.assertEqual(q["accessorials"][0]["rate"], 75)  # the code's default, both sides
+		self.assertEqual((q["total_sell"], q["total_buy"]), (2395, 1931))
+		self.assertEqual(q["margin"], 464)
+		self.assertEqual(q["margin_pct"], 19.37)
+		self.assertEqual(q["band"], "good")
+		self.assertFalse(q["below_minimum"])
+		self.assertEqual(q["status_category"], "Draft")
+		self.assertTrue(q["quote_number"].startswith("Q-"))
+
+	def test_a_percent_of_linehaul_code_is_an_amount_on_its_side(self):
+		pct = charge_code(
+			"_Q Hazmat Pct", charge_type="Percent of Linehaul", billable_to="Customer", default_amount=5
+		)
+		q = self.create(accessorials=[{"accessorial": pct}])
+		row = q["accessorials"][0]
+		self.assertEqual((row["total"], row["carrier_total"]), (100, 0))
+		self.assertEqual(q["total_sell"], 2420)
+
+	def test_below_the_minimum_is_flagged(self):
+		q = self.create(quoted_sell_rate=1700)
+		self.assertEqual(q["band"], "low")
+		self.assertTrue(q["below_minimum"])
+		self.assertEqual((q["minimum_pct"], q["target_pct"]), (10, 15))
+
+	# --- save -------------------------------------------------------------------------------------------------
+	def test_a_dry_run_writes_nothing_and_shows_the_money(self):
+		out = quote.save(None, self.values(), dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertIsNone(out["quote"]["name"])
+		self.assertEqual(out["preview"]["money"]["sell_delta"], 2320)
+		self.assertFalse(frappe.db.count("Quote"))
+
+	def test_edit_record_changed_no_change_and_bad_values(self):
+		q = self.create()
+		out = quote.save(q["name"], {"quoted_sell_rate": 2100}, modified="2000-01-01 00:00:00", dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+		out = quote.save(q["name"], {"quoted_sell_rate": 2000}, dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "NO_CHANGE")
+		out = quote.save(q["name"], {"quoted_sell_rate": "abc"}, dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE")
+		out = quote.save(q["name"], {"total_sell": 1}, dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "INVALID_FIELD")
+		out = quote.save(q["name"], {"quoted_sell_rate": 2100}, modified=q["modified"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["total_sell"], 2436)
+
+	def test_only_a_draft_is_edited(self):
+		q = self.create()
+		frappe.db.set_value("Quote", q["name"], "status", quote.default_status("Sent"))
+		out = quote.save(q["name"], {"quoted_sell_rate": 2100}, dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "NOT_EDITABLE")
+
+	def test_a_contract_source_records_the_sheet_that_priced_it(self):
+		sheet = make_sheet([line(rate=2050)], party=self.shipper)
+		q = self.create(price_source="Contract", quoted_sell_rate=2050)
+		self.assertEqual(q["rate_sheet_sell"], sheet.name)
+		q = quote.save(q["name"], {"price_source": "Entered"}, dry_run=False)["quote"]
+		self.assertIsNone(q["rate_sheet_sell"])
+
+	# --- price sources ----------------------------------------------------------------------------------------
+	def test_price_sources_contract_recent_loads_and_the_ones_not_available(self):
+		make_sheet([line(rate=2050)], party=self.shipper, rate_sheet_name="_Acme 2026")
+		planning = frappe.db.get_value("Load Status", {"category": "Planning"})
+		for sell, buy in ((2000, 1600), (2020, 1620)):
+			frappe.get_doc(
+				{
+					"doctype": "Load Order",
+					"shipper": self.shipper,
+					"origin": self.dallas,
+					"destination": self.atlanta,
+					"load_type": "FTL",
+					"equipment_type": "Dry Van",
+					"currency": "USD",
+					"pickup_date": add_days(today(), -10),
+					"sell_rate": sell,
+					"buy_rate": buy,
+					"stops": [{"sequence": 1, "stop_type": "Pickup", "location": self.dallas}],
+				}
+			).insert(ignore_permissions=True).db_set("status", planning)
+		out = quote.price_sources(self.values())
+		sources = {s["source"]: s for s in out["sources"]}
+		self.assertEqual(out["fuel"]["percent"], 16)
+		self.assertTrue(sources["Contract"]["available"])
+		self.assertEqual(sources["Contract"]["sell"], 2050)
+		self.assertIn("_Acme 2026", sources["Contract"]["title"])
+		recent = sources["Recent Loads"]
+		self.assertEqual(
+			(recent["loads"], recent["sell"], recent["buy"], recent["match"]), (2, 2010, 1610, "facility")
+		)
+		self.assertFalse(sources["Carrier Quote"]["available"])
+		self.assertFalse(sources["Market Rate"]["available"])
+		# another facility in the same states: the state pair
+		houston = place("_Q Dallas Yard", "Dallas", "TX", "75201")
+		out = quote.price_sources(self.values(origin=houston))
+		recent = {s["source"]: s for s in out["sources"]}["Recent Loads"]
+		self.assertEqual(recent["match"], "state")
+		self.assertGreaterEqual(recent["loads"], 2)  # other TX → GA loads on the site count too
+
+	def test_no_contract_line_is_no_price(self):
+		make_sheet([line(dest="FL")], party=self.shipper)
+		contract = quote.price_sources(self.values())["sources"][0]
+		self.assertFalse(contract["available"])
+		self.assertIsNone(contract["sell"])
+		self.assertTrue(contract["reason"])
+
+	def test_the_lane_last_90_days(self):
+		self.create()
+		won = self.create(quoted_sell_rate=2200)
+		frappe.db.set_value("Quote", won["name"], "status", quote.default_status("Won"))
+		q = self.create()
+		history = quote.get(q["name"])["lane_history"]
+		self.assertEqual((history["quotes"], history["won"], history["won_pct"]), (2, 1, 50))
+		self.assertEqual(history["avg_sell"], 2436)  # (2320 + 2552) / 2
+
+	# --- search -----------------------------------------------------------------------------------------------
+	def test_search_open_view_sort_and_number_lookup(self):
+		a = self.create(quoted_sell_rate=2100)
+		b = self.create(quoted_sell_rate=2300)
+		frappe.db.set_value("Quote", b["name"], "status", quote.default_status("Lost"))
+		got = quote.search(view="open")
+		self.assertEqual([i["name"] for i in got["items"]], [a["name"]])
+		got = quote.search(sort=[{"field": "total_sell", "dir": "desc"}])
+		self.assertEqual([i["name"] for i in got["items"]], [b["name"], a["name"]])
+		self.assertEqual(got["items"][0]["lane"], "Dallas, TX → Atlanta, GA")
+		self.assertEqual(quote.get(a["quote_number"])["name"], a["name"])
+		self.assertRaises(frappe.ValidationError, quote.search, sort=[{"field": "shipper"}])
+
+	# --- every door: Desk, REST and the generic tools ---------------------------------------------------------
+	def test_a_plain_save_of_a_draft_reprices_and_marks_the_rates_entered(self):
+		make_sheet([line(rate=2050)], party=self.shipper)
+		q = self.create(price_source="Contract", quoted_sell_rate=2050)
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.quoted_sell_rate = 2200
+		doc.total_sell = 1  # worked out again
+		doc.save()
+		self.assertEqual((doc.price_source, doc.rate_sheet_sell), ("Entered", None))
+		self.assertEqual(doc.total_sell, 2552)
+
+	def test_a_plain_save_cant_set_what_the_actions_set(self):
+		q = self.create()
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.approval = "Approved"
+		self.assertRaises(quote.QuoteError, doc.save)
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.status = quote.default_status("Won")
+		self.assertRaises(quote.QuoteError, doc.save)
+		frappe.db.set_value("Quote", q["name"], "status", quote.default_status("Sent"))
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.quoted_sell_rate = 1
+		self.assertRaises(quote.QuoteError, doc.save)
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.notes = "Customer asked for Friday pickup"
+		doc.save()  # notes are anyone's
+
+	def test_a_sent_quote_keeps_the_fuel_it_was_sent_with(self):
+		q = self.create()
+		frappe.db.set_value("Quote", q["name"], "status", quote.default_status("Sent"))
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.notes = "x"
+		doc.save()
+		self.assertEqual((doc.fuel_percent, doc.total_sell), (16, 2320))
+
+	def test_a_plain_insert_is_a_draft_priced_by_hand(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Quote",
+				**self.values(),
+				"approval": "Approved",
+				"approved_sell": 1,
+				"load_order": None,
+				"price_source": "Contract",
+			}
+		).insert()
+		self.assertEqual((doc.approval, doc.approved_sell, doc.price_source), (None, None, "Entered"))
+		self.assertEqual(quote.category_of(doc.status), "Draft")
+		self.assertRaises(
+			quote.QuoteError,
+			frappe.get_doc(
+				{"doctype": "Quote", **self.values(), "status": quote.default_status("Won")}
+			).insert,
+		)
+
+	def test_a_status_in_use_keeps_its_category(self):
+		self.create()
+		status = frappe.get_doc("Quote Status", quote.default_status("Draft"))
+		status.category = "Sent"
+		self.assertRaises(frappe.ValidationError, status.save)
+
+	# --- roles ------------------------------------------------------------------------------------------------
+	def test_who_quotes(self):
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertTrue(quote.save(None, self.values(), dry_run=True)["ok"])
+		frappe.set_user(user_with("TMS Finance"))
+		self.assertEqual(quote.save(None, self.values(), dry_run=True)["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertIsNotNone(quote.search())  # Finance reads
+		frappe.set_user(website_user())
+		self.assertRaises(frappe.PermissionError, quote.search)
+		self.assertRaises(frappe.PermissionError, quote.price_sources, self.values())

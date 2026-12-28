@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Quotes (backend): a price for one load on a lane, numbered Q-0001 (Settings → Number Formats), with its linehaul
+  sell and buy, the fuel surcharge for the pickup date, charges on each side, totals and the margin against the
+  minimum and target. Price it from the customer's rate sheet (Contract), the average of your recent loads on the
+  lane, or by hand; see the lane's last 90 days. Quote statuses are configurable over five fixed categories (Draft,
+  Sent, Won, Lost, Expired). New tools `vecto_quote_search`, `vecto_quote_get`, `vecto_quote_price_sources` and
+  `vecto_quote_save`.
 - Rate Sheets screens: the Rate Sheets list (All Sheets and Active Sheets) under a new Sales section in the sidebar,
   New Rate Sheet, and the sheet page with its lines, how many loads each priced in the last 90 days, the history and
   Test a Lane. Add, Edit and Remove Line, Edit Dates, Activate Sheet, Copy to New Sheet and Import Lines (each row's

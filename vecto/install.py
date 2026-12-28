@@ -63,6 +63,13 @@ DEFAULT_FREIGHT_BILL_STATUSES = [
 	{"status_name": "Posted", "category": "Posted", "sequence": 40, "color": "Gray"},
 	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 50, "color": "Red"},
 ]
+DEFAULT_QUOTE_STATUSES = [
+	{"status_name": "Draft", "category": "Draft", "sequence": 10, "color": "Gray"},
+	{"status_name": "Sent", "category": "Sent", "sequence": 20, "color": "Blue"},
+	{"status_name": "Won", "category": "Won", "sequence": 30, "color": "Green"},
+	{"status_name": "Lost", "category": "Lost", "sequence": 40, "color": "Red"},
+	{"status_name": "Expired", "category": "Expired", "sequence": 50, "color": "Yellow"},
+]
 
 
 def after_install():
@@ -74,6 +81,7 @@ def after_install():
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
+	create_default_quote_statuses()
 	create_default_compliance_regions()
 	create_default_compliance_policies()
 	create_default_transition_rules()
@@ -94,6 +102,7 @@ def after_migrate():
 	create_default_carrier_document_types()
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
+	create_default_quote_statuses()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -378,6 +387,22 @@ def create_default_freight_bill_statuses():
 		frappe.get_doc(
 			{"doctype": "Freight Bill Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+def create_default_quote_statuses():
+	"""One default status per category; a category that already has a status gets none."""
+	if not frappe.db.exists("DocType", "Quote Status"):
+		return
+	for row in DEFAULT_QUOTE_STATUSES:
+		if frappe.db.exists("Quote Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Quote Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Quote Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
 
 
 # Registry regions (brief 0027): off until a TMS Admin enters the key. Not re-added on migrate once deleted.

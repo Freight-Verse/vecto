@@ -1,0 +1,922 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Quotes (brief 0041 part 2): a price for one load on a lane, with its sell and buy, fuel, charges and margin.
+
+Totals: sell = linehaul sell + fuel + customer charges; buy = linehaul buy + fuel + carrier charges. Fuel is the
+active FSC table's percent for the diesel price on the pickup date (today without one), refreshed on every save of a
+Draft. Price sources (board 63): Contract (the customer's rate sheet through `rating.rate_lane`), the user's recent
+loads on the lane, or entered by hand. Statuses are configurable over five fixed categories (ADR-0006); only a Draft
+is edited, and the status, approval, sent, won and load fields change only through Vecto's actions.
+"""
+
+import math
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, cint, cstr, flt, get_datetime, getdate, nowdate
+
+from vecto.services import charges, margin, rating
+from vecto.services.load_edit import _error
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
+
+DOCTYPE = "Quote"
+STATUS = "Quote Status"
+CATEGORIES = ("Draft", "Sent", "Won", "Lost", "Expired")
+OPEN = ("Draft", "Sent")
+SOURCES = ("Contract", "Recent Loads", "Entered")
+LANE_DAYS = 90
+MONEY = 2
+
+# What the quote form edits (a Draft only). Totals, fuel, the sheets that priced it, the status, approval, sent, won
+# and the load are Vecto's.
+EDIT_FIELDS = (
+	"shipper",
+	"contact",
+	"origin",
+	"destination",
+	"equipment_type",
+	"load_type",
+	"pickup_date",
+	"weight",
+	"weight_uom",
+	"pieces",
+	"miles",
+	"commodity",
+	"currency",
+	"quoted_sell_rate",
+	"quoted_buy_rate",
+	"valid_until",
+	"notes",
+)
+ROW_FIELDS = ("accessorial", "description", "quantity", "rate", "carrier_rate", "billable_to")
+NUMBERS = ("weight", "miles", "quoted_sell_rate", "quoted_buy_rate")
+COMPUTED = ("fuel_percent", "fsc_sell", "fsc_buy", "total_sell", "total_buy", "margin", "margin_pct")
+# A plain save (Desk, REST, the generic tools) may change these per category; everything else is Vecto's.
+PLAIN_EDITABLE = {
+	"Draft": EDIT_FIELDS,
+	"Sent": ("notes",),
+	"Won": ("notes",),
+	"Lost": ("notes",),
+	"Expired": ("notes",),
+}
+FRAMEWORK = {"modified", "modified_by", "idx", "accessorials", "status"}
+SORTS = {
+	"quote_number": "quote_number",
+	"status": "status",
+	"pickup_date": "pickup_date",
+	"total_sell": "total_sell",
+	"total_buy": "total_buy",
+	"margin": "margin",
+	"margin_pct": "margin_pct",
+	"valid_until": "valid_until",
+	"creation": "creation",
+}
+
+
+class QuoteError(frappe.ValidationError):
+	pass
+
+
+# --- statuses -----------------------------------------------------------------------------------------------------
+def category_of(status: str | None) -> str | None:
+	return frappe.db.get_value(STATUS, status, "category") if status else None
+
+
+def _locked_category(status: str | None) -> str | None:
+	"""The status's category as committed now, under a shared lock on the status until this save ends: a Settings
+	change of its category waits for the save, and the save for the change (QuoteStatus.validate)."""
+	if not status:
+		return None
+	rows = frappe.db.sql(
+		"select category from `tabQuote Status` where name = %s lock in share mode", (status,)
+	)
+	return rows[0][0] if rows else None
+
+
+def default_status(category: str) -> str:
+	"""The default active status of a category, else its first active one."""
+	rows = frappe.get_all(
+		STATUS,
+		filters={"category": category, "is_active": 1},
+		fields=["name", "is_default_for_category"],
+		order_by="is_default_for_category desc, sequence asc, name asc",
+		limit=1,
+	)
+	if not rows:
+		raise QuoteError(_("No active Quote Status in category {0}.").format(_(category)))
+	return rows[0].name
+
+
+def statuses_in(categories) -> list[str]:
+	return frappe.get_all(STATUS, filters={"category": ["in", list(categories)]}, pluck="name")
+
+
+# --- totals -------------------------------------------------------------------------------------------------------
+def fuel_percent(on_date=None) -> float | None:
+	"""The fuel surcharge percent in force on a date; None without an active table or a price in it."""
+	percent = rating.fuel_now(on_date).get("percent")
+	return None if percent is None else flt(percent, 3)
+
+
+def apply_totals(doc) -> None:
+	"""Fuel on each linehaul, each charge's two sides, then the totals and the margin."""
+	sell, buy = flt(doc.quoted_sell_rate, MONEY), flt(doc.quoted_buy_rate, MONEY)
+	percent = flt(doc.fuel_percent)
+	doc.fsc_sell = flt(sell * percent / 100, MONEY)
+	doc.fsc_buy = flt(buy * percent / 100, MONEY)
+	extra_sell = extra_buy = 0.0
+	for row in doc.get("accessorials") or []:
+		charges.normalise(row)
+		row.total, row.carrier_total = charges.amounts(row)
+		extra_sell += flt(row.total, MONEY)
+		extra_buy += flt(row.carrier_total, MONEY)
+	doc.total_sell = flt(sell + doc.fsc_sell + extra_sell, MONEY)
+	doc.total_buy = flt(buy + doc.fsc_buy + extra_buy, MONEY)
+	doc.margin = flt(doc.total_sell - doc.total_buy, MONEY)
+	doc.margin_pct = flt(doc.margin / doc.total_sell * 100, 2) if doc.total_sell else 0
+
+
+# --- validate (every save) ----------------------------------------------------------------------------------------
+def validate_quote(doc) -> None:
+	"""Quote validate: the rules hold for every save, also from Desk, REST and the generic tools."""
+	before = None if doc.is_new() else doc.get_doc_before_save()
+	doc.status = doc.status or default_status("Draft")
+	moved_to = _locked_category(doc.status)  # locked first: the checks below read it as committed now
+	if not moved_to:
+		frappe.throw(_("Quote Status {0} not found.").format(doc.status), QuoteError)
+	if doc.flags.vecto_category and moved_to != doc.flags.vecto_category:
+		frappe.throw(
+			_("{0} was moved to category {1} in Settings just now. Try again.").format(doc.status, moved_to),
+			QuoteError,
+		)
+	if before and not doc.flags.vecto_quote:
+		check_plain_edit(doc, before, moved_to)
+	if doc.is_new() and not doc.flags.vecto_quote:
+		reset_plain_insert(doc, moved_to)
+	if not doc.currency:
+		from vecto.services.rate_sheet import company_currency
+
+		doc.currency = company_currency()
+	if doc.origin and doc.origin == doc.destination:
+		frappe.throw(_("The origin and destination are the same facility."), QuoteError)
+	for field in NUMBERS:
+		if flt(doc.get(field)) < 0:
+			frappe.throw(_("{0} is 0 or more.").format(_(doc.meta.get_label(field))), QuoteError)
+	if cint(doc.pieces) < 0:
+		frappe.throw(_("Pieces is 0 or more."), QuoteError)
+	_check_rows(doc)
+	category = moved_to
+	if category == "Draft":
+		# A draft prices at today's fuel: the percent for its pickup date is read again on every save.
+		doc.fuel_percent = fuel_percent(doc.pickup_date)
+	elif before:
+		doc.fuel_percent = before.fuel_percent  # sent or decided: the figures the customer saw stay
+	apply_totals(doc)
+
+
+def _check_rows(doc) -> None:
+	codes = {
+		r.name: r
+		for r in frappe.get_all(
+			"Accessorial",
+			filters={"name": ["in", [r.accessorial for r in doc.get("accessorials") or [] if r.accessorial]]},
+			fields=["name", "accessorial_name", "is_active"],
+		)
+	}
+	for row in doc.get("accessorials") or []:
+		code = codes.get(row.accessorial)
+		if not code:
+			frappe.throw(_("Row {0}: pick the charge code.").format(row.idx), QuoteError)
+		row.description = cstr(row.description).strip() or code.accessorial_name
+		if row.quantity is None or flt(row.quantity) <= 0:
+			frappe.throw(_("Row {0}: the quantity is more than 0.").format(row.idx), QuoteError)
+		if flt(row.rate) < 0 or flt(row.carrier_rate) < 0:
+			frappe.throw(_("Row {0}: rates are 0 or more.").format(row.idx), QuoteError)
+		row.billable_to = row.billable_to or "Both"
+
+
+def _rows_signature(rows) -> list:
+	return [
+		(
+			cstr(r.get("accessorial")),
+			cstr(r.get("description")),
+			flt(r.get("quantity"), 3),
+			flt(r.get("rate"), MONEY),
+			flt(r.get("carrier_rate"), MONEY),
+			cstr(r.get("billable_to")),
+		)
+		for r in rows or []
+	]
+
+
+def check_plain_edit(doc, before, moved_to: str | None) -> None:
+	"""A saved quote changed without Vecto's actions: a Draft's lane, freight, rates and charges may change, any quote's
+	notes; the status only to another status of the same category. Anything else is refused, naming the fields."""
+	category = category_of(before.status)
+	allowed = set(PLAIN_EDITABLE.get(category, ())) | FRAMEWORK
+	refused = [
+		f.fieldname
+		for f in doc.meta.fields
+		if f.fieldname not in allowed
+		and f.fieldname not in COMPUTED  # worked out again below
+		and f.fieldtype not in ("Section Break", "Column Break", "Tab Break", "Table")
+		and cstr(doc.get(f.fieldname)) != cstr(before.get(f.fieldname))
+		and not (
+			f.fieldtype == "Currency" and flt(doc.get(f.fieldname), 2) == flt(before.get(f.fieldname), 2)
+		)
+	]
+	if moved_to != category:
+		refused.append("status")
+	if category != "Draft" and _rows_signature(doc.get("accessorials")) != _rows_signature(
+		before.get("accessorials")
+	):
+		refused.append("accessorials")
+	if refused:
+		labels = ", ".join(dict.fromkeys(_(doc.meta.get_label(f)) for f in refused))
+		frappe.throw(
+			_("{0} is {1}: {2} can't be changed here. Use the quote's actions in Vecto.").format(
+				doc.quote_number, before.status, labels
+			),
+			QuoteError,
+		)
+	if category == "Draft" and (
+		flt(doc.quoted_sell_rate, 2) != flt(before.quoted_sell_rate, 2)
+		or flt(doc.quoted_buy_rate, 2) != flt(before.quoted_buy_rate, 2)
+	):
+		# Rates typed outside Vecto are no longer the source's: they are entered.
+		doc.price_source, doc.rate_sheet_sell, doc.rate_sheet_buy = "Entered", None, None
+
+
+def reset_plain_insert(doc, category: str | None) -> None:
+	"""A quote inserted without Vecto's Save (Desk, REST, the generic tools) is a Draft priced by hand: approval, sent,
+	won and the load come from the actions, and the sheets that priced it from the Contract source."""
+	if category != "Draft":
+		frappe.throw(_("A new quote starts as a Draft; Send and Mark Won move it in Vecto."), QuoteError)
+	for field in (
+		"approval",
+		"approved_by",
+		"approval_note",
+		"approved_sell",
+		"approved_buy",
+		"sent_on",
+		"won_on",
+		"lost_reason",
+		"load_order",
+		"rate_sheet_sell",
+		"rate_sheet_buy",
+	):
+		doc.set(field, None)
+	doc.price_source = "Entered"
+
+
+# --- reads --------------------------------------------------------------------------------------------------------
+def _places(names) -> dict:
+	"""{TMS Location: "City, ST"} for the facilities named, in one query."""
+	names = [n for n in set(names) if n]
+	if not names:
+		return {}
+	rows = frappe.get_all(
+		"TMS Location", filters={"name": ["in", names]}, fields=["name", "location_name", "city", "state"]
+	)
+	return {
+		r.name: ", ".join(p for p in (r.city, cstr(r.state).upper()) if p) or r.location_name for r in rows
+	}
+
+
+def _titles(doctype: str, field: str, names) -> dict:
+	names = [n for n in set(names) if n]
+	if not names:
+		return {}
+	return dict(
+		frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", field], as_list=True)
+	)
+
+
+def _status_info(names) -> dict:
+	names = [n for n in set(names) if n]
+	if not names:
+		return {}
+	return {
+		r.name: r
+		for r in frappe.get_all(STATUS, filters={"name": ["in", names]}, fields=["name", "category", "color"])
+	}
+
+
+def quote_url(number: str | None) -> str | None:
+	from urllib.parse import quote as encode
+
+	return f"/vecto/quotes/{encode(number, safe='')}" if number else None
+
+
+def search(
+	*,
+	query: str | None = None,
+	status: str | None = None,
+	shipper: str | None = None,
+	view: str | None = None,
+	sort: list | None = None,
+	cursor: str | None = None,
+	limit: int = 30,
+) -> dict:
+	"""Quotes this user may read: {items, total, next_cursor, has_more, can_create}. `view` "open" keeps Draft and
+	Sent quotes; `sort` is [{field, dir}] over SORTS, the default newest first."""
+	if not frappe.has_permission(DOCTYPE, "read"):
+		raise frappe.PermissionError(_("Not permitted to read quotes"))
+	filters = {}
+	if status:
+		filters["status"] = status
+	if shipper:
+		filters["shipper"] = shipper
+	if view == "open":
+		keep = statuses_in(OPEN)
+		if status:
+			keep = [status] if status in keep else []  # an open view of a closed status is empty
+		filters["status"] = ["in", keep or [""]]
+	or_filters = None
+	text = cstr(query).strip()
+	if text:
+		like = f"%{text}%"
+		or_filters = {"quote_number": ["like", like]}
+		shippers = frappe.get_list(
+			"Shipper", filters={"shipper_name": ["like", like]}, pluck="name", limit_page_length=0
+		)
+		if shippers:
+			or_filters["shipper"] = ["in", shippers]
+	order = []
+	for s in sort or []:
+		field = SORTS.get(cstr((s or {}).get("field")))
+		if not field:
+			raise frappe.ValidationError(_("Can't sort quotes by {0}").format(cstr((s or {}).get("field"))))
+		order.append(f"`tab{DOCTYPE}`.`{field}` {'asc' if cstr(s.get('dir')).lower() == 'asc' else 'desc'}")
+	order.append(f"`tab{DOCTYPE}`.`creation` desc")
+	names = frappe.get_list(
+		DOCTYPE, filters=filters, or_filters=or_filters, pluck="name", limit_page_length=0
+	)
+	start = cint(cursor) if cursor else 0
+	size = max(1, min(cint(limit) or 30, 50))
+	rows = frappe.get_list(
+		DOCTYPE,
+		filters=filters,
+		or_filters=or_filters,
+		fields=[
+			"name",
+			"quote_number",
+			"status",
+			"shipper",
+			"origin",
+			"destination",
+			"equipment_type",
+			"load_type",
+			"pickup_date",
+			"valid_until",
+			"currency",
+			"total_sell",
+			"total_buy",
+			"margin",
+			"margin_pct",
+			"load_order",
+		],
+		order_by=", ".join(order),
+		limit_start=start,
+		limit_page_length=size,
+	)
+	items = _items(rows)
+	more = start + len(items) < len(names)
+	return {
+		"items": items,
+		"total": len(names),
+		"next_cursor": str(start + len(items)) if more else None,
+		"has_more": more,
+		"can_create": bool(frappe.has_permission(DOCTYPE, "create")),
+	}
+
+
+def _items(rows) -> list[dict]:
+	places = _places([r.origin for r in rows] + [r.destination for r in rows])
+	shippers = _titles("Shipper", "shipper_name", [r.shipper for r in rows])
+	equipment = _titles("Equipment Type", "equipment_name", [r.equipment_type for r in rows])
+	info = _status_info([r.status for r in rows])
+	bounds = margin.limits()
+	out = []
+	for r in rows:
+		s = info.get(r.status) or {}
+		out.append(
+			{
+				"name": r.name,
+				"quote_number": r.quote_number,
+				"status": r.status,
+				"status_category": s.get("category"),
+				"status_color": s.get("color"),
+				"shipper": r.shipper,
+				"shipper_title": shippers.get(r.shipper) or r.shipper,
+				"origin": r.origin,
+				"destination": r.destination,
+				"lane": " → ".join(p for p in (places.get(r.origin), places.get(r.destination)) if p) or None,
+				"equipment_type": r.equipment_type,
+				"equipment_title": equipment.get(r.equipment_type) or r.equipment_type,
+				"load_type": r.load_type,
+				"pickup_date": str(r.pickup_date) if r.pickup_date else None,
+				"valid_until": str(r.valid_until) if r.valid_until else None,
+				"currency": r.currency,
+				"total_sell": flt(r.total_sell, MONEY),
+				"total_buy": flt(r.total_buy, MONEY),
+				"margin": flt(r.margin, MONEY),
+				"margin_pct": flt(r.margin_pct, 2),
+				"band": margin.band(r.margin, r.total_sell, bounds),
+				"load_order": r.load_order,
+				"url": quote_url(r.quote_number),
+			}
+		)
+	return out
+
+
+def resolve(ref: str) -> str | None:
+	"""A quote's name from its name or its number."""
+	if not ref:
+		return None
+	if frappe.db.exists(DOCTYPE, ref):
+		return ref
+	return frappe.db.get_value(DOCTYPE, {"quote_number": ref}, "name")
+
+
+def get(ref: str) -> dict:
+	"""One quote: its fields with titles, charges, status category, the margin band against the minimum and target,
+	the lane's last 90 days and whether this user may edit it."""
+	name = resolve(ref)
+	if not name:
+		raise frappe.DoesNotExistError(_("Quote {0} not found").format(ref))
+	if not frappe.has_permission(DOCTYPE, "read", name):
+		raise frappe.PermissionError(_("Not permitted to read quote {0}").format(ref))
+	return shape(frappe.get_doc(DOCTYPE, name))
+
+
+def shape(doc) -> dict:
+	places = _places([doc.origin, doc.destination])
+	status = _status_info([doc.status]).get(doc.status) or {}
+	low, good = margin.limits()
+	category = status.get("category")
+	codes = _titles("Accessorial", "accessorial_name", [r.accessorial for r in doc.get("accessorials") or []])
+	out = {f: doc.get(f) for f in EDIT_FIELDS}
+	for f in ("pickup_date", "valid_until"):
+		out[f] = str(out[f]) if out[f] else None
+	out.update(
+		{
+			"name": doc.name,
+			"quote_number": doc.quote_number,
+			"status": doc.status,
+			"status_category": category,
+			"status_color": status.get("color"),
+			"shipper_title": _titles("Shipper", "shipper_name", [doc.shipper]).get(doc.shipper),
+			"origin_title": places.get(doc.origin),
+			"destination_title": places.get(doc.destination),
+			"equipment_title": _titles("Equipment Type", "equipment_name", [doc.equipment_type]).get(
+				doc.equipment_type
+			),
+			"price_source": doc.price_source,
+			"rate_sheet_sell": doc.rate_sheet_sell,
+			"rate_sheet_buy": doc.rate_sheet_buy,
+			"fuel_percent": None if doc.fuel_percent is None else flt(doc.fuel_percent, 3),
+			"accessorials": [
+				{
+					"name": r.name,
+					"idx": r.idx,
+					**{f: r.get(f) for f in ROW_FIELDS},
+					"accessorial_title": codes.get(r.accessorial) or r.accessorial,
+					"total": flt(r.total, MONEY),
+					"carrier_total": flt(r.carrier_total, MONEY),
+				}
+				for r in doc.get("accessorials") or []
+			],
+			**{
+				f: flt(doc.get(f), MONEY)
+				for f in ("fsc_sell", "fsc_buy", "total_sell", "total_buy", "margin")
+			},
+			"margin_pct": flt(doc.margin_pct, 2),
+			"band": margin.band(doc.margin, doc.total_sell, (low, good)),
+			"minimum_pct": low,
+			"target_pct": good,
+			"below_minimum": margin.band(doc.margin, doc.total_sell, (low, good)) == "low",
+			"approval": doc.approval or None,
+			"approved_by": doc.approved_by,
+			"approval_note": doc.approval_note,
+			"approved_sell": None if doc.approved_sell is None else flt(doc.approved_sell, MONEY),
+			"approved_buy": None if doc.approved_buy is None else flt(doc.approved_buy, MONEY),
+			"sent_on": str(doc.sent_on) if doc.sent_on else None,
+			"won_on": str(doc.won_on) if doc.won_on else None,
+			"lost_reason": doc.lost_reason,
+			"load_order": doc.load_order,
+			"load_number": frappe.db.get_value("Load Order", doc.load_order, "load_number")
+			if doc.load_order
+			else None,
+			"modified": str(doc.modified),
+			"can_edit": category == "Draft" and bool(frappe.has_permission(DOCTYPE, "write", doc.name)),
+			"url": quote_url(doc.quote_number),
+			"lane_history": lane_history(doc.origin, doc.destination, exclude=doc.name),
+		}
+	)
+	return out
+
+
+def lane_history(origin: str | None, destination: str | None, *, exclude: str | None = None) -> dict:
+	"""Board 63's "This Lane, Last 90 Days": the readable quotes on this lane made in the last 90 days, how many were
+	won, and their average sell, buy and margin percent."""
+	out = {"days": LANE_DAYS, "quotes": 0, "won": 0, "won_pct": None, "avg_sell": None, "avg_buy": None}
+	out["avg_margin_pct"] = None
+	if not (origin and destination):
+		return out
+	filters = {
+		"origin": origin,
+		"destination": destination,
+		"creation": [">=", add_days(nowdate(), -LANE_DAYS)],
+	}
+	if exclude:
+		filters["name"] = ["!=", exclude]
+	rows = frappe.get_list(
+		DOCTYPE,
+		filters=filters,
+		fields=["status", "total_sell", "total_buy", "margin_pct", "currency"],
+		limit_page_length=0,
+	)
+	if not rows:
+		return out
+	won = set(statuses_in(("Won",)))
+	priced = [r for r in rows if flt(r.total_sell) > 0]
+	out["quotes"] = len(rows)
+	out["won"] = sum(1 for r in rows if r.status in won)
+	out["won_pct"] = flt(out["won"] / len(rows) * 100, 1)
+	if priced and len({r.currency for r in priced}) == 1:  # averages only in one currency
+		out["currency"] = priced[0].currency
+		out["avg_sell"] = flt(sum(flt(r.total_sell) for r in priced) / len(priced), MONEY)
+		out["avg_buy"] = flt(sum(flt(r.total_buy) for r in priced) / len(priced), MONEY)
+		out["avg_margin_pct"] = flt(sum(flt(r.margin_pct) for r in priced) / len(priced), 1)
+	return out
+
+
+# --- price sources ------------------------------------------------------------------------------------------------
+def price_sources(values: dict) -> dict:
+	"""Board 63's Price Sources for a lane (saved or not): Contract from the customer's rate sheet, the recent loads on
+	the lane, and the two sources Vecto doesn't have yet. {fuel, sources: [{source, available, sell, buy, title,
+	detail, sheet, reason}]}. Rates are linehaul; fuel and charges are added by the quote."""
+	if not frappe.has_permission(DOCTYPE, "read"):
+		raise frappe.PermissionError(_("Not permitted to read quotes"))
+	values = values or {}
+	currency = values.get("currency") or _default_currency()
+	fuel = rating.fuel_now(values.get("pickup_date"))
+	return {
+		"fuel": {
+			"percent": fuel.get("percent"),
+			"table_name": fuel.get("table_name"),
+			"price": fuel.get("price"),
+			"price_date": str(fuel["price_date"]) if fuel.get("price_date") else None,
+			"reason": fuel.get("reason"),
+		},
+		"sources": [
+			_contract(values, currency),
+			_recent_loads(values, currency),
+			{
+				"source": "Carrier Quote",
+				"available": False,
+				"title": _("Carrier quote"),
+				"reason": _("Reading carrier prices from email isn't available yet."),
+			},
+			{
+				"source": "Market Rate",
+				"available": False,
+				"title": _("Market rate"),
+				"reason": _("Needs a market data provider (planned)."),
+			},
+		],
+	}
+
+
+def _default_currency() -> str | None:
+	from vecto.services.rate_sheet import company_currency
+
+	return company_currency()
+
+
+def _contract(values: dict, currency: str | None) -> dict:
+	out = {"source": "Contract", "available": False, "title": _("Contract"), "sell": None, "buy": None}
+	out.update(sheet=None, detail=None, reason=None)
+	if not (values.get("origin") and values.get("destination")):
+		out["reason"] = _("Pick the origin and destination.")
+		return out
+	lane = rating.rate_lane(
+		rating.lane_end(values.get("origin")),
+		rating.lane_end(values.get("destination")),
+		equipment_type=values.get("equipment_type"),
+		mode=values.get("load_type") or "FTL",
+		miles=values.get("miles"),
+		weight=values.get("weight"),
+		weight_uom=values.get("weight_uom"),
+		shipper=values.get("shipper"),
+		on_date=values.get("pickup_date"),
+		currency=currency,
+	)
+	side = lane["sell"]
+	sheet = side.get("sheet")
+	if sheet:
+		out["sheet"] = {
+			"name": sheet.name,
+			"rate_sheet_number": sheet.rate_sheet_number,
+			"rate_sheet_name": sheet.rate_sheet_name,
+		}
+		out["title"] = _("Contract · Rate Sheet {0} {1}").format(
+			sheet.rate_sheet_number, sheet.rate_sheet_name
+		)
+	if not side.get("matched"):
+		out["reason"] = side.get("reason")
+		out["needs"] = side.get("needs")
+		return out
+	line = side["line"]
+	out.update(available=True, sell=side["linehaul"])
+	out["detail"] = _("Matched line {0}: {1}, {2}.").format(line["idx"], line["lane"], _(line["rate_unit"]))
+	return out
+
+
+def _recent_loads(values: dict, currency: str | None) -> dict:
+	"""The user's loads on this lane in the last 90 days, by the same facilities, else the same state pair, with the
+	same equipment: how many and their average linehaul each side."""
+	out = {"source": "Recent Loads", "available": False, "title": _("Your recent loads on this lane")}
+	out.update(sell=None, buy=None, detail=None, reason=None, loads=0, match=None)
+	origin, destination = values.get("origin"), values.get("destination")
+	if not (origin and destination):
+		out["reason"] = _("Pick the origin and destination.")
+		return out
+	base = {"pickup_date": [">=", add_days(nowdate(), -LANE_DAYS)], "currency": currency}
+	if values.get("equipment_type"):
+		base["equipment_type"] = values["equipment_type"]
+	live = frappe.get_all(
+		"Load Status", filters={"category": ["not in", ["Draft", "Cancelled"]]}, pluck="name"
+	)
+	base["status"] = ["in", live or [""]]
+	rows = _loads({**base, "origin": origin, "destination": destination})
+	out["match"] = "facility"
+	if not rows:
+		states = frappe.get_all(
+			"TMS Location", filters={"name": ["in", [origin, destination]]}, fields=["name", "state"]
+		)
+		state = {r.name: cstr(r.state).strip().upper() for r in states}
+		if state.get(origin) and state.get(destination):
+			rows = _loads(
+				{
+					**base,
+					"origin": ["in", _in_state(state[origin])],
+					"destination": ["in", _in_state(state[destination])],
+				}
+			)
+			out["match"] = "state"
+	if not rows:
+		out["reason"] = _("No loads on this lane in the last {0} days.").format(LANE_DAYS)
+		out["match"] = None
+		return out
+	sells = [flt(r.sell_rate) for r in rows if flt(r.sell_rate) > 0]
+	buys = [flt(r.buy_rate) for r in rows if flt(r.buy_rate) > 0]
+	out.update(
+		available=bool(sells or buys),
+		loads=len(rows),
+		sell=flt(sum(sells) / len(sells), MONEY) if sells else None,
+		buy=flt(sum(buys) / len(buys), MONEY) if buys else None,
+	)
+	out["detail"] = (
+		_("{0} loads between these facilities").format(len(rows))
+		if out["match"] == "facility"
+		else _("{0} loads between these states").format(len(rows))
+	)
+	return out
+
+
+def _loads(filters: dict) -> list:
+	return frappe.get_list(
+		"Load Order", filters=filters, fields=["sell_rate", "buy_rate"], limit_page_length=500
+	)
+
+
+def _in_state(state: str) -> list[str]:
+	return frappe.get_all("TMS Location", filters={"state": state}, pluck="name") or [""]
+
+
+# --- save ---------------------------------------------------------------------------------------------------------
+def _result(dry_run: bool) -> dict:
+	return {
+		"ok": False,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"preview": None,
+		"errors": [],
+		"quote": None,
+	}
+
+
+def money(value) -> float | None:
+	"""An amount as sent, or None when it isn't a finite number (flt would read it as 0)."""
+	if isinstance(value, bool):
+		return None
+	try:
+		amount = float(value)
+	except TypeError, ValueError:
+		return None
+	return amount if math.isfinite(amount) else None
+
+
+def save(name: str | None, values: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""Create a quote (`name` empty) or edit a Draft, preview first. `values` holds EDIT_FIELDS, `price_source`
+	(Contract, Recent Loads, Entered) and `accessorials` (every charge row: accessorial, description, quantity, rate,
+	carrier_rate, billable_to; a rate left out takes the charge code's default)."""
+	result = _result(dry_run)
+	values = dict(values or {})
+	if name:
+		ref = resolve(name)
+		if not ref:
+			result["errors"] = [_error("NOT_FOUND", _("Quote {0} not found.").format(name))]
+			return result
+		if not frappe.has_permission(DOCTYPE, "write", ref):
+			result["errors"] = [_error("NOT_PERMITTED", _("You can't change quote {0}.").format(name))]
+			return result
+		doc = frappe.get_doc(DOCTYPE, ref, for_update=True)
+		if modified and get_datetime(modified) != get_datetime(doc.modified):
+			result["errors"] = [
+				_error(
+					"RECORD_CHANGED",
+					_("Someone changed {0} since you opened it.").format(doc.quote_number),
+					_("Reload the quote and make your change again."),
+				)
+			]
+			return result
+		if category_of(doc.status) != "Draft":
+			result["errors"] = [
+				_error(
+					"NOT_EDITABLE",
+					_("{0} is {1}: only a Draft quote is edited.").format(doc.quote_number, doc.status),
+				)
+			]
+			return result
+	else:
+		if not frappe.has_permission(DOCTYPE, "create"):
+			result["errors"] = [_error("NOT_PERMITTED", _("You can't create quotes."))]
+			return result
+		doc = frappe.new_doc(DOCTYPE)
+	errors = _check_values(values)
+	if errors:
+		result["errors"] = errors
+		return result
+	old = {f: doc.get(f) for f in (*EDIT_FIELDS, "price_source", "total_sell", "total_buy", "margin")}
+	old_rows = _rows_signature(doc.get("accessorials"))
+	for field in EDIT_FIELDS:
+		if field in values:
+			value = values[field]
+			doc.set(field, None if value == "" else value)
+	if "price_source" in values:
+		doc.price_source = values["price_source"] or "Entered"
+	elif doc.is_new():
+		doc.price_source = "Entered"
+	if "accessorials" in values:
+		doc.set("accessorials", [])
+		for row in values["accessorials"] or []:
+			doc.append("accessorials", {f: row.get(f) for f in ROW_FIELDS})
+		_fill_code_rates(doc)
+	_sheet_of_source(doc)
+	doc.flags.vecto_quote = True
+	mark = realtime_mark()
+	frappe.db.savepoint("vecto_quote_save")
+	try:
+		doc.save() if not doc.is_new() else doc.insert()
+	except (frappe.ValidationError, frappe.LinkValidationError) as e:
+		rollback_quietly("vecto_quote_save", mark)
+		frappe.clear_last_message()
+		result["errors"] = [_error("VALIDATION", cstr(e) or _("The quote couldn't be saved."))]
+		return result
+	changes = [
+		field_change(DOCTYPE, doc.name if name else None, f, old[f], doc.get(f))
+		for f in (*EDIT_FIELDS, "price_source")
+		if cstr(old[f]) != cstr(doc.get(f))
+		and not (f in NUMBERS and old[f] is not None and flt(old[f], 3) == flt(doc.get(f), 3))
+	]
+	if _rows_signature(doc.get("accessorials")) != old_rows:
+		changes.append(
+			field_change(
+				DOCTYPE,
+				doc.name if name else None,
+				"accessorials",
+				len(old_rows),
+				len(doc.get("accessorials") or []),
+			)
+		)
+	if name and not changes:
+		rollback_quietly("vecto_quote_save", mark)
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	money_change = {
+		"currency": doc.currency,
+		"sell_delta": flt(flt(doc.total_sell) - flt(old["total_sell"]), MONEY),
+		"buy_delta": flt(flt(doc.total_buy) - flt(old["total_buy"]), MONEY),
+		"margin_delta": flt(flt(doc.margin) - flt(old["margin"]), MONEY),
+	}
+	result.update(ok=True, preview=preview(changes=changes, money=money_change), quote=shape(doc))
+	if dry_run:
+		rollback_quietly("vecto_quote_save", mark)
+		if not name:
+			result["quote"]["name"] = result["quote"]["quote_number"] = result["quote"]["url"] = None
+	return result
+
+
+def _check_values(values: dict) -> list[dict]:
+	errors = []
+	unknown = sorted(set(values) - set(EDIT_FIELDS) - {"price_source", "accessorials"})
+	if unknown:
+		errors.append(
+			_error("INVALID_FIELD", _("{0} can't be set here.").format(unknown[0]), field=unknown[0])
+		)
+	source = values.get("price_source")
+	if source not in (None, "", *SOURCES):
+		errors.append(
+			_error(
+				"INVALID_VALUE",
+				_("The price source is Contract, Recent Loads or Entered."),
+				field="price_source",
+			)
+		)
+	for field in NUMBERS:
+		value = values.get(field)
+		if value not in (None, "") and (money(value) is None or money(value) < 0):
+			errors.append(
+				_error("INVALID_VALUE", _("{0} is a number, 0 or more.").format(field), field=field)
+			)
+	for field in ("pickup_date", "valid_until"):
+		value = values.get(field)
+		if value not in (None, ""):
+			try:
+				getdate(value)
+			except Exception:
+				errors.append(_error("INVALID_DATE", _("{0} isn't a date.").format(value), field=field))
+	rows = values.get("accessorials")
+	if rows is not None and not isinstance(rows, list):
+		errors.append(_error("INVALID_VALUE", _("accessorials is a list of charges."), field="accessorials"))
+	for i, row in enumerate(rows if isinstance(rows, list) else [], start=1):
+		if not isinstance(row, dict) or not row.get("accessorial"):
+			errors.append(
+				_error("REQUIRED", _("Row {0}: pick the charge code.").format(i), field="accessorials")
+			)
+			continue
+		for field in ("quantity", "rate", "carrier_rate"):
+			value = row.get(field)
+			if value not in (None, "") and (money(value) is None or money(value) < 0):
+				errors.append(
+					_error(
+						"INVALID_VALUE",
+						_("Row {0}: {1} is 0 or more.").format(i, field),
+						field="accessorials",
+					)
+				)
+		if row.get("billable_to") not in (None, "", "Customer", "Carrier", "Both"):
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_("Row {0}: billable to is Customer, Carrier or Both.").format(i),
+					field="accessorials",
+				)
+			)
+	return errors
+
+
+def _fill_code_rates(doc) -> None:
+	"""A charge row sent without a rate takes its code's: a flat or per-unit amount, or a Percent of Linehaul code's
+	percent of that side's linehaul, as an amount."""
+	codes = {
+		r.name: r
+		for r in frappe.get_all(
+			"Accessorial",
+			filters={"name": ["in", [r.accessorial for r in doc.accessorials if r.accessorial]]},
+			fields=["name", "charge_type", "default_amount", "default_carrier_amount", "billable_to"],
+		)
+	}
+	for row in doc.accessorials:
+		code = codes.get(row.accessorial)
+		if not code:
+			continue
+		row.billable_to = row.billable_to or code.billable_to or "Both"
+		if row.quantity in (None, ""):
+			row.quantity = 1
+		percent = code.charge_type == "Percent of Linehaul"
+		if row.rate in (None, ""):
+			row.rate = (
+				flt(flt(doc.quoted_sell_rate) * flt(code.default_amount) / 100, MONEY)
+				if percent
+				else flt(code.default_amount, MONEY)
+			)
+		if row.carrier_rate in (None, ""):
+			carrier = charges.code_carrier_amount(code)
+			row.carrier_rate = (
+				flt(flt(doc.quoted_buy_rate) * flt(carrier) / 100, MONEY) if percent else flt(carrier, MONEY)
+			)
+
+
+def _sheet_of_source(doc) -> None:
+	"""The rate sheet behind a Contract price: the customer's sheet that prices this lane now. Other sources have none."""
+	doc.rate_sheet_sell = doc.rate_sheet_buy = None
+	if doc.price_source != "Contract" or not (doc.origin and doc.destination):
+		return
+	contract = _contract(doc.as_dict(), doc.currency or _default_currency())
+	if contract.get("sheet"):
+		doc.rate_sheet_sell = contract["sheet"]["name"]

@@ -755,29 +755,44 @@ Truck Ordered Not Used, Driver Assist, Extra Stop, Redelivery), each on its own 
   approval rule again; a charge already on an invoice can't change or be removed (add a new charge, or credit it in
   ERPNext).
 
-**Quote** (`quote`) — ID: UUID; number: `quote_number` (ADR-0008)
+**Quote** (`quote`) — ID: UUID; number: `quote_number` (ADR-0008, default `Q-0001`). Module Vecto Rating. Brief 0041
+part 2: only a Draft is edited; status, approval, sent, won and the load change through Vecto's actions, also on a
+plain save from Desk or REST (allow-list).
 | fieldname | fieldtype | options / notes |
 |---|---|---|
 | quote_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
+| status | Link | Quote Status (category Draft, Sent, Won, Lost, Expired) |
 | shipper | Link | Shipper | required |
-| origin | Link | TMS Location | |
-| destination | Link | TMS Location | |
-| equipment_type | Select | Dry Van\nReefer\nFlatbed\nStep Deck\nLTL |
-| commodity | Link | Commodity | |
-| weight | Float | lbs |
+| contact | Link | Contact (the email's To) |
+| valid_until | Date | a Draft or Sent quote past it expires |
+| price_source | Select | Contract\nRecent Loads\nEntered |
+| currency | Link | Currency (default: the company's) |
+| origin | Link | TMS Location | required |
+| destination | Link | TMS Location | required |
+| equipment_type | Link | Equipment Type |
+| load_type | Select | FTL\nLTL\nPartial (the mode) |
+| pickup_date | Date | the sheet and fuel are read for it |
+| weight | Float | with weight_uom (Link UOM) |
 | pieces | Int | |
-| quoted_sell_rate | Currency | |
-| quoted_buy_rate | Currency | |
-| fsc_sell | Currency | |
-| fsc_buy | Currency | |
-| total_sell | Currency | |
-| total_buy | Currency | |
-| margin | Currency | |
-| margin_pct | Percent | |
-| status | Select | Draft\nSent\nWon\nLost\nExpired |
-| expiry_date | Date | |
-| load_order | Link | Load Order | filled when Won → Load Order created |
+| miles | Float | prices Per Mile lines |
+| commodity | Link | Commodity |
+| quoted_sell_rate | Currency | linehaul sell |
+| quoted_buy_rate | Currency | linehaul buy |
+| fuel_percent | Percent | read-only; the active FSC table's percent for the pickup date, refreshed on each save of a Draft |
+| fsc_sell / fsc_buy | Currency | read-only; linehaul × fuel percent |
+| accessorials | Table | Quote Accessorial Detail (accessorial, description, quantity, rate, carrier_rate, billable_to, total, carrier_total) |
+| total_sell / total_buy | Currency | read-only; linehaul + fuel + that side's charges |
+| margin / margin_pct | Currency / Percent | read-only; band from the margin limits |
+| rate_sheet_sell / rate_sheet_buy | Link | Rate Sheet; read-only, the sheet behind a Contract price |
+| approval | Select | Pending\nApproved\nRejected; read-only, with approved_by, approval_note, approved_sell, approved_buy |
+| sent_on / won_on | Datetime | read-only |
+| lost_reason | Small Text | read-only |
+| load_order | Link | Load Order; read-only, unique: filled when Create Load Order runs |
 | notes | Text | |
+
+**Quote Status** (`quote_status`) — named by `status_name`; `category` (Draft, Sent, Won, Lost, Expired) is the fixed
+meaning rules use, with `sequence`, `is_default_for_category`, `is_active`, `color` (same pattern as Freight Bill
+Status).
 
 **Rating engine** (`vecto/services/rating.py`) — key function signature:
 ```python
