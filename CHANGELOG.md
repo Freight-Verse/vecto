@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Rate Sheets screens: the Rate Sheets list (All Sheets and Active Sheets) under a new Sales section in the sidebar,
+  New Rate Sheet, and the sheet page with its lines, how many loads each priced in the last 90 days, the history and
+  Test a Lane. Add, Edit and Remove Line, Edit Dates, Activate Sheet, Copy to New Sheet and Import Lines (each row's
+  result before anything changes, rows with errors downloadable) all preview first. Settings → Fuel Surcharge shows
+  the active table, the current diesel price and surcharge, the last weeks' prices, and lets you edit the table and
+  enter the week's price.
 - Rate sheets and fuel surcharge (backend): lane rates for a customer or a carrier between two dates, by zip, state or
   rate zone, equipment and mode, priced Flat, Per Mile or Per CWT with a minimum charge. A new sheet is a Draft until
   activated; two active sheets of one party can't overlap; one line per lane, equipment and mode. Import lines from a

@@ -197,6 +197,24 @@ class TestRating(FrappeTestCase):
 		)["sell"]
 		self.assertEqual(side["fuel_percent"], 12)
 
+	def test_an_inactive_table_can_be_opened_by_name(self):
+		self.fsc()
+		saved = fuel_surcharge.save_table(
+			None,
+			{
+				"table_name": "_Spare",
+				"rows": [{"diesel_price_low": 3, "diesel_price_high": 4, "surcharge_rate": 10}],
+			},
+			activate=False,
+			dry_run=False,
+		)
+		self.assertEqual(fuel_surcharge.get()["table"]["table_name"], "_DOE")  # the active one by default
+		got = fuel_surcharge.get(table=saved["table"])
+		self.assertEqual((got["table"]["table_name"], got["table"]["is_active"]), ("_Spare", 0))
+		self.assertEqual(len(got["table"]["rows"]), 1)
+		self.assertFalse(any(r["current"] for r in got["table"]["rows"]))  # only the active table prices now
+		self.assertRaises(frappe.DoesNotExistError, fuel_surcharge.get, table="no-such-table")
+
 	def test_a_price_in_a_gap_stays_in_the_lower_row_and_one_above_the_table_has_no_percent(self):
 		rows = [
 			{"idx": 1, "diesel_price_low": 3.00, "diesel_price_high": 3.19, "surcharge_rate": 12},
@@ -652,6 +670,27 @@ class TestRating(FrappeTestCase):
 		res = rate_sheet.save_line(eur.name, None, line(dest="TN", rate=1500), dry_run=False)
 		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
 		self.assertTrue(res["ok"])
+
+	def test_a_sheet_link_keeps_a_number_with_a_slash_in_one_segment(self):
+		from vecto.services.rate_sheet import sheet_url
+
+		self.assertEqual(sheet_url("RS/2026/0001"), "/vecto/rate-sheets/RS%2F2026%2F0001")
+		self.assertEqual(sheet_url("RS-0805"), "/vecto/rate-sheets/RS-0805")
+
+	def test_search_sorts_and_keeps_the_sheets_pricing_today_in_the_active_view(self):
+		make_sheet(party=self.shipper, rate_sheet_name="_B Active", end=add_days(today(), 365))
+		make_sheet(party=self.shipper, active=False, rate_sheet_name="_A Draft", start=add_days(today(), 400))
+		got = rate_sheet.search(sort=[{"field": "rate_sheet_name", "dir": "asc"}])
+		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_A Draft", "_B Active"])
+		make_sheet(
+			party=self.shipper,
+			rate_sheet_name="_C Later",
+			start=add_days(today(), 800),
+			end=add_days(today(), 900),
+		)  # activated ahead of its start: not pricing today
+		got = rate_sheet.search(view="active")
+		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_B Active"])
+		self.assertRaises(frappe.ValidationError, rate_sheet.search, sort=[{"field": "party"}])
 
 	def test_steps_report_every_level_that_matched_on_a_tie(self):
 		frappe.get_doc({"doctype": "Rate Zone", "zone_name": "_SouthTie", "states": "GA"}).insert()

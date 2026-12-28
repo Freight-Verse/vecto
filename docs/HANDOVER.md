@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-23 · brief 0036 (Dispatch Board, #250) merged · brief 0037 (Settings) in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-28 · brief 0041 (Quotes and Rates): part 1a, the rate sheet backend (#273), merged; part 1b, the screens, in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -20,7 +20,11 @@ three fixes, released on 2026-12-19.
    is merged (#258). Next: the Billing Queue and Freight Bills. Q46 (does an own-fleet trip cover a load?) is open.
 6. Block states (brief 0039) are merged (#259).
 7. Billing Queue and Freight Bills (brief 0040): part 1 (#260), 2a, the backend (#262), and 2b, the screens (#263),
-   are merged. 2c, Settings → Freight Bill Statuses and the follow-ups from 2b's review, is in review.
+   are merged, and 2c, Settings → Freight Bill Statuses (#264).
+8. Fixes from the whole-app review are merged (#266 to #272).
+9. Quotes and Rates (brief 0041): part 1a, rate sheets, zones and the fuel surcharge backend, is merged (#273); part
+   1b, the Rate Sheets and Fuel Surcharge screens, is in review. Next: part 2 (the quote backend), then part 3 (the
+   quote screens).
 
 ## Recently completed (merged to `develop`)
 | PR | What |

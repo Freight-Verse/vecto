@@ -56,9 +56,9 @@ def can_edit() -> bool:
 	return bool(frappe.has_permission(TABLE, "write"))
 
 
-def get() -> dict:
-	"""Board 69: the active table and its rows, the other tables, the fuel now, the last 10 weekly prices, when the
-	next price is due and how many open loads carry a fuel surcharge."""
+def get(table: str | None = None) -> dict:
+	"""Board 69: the active table (or `table`, to open another one) and its rows, the other tables, the fuel now, the
+	last 10 weekly prices, when the next price is due and how many open loads carry a fuel surcharge."""
 	if not frappe.has_permission(TABLE, "read"):
 		raise frappe.PermissionError(_("Not permitted to read the fuel surcharge table"))
 	tables = frappe.get_list(
@@ -69,7 +69,12 @@ def get() -> dict:
 	)
 	fuel = rating.fuel_now()
 	active = next((t for t in tables if cint(t.is_active)), None)
-	shown = active or (tables[0] if tables else None)
+	if table:
+		shown = next((t for t in tables if t.name == table), None)
+		if not shown:
+			raise frappe.DoesNotExistError(_("FSC table {0} not found").format(table))
+	else:
+		shown = active or (tables[0] if tables else None)
 	rows = []
 	if shown:
 		rows = [

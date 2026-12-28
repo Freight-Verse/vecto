@@ -13,6 +13,13 @@ export default createRouter({
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{ path: "/facilities", name: "facilities", component: SpacePage, props: { legacyPath: "/facilities" } },
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
+		// Sales: Rate Sheets (brief 0041 part 1b).
+		{
+			path: "/rate-sheets",
+			name: "rate-sheets",
+			component: SpacePage,
+			props: { legacyPath: "/rate-sheets" },
+		},
 		// Finance: the Billing Queue (brief 0040) and pending charges across loads (brief 0038 part 2).
 		{ path: "/billing", name: "billing", component: SpacePage, props: { legacyPath: "/billing" } },
 		{
@@ -47,6 +54,12 @@ export default createRouter({
 			name: "settings-bill-statuses",
 			component: SpacePage,
 			props: { legacyPath: "/settings/bill-statuses" },
+		},
+		{
+			path: "/settings/fuel",
+			name: "settings-fuel",
+			component: SpacePage,
+			props: { legacyPath: "/settings/fuel" },
 		},
 		{
 			path: "/settings/layouts",
@@ -98,6 +111,13 @@ export default createRouter({
 			path: "/freight-bills/:billRef",
 			name: "freight-bill",
 			component: () => import("@/pages/FreightBillPage.vue"),
+			props: true,
+		},
+		// A Rate Sheet: its lines, Test a Lane and every change with a preview (brief 0041 part 1b).
+		{
+			path: "/rate-sheets/:sheetRef",
+			name: "rate-sheet",
+			component: () => import("@/pages/RateSheetPage.vue"),
 			props: true,
 		},
 		// The Load Form; `tab` opens a tab directly: /loads/L-00042/tender, /loads/L-00042/billing.

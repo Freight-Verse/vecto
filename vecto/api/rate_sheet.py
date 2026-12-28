@@ -29,6 +29,8 @@ def search(
 	party_type: Literal["Customer", "Carrier"] | None = None,
 	party: str | None = None,
 	status: Literal["Draft", "Active", "Expiring", "Expired"] | None = None,
+	view: Literal["all", "active"] | None = None,
+	sort: list[dict] | str | None = None,
 	limit: int = 30,
 	cursor: str | None = None,
 ) -> dict:
@@ -43,6 +45,9 @@ def search(
 		party_type: Only Customer or Carrier sheets.
 		party: Only the sheets of this Shipper ID (Customer) or Carrier ID (Carrier); needs party_type.
 		status: Only sheets in this status.
+		view: all (the default) or active: only the sheets pricing today (Active and Expiring).
+		sort: [{field, dir: asc|desc}] by rate_sheet_number, rate_sheet_name, status, party_type, rate_type,
+			effective_date or expiry_date. Defaults to the sheet number.
 		limit: Page size, 1 to 50. Defaults to 30.
 		cursor: next_cursor from the previous page.
 
@@ -52,7 +57,14 @@ def search(
 		can_create}.
 	"""
 	return rate_sheet.search(
-		query=query, party_type=party_type, party=party, status=status, limit=limit, cursor=cursor
+		query=query,
+		party_type=party_type,
+		party=party,
+		status=status,
+		view=view,
+		sort=_json(sort),
+		limit=limit,
+		cursor=cursor,
 	)
 
 
