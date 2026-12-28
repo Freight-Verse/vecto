@@ -177,11 +177,13 @@ const emit = defineEmits<{
 const amount = (v: number | null | undefined) => formatAmount(v ?? 0, props.quote.currency)
 const toNumber = (v: string) => (v === "" || v === null || v === undefined ? null : Number(v))
 
-const chargesSell = computed(
-	() => props.quote.total_sell - (Number(props.quote.quoted_sell_rate) || 0) - props.quote.fsc_sell,
+// The charges are what's left of the total: rounded to cents, so float leftovers don't show as -$0.00.
+const cents = (v: number) => Math.round(v * 100) / 100 || 0
+const chargesSell = computed(() =>
+	cents(props.quote.total_sell - (Number(props.quote.quoted_sell_rate) || 0) - props.quote.fsc_sell),
 )
-const chargesBuy = computed(
-	() => props.quote.total_buy - (Number(props.quote.quoted_buy_rate) || 0) - props.quote.fsc_buy,
+const chargesBuy = computed(() =>
+	cents(props.quote.total_buy - (Number(props.quote.quoted_buy_rate) || 0) - props.quote.fsc_buy),
 )
 
 const BAND_TEXT = {

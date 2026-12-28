@@ -597,7 +597,8 @@ watch(
 )
 const picked = computed(() => {
 	if (!sources.value) return null
-	if (!draft.value) return quote.value?.price_source ?? null
+	// A quote that can't be edited marks a source only while it still gives the rates the quote was priced at.
+	if (!draft.value) return quote.value ? pickedSource(sources.value.sources, { ...quote.value }) : null
 	return pickedSource(sources.value.sources, draft.value.fields)
 })
 function pickSource(s: PriceSource) {
@@ -628,19 +629,31 @@ const variableCharges = computed(() =>
 	),
 )
 
-// A row whose charge code changed drops the old code's description, so the server names it after the new one.
+// A row whose charge code you changed drops the old code's description, rates and billing side, so the server
+// fills them from the new code. Back on its saved code, the row gets its saved values again.
 let chargeCodes = new Map<string, unknown>()
+const codeKey = () =>
+	(draft.value?.tables.accessorials ?? []).map((r) => [String(r.key), r.accessorial] as const)
 watch(
-	() => (draft.value?.tables.accessorials ?? []).map((r) => [String(r.key), r.accessorial] as const),
+	() => draft.value,
+	() => (chargeCodes = new Map<string, unknown>(codeKey())), // a new draft (loaded, saved, discarded): the baseline
+	{ flush: "sync", immediate: true },
+)
+watch(
+	codeKey,
 	(rows) => {
-		const next = new Map<string, unknown>(rows)
+		const saved = new Map((original.value?.tables.accessorials ?? []).map((r) => [String(r.key), r]))
 		for (const r of draft.value?.tables.accessorials ?? []) {
 			const was = chargeCodes.get(String(r.key))
-			if (was !== undefined && was !== r.accessorial) r.description = null
+			if (was === undefined || was === r.accessorial) continue
+			const before = saved.get(String(r.key))
+			const back = before && before.accessorial === r.accessorial
+			for (const f of ["description", "rate", "carrier_rate", "billable_to"])
+				r[f] = back ? before[f] : null
 		}
-		chargeCodes = next
+		chargeCodes = new Map<string, unknown>(rows)
 	},
-	{ deep: true, immediate: true },
+	{ deep: true },
 )
 async function confirmSave() {
 	if (!quote.value) return
