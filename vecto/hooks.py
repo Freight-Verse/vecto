@@ -129,6 +129,7 @@ scheduler_events = {
 	"hourly": ["vecto.tasks.expire_pending_tenders"],
 	"daily": ["vecto.services.idempotency.delete_expired", "vecto.tasks.expire_quotes"],
 	"daily_long": ["vecto.tasks.recheck_carriers"],
+	"cron": {"*/5 * * * *": ["vecto.tasks.run_exception_rules"]},
 }
 
 # scheduler_events_template = {

@@ -80,6 +80,88 @@ DEFAULT_LOAD_EVENT_TYPES = [
 	{"event_type_name": "Note", "category": "Note", "sequence": 50},
 ]
 
+DEFAULT_EXCEPTION_TYPES = [
+	{
+		"exception_type_name": "Late for Pickup",
+		"rule": "late_pickup",
+		"severity": "Critical",
+		"color": "Red",
+		"act_within_minutes": 30,
+	},
+	{
+		"exception_type_name": "Late Delivery Risk",
+		"rule": "late_delivery",
+		"severity": "Warning",
+		"color": "Yellow",
+		"act_within_minutes": 60,
+	},
+	{
+		"exception_type_name": "Missed Appointment",
+		"rule": "missed_appointment",
+		"severity": "Critical",
+		"color": "Red",
+		"act_within_minutes": 30,
+	},
+	{
+		"exception_type_name": "Check Call Overdue",
+		"rule": "check_call_overdue",
+		"severity": "Warning",
+		"color": "Orange",
+		"act_within_minutes": 30,
+	},
+	{
+		"exception_type_name": "Carrier Fell Off",
+		"rule": "carrier_fell_off",
+		"severity": "Critical",
+		"color": "Red",
+		"act_within_minutes": 180,
+	},
+	{
+		"exception_type_name": "Detention Building",
+		"rule": "detention",
+		"severity": "Warning",
+		"color": "Yellow",
+		"act_within_minutes": 60,
+	},
+	{
+		"exception_type_name": "POD Missing",
+		"rule": "pod_missing",
+		"severity": "Warning",
+		"color": "Yellow",
+		"act_within_minutes": 1440,
+	},
+	{
+		"exception_type_name": "Reefer Temperature",
+		"rule": "manual",
+		"severity": "Critical",
+		"color": "Red",
+		"act_within_minutes": 30,
+	},
+	{
+		"exception_type_name": "Document Problem",
+		"rule": "manual",
+		"severity": "Warning",
+		"color": "Yellow",
+		"act_within_minutes": 1440,
+	},
+	{
+		"exception_type_name": "Other",
+		"rule": "manual",
+		"severity": "Info",
+		"color": "Gray",
+		"act_within_minutes": 240,
+	},
+]
+DEFAULT_EXCEPTION_REASONS = [
+	{"reason_name": "Carrier Delay", "category": "Carrier"},
+	{"reason_name": "Shipper Delay", "category": "Shipper"},
+	{"reason_name": "Receiver Delay", "category": "Receiver"},
+	{"reason_name": "Weather", "category": "Weather"},
+	{"reason_name": "Internal Error", "category": "Internal"},
+	{"reason_name": "Other", "category": "Other"},
+	{"reason_name": "Cleared", "category": "Cleared"},
+]
+
 
 def after_install():
 	ensure_sequences()
@@ -92,6 +174,7 @@ def after_install():
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
 	create_default_load_event_types()
+	create_default_exception_vocabulary()
 	create_default_compliance_regions()
 	create_default_compliance_policies()
 	create_default_transition_rules()
@@ -114,6 +197,7 @@ def after_migrate():
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
 	create_default_load_event_types()
+	create_default_exception_vocabulary()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -411,6 +495,35 @@ def create_default_quote_statuses():
 			continue
 		frappe.get_doc(
 			{"doctype": "Quote Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+def create_default_exception_vocabulary():
+	"""Default exception types and reasons (brief 0042). A rule or reason category that already has a row keeps its
+	rows: a renamed default isn't added again on migrate."""
+	if not frappe.db.exists("DocType", "Exception Type"):
+		return
+	# Manual types are added only when there are none yet: a renamed one isn't added back under its old name.
+	had_manual = frappe.db.exists("Exception Type", {"rule": "manual"})
+	for i, row in enumerate(DEFAULT_EXCEPTION_TYPES):
+		if frappe.db.exists("Exception Type", row["exception_type_name"]):
+			continue
+		if row["rule"] == "manual" and had_manual:
+			continue
+		if row["rule"] != "manual" and frappe.db.exists("Exception Type", {"rule": row["rule"]}):
+			continue
+		frappe.get_doc({"doctype": "Exception Type", **row, "sequence": (i + 1) * 10, "is_active": 1}).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+	for i, row in enumerate(DEFAULT_EXCEPTION_REASONS):
+		if frappe.db.exists("Exception Reason", row["reason_name"]) or frappe.db.exists(
+			"Exception Reason", {"category": row["category"]}
+		):
+			continue
+		frappe.get_doc(
+			{"doctype": "Exception Reason", **row, "sequence": (i + 1) * 10, "is_active": 1}
 		).insert(
 			ignore_permissions=True  # install/migrate hook, runs as Administrator
 		)

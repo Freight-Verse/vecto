@@ -991,6 +991,17 @@ are logged.
 **Load Event Type** (`load_event_type`): `event_type_name` (unique), `category` (Select, fixed: Check Call, Arrival,
 Departure, Delay, Note), `sequence`, `is_active`. Names are configurable; rules use the category (ADR-0006).
 
+**Load Exception** (`load_exception`), brief 0042 part 2: `exception_number` (X-0001), `status` (fixed: Open, Snoozed,
+Resolved), `load_order`, `exception_type` (Link), `rule` and `severity` (from the type), `title`, `detail`, `stop`,
+`cause_at`, `opened_at`, `act_by` (opened + the type's act-within), `assigned_to` (User), `snoozed_until`, `open_key`
+(unique while open: load, rule and stop), `resolved_at`, `resolved_by`, `reason` (Link Exception Reason), `note`.
+
+**Exception Type** (`exception_type`): `exception_type_name`, `rule` (fixed: late_pickup, late_delivery,
+missed_appointment, check_call_overdue, carrier_fell_off, detention, pod_missing, manual), `severity` (Critical,
+Warning, Info), `color`, `act_within_minutes`, `sequence`, `is_active`. **Exception Reason** (`exception_reason`):
+`reason_name`, `category` (fixed: Carrier, Shipper, Receiver, Weather, Internal, Other, Cleared), `sequence`,
+`is_active`. Names are configurable; rules use the rule and category (ADR-0006).
+
 > Do **not** add a custom `created_by` field — use Frappe's standard `owner` (and `modified_by`) instead.
 
 **GPS Log** (`gps_log`) — high-volume; do not use List View

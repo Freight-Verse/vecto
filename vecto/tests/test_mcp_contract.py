@@ -56,6 +56,56 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def call(self, method, **args):
 		return self.tool("call_method", method=method, args=args)["result"]
 
+	def test_exception_tools(self):
+		frappe.set_user("Administrator")
+		row = frappe.get_doc(
+			{
+				"doctype": "Load Exception",
+				"load_order": self.load.name,
+				"exception_type": "Other",
+				"title": "MCP",
+			}
+		).insert()
+		frappe.set_user(self.user)
+		try:
+			found = self.call("vecto.api.exception.search", load=self.load.name)
+			self.assertTrue(
+				{"items", "total", "counts", "types", "next_cursor", "has_more", "can_open"} <= set(found)
+			)
+			self.assertEqual(found["items"][0]["exception_number"], row.exception_number)
+			one = self.call("vecto.api.exception.get", exception=row.exception_number)
+			self.assertTrue(
+				{"timeline", "recipients", "can_email", "actions", "reasons", "modified"} <= set(one)
+			)
+			opened = self.call(
+				"vecto.api.exception.open",
+				load=self.load.name,
+				exception_type="Document Problem",
+				title="BOL",
+			)
+			self.assertTrue(opened["ok"] and opened["dry_run"], opened["errors"])
+			assigned = self.call("vecto.api.exception.assign", exception=row.name)
+			self.assertTrue(assigned["ok"] and assigned["dry_run"], assigned["errors"])
+			snoozed = self.call("vecto.api.exception.snooze", exception=row.name, minutes=1)
+			self.assertEqual(snoozed["errors"][0]["code"], "INVALID_VALUE")
+			self.assertEqual(set(snoozed["errors"][0]), {"code", "message", "hint", "field"})
+			resolved = self.call(
+				"vecto.api.exception.resolve", exception=row.name, reason="Other", note="Done"
+			)
+			self.assertTrue(resolved["ok"] and resolved["dry_run"], resolved["errors"])
+			types = self.call("vecto.api.exception_type.search")
+			self.assertEqual(set(types), {"items", "can_edit"})
+			self.assertTrue({"rule", "severity", "act_within_minutes"} <= set(types["items"][0]))
+			refused = self.call("vecto.api.exception_type.save", values={"exception_type_name": "X"})
+			self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")  # TMS Admins only
+			reasons = self.call("vecto.api.exception_reason.search")
+			self.assertTrue({"name", "category"} <= set(reasons["items"][0]))
+			again = self.call("vecto.api.exception_reason.save", name="Other", values={"sequence": 5})
+			self.assertEqual(again["errors"][0]["code"], "NOT_PERMITTED")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Load Exception", row.name, force=True, ignore_permissions=True)
+
 	def test_search_methods_lists_vecto_tools(self):
 		from frappe.api import discovery
 
