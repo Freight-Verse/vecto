@@ -167,6 +167,27 @@ class TestReports(FrappeTestCase):
 		frappe.get_doc("TMS Settings").save(ignore_permissions=True)  # a Desk save keeps them
 		self.assertEqual(reports.grace_minutes(), 30)
 
+	def test_defaults_are_stored_before_billing_setup_saves_the_settings(self):
+		from vecto import install
+
+		for hook in (install.after_install, install.after_migrate):
+			order = []
+			others = [n for n in dir(install) if n.startswith(("create_", "ensure_", "set_", "sync_"))]
+			patches = [patch.object(install, n) for n in others if callable(getattr(install, n))]
+			patches += [
+				patch.object(install, "store_setting_defaults", side_effect=lambda: order.append("defaults")),
+				patch.object(install, "setup_billing", side_effect=lambda: order.append("billing")),
+				patch("frappe.db.commit"),
+			]
+			for p in patches:
+				p.start()
+			try:
+				hook()
+			finally:
+				for p in patches:
+					p.stop()
+			self.assertEqual(order, ["defaults", "billing"], hook.__name__)
+
 	def test_reports_are_for_the_report_roles(self):
 		for role in ("Tracking Rep", "Carrier Manager"):  # they read loads, but not reports
 			frappe.set_user(user_with(role))
@@ -393,7 +414,8 @@ class TestReports(FrappeTestCase):
 			["current", "current", "1_30", "1_30", "31_60", "31_60", "61_90", "61_90", "over_90"],
 		)
 
-	def test_aging_totals_by_bucket_and_customer_in_one_currency(self):
+	@patch.object(reports, "company", return_value="_Test Company RP")  # the test site may have none
+	def test_aging_totals_by_bucket_and_customer_in_one_currency(self, _company):
 		today = getdate(nowdate())
 		rows = [
 			frappe._dict(
@@ -446,7 +468,8 @@ class TestReports(FrappeTestCase):
 			[(c["title"], c["total"]) for c in got["customers"]], [("Acme", 150.0), ("Bolt", 25.0)]
 		)
 
-	def test_aging_adds_back_what_later_dated_entries_took_off(self):
+	@patch.object(reports, "company", return_value="_Test Company RP")  # the test site may have none
+	def test_aging_adds_back_what_later_dated_entries_took_off(self, _company):
 		today = getdate(nowdate())
 		row = lambda name, amt: frappe._dict(  # noqa: E731
 			name=name,
@@ -544,7 +567,8 @@ class TestReports(FrappeTestCase):
 		with patch("erpnext.get_default_company", return_value="_Some Other Company"):
 			self.assertEqual(reports.company(), "_Some Other Company")
 
-	def test_only_finance_and_admins_read_aging(self):
+	@patch.object(reports, "company", return_value="_Test Company RP")  # the test site may have none
+	def test_only_finance_and_admins_read_aging(self, _company):
 		frappe.set_user(user_with("Dispatcher"))
 		self.assertTrue(reports.margin(**rng())["range"])  # Dispatchers read the other reports
 		with self.assertRaises(frappe.PermissionError):
