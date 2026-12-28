@@ -53,7 +53,7 @@ SECTIONS = {
 	),
 	"billing": ("invoice_submit", "bill_tolerance_amount", "bill_tolerance_percent"),
 	"automation": ("auto_invoice_on_delivery", "idempotency_retention_hours"),
-	"margin": ("margin_low_below", "margin_good_from"),
+	"margin": ("margin_low_below", "margin_good_from", "quote_valid_days"),
 	"operations": (
 		"credit_warning_percent",
 		"attention_pickup_hours",
@@ -74,6 +74,7 @@ RANGES = {
 	"credit_warning_percent": (0, 100),
 	"margin_low_below": (0, 100),
 	"margin_good_from": (0, 100),
+	"quote_valid_days": (1, 365),
 	"bill_tolerance_amount": (0, 1_000_000),
 	"bill_tolerance_percent": (0, 100),
 }

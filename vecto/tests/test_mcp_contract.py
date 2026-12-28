@@ -708,6 +708,50 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.delete_doc("Rate Sheet", sheet.name, force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
 
+	def test_quote_tools(self):
+		from vecto.services import quote
+		from vecto.tests.test_quote import place
+		from vecto.tests.test_rating import equipment, shipper
+
+		frappe.set_user("Administrator")
+		equipment()
+		values = {
+			"shipper": shipper("_MCP Shipper Q"),
+			"origin": place("_MCP Q Dallas", "Dallas", "TX", "75247"),
+			"destination": place("_MCP Q Atlanta", "Atlanta", "GA", "30308"),
+			"equipment_type": "Dry Van",
+			"currency": "USD",
+			"quoted_sell_rate": 2000,
+			"quoted_buy_rate": 1600,
+		}
+		made = quote.save(None, values, dry_run=False)["quote"]
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		try:
+			got = self.call("vecto.api.quote.search", view="open")
+			self.assertTrue({"items", "total", "next_cursor", "has_more", "can_create"} <= set(got))
+			got = self.call("vecto.api.quote.get", name=made["quote_number"])
+			self.assertEqual(got["name"], made["name"])
+			self.assertTrue({"total_sell", "margin_pct", "band", "lane_history", "can_edit"} <= set(got))
+			sources = self.call(
+				"vecto.api.quote.price_sources", **{k: values[k] for k in ("origin", "destination")}
+			)
+			self.assertEqual(
+				[s["source"] for s in sources["sources"]],
+				["Contract", "Recent Loads", "Carrier Quote", "Market Rate"],
+			)
+			out = self.call("vecto.api.quote.save", values=values)  # a Dispatcher quotes
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			self.assertIsNone(out["quote"]["name"])
+			out = self.call("vecto.api.quote.save", name=made["name"], values={"total_sell": 1})
+			self.assertFalse(out["ok"])
+			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+			self.assertEqual(out["errors"][0]["code"], "INVALID_FIELD")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Quote", made["name"], force=True, ignore_permissions=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_freight_bill_tools(self):
 		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)
 		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})
