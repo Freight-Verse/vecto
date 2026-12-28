@@ -72,26 +72,33 @@ def carriers(
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
-def on_time(period: str | None = None, date_from: str | None = None, date_to: str | None = None) -> dict:
+def on_time(
+	period: str | None = None,
+	date_from: str | None = None,
+	date_to: str | None = None,
+	currency: str | None = None,
+) -> dict:
 	"""READ: on-time performance for delivered loads in a date range: on-time pickup and delivery, late loads, the
 	average delay of late stops, on-time delivery by week (by month for ranges past 26 weeks) and late deliveries by
 	cause.
 
 	Use it for "are we on time?" or "why are deliveries late?". The cause is the category of the reason picked when
 	the load's exception was resolved (Carrier, Shipper, Receiver, Weather, Internal, Other), else "No Reason". Stops
-	without an arrival time aren't counted. No money, so every currency counts.
+	without an arrival time aren't counted. Counts the loads in one currency (default the company's), like the other
+	reports, so its figures agree with the scorecards; the rest are counted in left_out.
 
 	Args:
 		period: 30d, 90d (default), year (1 January to today) or custom.
 		date_from: First day (YYYY-MM-DD) for custom.
 		date_to: Last day (YYYY-MM-DD) for custom; at most two years after date_from.
+		currency: Currency code; defaults to the company's.
 
 	Returns:
-		{range, grace_minutes, kpis: {on_time_pickup: {pct, n}, on_time_delivery: {pct, n}, late_loads,
+		{range, currency, currencies, left_out, grace_minutes, kpis: {on_time_pickup: {pct, n}, on_time_delivery: {pct, n}, late_loads,
 		average_delay_minutes}, by: week|month, series: [{start, pct, n}], causes: [{category, count}]}.
 		Errors: INVALID_RANGE.
 	"""
-	return reports.on_time(period, date_from, date_to)
+	return reports.on_time(period, date_from, date_to, currency)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -106,8 +113,8 @@ def aging(
 	(current, 1-30, 31-60, 61-90, over 90), overdue, over 60 days, by customer (top 10, then Others), and Days to
 	Pay over invoices fully paid in the date range. TMS Finance, TMS Admins and System Managers only.
 
-	Use it for "who owes us money?" or "how much is overdue?". One currency (default the company's); invoices in
-	other currencies are counted in left_out.
+	Use it for "who owes us money?" or "how much is overdue?". One currency, the receivable account's (ERPNext keeps
+	the outstanding amount in it), default the company's; invoices in other currencies are counted in left_out.
 
 	Args:
 		period: Range for Days to Pay: 30d, 90d (default), year or custom.

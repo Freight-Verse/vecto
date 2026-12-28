@@ -104,10 +104,12 @@ def date_range(period: str | None = None, date_from=None, date_to=None) -> tuple
 		return add_days(today, -89), today
 	if period == "year":
 		return date(today.year, 1, 1), today
-	try:
-		first, last = getdate(date_from), getdate(date_to)
-	except Exception:
-		first = last = None
+	first = last = None
+	if date_from and date_to:  # getdate(None) is today, so the raw values are checked first
+		try:
+			first, last = getdate(date_from), getdate(date_to)
+		except Exception:
+			first = last = None
 	if not first or not last:
 		raise VectoError("INVALID_RANGE", _("Custom needs a From and a To date."))
 	if first > last:
@@ -269,12 +271,13 @@ def _pct_amount(part, whole) -> float | None:
 def _places(locations: set) -> dict:
 	"""{location: "City, ST"}; a location without a city shows its name."""
 	locations = {loc for loc in locations if loc}
-	if not locations:
+	if not locations or not frappe.has_permission("TMS Location", "read"):
 		return {}
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		"TMS Location",
 		filters={"name": ["in", list(locations)]},
 		fields=["name", "location_name", "city", "state"],
+		limit_page_length=0,
 	)
 	return {
 		r.name: ", ".join(x for x in (r.city, r.state) if x) if r.city else (r.location_name or r.name)
@@ -367,7 +370,7 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 	grace, limits = grace_minutes(), grade_limits()
 	times = _load_times(loads, grace)
 	calls = _check_calls(loads, times)
-	tenders = _tenders(first, last)
+	tenders = _tenders(first, last, currency)
 
 	by_carrier: dict[str, list] = {}
 	for r in loads:
@@ -414,8 +417,9 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 	}
 
 
-def _tenders(first: date, last: date) -> list:
-	"""Offers answered (accepted or rejected) in the range; none when the user can't read tenders."""
+def _tenders(first: date, last: date, currency: str | None) -> list:
+	"""Offers in the report's currency answered (accepted or rejected) in the range; none when the user can't read
+	tenders."""
 	if not frappe.has_permission("Tender", "read"):
 		return []
 	return frappe.get_list(
@@ -423,6 +427,7 @@ def _tenders(first: date, last: date) -> list:
 		filters={
 			"status": ["in", ["Accepted", "Rejected"]],
 			"response_datetime": ["between", [f"{first} 00:00:00", f"{last} 23:59:59.999999"]],
+			"currency": currency,
 		},
 		fields=["name", "carrier", "status"],
 		limit_page_length=0,
@@ -459,12 +464,12 @@ def _check_calls(loads: list, times: dict) -> dict:
 
 
 # --- on-time (board 98) -----------------------------------------------------------------------------------------
-def on_time(period: str | None = None, date_from=None, date_to=None) -> dict:
+def on_time(period: str | None = None, date_from=None, date_to=None, currency: str | None = None) -> dict:
 	"""On-time pickup and delivery, late loads, the average delay, on-time delivery by week (by month past 26
-	weeks) and late deliveries by cause. No money, so every currency counts."""
+	weeks) and late deliveries by cause, over the loads in one currency like the other reports."""
 	_check_read()
 	first, last = date_range(period, date_from, date_to)
-	loads = _loads(first, last)
+	currency, loads, picked = _pick(_loads(first, last), currency)
 	grace = grace_minutes()
 	times = _load_times(loads, grace)
 	all_times = list(times.values())
@@ -481,7 +486,7 @@ def on_time(period: str | None = None, date_from=None, date_to=None) -> dict:
 
 	late_delivery = [r.name for r in loads if (times[r.name]["delivery"] or 0) > 0]
 	return {
-		"range": {"from": str(first), "to": str(last), "period": period or "90d", "basis": "delivery_date"},
+		**_head(first, last, period, currency, picked),
 		"grace_minutes": grace,
 		"kpis": {
 			"on_time_pickup": _on_time(all_times, "pickup"),
@@ -512,10 +517,12 @@ def _causes(loads: list[str]) -> list[dict]:
 		categories = {
 			r.name: r.category for r in frappe.get_all("Exception Reason", fields=["name", "category"])
 		}
-		for r in rows:  # the latest wins
+		for r in rows:  # the latest wins; a latest Cleared one leaves No Reason
 			category = categories.get(r.reason)
 			if category and category != "Cleared":
 				reasons[r.load_order] = category
+			else:
+				reasons.pop(r.load_order, None)
 	counts: dict[str, int] = {}
 	for name in loads:
 		key = reasons.get(name, NO_REASON)
@@ -555,14 +562,15 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 			"name",
 			"customer",
 			"customer_name",
-			"currency",
+			"party_account_currency",
 			"due_date",
 			"posting_date",
 			"outstanding_amount",
 		],
 		limit_page_length=0,
 	)
-	currency, invoices, picked = _pick(invoices, currency)
+	# The outstanding amount is in the receivable account's currency, not the invoice's (ERPNext).
+	currency, invoices, picked = _pick(invoices, currency, key="party_account_currency")
 	p = frappe.get_precision("Sales Invoice", "outstanding_amount") or 2
 	today = getdate(nowdate())
 
@@ -633,15 +641,34 @@ def _bucket(days_past_due: int) -> str:
 
 
 def _days_to_pay(first: date, last: date, currency: str | None, company: str | None) -> int | None:
-	"""Average days from posting to the last Payment Entry, over invoices fully paid by a payment in the range."""
+	"""Average days from posting to the last Payment Entry, over invoices fully paid by a payment in the range,
+	whatever their age. An invoice with a payment the user can't read is left out, so no payment date shows."""
 	if not frappe.has_permission("Payment Entry", "read"):
 		return None
+	in_range = frappe.get_list(
+		"Payment Entry",
+		filters={"docstatus": 1, "posting_date": ["between", [first, last]]},
+		pluck="name",
+		limit_page_length=0,
+	)
+	if not in_range:
+		return None
+	ref, pe = frappe.qb.DocType("Payment Entry Reference"), frappe.qb.DocType("Payment Entry")
+	candidates = {
+		row[0]
+		for row in frappe.qb.from_(ref)
+		.select(ref.reference_name)
+		.where((ref.reference_doctype == "Sales Invoice") & ref.parent.isin(in_range))
+		.run()
+	}
+	if not candidates:
+		return None
 	filters = {
+		"name": ["in", list(candidates)],
 		"docstatus": 1,
 		"outstanding_amount": 0,
 		"is_return": 0,
-		"currency": currency,
-		"posting_date": ["between", [add_days(first, -MAX_DAYS), last]],
+		"party_account_currency": currency,
 	}
 	if company:
 		filters["company"] = company
@@ -650,25 +677,38 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 	)
 	if not paid:
 		return None
-	ref, pe = frappe.qb.DocType("Payment Entry Reference"), frappe.qb.DocType("Payment Entry")
-	from frappe.query_builder.functions import Max
-
-	last_paid = dict(
+	payments: dict[str, list] = {}
+	for invoice, entry, posted in (
 		frappe.qb.from_(ref)
 		.join(pe)
 		.on(pe.name == ref.parent)
-		.select(ref.reference_name, Max(pe.posting_date))
+		.select(ref.reference_name, pe.name, pe.posting_date)
 		.where(
 			(ref.reference_doctype == "Sales Invoice")
 			& ref.reference_name.isin([r.name for r in paid])
 			& (pe.docstatus == 1)
 		)
-		.groupby(ref.reference_name)
 		.run()
+	):
+		payments.setdefault(invoice, []).append((entry, getdate(posted)))
+	entries = {e for rows in payments.values() for e, _d in rows}
+	readable = set(
+		frappe.get_list(
+			"Payment Entry", filters={"name": ["in", list(entries)]}, pluck="name", limit_page_length=0
+		)
 	)
-	days = [
-		(getdate(last_paid[r.name]) - getdate(r.posting_date)).days
-		for r in paid
-		if r.name in last_paid and first <= getdate(last_paid[r.name]) <= last
-	]
+	return average_days_to_pay(paid, payments, readable, first, last)
+
+
+def average_days_to_pay(paid: list, payments: dict, readable: set, first: date, last: date) -> int | None:
+	"""Over invoices whose last payment is in the range: days from posting to it. An invoice with any payment the
+	user can't read is left out."""
+	days = []
+	for r in paid:
+		rows = payments.get(r.name) or []
+		if not rows or any(e not in readable for e, _d in rows):
+			continue
+		last_paid = max(d for _e, d in rows)
+		if first <= last_paid <= last:
+			days.append((last_paid - getdate(r.posting_date)).days)
 	return round(sum(days) / len(days)) if days else None

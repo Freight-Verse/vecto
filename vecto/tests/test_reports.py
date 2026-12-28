@@ -107,6 +107,9 @@ class TestReports(FrappeTestCase):
 		self.assertEqual(
 			reports.date_range("custom", "2017-01-01", "2018-12-31")[1], date(2018, 12, 31)
 		)  # 2 years
+		for missing in (None, ""):  # getdate(None) would be today: a missing end isn't "to today"
+			with self.assertRaises(VectoError):
+				reports.date_range("custom", str(today - timedelta(days=5)), missing)
 
 	# --- margin ---
 	def test_margin_counts_delivered_loads_in_the_range_in_one_currency(self):
@@ -171,25 +174,29 @@ class TestReports(FrappeTestCase):
 		self.times(self.load(), pickup=0, delivery=20)  # within 30 min: on time
 		self.times(self.load(), pickup=-10, delivery=40)  # late by 40
 		self.times(self.load(), pickup=None, delivery=None)  # not counted
-		got = reports.on_time(**rng())
+		self.times(self.load(currency="EUR"), pickup=0, delivery=300)  # another currency: left out
+		got = reports.on_time(**rng(currency="USD"))
+		self.assertEqual(got["left_out"], {"count": 1, "currencies": ["EUR"]})
 		self.assertEqual(got["kpis"]["on_time_pickup"], {"pct": 100.0, "n": 2})
 		self.assertEqual(got["kpis"]["on_time_delivery"], {"pct": 50.0, "n": 2})
 		self.assertEqual((got["kpis"]["late_loads"], got["kpis"]["average_delay_minutes"]), (1, 40))
 		frappe.db.set_single_value(
 			"TMS Settings", "on_time_grace_minutes", 0
 		)  # a real choice, not the default
-		self.assertEqual(reports.on_time(**rng())["kpis"]["on_time_delivery"], {"pct": 0.0, "n": 2})
+		self.assertEqual(
+			reports.on_time(**rng(currency="USD"))["kpis"]["on_time_delivery"], {"pct": 0.0, "n": 2}
+		)
 
 	def test_on_time_by_week_and_by_month_past_26_weeks(self):
 		self.times(self.load(day="2019-03-06"), delivery=0)
 		self.times(self.load(day="2019-03-17"), delivery=90)  # Sunday: still the week of 11 March
-		got = reports.on_time(**rng())
+		got = reports.on_time(**rng(currency="USD"))
 		self.assertEqual(got["by"], "week")
 		self.assertEqual(
 			got["series"],
 			[{"start": "2019-03-04", "pct": 100.0, "n": 1}, {"start": "2019-03-11", "pct": 0.0, "n": 1}],
 		)
-		wide = reports.on_time("custom", "2018-10-01", "2019-04-30")
+		wide = reports.on_time("custom", "2018-10-01", "2019-04-30", "USD")
 		self.assertEqual((wide["by"], [s["start"] for s in wide["series"]]), ("month", ["2019-03-01"]))
 
 	def test_late_deliveries_by_the_reason_on_the_resolved_exception(self):
@@ -201,7 +208,12 @@ class TestReports(FrappeTestCase):
 		self.times(other, delivery=60)
 		third = self.load()
 		self.times(third, delivery=90)
-		for doc, reason in ((late, weather), (other, cleared)):
+		for doc, reason, at in (
+			(late, weather, T0),
+			(other, cleared, T0),
+			(third, weather, T0),
+			(third, cleared, T0 + timedelta(hours=1)),  # the latest is Cleared: No Reason
+		):
 			row = frappe.new_doc("Load Exception")
 			row.update(
 				{
@@ -209,13 +221,13 @@ class TestReports(FrappeTestCase):
 					"exception_type": "Late Delivery Risk",
 					"status": "Resolved",
 					"reason": reason,
-					"resolved_at": T0,
+					"resolved_at": at,
 					"title": "x",
 				}
 			)
 			row.set_new_name()
 			row.db_insert()
-		got = reports.on_time(**rng())["causes"]
+		got = reports.on_time(**rng(currency="USD"))["causes"]
 		self.assertEqual(got, [{"category": "No Reason", "count": 2}, {"category": "Weather", "count": 1}])
 
 	# --- carrier scorecards ---
@@ -246,12 +258,13 @@ class TestReports(FrappeTestCase):
 	def test_tender_acceptance_counts_answered_offers_in_the_range(self):
 		good = carrier("_Test Carrier RP Good")
 		doc = self.load(assigned_carrier=good)
-		for status, at in (
-			("Accepted", T0),
-			("Accepted", T0),
-			("Rejected", T0),
-			("Expired", T0),
-			("Accepted", datetime(2019, 5, 1)),
+		for status, at, cur in (
+			("Accepted", T0, "USD"),
+			("Accepted", T0, "USD"),
+			("Rejected", T0, "USD"),
+			("Expired", T0, "USD"),
+			("Accepted", datetime(2019, 5, 1), "USD"),
+			("Rejected", T0, "EUR"),  # another currency: not in the USD report
 		):
 			row = frappe.new_doc("Tender")
 			row.update(
@@ -260,7 +273,7 @@ class TestReports(FrappeTestCase):
 					"carrier": good,
 					"status": status,
 					"response_datetime": at,
-					"currency": "USD",
+					"currency": cur,
 				}
 			)
 			row.set_new_name()
@@ -305,7 +318,8 @@ class TestReports(FrappeTestCase):
 				name=f"SI-{i}",
 				customer=c,
 				customer_name=c,
-				currency=cur,
+				currency="EUR",  # billed in EUR against a receivable account in `cur`: aging counts in `cur`
+				party_account_currency=cur,
 				due_date=today - timedelta(days=d),
 				posting_date=today - timedelta(days=d + 30),
 				outstanding_amount=amt,
@@ -344,6 +358,34 @@ class TestReports(FrappeTestCase):
 		self.assertEqual(
 			[(c["title"], c["total"]) for c in got["customers"]], [("Acme", 150.0), ("Bolt", 25.0)]
 		)
+
+	def test_days_to_pay_counts_old_invoices_and_skips_unreadable_payments(self):
+		paid = [
+			frappe._dict(name="SI-OLD", posting_date=date(2016, 1, 1)),  # older than two years, paid in range
+			frappe._dict(name="SI-NEW", posting_date=date(2019, 3, 1)),
+			frappe._dict(name="SI-HID", posting_date=date(2019, 3, 1)),  # one payment can't be read
+			frappe._dict(name="SI-LATE", posting_date=date(2019, 3, 1)),  # last payment after the range
+		]
+		payments = {
+			"SI-OLD": [("PE-1", date(2019, 3, 10))],
+			"SI-NEW": [("PE-2", date(2019, 3, 5)), ("PE-3", date(2019, 3, 11))],
+			"SI-HID": [("PE-4", date(2019, 3, 5)), ("PE-X", date(2019, 3, 6))],
+			"SI-LATE": [("PE-5", date(2019, 3, 10)), ("PE-6", date(2019, 4, 2))],
+		}
+		readable = {"PE-1", "PE-2", "PE-3", "PE-4", "PE-5", "PE-6"}
+		got = reports.average_days_to_pay(paid, payments, readable, date(2019, 3, 4), date(2019, 3, 31))
+		self.assertEqual(got, round(((date(2019, 3, 10) - date(2016, 1, 1)).days + 10) / 2))
+
+	def test_lane_names_need_location_read(self):
+		self.load()
+		real = frappe.has_permission
+
+		def no_locations(doctype, *a, **kw):
+			return False if doctype == "TMS Location" else real(doctype, *a, **kw)
+
+		with patch("vecto.services.reports.frappe.has_permission", side_effect=no_locations):
+			lane = reports.margin(**rng(currency="USD"))["lanes"][0]
+		self.assertEqual((lane["origin"], lane["destination"]), (None, None))
 
 	def test_only_finance_and_admins_read_aging(self):
 		frappe.set_user(user_with("Dispatcher"))
