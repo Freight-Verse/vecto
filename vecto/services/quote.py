@@ -1207,10 +1207,11 @@ def quote_html(doc) -> str:
 	return frappe.render_template(html, {"doc": doc})
 
 
-def _pdf(doc) -> bytes:
+def _pdf(page: str) -> bytes:
+	"""The PDF of the page the confirm value was made from."""
 	from frappe.utils.pdf import get_pdf
 
-	return get_pdf(quote_html(doc))
+	return get_pdf(page)
 
 
 def _print_format_ready() -> bool:
@@ -1295,7 +1296,8 @@ def send(
 	result["email"] = {"to": to, "subject": subject, "message": body, "attachment": f"{doc.quote_number}.pdf"}
 	# The commit sends only what the dry run showed: who, what and at which price.
 	# The quote and its revision too: any edit to what the PDF shows changes `modified`.
-	token = _confirm_token(doc.name, doc.modified, to, subject, body, doc.currency, doc.total_sell)
+	page = quote_html(doc)  # what the PDF will show, masters' names included
+	token = _confirm_token(doc.name, doc.modified, to, subject, body, doc.currency, doc.total_sell, page)
 	result["confirm"] = token
 	if not dry_run and cstr(confirm) != token:
 		return _refuse(
@@ -1319,7 +1321,7 @@ def send(
 				"attached_to_doctype": DOCTYPE,
 				"attached_to_name": doc.name,
 				"is_private": 1,
-				"content": _pdf(doc),
+				"content": _pdf(page),
 			}
 		).insert()
 		out = make(

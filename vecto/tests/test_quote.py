@@ -750,3 +750,6 @@ class TestQuoteActions(QuoteCase):
 		self.assertIn(q["quote_number"], html)
 		self.assertIn("2,395", html)
 		self.assertNotIn("1,931", html)  # the buy total isn't on the customer's page
+		doc = frappe.get_doc("Quote", q["name"])
+		doc.commodity = "<b>Free</b>"
+		self.assertIn("&lt;b&gt;Free", quote.quote_html(doc))  # typed text is text, not markup
