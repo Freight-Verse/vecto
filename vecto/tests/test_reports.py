@@ -1,0 +1,368 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Reports: margin, carrier scorecards, on-time and receivables aging (brief 0043 part 1)."""
+
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import getdate, nowdate
+
+from vecto.exceptions import VectoError
+from vecto.services import reports, settings
+from vecto.services.status import default_status
+from vecto.tests.test_load_lifecycle import ensure, make_load
+from vecto.tests.test_roles import user_with
+from vecto.tests.test_tendering import carrier
+
+FIRST, LAST = "2019-03-04", "2019-03-31"  # a Monday to a Sunday, far from other test and demo data
+T0 = datetime(2019, 3, 5, 8, 0)
+
+
+def rng(**kw):
+	return {"period": "custom", "date_from": FIRST, "date_to": LAST, **kw}
+
+
+class TestReports(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("reports_test")
+		self.a = ensure("Shipper", "_Test Shipper RP A", {"shipper_name": "_Test Shipper RP A"}).name
+		self.b = ensure("Shipper", "_Test Shipper RP B", {"shipper_name": "_Test Shipper RP B"}).name
+		self.dest = ensure(
+			"TMS Location",
+			"_Test Dest RP",
+			{"location_name": "_Test Dest RP", "location_type": "Customer", "city": "Atlanta", "state": "GA"},
+		).name
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback(save_point="reports_test")
+		for role in ("TMS Finance", "Dispatcher"):  # roles and user permissions added here are cached
+			frappe.clear_cache(user=user_with(role))
+
+	def load(
+		self,
+		*,
+		shipper=None,
+		day="2019-03-06",
+		sell=1000,
+		margin=200,
+		currency="USD",
+		category="Delivered",
+		**values,
+	):
+		doc = make_load(shipper=shipper or self.a)
+		doc.append("stops", {"sequence": 2, "stop_type": "Delivery", "location": self.dest})
+		doc.save(ignore_permissions=True)
+		frappe.db.set_value(
+			"Load Order",
+			doc.name,
+			{
+				"status": default_status(category),
+				"delivery_date": day,
+				"currency": currency,
+				"total_sell": sell,
+				"total_buy": sell - margin,
+				"margin": margin,
+				**values,
+			},
+		)
+		return frappe.get_doc("Load Order", doc.name)
+
+	def times(self, doc, *, pickup=None, delivery=None, window=T0, departed=None):
+		"""Window end at `window` for both stops; arrivals are minutes after it (None leaves no arrival)."""
+		pick, drop = sorted(doc.stops, key=lambda s: s.sequence)
+		for row, late in ((pick, pickup), (drop, delivery)):
+			frappe.db.set_value(
+				"Load Stop Detail",
+				row.name,
+				{
+					"window_start": window - timedelta(hours=1),
+					"window_end": window,
+					"actual_datetime": window + timedelta(minutes=late) if late is not None else None,
+				},
+			)
+		if departed:
+			frappe.db.set_value("Load Stop Detail", pick.name, "actual_departure", departed)
+
+	# --- range ---
+	def test_the_range_presets_and_custom_limits(self):
+		today = getdate(nowdate())
+		self.assertEqual(reports.date_range("30d"), (today - timedelta(days=29), today))
+		self.assertEqual(reports.date_range(None), (today - timedelta(days=89), today))
+		self.assertEqual(reports.date_range("year"), (date(today.year, 1, 1), today))
+		self.assertEqual(reports.date_range("custom", FIRST, LAST), (date(2019, 3, 4), date(2019, 3, 31)))
+		for args in (
+			("week",),
+			("custom", None, LAST),
+			("custom", LAST, FIRST),
+			("custom", "2017-01-01", "2019-01-02"),
+		):
+			with self.assertRaises(VectoError) as e:
+				reports.date_range(*args)
+			self.assertEqual(e.exception.code, "INVALID_RANGE")
+		self.assertEqual(
+			reports.date_range("custom", "2017-01-01", "2018-12-31")[1], date(2018, 12, 31)
+		)  # 2 years
+
+	# --- margin ---
+	def test_margin_counts_delivered_loads_in_the_range_in_one_currency(self):
+		self.load(sell=1000, margin=200)
+		self.load(sell=500, margin=50, rate_override=1)  # totals entered by hand, no lines
+		self.load(shipper=self.b, sell=1000, margin=300, day=LAST)  # the last day counts
+		self.load(currency="EUR", sell=9000, margin=900)
+		self.load(category="Cancelled", sell=7000, margin=700)
+		self.load(category="Closed", day="2019-04-01", sell=8000, margin=800)  # the day after
+		got = reports.margin(**rng(currency="USD"))
+		self.assertEqual(got["currency"], "USD")
+		self.assertEqual(
+			got["kpis"],
+			{"revenue": 2500.0, "margin": 550.0, "margin_pct": 22.0, "loads": 3, "margin_per_load": 183.33},
+		)
+		self.assertEqual(got["left_out"], {"count": 1, "currencies": ["EUR"]})
+		self.assertEqual(
+			got["currencies"], [{"currency": "EUR", "count": 1}, {"currency": "USD", "count": 3}]
+		)
+		self.assertEqual(
+			[(c["title"], c["margin"], c["loads"]) for c in got["customers"]],
+			[("_Test Shipper RP B", 300.0, 1), ("_Test Shipper RP A", 250.0, 2)],
+		)
+		lane = got["lanes"][0]
+		self.assertEqual((lane["destination"], lane["loads"], lane["margin_pct"]), ("Atlanta, GA", 3, 22.0))
+
+	def test_ties_in_top_customers_keep_a_stable_order(self):
+		self.load(shipper=self.b, margin=100)
+		self.load(shipper=self.a, margin=100)
+		got = reports.margin(**rng(currency="USD"))
+		self.assertEqual([c["title"] for c in got["customers"]], ["_Test Shipper RP A", "_Test Shipper RP B"])
+
+	def test_a_user_limited_to_one_shipper_sees_only_theirs(self):
+		self.load(shipper=self.a, margin=100)
+		self.load(shipper=self.b, margin=300)
+		user = user_with("Dispatcher")
+		frappe.permissions.add_user_permission("Shipper", self.b, user, ignore_permissions=True)
+		frappe.set_user(user)
+		got = reports.margin(**rng(currency="USD"))
+		self.assertEqual((got["kpis"]["loads"], got["kpis"]["margin"]), (1, 300.0))
+		self.assertEqual([c["title"] for c in got["customers"]], ["_Test Shipper RP B"])
+
+	def test_reads_need_permission(self):
+		portal = "_test_rp_portal@example.com"
+		if not frappe.db.exists("User", portal):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": portal,
+					"first_name": "Portal",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			).insert(ignore_permissions=True)
+		frappe.set_user(portal)
+		for f in (reports.margin, reports.carriers, reports.on_time, reports.aging):
+			with self.assertRaises(frappe.PermissionError):
+				f(**rng())
+
+	# --- on time ---
+	def test_on_time_uses_the_grace_and_skips_stops_without_an_arrival(self):
+		self.times(self.load(), pickup=0, delivery=20)  # within 30 min: on time
+		self.times(self.load(), pickup=-10, delivery=40)  # late by 40
+		self.times(self.load(), pickup=None, delivery=None)  # not counted
+		got = reports.on_time(**rng())
+		self.assertEqual(got["kpis"]["on_time_pickup"], {"pct": 100.0, "n": 2})
+		self.assertEqual(got["kpis"]["on_time_delivery"], {"pct": 50.0, "n": 2})
+		self.assertEqual((got["kpis"]["late_loads"], got["kpis"]["average_delay_minutes"]), (1, 40))
+		frappe.db.set_single_value(
+			"TMS Settings", "on_time_grace_minutes", 0
+		)  # a real choice, not the default
+		self.assertEqual(reports.on_time(**rng())["kpis"]["on_time_delivery"], {"pct": 0.0, "n": 2})
+
+	def test_on_time_by_week_and_by_month_past_26_weeks(self):
+		self.times(self.load(day="2019-03-06"), delivery=0)
+		self.times(self.load(day="2019-03-17"), delivery=90)  # Sunday: still the week of 11 March
+		got = reports.on_time(**rng())
+		self.assertEqual(got["by"], "week")
+		self.assertEqual(
+			got["series"],
+			[{"start": "2019-03-04", "pct": 100.0, "n": 1}, {"start": "2019-03-11", "pct": 0.0, "n": 1}],
+		)
+		wide = reports.on_time("custom", "2018-10-01", "2019-04-30")
+		self.assertEqual((wide["by"], [s["start"] for s in wide["series"]]), ("month", ["2019-03-01"]))
+
+	def test_late_deliveries_by_the_reason_on_the_resolved_exception(self):
+		weather = frappe.db.get_value("Exception Reason", {"category": "Weather"}, "name")
+		cleared = frappe.db.get_value("Exception Reason", {"category": "Cleared"}, "name")
+		late = self.load()
+		self.times(late, delivery=120)
+		other = self.load()
+		self.times(other, delivery=60)
+		third = self.load()
+		self.times(third, delivery=90)
+		for doc, reason in ((late, weather), (other, cleared)):
+			row = frappe.new_doc("Load Exception")
+			row.update(
+				{
+					"load_order": doc.name,
+					"exception_type": "Late Delivery Risk",
+					"status": "Resolved",
+					"reason": reason,
+					"resolved_at": T0,
+					"title": "x",
+				}
+			)
+			row.set_new_name()
+			row.db_insert()
+		got = reports.on_time(**rng())["causes"]
+		self.assertEqual(got, [{"category": "No Reason", "count": 2}, {"category": "Weather", "count": 1}])
+
+	# --- carrier scorecards ---
+	def test_grade_bands_at_their_limits(self):
+		limits = (95.0, 90.0, 80.0)
+		self.assertEqual(
+			[reports.grade(p, limits) for p in (95, 94.9, 90, 80, 79.9, None)],
+			["excellent", "good", "good", "watch", "poor", None],
+		)
+
+	def test_a_scorecard_needs_five_loads_and_grades_from_on_time_delivery(self):
+		good = carrier("_Test Carrier RP Good")
+		few = carrier("_Test Carrier RP Few")
+		for i in range(5):
+			doc = self.load(assigned_carrier=good, miles=500 if i < 2 else 0, sell=1500, margin=500)
+			self.times(doc, pickup=0, delivery=0 if i else 45)  # 4 of 5 on time
+		for _i in range(4):
+			self.load(assigned_carrier=few)
+		got = reports.carriers(**rng(currency="USD"))
+		self.assertEqual(got["kpis"]["carriers_used"], 2)
+		self.assertEqual([c["title"] for c in got["carriers"]], ["_Test Carrier RP Good"])
+		row = got["carriers"][0]
+		self.assertEqual(row["loads"], 5)
+		self.assertEqual(row["on_time_delivery"], {"pct": 80.0, "n": 5})
+		self.assertEqual(row["grade"], "watch")
+		self.assertEqual(row["cost_per_mile"], 2.0)  # 2 loads with miles: 2000 buy over 1000 miles
+
+	def test_tender_acceptance_counts_answered_offers_in_the_range(self):
+		good = carrier("_Test Carrier RP Good")
+		doc = self.load(assigned_carrier=good)
+		for status, at in (
+			("Accepted", T0),
+			("Accepted", T0),
+			("Rejected", T0),
+			("Expired", T0),
+			("Accepted", datetime(2019, 5, 1)),
+		):
+			row = frappe.new_doc("Tender")
+			row.update(
+				{
+					"load_order": doc.name,
+					"carrier": good,
+					"status": status,
+					"response_datetime": at,
+					"currency": "USD",
+				}
+			)
+			row.set_new_name()
+			row.db_insert()
+		got = reports.carriers(**rng(currency="USD"))
+		self.assertEqual(got["kpis"]["tender_acceptance"], {"pct": 66.7, "n": 3})
+
+	def test_check_calls_on_time_are_the_gaps_no_longer_than_check_calls_every(self):
+		from vecto.services import reports as r
+
+		doc = self.load()
+		self.times(doc, pickup=0, delivery=0, window=T0 + timedelta(hours=5), departed=T0)
+		# pickup left at T0, delivery reached at T0 + 5 h; every 2 h by default
+		times = r._load_times([doc], 30)
+		self.assertEqual(r._check_calls([doc], times), {doc.name: [False]})
+		for hours in (2, 4):
+			event = frappe.new_doc("Load Event")
+			event.update(
+				{
+					"load_order": doc.name,
+					"event_type": frappe.db.get_value("Load Event Type", {"category": "Check Call"}, "name"),
+					"category": "Check Call",
+					"event_time": T0 + timedelta(hours=hours),
+					"notes": "x",
+				}
+			)
+			event.set_new_name()
+			event.db_insert()
+		self.assertEqual(r._check_calls([doc], times), {doc.name: [True, True, True]})
+
+	# --- receivables aging ---
+	def test_aging_buckets_at_their_edges(self):
+		self.assertEqual(
+			[reports._bucket(d) for d in (-3, 0, 1, 30, 31, 60, 61, 90, 91)],
+			["current", "current", "1_30", "1_30", "31_60", "31_60", "61_90", "61_90", "over_90"],
+		)
+
+	def test_aging_totals_by_bucket_and_customer_in_one_currency(self):
+		today = getdate(nowdate())
+		rows = [
+			frappe._dict(
+				name=f"SI-{i}",
+				customer=c,
+				customer_name=c,
+				currency=cur,
+				due_date=today - timedelta(days=d),
+				posting_date=today - timedelta(days=d + 30),
+				outstanding_amount=amt,
+			)
+			for i, (c, cur, d, amt) in enumerate(
+				(
+					("Acme", "USD", -5, 100),
+					("Acme", "USD", 10, 50),
+					("Bolt", "USD", 75, 25),
+					("Bolt", "EUR", 75, 999),
+				)
+			)
+		]
+		real = frappe.get_list
+
+		def fake(doctype, *a, **kw):
+			return (
+				rows
+				if doctype == "Sales Invoice" and kw.get("filters", {}).get("outstanding_amount") == [">", 0]
+				else real(doctype, *a, **kw)
+			)
+
+		with patch("vecto.services.reports.frappe.get_list", side_effect=fake):
+			got = reports.aging(currency="USD")
+		self.assertEqual(got["left_out"], {"count": 1, "currencies": ["EUR"]})
+		self.assertEqual(
+			(
+				got["kpis"]["open"],
+				got["kpis"]["overdue"],
+				got["kpis"]["over_60"],
+				got["kpis"]["over_60_invoices"],
+			),
+			(175.0, 75.0, 25.0, 1),
+		)
+		self.assertEqual({b["bucket"]: b["amount"] for b in got["buckets"]}["1_30"], 50.0)
+		self.assertEqual(
+			[(c["title"], c["total"]) for c in got["customers"]], [("Acme", 150.0), ("Bolt", 25.0)]
+		)
+
+	def test_only_finance_and_admins_read_aging(self):
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertTrue(reports.margin(**rng())["range"])  # Dispatchers read the other reports
+		with self.assertRaises(frappe.PermissionError):
+			reports.aging()
+		finance = user_with("TMS Finance")
+		frappe.set_user(finance)
+		with self.assertRaises(frappe.PermissionError):  # ERPNext's own Sales Invoice read is needed too
+			reports.aging()
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", finance).add_roles("Accounts User")
+		frappe.set_user(finance)
+		self.assertIn("kpis", reports.aging())
+
+	# --- settings ---
+	def test_scorecard_limits_keep_their_order(self):
+		codes = [e["code"] for e in settings.update({"scorecard_good_from": 97})["errors"]]
+		self.assertIn("INVALID_GRADE_BANDS", codes)
+		self.assertEqual(
+			settings.update({"scorecard_good_from": 92, "on_time_grace_minutes": 0})["errors"], []
+		)

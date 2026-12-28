@@ -64,6 +64,12 @@ SECTIONS = {
 		"default_weight_uom",
 	),
 	"maps": ("map_style_url",),
+	"reports": (
+		"on_time_grace_minutes",
+		"scorecard_excellent_from",
+		"scorecard_good_from",
+		"scorecard_watch_from",
+	),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
@@ -81,6 +87,10 @@ RANGES = {
 	"quote_valid_days": (1, 365),
 	"bill_tolerance_amount": (0, 1_000_000),
 	"bill_tolerance_percent": (0, 100),
+	"on_time_grace_minutes": (0, 1440),
+	"scorecard_excellent_from": (0, 100),
+	"scorecard_good_from": (0, 100),
+	"scorecard_watch_from": (0, 100),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}
@@ -242,7 +252,35 @@ def _check(doc, changes: dict) -> list[dict]:
 				field="margin_low_below",
 			)
 		)
+	if not errors:
+		errors += _check_grades(changes, doc)
 	return errors
+
+
+def _check_grades(changes: dict, doc) -> list[dict]:
+	"""Excellent ≥ Good ≥ Watch, each read as saved (or its default) unless changed."""
+	from vecto.services.reports import grade_limits
+
+	saved = dict(
+		zip(
+			("scorecard_excellent_from", "scorecard_good_from", "scorecard_watch_from"),
+			grade_limits(),
+			strict=True,
+		)
+	)
+	value = {f: flt(changes[f]) if changes.get(f) not in (None, "") else saved[f] for f in saved}
+	if (
+		value["scorecard_excellent_from"] < value["scorecard_good_from"]
+		or value["scorecard_good_from"] < value["scorecard_watch_from"]
+	):
+		return [
+			_error(
+				"INVALID_GRADE_BANDS",
+				_("Scorecard limits go Excellent ≥ Good ≥ Watch."),
+				field="scorecard_good_from",
+			)
+		]
+	return []
 
 
 def _check_formats(rows) -> list[dict]:

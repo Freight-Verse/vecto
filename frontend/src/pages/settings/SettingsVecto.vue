@@ -192,6 +192,54 @@
 				</p>
 			</section>
 
+			<section :class="CARD" aria-labelledby="vs-reports" data-part="vecto.settings.vecto.reports">
+				<h2 id="vs-reports" :class="H2">{{ __("Reports") }}</h2>
+				<div class="grid grid-cols-2 gap-3">
+					<NumberRow
+						v-model="draft.on_time_grace_minutes"
+						:label="__('On-Time Grace')"
+						:unit="__('min')"
+						:help="__('After the window end, a stop still counts as on time')"
+						:disabled="!data.can_edit"
+					/>
+				</div>
+				<div class="grid grid-cols-3 gap-3">
+					<NumberRow
+						v-model="draft.scorecard_excellent_from"
+						:label="__('Scorecard Excellent From')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.scorecard_good_from"
+						:label="__('Scorecard Good From')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.scorecard_watch_from"
+						:label="__('Scorecard Watch From')"
+						unit="%"
+						:disabled="!data.can_edit"
+					/>
+				</div>
+				<p v-if="!gradesInOrder" class="text-meta text-vecto-danger-ink">
+					{{ __("Scorecard limits go Excellent ≥ Good ≥ Watch.") }}
+				</p>
+				<p :class="HELP">
+					{{
+						__(
+							"A carrier's grade comes from its on-time delivery: Excellent from {0}%, Good from {1}%, Watch from {2}%, else Poor.",
+							[
+								String(draft.scorecard_excellent_from ?? ""),
+								String(draft.scorecard_good_from ?? ""),
+								String(draft.scorecard_watch_from ?? ""),
+							],
+						)
+					}}
+				</p>
+			</section>
+
 			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
 				<h2 id="vs-ops" :class="H2">{{ __("Operations") }}</h2>
 				<div class="grid grid-cols-2 gap-3">
@@ -433,6 +481,10 @@ const LABELS: Record<string, string> = {
 	attention_uninvoiced_days: __("Flag Uninvoiced Loads (Days After Delivery)"),
 	check_call_every_hours: __("Check Calls Every (Hours)"),
 	pod_due_hours: __("POD Due After (Hours)"),
+	on_time_grace_minutes: __("On-Time Grace (Minutes)"),
+	scorecard_excellent_from: __("Scorecard Excellent From (%)"),
+	scorecard_good_from: __("Scorecard Good From (%)"),
+	scorecard_watch_from: __("Scorecard Watch From (%)"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }
@@ -447,6 +499,11 @@ const saving = ref(false)
 
 const low = computed(() => Number(draft.margin_low_below ?? 0))
 const good = computed(() => Number(draft.margin_good_from ?? 0))
+const gradesInOrder = computed(
+	() =>
+		Number(draft.scorecard_excellent_from ?? 0) >= Number(draft.scorecard_good_from ?? 0) &&
+		Number(draft.scorecard_good_from ?? 0) >= Number(draft.scorecard_watch_from ?? 0),
+)
 const scale = computed(() => bandScale(low.value, good.value))
 const band = (v: number) => Math.max(0, Math.min(100, (v / scale.value.max) * 100))
 // Markup next to each limit, for people who price on cost; the bands themselves use margin.
