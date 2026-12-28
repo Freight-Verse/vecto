@@ -195,10 +195,11 @@ def validate_quote(doc) -> None:
 def _check_rows(doc, before=None) -> None:
 	codes = {
 		r.name: r
-		for r in frappe.get_all(
+		for r in frappe.get_list(  # a code this user can't read is refused like a missing one
 			"Accessorial",
 			filters={"name": ["in", [r.accessorial for r in doc.get("accessorials") or [] if r.accessorial]]},
 			fields=["name", "accessorial_name", "is_active"],
+			limit_page_length=0,
 		)
 	}
 	# Each charge the quote already had may stay once: a copy of a retired one is an addition.
@@ -551,9 +552,7 @@ def shape(doc) -> dict:
 			"won_on": str(doc.won_on) if doc.won_on else None,
 			"lost_reason": doc.lost_reason,
 			"load_order": doc.load_order,
-			"load_number": frappe.db.get_value("Load Order", doc.load_order, "load_number")
-			if doc.load_order
-			else None,
+			"load_number": _titles("Load Order", "load_number", [doc.load_order]).get(doc.load_order),
 			"modified": str(doc.modified),
 			"can_edit": category == "Draft" and bool(frappe.has_permission(DOCTYPE, "write", doc.name)),
 			"url": quote_url(doc.quote_number),
@@ -705,9 +704,14 @@ def _recent_loads(values: dict, currency: str | None) -> dict:
 	if not (origin and destination):
 		out["reason"] = _("Pick the origin and destination.")
 		return out
-	base = {"pickup_date": ["between", [add_days(nowdate(), -LANE_DAYS), nowdate()]], "currency": currency}
-	if values.get("equipment_type"):
-		base["equipment_type"] = values["equipment_type"]
+	if not values.get("equipment_type"):  # loads of other equipment price differently
+		out["reason"] = _("Pick the equipment.")
+		return out
+	base = {
+		"pickup_date": ["between", [add_days(nowdate(), -LANE_DAYS), nowdate()]],
+		"currency": currency,
+		"equipment_type": values["equipment_type"],
+	}
 	live = frappe.get_all(
 		"Load Status", filters={"category": ["not in", ["Draft", "Cancelled"]]}, pluck="name"
 	)
@@ -847,6 +851,11 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 	frappe.db.savepoint("vecto_quote_save")
 	try:
 		doc.save() if not doc.is_new() else doc.insert()
+	except frappe.PermissionError:  # a linked record the user may not use (user permissions)
+		rollback_quietly("vecto_quote_save", mark)
+		frappe.clear_last_message()
+		result["errors"] = [_error("NOT_PERMITTED", _("This quote links a record you can't use."))]
+		return result
 	except (frappe.ValidationError, frappe.LinkValidationError) as e:
 		rollback_quietly("vecto_quote_save", mark)
 		frappe.clear_last_message()
@@ -963,10 +972,11 @@ def _fill_code_rates(doc) -> None:
 	percent of that side's linehaul, as an amount."""
 	codes = {
 		r.name: r
-		for r in frappe.get_all(
+		for r in frappe.get_list(  # only codes this user may read: a hidden code's rates aren't shown
 			"Accessorial",
 			filters={"name": ["in", [r.accessorial for r in doc.accessorials if r.accessorial]]},
 			fields=["name", "charge_type", "default_amount", "default_carrier_amount", "billable_to"],
+			limit_page_length=0,
 		)
 	}
 	for row in doc.accessorials:

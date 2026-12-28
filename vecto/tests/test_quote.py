@@ -268,6 +268,24 @@ class TestQuote(FrappeTestCase):
 		finally:
 			frappe.set_user("Administrator")
 
+	def test_recent_loads_need_the_equipment(self):
+		recent = quote.price_sources(self.values(equipment_type=None))["sources"][1]
+		self.assertFalse(recent["available"])
+
+	def test_a_hidden_charge_code_isnt_priced(self):
+		from frappe.permissions import add_user_permission
+
+		hidden, seen = charge_code("_Q Hidden", default_amount=55), charge_code("_Q Seen", default_amount=5)
+		user = user_with("Dispatcher")
+		add_user_permission("Accessorial", seen, user)
+		frappe.set_user(user)
+		try:
+			out = quote.save(None, self.values(accessorials=[{"accessorial": hidden}]), dry_run=True)
+			self.assertIn(out["errors"][0]["code"], ("VALIDATION", "NOT_PERMITTED"))
+			self.assertIsNone(out["preview"])
+		finally:
+			frappe.set_user("Administrator")
+
 	def test_a_charge_rate_is_kept_to_the_cent(self):
 		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
 		self.assertEqual((q["accessorials"][0]["rate"], q["accessorials"][0]["total"]), (10, 1000))
