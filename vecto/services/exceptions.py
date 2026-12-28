@@ -206,6 +206,11 @@ def run_rules(now=None) -> dict:
 				todo(spec["load"])["open"].append(spec)
 		elif row.status in OPEN and _stale(row, spec):
 			todo(spec["load"])["refresh"].append((row, spec))
+		elif row.status not in OPEN and row.stop and cstr(row.stop) != cstr(spec.get("stop")):
+			# resolved for one stop, and now another stop is at risk: a new cause, so a new exception
+			todo(spec["load"])["release"].append(row)
+			if spec["rule"] in types:
+				todo(spec["load"])["open"].append(spec)
 	for key, row in have.items():
 		if key in wanted:
 			continue
@@ -216,22 +221,25 @@ def run_rules(now=None) -> dict:
 			todo(row.load_order)["release"].append(row)  # resolved by hand; the cause is gone now
 	counts = {"opened": 0, "refreshed": 0, "closed": 0, "released": 0, "woke": 0}
 	for load in sorted(work):
-		todo = work[load]
+		jobs = work[load]
+		done = dict.fromkeys(counts, 0)  # counted only once the load's changes are kept
 		frappe.db.savepoint("exception_rules")
 		try:
-			for spec in todo["open"]:
-				counts["opened"] += _open_from_rule(spec, types[spec["rule"]], now)
-			for row, spec in todo["refresh"]:
-				counts["refreshed"] += _refresh(row.name, spec)
-			for row in todo["close"]:
-				counts["closed"] += _clear(row.name, reason, now)
-			for row in todo["release"]:
-				counts["released"] += _release(row.name)
+			for row in jobs["release"]:  # first, so a new occurrence can take the key
+				done["released"] += _release(row.name)
+			for spec in jobs["open"]:
+				done["opened"] += _open_from_rule(spec, types[spec["rule"]], now)
+			for row, spec in jobs["refresh"]:
+				done["refreshed"] += _refresh(row.name, spec)
+			for row in jobs["close"]:
+				done["closed"] += _clear(row.name, reason, now)
 		except Exception:
 			frappe.db.rollback(save_point="exception_rules")
 			frappe.log_error(title=_("Exception rules failed for {0}").format(load))
 			continue
 		frappe.db.commit()  # one load at a time
+		for k, v in done.items():
+			counts[k] += v
 	for name in frappe.get_all(
 		DOCTYPE, filters={"status": "Snoozed", "snoozed_until": ["<=", now]}, pluck="name"
 	):
@@ -411,7 +419,7 @@ def _find(rules: list[str], now) -> dict:
 				"late_pickup" in rules
 				and s.stop_type == "Pickup"
 				and not has_appointment
-				and load.category in NOT_STARTED
+				and load.category in (*NOT_STARTED, "In Transit")  # a second pickup on the way counts too
 			):
 				add(
 					load.name,

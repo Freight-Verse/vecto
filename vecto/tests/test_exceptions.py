@@ -511,3 +511,56 @@ class TestExceptions(FrappeTestCase):
 			doc.save()
 		with self.assertRaises(exceptions.ExceptionError):
 			frappe.delete_doc("Exception Reason", "Cleared")
+
+	def test_a_new_late_stop_opens_after_the_last_one_was_resolved(self):
+		confirmed = frappe.db.get_value("Appointment Status", {"category": "Confirmed"}, "name")
+		self.status("In Transit")
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-3), appointment_status=confirmed)
+		self.stop(
+			self.delivery, window_end=add_to_date(now_datetime(), hours=-1), appointment_status=confirmed
+		)
+		exceptions.run_rules()
+		first = self.mine("missed_appointment")[0]
+		self.assertEqual(first.stop, self.pickup.name)
+		exceptions.resolve_exception(first.name, "Carrier Delay", dry_run=False)
+		self.stop(
+			self.pickup, actual_datetime=now_datetime()
+		)  # reached; the delivery's appointment is missed too
+		exceptions.run_rules()
+		now_open = self.mine("missed_appointment")
+		self.assertEqual((len(now_open), now_open[0].stop), (1, self.delivery.name))
+
+	def test_a_second_pickup_on_the_way_can_be_late(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-5))
+		frappe.db.set_value(
+			"Load Stop Detail",
+			self.delivery.name,
+			{"stop_type": "Pickup", "window_end": add_to_date(now_datetime(), hours=-1)},
+		)
+		exceptions.run_rules()
+		self.assertEqual(self.mine("late_pickup")[0].stop, self.delivery.name)
+
+	def test_the_job_counts_only_what_it_kept(self):
+		confirmed = frappe.db.get_value("Appointment Status", {"category": "Confirmed"}, "name")
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-1))
+		self.stop(
+			self.delivery, window_end=add_to_date(now_datetime(), hours=-1), appointment_status=confirmed
+		)
+		real = exceptions._open_from_rule
+		mine, others = [], []
+
+		def flaky(spec, kind, now):
+			if spec["load"] != self.load.name:
+				others.append(real(spec, kind, now))
+				return others[-1]
+			mine.append(spec["rule"])
+			if len(mine) == 2:
+				raise frappe.ValidationError("boom")  # the load's second change fails
+			return real(spec, kind, now)
+
+		with patch("vecto.services.exceptions._open_from_rule", side_effect=flaky), patch("frappe.log_error"):
+			counts = exceptions.run_rules()
+		self.assertEqual(len(mine), 2)
+		self.assertEqual(self.mine(), [])  # both of this load's changes were rolled back
+		self.assertEqual(counts["opened"], sum(others))  # and neither is counted
