@@ -7,10 +7,17 @@ import { defineComponent, h } from "vue"
 import { useRecordList } from "./useRecordList"
 
 vi.mock("frappe-ui", () => ({}))
+vi.mock("./csv", async (original) => ({
+	...(await original()),
+	downloadCsv: vi.fn(),
+	toCsv: vi.fn(() => ""),
+}))
 enableAutoUnmount(afterEach)
 
 const SAVED = [{ field: "city", op: "Is", value: "Dallas" }]
 let searches: Record<string, string>[]
+// What a search answers: rows, or an HTTP failure.
+let answer: { items?: { name: string; amount?: number }[]; fail?: boolean; wait?: Promise<void> }
 let saves: { filters: unknown }[]
 const onNew = vi.fn()
 
@@ -19,6 +26,7 @@ beforeEach(() => {
 	searches = []
 	saves = []
 	onNew.mockClear()
+	answer = {}
 	apiRef.current = undefined
 	vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
 	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -30,7 +38,10 @@ beforeEach(() => {
 			return reply({})
 		}
 		searches.push(Object.fromEntries(new URL(url, "http://x").searchParams))
-		return reply({ items: [], total: 0, next_cursor: null, has_more: false })
+		const { items = [], fail, wait } = answer
+		if (wait) await wait
+		if (fail) return { ok: false, status: 500, json: async () => ({ exc_type: "Boom" }) }
+		return reply({ items, total: items.length, next_cursor: null, has_more: false })
 	})
 })
 afterEach(() => vi.useRealTimers())
@@ -137,4 +148,37 @@ it("a search keeps the page's own parameters, such as its view", async () => {
 	api.reload()
 	await flushPromises()
 	expect(router.currentRoute.value.query).toEqual({ view: "all" })
+})
+
+it("Export Selected writes picked rows as the latest read shows them", async () => {
+	const { toCsv } = await import("./csv")
+	answer = { items: [{ name: "FB-1", amount: 500 }] }
+	const { api } = await list("/list")
+	api.toggle(api.rows.value[0])
+	answer = { items: [{ name: "FB-1", amount: 450 }] } // someone corrected it
+	await api.fetchPage(0, true)
+	api.exportSelected()
+	expect(vi.mocked(toCsv).mock.calls.at(-1)?.[1]).toEqual([{ name: "FB-1", amount: 450 }])
+})
+
+it("a quiet read that works clears the last failure", async () => {
+	answer = { fail: true }
+	const { api } = await list("/list")
+	expect(api.error.value).toBeTruthy()
+	answer = { items: [{ name: "C-1" }] }
+	await api.fetchPage(0, true)
+	expect(api.error.value).toBeNull()
+})
+
+it("a quiet read that replaced a foreground one still ends its loading", async () => {
+	const { api } = await list("/list")
+	let release!: () => void
+	answer = { wait: new Promise<void>((resolve) => (release = resolve)) }
+	const foreground = api.fetchPage(0)
+	expect(api.loading.value).toBe(true)
+	answer = {}
+	await api.fetchPage(0, true) // the selection bar's Refresh
+	release()
+	await foreground
+	expect(api.loading.value).toBe(false)
 })

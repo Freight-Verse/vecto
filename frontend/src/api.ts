@@ -8,10 +8,13 @@ export class ApiError extends Error {
 	errors: VectoError[]
 	// A write tool's whole answer when it said ok: false; a batch's preview still says why each item was skipped.
 	result?: Record<string, unknown>
-	constructor(errors: VectoError[], result?: Record<string, unknown>) {
+	// The HTTP status when the server (or a proxy in front of it) answered with an error.
+	status?: number
+	constructor(errors: VectoError[], result?: Record<string, unknown>, status?: number) {
 		super(errors[0]?.message || __("Request failed"))
 		this.errors = errors
 		this.result = result
+		this.status = status
 	}
 }
 
@@ -34,10 +37,14 @@ export function post<T>(method: string, args: Args = {}): Promise<T> {
 	})
 }
 
+const UNREADABLE = Symbol("unreadable")
+
 async function send<T>(url: string, init: RequestInit): Promise<T> {
 	const response = await fetch(url, { ...init, headers: { Accept: "application/json", ...init.headers } })
-	const data = await response.json().catch(() => ({}))
-	if (!response.ok) throw new ApiError(parseFrappeError(data, response.status))
+	const data = await response.json().catch(() => (response.ok ? UNREADABLE : {}))
+	// A success that isn't JSON (a login page, a cut-off body) is no answer: the caller can't tell what happened.
+	if (data === UNREADABLE) throw new Error(`Unreadable answer from the server (HTTP ${response.status})`)
+	if (!response.ok) throw new ApiError(parseFrappeError(data, response.status), undefined, response.status)
 	const message = (data as { message?: unknown }).message
 	if (isFailure(message)) throw new ApiError(message.errors, message as Record<string, unknown>)
 	return message as T

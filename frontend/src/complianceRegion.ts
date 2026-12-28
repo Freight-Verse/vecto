@@ -255,5 +255,40 @@ export function withProgress(mine: RegionSummary, got: RegionSummary): RegionSum
 	return { ...mine, last_run: got.last_run, running: got.running, affected: got.affected }
 }
 
+/** A fresh read of the same region applied under unsaved changes: a tab with edits keeps the settings (and `modified`)
+ * or the policy its draft started from, so the next save of that tab refuses what someone else changed meanwhile
+ * instead of undoing it. The rest is the fresh read. */
+export function keepingBaselines(
+	mine: RegionSummary,
+	got: RegionSummary,
+	keep: { settings: boolean; policy: boolean },
+): RegionSummary {
+	return {
+		...got,
+		...(keep.settings && { settings: mine.settings, modified: mine.modified }),
+		...(keep.policy && { policy: mine.policy }),
+	}
+}
+
 /** How often the screen asks again while a run is going (until realtime refresh, ADR-0010). */
 export const POLL_MS = 4000
+
+// Which region reads apply. Only the latest read does; and while a region the user picked is still loading, a
+// background read (the run's poll or its change events, still for the region shown) doesn't start, so it can't
+// make the picked region's answer look old.
+export function readGate() {
+	let latest = 0
+	let picked = 0 // a foreground read still waiting
+	return {
+		start(background: boolean): number | null {
+			if (background && picked) return null
+			latest += 1
+			if (!background) picked = latest
+			return latest
+		},
+		current: (ticket: number) => ticket === latest,
+		end(ticket: number) {
+			if (picked === ticket) picked = 0
+		},
+	}
+}

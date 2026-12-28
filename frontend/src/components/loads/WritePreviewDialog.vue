@@ -163,7 +163,9 @@ async function confirm() {
 	const shown = flow.value.state.preview
 	if (props.pin && shown) flow.value.state.args = { ...flow.value.state.args, ...props.pin(shown) }
 	await flow.value.confirm()
-	emit("settled", flow.value.state.step === "done" ? null : (flow.value.state.error ?? null))
+	const { step, error, uncertain } = flow.value.state
+	// An unknown outcome is no refusal: it goes out as a plain Error, not an ApiError.
+	emit("settled", step === "done" ? null : uncertain ? new Error(error?.message) : (error ?? null))
 	if (flow.value.state.step === "done" && flow.value.state.result) {
 		open.value = false
 		emit("done", flow.value.state.result)

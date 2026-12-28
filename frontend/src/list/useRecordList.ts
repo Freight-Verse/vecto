@@ -107,6 +107,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			if (mine !== latest) return
 			rows.value = result.items
 			last.value = result
+			error.value = null // a read that worked, quiet or not, clears the last one's failure
+			// Picked rows on this page export as they are now; picks on other pages stay as last seen.
+			for (const row of result.items) if (selectedRows.has(row.name)) selectedRows.set(row.name, row)
 			// The open preview shows the refetched row.
 			const fresh = previewRow.value && result.items.find((r) => r.name === previewRow.value?.name)
 			if (fresh) previewRow.value = fresh
@@ -118,7 +121,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			if (mine !== latest || (quiet && !(e instanceof ApiError))) return
 			error.value = e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
 		} finally {
-			if (mine === latest && !quiet) loading.value = false
+			// The latest read settles the list, even a quiet one that replaced a foreground read.
+			if (mine === latest) loading.value = false
 		}
 	}
 

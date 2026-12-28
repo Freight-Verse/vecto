@@ -259,14 +259,25 @@ const newLoadOpen = ref(false)
 const creditBadge = computed(() => CREDIT[customer.value?.credit.status ?? "none"])
 const creditWarning = computed(() => (customer.value ? creditWarningText(customer.value.credit) : ""))
 
-async function fetchCustomer(keepEdits = false) {
+// keepEdits: the user's edits are kept on the newer record (Load Latest after a conflict). infoOnly: something
+// beside the form changed (a load was created); unsaved edits keep the record and `modified` they started from, so a
+// save still refuses what someone else changed meanwhile instead of replacing it.
+let reads = 0
+async function fetchCustomer(keepEdits = false, infoOnly = false) {
+	const mine = ++reads
+	const id = props.customerId
 	error.value = null
 	try {
-		const fresh = await get<CustomerDetail>("vecto.api.customer.get", { customer_id: props.customerId })
+		const fresh = await get<CustomerDetail>("vecto.api.customer.get", { customer_id: id })
+		if (mine !== reads || id !== props.customerId) return // another customer, or a newer read
+		if (infoOnly && dirty.value && customer.value) {
+			customer.value = { ...fresh, modified: customer.value.modified }
+			return
+		}
 		resetDraft(fresh, keepEdits)
 		customer.value = fresh
 	} catch (e) {
-		error.value = e as ApiError
+		if (mine === reads && id === props.customerId) error.value = e as ApiError
 	}
 }
 
@@ -290,7 +301,7 @@ function onLoadCreated(created: { load: string; load_number: string }, openForm:
 	if (openForm) router.push({ name: "load", params: { loadRef: created.load_number } })
 	else {
 		toast.success(__("{0} created as Draft", [created.load_number]))
-		fetchCustomer(true)
+		fetchCustomer(true, true)
 	}
 }
 

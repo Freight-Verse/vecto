@@ -24,6 +24,18 @@ describe("session statuses", () => {
 		get.mockReset()
 	})
 
+	it("an older status read answering last doesn't undo a newer one", async () => {
+		const session = useSession()
+		let old!: (v: unknown) => void
+		get.mockImplementationOnce(() => new Promise((resolve) => (old = resolve)))
+		get.mockResolvedValueOnce([row("Booked", "Planning", 1), row("New One", "Planning", 2)])
+		const first = session.refreshStatuses()
+		await session.refreshStatuses()
+		old([row("Booked", "Planning", 1)])
+		await first
+		expect(session.statusesIn("Planning")).toEqual(["Booked", "New One"])
+	})
+
 	it("refreshStatuses reads the Load Status list again, so a renamed status is used at once", async () => {
 		const session = useSession()
 		session.statuses = [row("Covering", "Tendering", 4, "Cyan")]

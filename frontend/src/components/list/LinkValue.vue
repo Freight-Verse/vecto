@@ -48,7 +48,9 @@ const options = computed(() => {
 })
 
 let timer: ReturnType<typeof setTimeout> | undefined
+let ticket = 0 // only the latest search's answer is shown: an older one may be for other text or another scope
 async function search() {
+	const mine = ++ticket
 	loading.value = true
 	try {
 		const rows = await get<Record<string, string>[]>("frappe.client.get_list", {
@@ -61,13 +63,24 @@ async function search() {
 			order_by: `${props.titleField} asc`,
 			limit_page_length: 20,
 		})
-		results.value = rows.map((r) => ({ name: r.name, title: r[props.titleField] || r.name }))
+		if (mine === ticket)
+			results.value = rows.map((r) => ({ name: r.name, title: r[props.titleField] || r.name }))
 	} catch {
-		results.value = []
+		if (mine === ticket) results.value = []
 	} finally {
-		loading.value = false
+		if (mine === ticket) loading.value = false
 	}
 }
+// Another DocType or scope (a driver picker whose carrier changed): the old choices go, and a search going is dropped.
+watch(
+	// One string: an equal filter object made again on a re-render isn't another scope.
+	() => JSON.stringify([props.doctype, props.titleField, props.filters ?? {}]),
+	() => {
+		ticket++
+		results.value = []
+		loading.value = false
+	},
+)
 watch(query, () => {
 	clearTimeout(timer)
 	timer = setTimeout(search, 250)

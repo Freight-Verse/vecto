@@ -20,7 +20,12 @@ export const useSpace = defineStore("space", {
 	},
 	actions: {
 		async load(spaceId = "vecto", force = false) {
-			if (!force && (this.space?.id === spaceId || (this.loading && this.wanted === spaceId))) return
+			if (!force && this.loading && this.wanted === spaceId) return
+			if (!force && this.space?.id === spaceId) {
+				// Back to the Space already loaded: a request for another one still going no longer counts.
+				Object.assign(this, { wanted: spaceId, loading: false, error: null })
+				return
+			}
 			this.wanted = spaceId
 			this.loading = true
 			this.error = null

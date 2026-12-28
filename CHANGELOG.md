@@ -40,6 +40,23 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- Shell, customer, carrier, compliance and freight bill screens:
+  - A write whose outcome is unknown (a lost answer, a gateway error, a server error) keeps its key in the open
+    dialog, through Back and new previews, until the server answers for it, so Confirm again replays it instead of
+    writing a second charge. The dialog says it may have been saved. A success the browser can't read (a login page, a
+    cut-off body) is an error, never a preview or a finished write.
+  - CSV exports open a cell that would run as a spreadsheet formula as text; amounts stay numbers.
+  - Appointment windows show the facility's time as written, even when the browser's zone changes for daylight saving.
+  - Lists: Export Selected writes the rows as last read; a read that works clears the last error; a quiet refresh that
+    replaces a foreground one ends its loading.
+  - Late answers are dropped: Home blocks, the Space after going back, the Load Status list, link pickers (which also
+    drop old choices when their scope changes), customer, facility and carrier pages, and compliance regions.
+  - Creating a load from a customer, or running a registry check on a carrier, no longer moves unsaved edits onto the
+    newer record, so a save still refuses another user's contact, address or document changes instead of removing them.
+  - Compliance settings: each tab keeps the version its unsaved edits started from; the Registry Checks footer counts,
+    saves and discards only its own changes.
+  - Freight bills: a change by someone else while this page holds decisions waits for Load Latest instead of dropping
+    them; moving to another bill closes its dialogs.
 - Loads screens:
   - The Loads page totals add up each currency on its own.
   - Accepting a tender is refused if a counter changed the offer since the preview.
