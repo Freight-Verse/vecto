@@ -564,3 +564,41 @@ class TestExceptions(FrappeTestCase):
 		self.assertEqual(len(mine), 2)
 		self.assertEqual(self.mine(), [])  # both of this load's changes were rolled back
 		self.assertEqual(counts["opened"], sum(others))  # and neither is counted
+
+	def test_an_in_transit_load_with_no_times_is_overdue_and_stays_put(self):
+		self.status("In Transit")
+		exceptions.run_rules()
+		self.assertEqual(len(self.mine("check_call_overdue")), 1)
+		self.assertEqual(exceptions.run_rules()["refreshed"], 0)
+
+	def test_a_later_overdue_check_call_opens_after_a_resolve(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-6))
+		exceptions.run_rules()
+		row = self.mine("check_call_overdue")[0]
+		exceptions.resolve_exception(row.name, "Carrier Delay", dry_run=False)
+		frappe.db.set_value("Load Exception", row.name, "resolved_at", add_to_date(now_datetime(), hours=-4))
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load.name,
+				"event_type": "Check Call",
+				"location_text": "Meridian, MS",
+				"event_time": add_to_date(now_datetime(), hours=-3),
+			}
+		).insert()
+		exceptions.run_rules()  # that call's deadline passed an hour ago, after the resolve
+		now_open = self.mine("check_call_overdue")
+		self.assertEqual(len(now_open), 1)
+		self.assertNotEqual(now_open[0].name, row.name)
+
+	def test_free_time_counts_elapsed_minutes_across_a_clock_change(self):
+		with (
+			patch("vecto.services.tracking.get_system_timezone", return_value="America/New_York"),
+			patch("vecto.services.exceptions.get_system_timezone", return_value="America/New_York"),
+		):
+			self.assertEqual(str(exceptions._later("2027-03-14 01:30:00", 120)), "2027-03-14 04:30:00")
+
+	def test_the_vocabulary_lists_carry_modified(self):
+		self.assertTrue(all(t["modified"] for t in exceptions.types()))
+		self.assertTrue(all(r["modified"] for r in exceptions.reasons()))

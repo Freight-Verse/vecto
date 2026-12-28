@@ -11,6 +11,8 @@
   plain insert opens a manual type as a new Open exception (rules 10).
 """
 
+from datetime import timedelta
+
 import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, cstr, get_datetime, get_system_timezone, now_datetime
@@ -189,7 +191,17 @@ def run_rules(now=None) -> dict:
 	held = frappe.get_all(
 		DOCTYPE,
 		filters={"open_key": ["is", "set"]},
-		fields=["name", "status", "open_key", "load_order", "title", "detail", "cause_at", "stop"],
+		fields=[
+			"name",
+			"status",
+			"open_key",
+			"load_order",
+			"title",
+			"detail",
+			"cause_at",
+			"stop",
+			"resolved_at",
+		],
 	)
 	have = {r.open_key: r for r in held}
 	reason = _cleared_reason()
@@ -206,8 +218,8 @@ def run_rules(now=None) -> dict:
 				todo(spec["load"])["open"].append(spec)
 		elif row.status in OPEN and _stale(row, spec):
 			todo(spec["load"])["refresh"].append((row, spec))
-		elif row.status not in OPEN and row.stop and cstr(row.stop) != cstr(spec.get("stop")):
-			# resolved for one stop, and now another stop is at risk: a new cause, so a new exception
+		elif row.status not in OPEN and _new_occurrence(row, spec):
+			# resolved, and now another stop is at risk or a later deadline passed: a new cause, a new exception
 			todo(spec["load"])["release"].append(row)
 			if spec["rule"] in types:
 				todo(spec["load"])["open"].append(spec)
@@ -253,6 +265,23 @@ def run_rules(now=None) -> dict:
 		counts["woke"] += 1
 		frappe.db.commit()
 	return counts
+
+
+def _new_occurrence(row, spec: dict) -> bool:
+	"""A cause that isn't the one someone resolved: another stop, or one that began after the resolve (the next
+	check call's deadline)."""
+	if row.stop and cstr(row.stop) != cstr(spec.get("stop")):
+		return True
+	return bool(
+		spec.get("cause_at")
+		and row.resolved_at
+		and get_datetime(spec["cause_at"]) > get_datetime(row.resolved_at)
+	)
+
+
+def _later(value, minutes: int):
+	"""Elapsed minutes after a stored time, across clock changes, as a stored (system-time) datetime."""
+	return _system((tracking._utc(value) + timedelta(minutes=minutes)).isoformat())
 
 
 def _stale(row, spec: dict) -> bool:
@@ -448,7 +477,7 @@ def _find(rules: list[str], now) -> dict:
 				minutes = (
 					DEFAULT_FREE_TIME if free.get(s.location) in (None, "") else cint(free.get(s.location))
 				)
-				over = add_to_date(get_datetime(s.actual_datetime), minutes=minutes)
+				over = _later(s.actual_datetime, minutes)
 				if over > now:
 					continue
 				place = places.get(s.location) or _("the stop")
@@ -480,17 +509,17 @@ def _find(rules: list[str], now) -> dict:
 			load_stops = by_load.get(name, [])
 			if "check_call_overdue" in rules:
 				since = latest.get(name) or tracking._left_pickup(load_stops)
-				if since:
-					due = _system(tracking._after(since, hours))
-					if due <= now:
-						add(
-							name,
-							"check_call_overdue",
-							_("Check call overdue"),
-							_("No check call in {0} h").format(hours),
-							None,
-							due,
-						)
+				# no check call and no pickup time: due now, as the Tracking tab shows it
+				due = _system(tracking._after(since, hours)) if since else now
+				if due <= now:
+					add(
+						name,
+						"check_call_overdue",
+						_("Check call overdue"),
+						_("No check call in {0} h").format(hours),
+						None,
+						due if since else None,  # a fixed cause time, so the job doesn't rewrite it every run
+					)
 			if "late_delivery" in rules:
 				nxt = next((s for s in load_stops if not s.actual_datetime), None)
 				eta = nxt and etas.get((name, nxt.name))
@@ -543,7 +572,7 @@ def _find(rules: list[str], now) -> dict:
 			delivered = last and (last.actual_departure or last.actual_datetime)
 			if not delivered:
 				continue
-			due = add_to_date(get_datetime(delivered), hours=hours)
+			due = _later(delivered, hours * 60)
 			if due > now:
 				continue
 			add(
@@ -789,10 +818,20 @@ def types() -> list[dict]:
 			"act_within_minutes": cint(t.act_within_minutes),
 			"is_active": cint(t.is_active),
 			"sequence": cint(t.sequence),
+			"modified": str(t.modified),
 		}
 		for t in frappe.get_all(
 			TYPE_DOCTYPE,
-			fields=["name", "rule", "severity", "color", "act_within_minutes", "is_active", "sequence"],
+			fields=[
+				"name",
+				"rule",
+				"severity",
+				"color",
+				"act_within_minutes",
+				"is_active",
+				"sequence",
+				"modified",
+			],
 			order_by="sequence asc, name asc",
 		)
 	]
@@ -800,10 +839,16 @@ def types() -> list[dict]:
 
 def reasons() -> list[dict]:
 	return [
-		{"name": r.name, "category": r.category, "is_active": cint(r.is_active), "sequence": cint(r.sequence)}
+		{
+			"name": r.name,
+			"category": r.category,
+			"is_active": cint(r.is_active),
+			"sequence": cint(r.sequence),
+			"modified": str(r.modified),
+		}
 		for r in frappe.get_all(
 			REASON_DOCTYPE,
-			fields=["name", "category", "is_active", "sequence"],
+			fields=["name", "category", "is_active", "sequence", "modified"],
 			order_by="sequence asc, name asc",
 		)
 	]

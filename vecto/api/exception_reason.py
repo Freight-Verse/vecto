@@ -18,7 +18,7 @@ def search() -> dict:
 	Use it to list or pick one. Not for exceptions themselves (use vecto_exception_search).
 
 	Returns:
-		{items: [{name, category, is_active, sequence}], can_edit}.
+		{items: [{name, category, is_active, sequence, modified}], can_edit}.
 	"""
 	if not frappe.has_permission("Exception Reason", "read"):
 		raise frappe.PermissionError
