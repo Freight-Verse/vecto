@@ -14,7 +14,10 @@
 				{{ __("Open Exceptions") }}
 			</div>
 			<button
-				v-for="row in [{ name: null, color: null, count: allCount(page) }, ...typeRows(page)]"
+				v-for="row in [
+					{ name: null, color: null, severity: undefined, count: allCount(page) },
+					...typeRows(page),
+				]"
 				:key="row.name ?? '__all'"
 				type="button"
 				:aria-pressed="filters.type === row.name"
@@ -23,7 +26,7 @@
 			>
 				<span
 					class="size-1.5 shrink-0 rounded-full"
-					:class="row.name ? TONE_DOT[tone(row.color)] : 'bg-vecto-ink-muted'"
+					:class="row.name ? TONE_DOT[tone(row.color, row.severity)] : 'bg-vecto-ink-muted'"
 					aria-hidden="true"
 				/>
 				<span class="flex-1 truncate text-left">{{ row.name ?? __("All Open") }}</span>
@@ -508,7 +511,9 @@ async function loadDetail(name: string, force = false) {
 		detail.value = got
 		detailError.value = null
 	} catch (e) {
-		if (mine === detailTicket && selected.value === name) detailError.value = e as ApiError
+		// A background read that fails after the person started resolving leaves the form alone.
+		if (mine === detailTicket && selected.value === name && (force || !held()))
+			detailError.value = e as ApiError
 	}
 }
 

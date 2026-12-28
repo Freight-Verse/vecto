@@ -183,6 +183,7 @@ describe("exceptions helpers", () => {
 			["Old Type", 1],
 		])
 		expect(allCount(page)).toBe(3)
+		expect(typeRows(page)[1].severity).toBe("Warning") // a type colored from its severity
 		expect(typeRows(pageOf([], { counts: [] })).map((r) => r.name)).toEqual([
 			"Late for Pickup",
 			"POD Missing",
@@ -409,6 +410,32 @@ describe("Exceptions page", () => {
 			.find((b) => b.text().includes("Refresh") || b.attributes("aria-label") === "Refresh")
 			?.trigger("click")
 		live.run?.()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.exceptions.resolve"]').exists()).toBe(true)
+	})
+
+	it("leaves the resolve form alone when a background read fails after it opened", async () => {
+		const { ApiError } = await import("@/api")
+		let fail: (e: Error) => void = () => {}
+		let calls = 0
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.exception.get") {
+				calls += 1
+				if (calls === 1) return detailOf(item())
+				return new Promise<ExceptionDetail>((_r, j) => (fail = j))
+			}
+			return pageOf([item()])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		live.run?.()
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve…")!
+			.trigger("click")
+		await w.find('[data-part="vecto.exceptions.resolve"] input[aria-label="Note"]').setValue("Called")
+		fail(new ApiError([{ code: "VALIDATION", message: "Server busy" }]))
 		await flushPromises()
 		expect(w.find('[data-part="vecto.exceptions.resolve"]').exists()).toBe(true)
 	})

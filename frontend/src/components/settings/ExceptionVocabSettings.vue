@@ -246,8 +246,9 @@ async function onSaved() {
 	const name = String(draft.value.name).trim()
 	editing.value = null
 	await load()
+	// Reopen the saved one only if nothing else was opened while the list read.
 	const saved = data.value?.items.find((r) => r.name === name)
-	if (saved) edit(saved)
+	if (saved && editing.value === null) edit(saved)
 }
 
 onMounted(load)

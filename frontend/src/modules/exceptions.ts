@@ -95,14 +95,14 @@ export function searchArgs(f: Filters, cursor?: string | null): Record<string, u
  * was switched off since (its exceptions still show). */
 export function typeRows(
 	page: ExceptionPage | null,
-): { name: string; color: string | null; count: number }[] {
+): { name: string; color: string | null; severity?: string; count: number }[] {
 	if (!page) return []
 	const counts = new Map(page.counts.map((c) => [c.exception_type, c.count]))
-	const rows = page.types
+	const rows: { name: string; color: string | null; severity?: string; count: number }[] = page.types
 		.filter((t) => t.is_active || counts.get(t.name))
-		.map((t) => ({ name: t.name, color: t.color, count: counts.get(t.name) ?? 0 }))
+		.map((t) => ({ name: t.name, color: t.color, severity: t.severity, count: counts.get(t.name) ?? 0 }))
 	for (const [name, count] of counts)
-		if (!rows.some((r) => r.name === name)) rows.push({ name, color: null, count })
+		if (!rows.some((r) => r.name === name)) rows.push({ name, color: null, severity: undefined, count })
 	return rows
 }
 
