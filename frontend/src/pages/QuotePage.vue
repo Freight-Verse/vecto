@@ -105,6 +105,7 @@
 							:disabled="
 								estimating ||
 								!!estimateProblem ||
+								variableCharges ||
 								sellForMargin(shown!.target_pct, shown!) === null
 							"
 							@click="setRates(sellForMargin(shown!.target_pct, shown!), draftBuy)"
@@ -158,6 +159,7 @@
 						:fuel-line="fuelText(sources?.fuel ?? null, quote.currency)"
 						:pending="estimating"
 						:problem="estimateProblem"
+						:variable="variableCharges"
 						@rates="setRates"
 						@valid-until="(v) => draft && (draft.fields.valid_until = v)"
 					/>
@@ -564,10 +566,39 @@ function pickSource(s: PriceSource) {
 }
 
 // --- saving -------------------------------------------------------------------------------------------------------
-function startSave() {
+async function startSave() {
 	if (!quote.value || !dirty.value || !quote.value.can_edit) return
-	if (save.value.state.step === "idle") save.value.runPreview(payload.value, quote.value.modified)
+	if (save.value.state.step !== "idle") return
+	const sent = JSON.stringify(payload.value)
+	await save.value.runPreview(payload.value, quote.value.modified)
+	// Edited while the preview loaded: it shows the older values, so it can't be confirmed.
+	if (save.value.state.step === "preview" && JSON.stringify(payload.value) !== sent) {
+		save.value.reset()
+		toast.warning(__("You changed the quote while the preview loaded. Save again to see it."))
+	}
 }
+
+// A new charge with no rate takes its code's; for a Percent of Linehaul code that amount moves with the sell.
+const variableCharges = computed(() =>
+	(draft.value?.tables.accessorials ?? []).some(
+		(r) => r.accessorial && (r.rate === null || r.rate === undefined || r.rate === ""),
+	),
+)
+
+// A row whose charge code changed drops the old code's description, so the server names it after the new one.
+let chargeCodes = new Map<string, unknown>()
+watch(
+	() => (draft.value?.tables.accessorials ?? []).map((r) => [String(r.key), r.accessorial] as const),
+	(rows) => {
+		const next = new Map<string, unknown>(rows)
+		for (const r of draft.value?.tables.accessorials ?? []) {
+			const was = chargeCodes.get(String(r.key))
+			if (was !== undefined && was !== r.accessorial) r.description = null
+		}
+		chargeCodes = next
+	},
+	{ deep: true, immediate: true },
+)
 async function confirmSave() {
 	if (!quote.value) return
 	await save.value.confirm(quote.value.modified)

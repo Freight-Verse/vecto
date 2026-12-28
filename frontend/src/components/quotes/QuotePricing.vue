@@ -120,7 +120,8 @@
 						:key="pct"
 						type="button"
 						class="h-7 px-2.5 text-meta tabular-nums hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal disabled:opacity-50 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-vecto-line"
-						:disabled="pending || !!problem || sellForMargin(pct, quote) === null"
+						:disabled="pending || !!problem || variable || sellForMargin(pct, quote) === null"
+						:title="variable ? __('Enter the rates of the new accessorials first.') : undefined"
 						:aria-label="__('Set the linehaul sell for a {0}% margin', [pct])"
 						@click="setMargin(pct)"
 					>
@@ -164,6 +165,9 @@ const props = defineProps<{
 	fuelLine: string | null
 	pending: boolean // the totals for the latest edits are on their way
 	problem: string | null // why the draft can't be priced yet
+	// a charge priced as a percent of the linehaul with no rate yet: its amount moves with the sell, so the
+	// shortcuts below can't land on a margin
+	variable?: boolean
 }>()
 const emit = defineEmits<{
 	rates: [sell: number | null, buy: number | null]
