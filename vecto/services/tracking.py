@@ -79,6 +79,8 @@ def validate_event(doc) -> None:
 	for field in ("stop", "eta_stop"):
 		if doc.get(field) and doc.get(field) not in stops:
 			frappe.throw(_("{0} isn't a stop of this load.").format(doc.get(field)), frappe.ValidationError)
+	if not cstr(doc.location_text).strip() and not cstr(doc.notes).strip():
+		frappe.throw(_("Give where the truck is or a note."), frappe.ValidationError)
 	if bool(doc.eta) != bool(doc.eta_stop):
 		frappe.throw(_("An ETA names the stop it is for."), frappe.ValidationError)
 	if not doc.event_time:
@@ -251,6 +253,11 @@ def _stop(s, zones: dict, places: dict, current: str | None) -> dict:
 		"window_end": _local(s.window_end, zone),
 		"actual_arrival": _local(s.actual_datetime, zone),
 		"actual_departure": _local(s.actual_departure, zone),
+		# each time with its own abbreviation: a clock change between the window and the arrival shows (CST, CDT)
+		"arrival_abbr": abbreviation(to_local(s.actual_datetime, zone), zone) if s.actual_datetime else None,
+		"departure_abbr": abbreviation(to_local(s.actual_departure, zone), zone)
+		if s.actual_departure
+		else None,
 		"state": state,
 	}
 
@@ -343,7 +350,9 @@ def log_check_call(load_ref: str, values: dict, *, dry_run: bool = True) -> dict
 		zone = location_zones([row.location])[row.location]
 		place = _places({row.location}).get(row.location)
 		labels = {
-			"eta_stop": " · ".join(p for p in (_(row.stop_type), place) if p),
+			"eta_stop": " · ".join(
+				p for p in (_("Stop {0}").format(cint(row.sequence) or row.idx), _(row.stop_type), place) if p
+			),
 			"eta": _local(event.eta, zone),
 		}
 	result["preview"] = preview(

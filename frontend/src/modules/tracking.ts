@@ -17,6 +17,8 @@ export type TrackingStop = {
 	window_end: string | null
 	actual_arrival: string | null
 	actual_departure: string | null
+	arrival_abbr: string | null
+	departure_abbr: string | null
 	state: "done" | "here" | "next" | "later"
 }
 
@@ -88,8 +90,8 @@ export function etaText(eta: TrackingEta | null): string {
 /** Under a stop on the progress line: when it happened, else its window. */
 export function stopTime(stop: TrackingStop): string {
 	if (stop.actual_departure && stop.state === "done" && stop.stop_type === "Pickup")
-		return formatWindow(stop.actual_departure, null, stop.zone_abbr)
-	if (stop.actual_arrival) return formatWindow(stop.actual_arrival, null, stop.zone_abbr)
+		return formatWindow(stop.actual_departure, null, stop.departure_abbr ?? stop.zone_abbr)
+	if (stop.actual_arrival) return formatWindow(stop.actual_arrival, null, stop.arrival_abbr ?? stop.zone_abbr)
 	return formatWindow(stop.window_start, stop.window_end, stop.zone_abbr)
 }
 
@@ -104,9 +106,13 @@ export function nextDueText(t: Pick<Tracking, "next_due" | "every_hours">, now: 
 		: __("Next due {0} · {1}", [when, every])
 }
 
-/** The stops a new ETA can be for: those not reached yet, labelled "Delivery · Atlanta, GA". */
+/** The stops a new ETA can be for: those not reached yet, labelled "Stop 2 · Delivery · Atlanta, GA" (the number tells
+ * two stops in one city apart). */
 export function etaStops(stops: TrackingStop[]): { label: string; value: string }[] {
 	return stops
 		.filter((s) => !s.actual_arrival)
-		.map((s) => ({ label: [__(s.stop_type), s.place].filter(Boolean).join(" · "), value: s.name }))
+		.map((s) => ({
+			label: [__("Stop {0}", [s.sequence]), __(s.stop_type), s.place].filter(Boolean).join(" · "),
+			value: s.name,
+		}))
 }

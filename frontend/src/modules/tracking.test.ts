@@ -13,6 +13,8 @@ const stop = (over: Partial<TrackingStop> = {}): TrackingStop => ({
 	window_end: "2026-12-16 12:00:00",
 	actual_arrival: null,
 	actual_departure: null,
+	arrival_abbr: null,
+	departure_abbr: null,
 	state: "next",
 	...over,
 })
@@ -44,6 +46,8 @@ describe("tracking", () => {
 	it("shows when a stop happened, else its window", () => {
 		expect(stopTime(stop())).toContain("08:00–12:00 EST")
 		expect(stopTime(stop({ actual_arrival: "2026-12-16 09:40:00", state: "here" }))).toContain("09:40 EST")
+		const after = stop({ actual_arrival: "2027-03-14 09:40:00", arrival_abbr: "EDT", state: "here" })
+		expect(stopTime(after)).toContain("09:40 EDT") // the arrival's own abbreviation, not the window's
 		const left = stop({
 			stop_type: "Pickup",
 			actual_arrival: "2026-12-14 08:10:00",
@@ -64,6 +68,6 @@ describe("tracking", () => {
 
 	it("offers only stops not reached for an ETA", () => {
 		const got = etaStops([stop({ name: "a", actual_arrival: "2026-12-16 09:00:00" }), stop({ name: "b" })])
-		expect(got).toEqual([{ label: "Delivery · Atlanta, GA", value: "b" }])
+		expect(got).toEqual([{ label: "Stop 1 · Delivery · Atlanta, GA", value: "b" }])
 	})
 })

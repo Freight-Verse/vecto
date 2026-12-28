@@ -74,7 +74,7 @@ class TestTracking(FrappeTestCase):
 		fields = {c["field"]: c["to"] for c in dry["preview"]["changes"]}
 		self.assertEqual(fields["event_type"], "Check Call")
 		self.assertEqual(fields["eta"], eta_local)
-		self.assertIn("Atlanta, GA", fields["eta_stop"])
+		self.assertEqual(fields["eta_stop"], "Stop 2 · Delivery · Atlanta, GA")
 		done = self.log(notes="Moving 62 mph", eta=eta_local)
 		self.assertTrue(done["ok"], done["errors"])
 		after = done["tracking"]
@@ -163,8 +163,9 @@ class TestTracking(FrappeTestCase):
 
 	def test_a_plain_insert_keeps_the_rules(self):
 		def insert(**kw):
+			values = {"notes": "x", **kw}
 			return frappe.get_doc(
-				{"doctype": "Load Event", "load_order": self.load.name, "event_type": "Check Call", **kw}
+				{"doctype": "Load Event", "load_order": self.load.name, "event_type": "Check Call", **values}
 			).insert()
 
 		doc = insert(category="Note", event_time=now_datetime())
@@ -176,6 +177,8 @@ class TestTracking(FrappeTestCase):
 			insert(eta=add_to_date(now_datetime(), hours=3))  # an ETA without its stop
 		with self.assertRaises(frappe.ValidationError):
 			insert(event_time=add_to_date(now_datetime(), hours=1))
+		with self.assertRaises(frappe.ValidationError):  # nothing about the truck: no contact to count
+			insert(notes="  ")
 		frappe.db.set_value("Load Event Type", "Delay", "is_active", 0)
 		with self.assertRaises(frappe.ValidationError):
 			insert(event_type="Delay")

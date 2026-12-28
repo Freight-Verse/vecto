@@ -25,7 +25,7 @@ def get(load: str) -> dict:
 
 	Returns:
 		{load, load_number, status, category, stops: [{name, sequence, stop_type, place, zone, window_start,
-		window_end, actual_arrival, actual_departure, zone_abbr, state: done|here|next|later}], eta: {at, zone, zone_abbr, stop,
+		window_end, actual_arrival, actual_departure, zone_abbr, arrival_abbr, departure_abbr, arrival_abbr, departure_abbr, state: done|here|next|later}], eta: {at, zone, zone_abbr, stop,
 		window_end, minutes_late} or null, events: [{name, event_type, category, source, at, location, notes, eta,
 		eta_zone, eta_zone_abbr, eta_stop, by}], last_contact, next_due (while In Transit), every_hours, can_log, event_types:
 		[{name, category}], sources}. Stop times and ETAs are local at the stop's facility (zone given); `at`,
