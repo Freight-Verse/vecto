@@ -1086,7 +1086,7 @@ def actions(doc, category: str | None = None) -> list[str]:
 		out.append("send")
 	if low and write and not current:
 		out.append("request_approval")
-	if category == "Draft" and doc.approval == "Pending" and current and can_approve():
+	if category == "Draft" and doc.approval == "Pending" and current and write and can_approve():  # it saves
 		out.append("decide_approval")
 	if category == "Sent" and write:
 		out.append("mark_won")

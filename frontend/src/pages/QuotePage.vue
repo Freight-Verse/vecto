@@ -664,6 +664,8 @@ function openAction(a: QuoteAction) {
 // The action answers with the quote as it is now: shown at once, so the live event for it finds it current.
 function onActionDone(result: WriteResult) {
 	const done = action.value
+	// Finished after you moved to another quote: that quote and its edits are left alone.
+	if (actionQuote.value?.name !== quote.value?.name) return
 	const after = result.quote as QuoteDetail | undefined
 	// Edits started after the dialog closed, while it finished: they stay, and the banner offers Load Latest.
 	if (after && after.name === quote.value?.name) {
@@ -874,6 +876,9 @@ watch(
 		quote.value = pending.value = sources.value = null
 		original.value = draft.value = null
 		error.value = null
+		// An action open on the last quote acts on that quote: it closes when you move to another.
+		actionOpen.value = false
+		action.value = actionQuote.value = null
 		fetchQuote()
 	},
 	{ immediate: true },
