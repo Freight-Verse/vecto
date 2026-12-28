@@ -227,6 +227,12 @@
 						:unit="__('hours in transit')"
 						:disabled="!data.can_edit"
 					/>
+					<NumberRow
+						v-model="draft.pod_due_hours"
+						:label="__('POD Due After')"
+						:unit="__('hours after delivery')"
+						:disabled="!data.can_edit"
+					/>
 					<label class="flex min-w-0 flex-col gap-1">
 						<span :class="LBL">{{ __("Default Weight Unit") }}</span>
 						<LinkValue
@@ -426,6 +432,7 @@ const LABELS: Record<string, string> = {
 	attention_pickup_hours: __("Flag Uncovered Loads (Hours Before Pickup)"),
 	attention_uninvoiced_days: __("Flag Uninvoiced Loads (Days After Delivery)"),
 	check_call_every_hours: __("Check Calls Every (Hours)"),
+	pod_due_hours: __("POD Due After (Hours)"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }

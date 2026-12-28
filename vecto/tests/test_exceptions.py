@@ -1,0 +1,420 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Exceptions: the rules job, opening by hand, assign, snooze, resolve and the vocabulary (brief 0042 part 2)."""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_to_date, get_datetime, now_datetime
+
+from vecto.services import exceptions
+from vecto.services.status import default_status
+from vecto.tests.test_load_lifecycle import ensure, make_load
+from vecto.tests.test_roles import user_with
+from vecto.tests.test_tendering import carrier
+
+
+class TestExceptions(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.dest = ensure(
+			"TMS Location",
+			"_Test Dest EX",
+			{"location_name": "_Test Dest EX", "location_type": "Customer", "city": "Atlanta", "state": "GA"},
+		)
+		self.load = make_load()
+		self.load.append(
+			"stops",
+			{
+				"sequence": 2,
+				"stop_type": "Delivery",
+				"location": self.dest.name,
+				"window_start": add_to_date(now_datetime(), hours=4),
+				"window_end": add_to_date(now_datetime(), hours=6),
+			},
+		)
+		self.load.save(ignore_permissions=True)
+		self.pickup, self.delivery = sorted(self.load.stops, key=lambda s: s.sequence)
+		self.status("Covered")
+		self.commit = patch("frappe.db.commit")  # the job commits per load; keep the test's rollback
+		self.commit.start()
+		frappe.db.savepoint(
+			"exceptions_test"
+		)  # each test undoes its own changes (types switched off, renames)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback(save_point="exceptions_test")
+		self.commit.stop()
+
+	def status(self, category):
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status(category))
+
+	def stop(self, row, **values):
+		frappe.db.set_value("Load Stop Detail", row.name, values)
+
+	def mine(self, rule=None, status=("Open", "Snoozed")):
+		filters = {"load_order": self.load.name, "status": ["in", status]}
+		if rule:
+			filters["rule"] = rule
+		return frappe.get_all(
+			"Load Exception", filters=filters, fields=["name", "rule", "stop", "status", "reason", "title"]
+		)
+
+	def late_pickup(self):
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-1))
+		exceptions.run_rules()
+		return self.mine("late_pickup")[0]
+
+	# --- the rules job ---
+	def test_a_late_pickup_opens_once_and_clears_when_the_truck_arrives(self):
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-1))
+		exceptions.run_rules()
+		opened = self.mine("late_pickup")
+		self.assertEqual(len(opened), 1)
+		self.assertEqual(opened[0].stop, self.pickup.name)
+		row = frappe.get_doc("Load Exception", opened[0].name)
+		self.assertTrue(row.exception_number.startswith("X-"))
+		self.assertEqual((row.exception_type, row.severity), ("Late for Pickup", "Critical"))
+		self.assertEqual(
+			get_datetime(row.act_by), add_to_date(get_datetime(row.opened_at), minutes=30)
+		)  # the type's act-within
+		exceptions.run_rules()  # idempotent
+		self.assertEqual(len(self.mine("late_pickup")), 1)
+		self.stop(self.pickup, actual_datetime=now_datetime())
+		exceptions.run_rules()
+		self.assertEqual(self.mine("late_pickup"), [])
+		closed = frappe.get_doc("Load Exception", opened[0].name)
+		self.assertEqual((closed.status, closed.reason, closed.open_key), ("Resolved", "Cleared", None))
+
+	def test_the_database_refuses_a_second_open_exception_for_one_cause(self):
+		spec = {"load": self.load.name, "rule": "late_pickup", "stop": self.pickup.name, "title": "x"}
+		kind = exceptions._active_types()["late_pickup"]
+		self.assertEqual(exceptions._open_from_rule(spec, kind, now_datetime()), 1)
+		self.assertEqual(
+			exceptions._open_from_rule(spec, kind, now_datetime()), 0
+		)  # another run got there first
+		self.assertEqual(len(self.mine("late_pickup")), 1)
+
+	def test_a_confirmed_appointment_is_a_missed_appointment_not_a_late_pickup(self):
+		confirmed = frappe.db.get_value("Appointment Status", {"category": "Confirmed"}, "name")
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-1), appointment_status=confirmed)
+		exceptions.run_rules()
+		self.assertEqual([r.rule for r in self.mine()], ["missed_appointment"])
+
+	def test_a_rule_whose_type_is_off_neither_opens_nor_closes(self):
+		row = self.late_pickup()
+		frappe.db.set_value("Exception Type", "Late for Pickup", "is_active", 0)
+		self.stop(self.pickup, actual_datetime=now_datetime())
+		exceptions.run_rules()
+		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "status"), "Open")
+
+	def test_an_overdue_check_call_opens_and_a_check_call_clears_it(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-4))
+		self.stop(self.pickup, actual_departure=add_to_date(now_datetime(), hours=-3))
+		exceptions.run_rules()
+		self.assertEqual(len(self.mine("check_call_overdue")), 1)
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load.name,
+				"event_type": "Check Call",
+				"location_text": "Meridian, MS",
+			}
+		).insert()
+		exceptions.run_rules()
+		self.assertEqual(self.mine("check_call_overdue"), [])
+
+	def test_an_eta_past_the_delivery_window_is_late_delivery(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-1))
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load.name,
+				"event_type": "Check Call",
+				"location_text": "Meridian, MS",
+				"eta": add_to_date(now_datetime(), hours=7),
+				"eta_stop": self.delivery.name,
+			}
+		).insert()
+		exceptions.run_rules()
+		late = self.mine("late_delivery")
+		self.assertEqual((len(late), late[0].stop), (1, self.delivery.name))
+
+	def test_a_carrier_that_fell_off_opens_until_a_tender_is_accepted_again(self):
+		self.status("Planning")
+		name = carrier("_Test Carrier EX")
+		tender = frappe.get_doc(
+			{"doctype": "Tender", "load_order": self.load.name, "carrier": name, "status": "Pending"}
+		).insert()
+		frappe.db.set_value("Tender", tender.name, "status", "Accepted")
+		exceptions.run_rules()
+		fell = self.mine("carrier_fell_off")
+		self.assertEqual(len(fell), 1)
+		self.assertIn("_Test Carrier EX", fell[0].title)
+		self.status("Covered")
+		exceptions.run_rules()
+		self.assertEqual(self.mine("carrier_fell_off"), [])
+
+	def test_detention_counts_the_facilitys_free_time(self):
+		self.status("In Transit")
+		frappe.db.set_value("TMS Location", self.dest.name, "free_time_minutes", 60)
+		self.stop(
+			self.pickup,
+			actual_datetime=add_to_date(now_datetime(), hours=-3),
+			actual_departure=now_datetime(),
+		)
+		self.stop(self.delivery, actual_datetime=add_to_date(now_datetime(), minutes=-50))
+		exceptions.run_rules()
+		self.assertEqual(self.mine("detention"), [])  # 50 of 60 minutes
+		self.stop(self.delivery, actual_datetime=add_to_date(now_datetime(), minutes=-70))
+		exceptions.run_rules()
+		self.assertEqual(len(self.mine("detention")), 1)
+
+	def test_a_missing_pod_follows_the_setting_and_clears_when_received(self):
+		self.status("Delivered")
+		self.stop(self.delivery, actual_datetime=add_to_date(now_datetime(), hours=-30))
+		with patch("vecto.services.exceptions.pod_due_hours", return_value=48):
+			exceptions.run_rules()
+		self.assertEqual(self.mine("pod_missing"), [])
+		exceptions.run_rules()  # the default 24 hours
+		self.assertEqual(len(self.mine("pod_missing")), 1)
+		frappe.db.set_value("Load Order", self.load.name, "pod_received", 1)
+		exceptions.run_rules()
+		self.assertEqual(self.mine("pod_missing"), [])
+
+	def test_a_cancelled_load_clears_its_exceptions(self):
+		self.late_pickup()
+		self.status("Cancelled")
+		exceptions.run_rules()
+		self.assertEqual(self.mine(), [])
+
+	def test_a_snoozed_exception_comes_back_when_its_time_passes(self):
+		row = self.late_pickup()
+		self.assertTrue(exceptions.snooze(row.name, 30, dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "status"), "Snoozed")
+		exceptions.run_rules(now=add_to_date(now_datetime(), minutes=31))
+		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "status"), "Open")
+
+	# --- by hand ---
+	def test_open_by_hand_takes_a_manual_type_and_previews_first(self):
+		values = {
+			"load": self.load.load_number,
+			"exception_type": "Document Problem",
+			"title": "BOL unreadable",
+		}
+		dry = exceptions.open_exception(values)
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertEqual(self.mine(), [])
+		done = exceptions.open_exception(values, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(done["item"]["title"], "BOL unreadable")
+		refused = exceptions.open_exception({**values, "exception_type": "Late for Pickup"})
+		self.assertEqual(refused["errors"][0]["code"], "INVALID_TYPE")
+		self.assertEqual(exceptions.open_exception({**values, "title": " "})["errors"][0]["code"], "REQUIRED")
+		self.status("Cancelled")
+		self.assertEqual(exceptions.open_exception(values)["errors"][0]["code"], "LOAD_CLOSED")
+
+	def test_assign_snooze_and_resolve_preview_then_commit(self):
+		row = self.late_pickup()
+		dispatcher = user_with("Dispatcher")
+		frappe.set_user(dispatcher)
+		dry = exceptions.assign(row.name)
+		self.assertTrue(dry["ok"], dry["errors"])
+		self.assertIsNone(frappe.db.get_value("Load Exception", row.name, "assigned_to"))
+		self.assertTrue(exceptions.assign(row.name, dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value("Load Exception", row.name, "assigned_to"), dispatcher)
+		self.assertEqual(exceptions.assign(row.name)["errors"][0]["code"], "NO_CHANGE")
+		self.assertEqual(exceptions.snooze(row.name, 2)["errors"][0]["code"], "INVALID_VALUE")
+		self.assertEqual(exceptions.resolve_exception(row.name, "")["errors"][0]["code"], "REQUIRED")
+		self.assertEqual(
+			exceptions.resolve_exception(row.name, "Cleared")["errors"][0]["code"], "INVALID_REASON"
+		)
+		done = exceptions.resolve_exception(row.name, "Carrier Delay", note="Truck broke down", dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		saved = frappe.get_doc("Load Exception", row.name)
+		self.assertEqual(
+			(saved.status, saved.reason, saved.resolved_by), ("Resolved", "Carrier Delay", dispatcher)
+		)
+		self.assertEqual(exceptions.snooze(row.name, 60)["errors"][0]["code"], "RESOLVED")
+		# Covered is before tracking: the note is a comment on the load's Activity
+		self.assertTrue(
+			frappe.db.exists(
+				"Comment",
+				{
+					"reference_doctype": "Load Order",
+					"reference_name": self.load.name,
+					"content": ["like", "%Truck broke down%"],
+				},
+			)
+		)
+
+	def test_a_tracked_loads_resolve_note_is_a_load_event(self):
+		self.status("In Transit")
+		row = frappe.get_doc(
+			{
+				"doctype": "Load Exception",
+				"load_order": self.load.name,
+				"exception_type": "Other",
+				"title": "x",
+			}
+		).insert()
+		self.assertTrue(exceptions.resolve_exception(row.name, "Other", note="Sorted", dry_run=False)["ok"])
+		event = frappe.get_all(
+			"Load Event", filters={"load_order": self.load.name}, fields=["category", "notes"]
+		)
+		self.assertEqual(event[0].category, "Note")
+		self.assertIn("Sorted", event[0].notes)
+
+	def test_a_stale_modified_is_refused(self):
+		row = self.late_pickup()
+		got = exceptions.assign(row.name, modified="2000-01-01 00:00:00")
+		self.assertEqual(got["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_resolve_emails_the_customer_only_when_chosen_and_as_previewed(self):
+		row = self.late_pickup()
+		shipper = frappe.get_doc("Shipper", self.load.shipper)
+		shipper.set("contacts", [{"contact_name": "Dana Ruiz", "email": "dana@example.com"}])
+		shipper.save(ignore_permissions=True)
+		with patch("vecto.services.exceptions._outgoing_account", return_value=False):
+			got = exceptions.resolve_exception(row.name, "Carrier Delay", email_customer=True)
+		self.assertEqual(got["errors"][0]["code"], "NO_EMAIL_ACCOUNT")
+		with (
+			patch("vecto.services.exceptions._outgoing_account", return_value=True),
+			patch("frappe.core.doctype.communication.email.make", return_value={"name": "C1"}) as make,
+		):
+			dry = exceptions.resolve_exception(
+				row.name, "Carrier Delay", note="New ETA 11:00", email_customer=True
+			)
+			self.assertTrue(dry["ok"], dry["errors"])
+			self.assertEqual(dry["email"]["to"], "dana@example.com")
+			make.assert_not_called()
+			stale = exceptions.resolve_exception(
+				row.name,
+				"Carrier Delay",
+				note="New ETA 12:00",
+				email_customer=True,
+				confirm=dry["confirm"],
+				dry_run=False,
+			)
+			self.assertEqual(stale["errors"][0]["code"], "PREVIEW_CHANGED")
+			done = exceptions.resolve_exception(
+				row.name,
+				"Carrier Delay",
+				note="New ETA 11:00",
+				email_customer=True,
+				confirm=dry["confirm"],
+				dry_run=False,
+			)
+			self.assertTrue(done["ok"], done["errors"])
+			self.assertEqual(make.call_args.kwargs["recipients"], "dana@example.com")
+			self.assertEqual(make.call_args.kwargs["doctype"], "Load Order")
+		other = self.late_pickup_again()
+		with patch("frappe.core.doctype.communication.email.make") as make:
+			exceptions.resolve_exception(other, "Carrier Delay", dry_run=False)
+			make.assert_not_called()  # no email unless chosen
+
+	def late_pickup_again(self):
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-2))
+		exceptions.run_rules()
+		return self.mine("late_pickup")[0].name
+
+	# --- every door ---
+	def test_a_plain_save_changes_only_the_note(self):
+		row = frappe.get_doc("Load Exception", self.late_pickup().name)
+		row.note = "Called the carrier"
+		row.save()
+		for field, value in (("status", "Resolved"), ("assigned_to", "Administrator"), ("title", "x")):
+			row.reload()
+			row.set(field, value)
+			with self.assertRaises(exceptions.ExceptionError):
+				row.save()
+
+	def test_a_plain_insert_opens_only_a_manual_type_as_new(self):
+		with self.assertRaises(exceptions.ExceptionError):
+			frappe.get_doc(
+				{
+					"doctype": "Load Exception",
+					"load_order": self.load.name,
+					"exception_type": "Late for Pickup",
+					"title": "x",
+				}
+			).insert()
+		doc = frappe.get_doc(
+			{
+				"doctype": "Load Exception",
+				"load_order": self.load.name,
+				"exception_type": "Other",
+				"title": "x",
+				"status": "Resolved",
+				"assigned_to": "Administrator",
+				"open_key": "planted",
+			}
+		).insert()
+		self.assertEqual(
+			(doc.status, doc.assigned_to, doc.open_key, doc.rule), ("Open", None, None, "manual")
+		)
+
+	# --- reads and permissions ---
+	def test_search_is_by_act_by_with_counts_and_needs_read(self):
+		first = self.late_pickup()
+		hand = exceptions.open_exception(
+			{"load": self.load.name, "exception_type": "Document Problem", "title": "BOL"}, dry_run=False
+		)["exception"]
+		got = exceptions.search(load=self.load.name)
+		self.assertEqual([i["name"] for i in got["items"]], [first.name, hand])  # 30 min before 1440
+		self.assertEqual(got["items"][0]["load_number"], self.load.load_number)
+		counts = {c["exception_type"]: c["count"] for c in got["counts"]}
+		self.assertEqual(counts, {"Late for Pickup": 1, "Document Problem": 1})
+		self.assertEqual(exceptions.search(load=self.load.name, owner="me")["total"], 0)
+		number = frappe.db.get_value("Load Exception", first.name, "exception_number")
+		detail = exceptions.get(number)  # by its number, as people quote it
+		self.assertIn("resolve", detail["actions"])
+		self.assertTrue(any("Exception opened" in t["text"] for t in detail["timeline"]))
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			exceptions.search()
+
+	def test_a_read_only_role_cant_work_an_exception(self):
+		row = self.late_pickup()
+		frappe.set_user(user_with("TMS Finance"))
+		self.assertTrue(exceptions.search(load=self.load.name)["total"])
+		self.assertEqual(exceptions.assign(row.name)["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertEqual(exceptions.get(row.name)["actions"], [])
+
+	def test_a_website_user_reads_nothing(self):
+		frappe.set_user(user_with("Customer"))
+		with self.assertRaises(frappe.PermissionError):
+			exceptions.search()
+
+	# --- vocabulary ---
+	def test_a_tms_admin_renames_a_type_and_the_rule_keeps_working(self):
+		got = exceptions.save_vocab(
+			"Exception Type",
+			"Late for Pickup",
+			{"exception_type_name": "Truck Late at Pickup"},
+			dry_run=False,
+		)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertEqual(frappe.db.get_value("Exception Type", "Truck Late at Pickup", "rule"), "late_pickup")
+		self.stop(self.pickup, window_end=add_to_date(now_datetime(), hours=-1))
+		exceptions.run_rules()
+		self.assertEqual(
+			frappe.db.get_value("Load Exception", self.mine("late_pickup")[0].name, "exception_type"),
+			"Truck Late at Pickup",
+		)
+		bad = exceptions.save_vocab(
+			"Exception Type", None, {"exception_type_name": "X", "rule": "teleport", "severity": "Info"}
+		)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_VALUE")
+		frappe.set_user(user_with("Dispatcher"))
+		self.assertEqual(
+			exceptions.save_vocab("Exception Reason", None, {"reason_name": "Y", "category": "Other"})[
+				"errors"
+			][0]["code"],
+			"NOT_PERMITTED",
+		)

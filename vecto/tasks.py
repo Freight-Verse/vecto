@@ -26,3 +26,10 @@ def recheck_carriers():
 	from vecto.services.compliance_monitor import run_daily
 
 	run_daily()
+
+
+def run_exception_rules():
+	"""Every 5 minutes: open, close and wake load exceptions from what Vecto knows (brief 0042)."""
+	from vecto.services.exceptions import run_rules
+
+	run_rules()

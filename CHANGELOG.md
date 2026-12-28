@@ -12,6 +12,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   while the load is in transit. Check calls are never changed after they're logged. Event types (Check Call, Arrival,
   Departure, Delay, Note) can be renamed; Vecto uses their fixed category. New tools `vecto_tracking_get` and
   `vecto_tracking_log_check_call`.
+- Exceptions: every 5 minutes Vecto opens an exception for a load at risk (late for pickup, late delivery from the ETA,
+  missed appointment, check call overdue, carrier fell off, detention past the facility's free time, POD missing after
+  Settings → POD Due After, default 24 hours) and closes it with the reason Cleared once the cause is gone. One open
+  exception per load, rule and stop. Exceptions can also be opened by hand with a manual type, assigned, snoozed (they
+  stay counted and come back) and resolved with a reason; the note goes on the load's timeline and emailing the
+  customer's contact is optional. Exception types and reasons can be renamed; Vecto uses their fixed rule and
+  category. Numbers X-0001, set in Settings → Number Formats. New tools `vecto_exception_*`,
+  `vecto_exception_type_*` and `vecto_exception_reason_*`.
 - Quotes (backend): a price for one load on a lane, numbered Q-0001 (Settings → Number Formats), with its linehaul
   sell and buy, the fuel surcharge for the pickup date, charges on each side, totals and the margin against the
   minimum and target. Price it from the customer's rate sheet (Contract), the average of your recent loads on the

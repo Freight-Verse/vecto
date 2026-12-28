@@ -24,6 +24,7 @@
   "column_break_home",
   "attention_uninvoiced_days",
   "check_call_every_hours",
+  "pod_due_hours",
   "margin_section",
   "margin_low_below",
   "column_break_margin",
@@ -326,6 +327,14 @@
    "default": "2",
    "non_negative": 1,
    "description": "While a load is in transit, a check call is due this many hours after the last one."
+  },
+  {
+   "fieldname": "pod_due_hours",
+   "fieldtype": "Int",
+   "label": "POD Due After (Hours)",
+   "default": "24",
+   "non_negative": 1,
+   "description": "An exception opens when a delivered load has no POD after this many hours."
   }
  ],
  "permissions": [
@@ -381,7 +390,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-28 15:00:00.000000",
+ "modified": "2026-12-28 16:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

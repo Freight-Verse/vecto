@@ -1,0 +1,259 @@
+{
+ "name": "Load Exception",
+ "naming_rule": "By script",
+ "title_field": "title",
+ "search_fields": "exception_number,title",
+ "sort_field": "act_by",
+ "sort_order": "ASC",
+ "show_title_field_in_link": 1,
+ "description": "A load at risk (brief 0042). Opened by the rules job or by hand; assigned, snoozed and resolved through Vecto's actions.",
+ "fields": [
+  {
+   "fieldname": "exception_number",
+   "fieldtype": "Data",
+   "label": "Exception Number",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Open\nSnoozed\nResolved",
+   "default": "Open",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "load_order",
+   "fieldtype": "Link",
+   "label": "Load",
+   "options": "Load Order",
+   "reqd": 1,
+   "search_index": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "exception_type",
+   "fieldtype": "Link",
+   "label": "Exception Type",
+   "options": "Exception Type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "rule",
+   "fieldtype": "Data",
+   "label": "Rule",
+   "read_only": 1
+  },
+  {
+   "fieldname": "severity",
+   "fieldtype": "Data",
+   "label": "Severity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Small Text",
+   "label": "Detail"
+  },
+  {
+   "fieldname": "stop",
+   "fieldtype": "Data",
+   "label": "Stop",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cause_at",
+   "fieldtype": "Datetime",
+   "label": "Cause At",
+   "read_only": 1,
+   "description": "When the cause began: a window's end, a check call's due time."
+  },
+  {
+   "fieldname": "opened_at",
+   "fieldtype": "Datetime",
+   "label": "Opened At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "act_by",
+   "fieldtype": "Datetime",
+   "label": "Act By",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "fieldtype": "Link",
+   "label": "Assigned To",
+   "options": "User",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "snoozed_until",
+   "fieldtype": "Datetime",
+   "label": "Snoozed Until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "open_key",
+   "fieldtype": "Data",
+   "label": "Open Key",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "description": "Load, rule and stop while a rule's exception is open: one open exception per cause."
+  },
+  {
+   "fieldname": "resolution_section",
+   "fieldtype": "Section Break",
+   "label": "Resolution"
+  },
+  {
+   "fieldname": "resolved_at",
+   "fieldtype": "Datetime",
+   "label": "Resolved At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "fieldtype": "Link",
+   "label": "Resolved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Link",
+   "label": "Reason",
+   "options": "Exception Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-28 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-28 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Tracking",
+ "owner": "Administrator",
+ "states": [],
+ "track_changes": 1,
+ "field_order": [
+  "exception_number",
+  "status",
+  "load_order",
+  "exception_type",
+  "rule",
+  "severity",
+  "title",
+  "detail",
+  "stop",
+  "column_break_1",
+  "cause_at",
+  "opened_at",
+  "act_by",
+  "assigned_to",
+  "snoozed_until",
+  "open_key",
+  "resolution_section",
+  "resolved_at",
+  "resolved_by",
+  "reason",
+  "note"
+ ]
+}

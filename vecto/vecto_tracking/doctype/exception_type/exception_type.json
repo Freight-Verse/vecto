@@ -1,0 +1,146 @@
+{
+ "name": "Exception Type",
+ "allow_rename": 1,
+ "autoname": "field:exception_type_name",
+ "naming_rule": "By fieldname",
+ "title_field": "exception_type_name",
+ "search_fields": "exception_type_name",
+ "sort_field": "sequence",
+ "sort_order": "ASC",
+ "description": "Kinds of exceptions on a load (late pickup, detention…). Rename freely; the rules job uses the rule (ADR-0006, brief 0042).",
+ "fields": [
+  {
+   "fieldname": "exception_type_name",
+   "fieldtype": "Data",
+   "label": "Exception Type Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rule",
+   "fieldtype": "Select",
+   "label": "Rule",
+   "options": "late_pickup\nlate_delivery\nmissed_appointment\ncheck_call_overdue\ncarrier_fell_off\ndetention\npod_missing\nmanual",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Fixed meaning used by Vecto's rules job; manual types are only opened by hand."
+  },
+  {
+   "fieldname": "severity",
+   "fieldtype": "Select",
+   "label": "Severity",
+   "options": "Critical\nWarning\nInfo",
+   "default": "Warning",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "color",
+   "fieldtype": "Select",
+   "label": "Color",
+   "options": "\nBlue\nCyan\nGreen\nYellow\nOrange\nRed\nPink\nPurple\nGray"
+  },
+  {
+   "fieldname": "act_within_minutes",
+   "fieldtype": "Int",
+   "label": "Act Within (Minutes)",
+   "default": "60",
+   "non_negative": 1,
+   "description": "Time to act after it opens; the workbench sorts by it."
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "default": "1"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "actions": [],
+ "creation": "2026-12-28 16:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-28 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Tracking",
+ "owner": "Administrator",
+ "states": [],
+ "track_changes": 1,
+ "field_order": [
+  "exception_type_name",
+  "rule",
+  "severity",
+  "color",
+  "act_within_minutes",
+  "sequence",
+  "is_active"
+ ]
+}

@@ -23,6 +23,7 @@ DEFAULT_FORMATS = {
 	"Freight Bill": {"prefix": "FB-", "digits": 4, "suffix": ""},
 	"Rate Sheet": {"prefix": "RS-", "digits": 4, "suffix": ""},
 	"Quote": {"prefix": "Q-", "digits": 4, "suffix": ""},
+	"Load Exception": {"prefix": "X-", "digits": 4, "suffix": ""},
 }
 
 
