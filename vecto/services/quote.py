@@ -1179,6 +1179,12 @@ def _email(doc) -> tuple[str, str]:
 	return subject, "\n".join(lines)
 
 
+def _confirm_token(*parts) -> str:
+	import hashlib
+
+	return hashlib.sha256("\x1f".join(cstr(p) for p in parts).encode()).hexdigest()[:16]
+
+
 def _outgoing_account() -> bool:
 	"""Frappe can send this quote's email: the account it would pick (by DocType, then the default, then site_config)."""
 	from frappe.email.doctype.email_account.email_account import EmailAccount
@@ -1205,14 +1211,14 @@ def send(
 	*,
 	subject: str | None = None,
 	message: str | None = None,
-	total: float | None = None,
+	confirm: str | None = None,
 	modified: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Email the quote with its PDF to its contact and move it to Sent. Below the minimum margin it needs an approval
 	for these exact totals. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_SENDABLE, NO_RECIPIENT, EXPIRED,
-	NO_PRICE, PRICE_CHANGED, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, VALIDATION. `total` is the total_sell
-	the preview showed: a commit at any other total (fuel moved) is refused, so the customer gets the price confirmed."""
+	NO_PRICE, NEEDS_APPROVAL, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, PREVIEW_CHANGED, VALIDATION. The dry run returns
+	`confirm`; the commit needs it, and is refused when the recipient, subject, message or price changed since."""
 	result, doc = _start(ref, dry_run, modified, "email")
 	if not doc:
 		return result
@@ -1239,13 +1245,6 @@ def send(
 			field="valid_until",
 		)
 	_reprice(doc)  # checked at the totals it is sent with
-	if total not in (None, "") and flt(total, MONEY) != flt(doc.total_sell, MONEY):
-		return _refuse(
-			result,
-			"PRICE_CHANGED",
-			_("The price is now {0}: fuel changed since the preview.").format(flt(doc.total_sell, MONEY)),
-			_("Preview the email again."),
-		)
 	if flt(doc.total_sell, MONEY) <= 0:
 		return _refuse(
 			result,
@@ -1282,6 +1281,16 @@ def send(
 	_move(doc, "Sent")
 	doc.sent_on = frappe.utils.now_datetime()
 	result["email"] = {"to": to, "subject": subject, "message": body, "attachment": f"{doc.quote_number}.pdf"}
+	# The commit sends only what the dry run showed: who, what and at which price.
+	token = _confirm_token(to, subject, body, doc.currency, doc.total_sell)
+	result["confirm"] = token
+	if not dry_run and cstr(confirm) != token:
+		return _refuse(
+			result,
+			"PREVIEW_CHANGED",
+			_("The email or price is no longer what the preview showed."),
+			_("Preview the email again, then send with its confirm value."),
+		)
 
 	def mail():
 		if dry_run:
@@ -1336,7 +1345,7 @@ def request_approval(
 	doc.approval, doc.approved_by = "Pending", None
 	doc.approved_sell, doc.approved_buy = doc.total_sell, doc.total_buy  # what is asked for
 	doc.approval_note = cstr(note).strip() or None
-	admins = _approvers()
+	admins = _approvers(doc)
 	subject = _("Approve quote {0}: margin {1}%").format(doc.quote_number, flt(doc.margin_pct, 1))
 
 	def notify():
@@ -1358,14 +1367,18 @@ def request_approval(
 	return _finish(result, doc, _changes(doc, before), dry_run, after=notify, notifications=notes)
 
 
-def _approvers() -> list[str]:
+def _approvers(doc=None) -> list[str]:
 	users = frappe.get_all(
 		"Has Role", filters={"role": ["in", list(APPROVER_ROLES)], "parenttype": "User"}, pluck="parent"
 	)
 	return sorted(
 		u
 		for u in set(users)
-		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+		if u not in ("Administrator", "Guest")
+		and frappe.db.get_value("User", u, "enabled")
+		and (
+			doc is None or frappe.has_permission(DOCTYPE, "read", doc, user=u)
+		)  # only who may read the quote
 	)
 
 
@@ -1441,11 +1454,13 @@ def create_load(ref: str, *, modified: str | None = None, dry_run: bool = True) 
 	if category_of(doc.status) != "Won":
 		return _refuse(result, "NOT_WON", _("Only a Won quote becomes a load."))
 	if doc.load_order:
-		number = frappe.db.get_value("Load Order", doc.load_order, "load_number")
+		number = _titles("Load Order", "load_number", [doc.load_order]).get(doc.load_order)  # if readable
 		return _refuse(
 			result,
 			"ALREADY_CREATED",
-			_("Quote {0} is already load {1}.").format(doc.quote_number, number or doc.load_order),
+			_("Quote {0} is already load {1}.").format(doc.quote_number, number)
+			if number
+			else _("Quote {0} is already a load.").format(doc.quote_number),
 		)
 	load = frappe.get_doc(
 		{

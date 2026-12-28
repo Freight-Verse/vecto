@@ -514,9 +514,16 @@ class TestQuoteActions(QuoteCase):
 		patch.stopall()
 		super().tearDown()
 
+	def send(self, name, **kw):
+		"""Preview, then send with the preview's confirm value, as the screen does."""
+		shown = quote.send(name, dry_run=True, **kw)
+		if not shown["ok"]:
+			return shown
+		return quote.send(name, confirm=shown["confirm"], dry_run=False, **kw)
+
 	def sent_quote(self, **kw):
 		q = self.create(contact=self.contact, **kw)
-		out = quote.send(q["name"], dry_run=False)
+		out = self.send(q["name"])
 		self.assertTrue(out["ok"], out["errors"])
 		return out["quote"]
 
@@ -533,7 +540,7 @@ class TestQuoteActions(QuoteCase):
 			frappe.db.get_value("Quote", q["name"], "status"), "Draft"
 		)  # the dry run sent nothing
 		self.make.assert_not_called()
-		out = quote.send(q["name"], subject="Your price", dry_run=False)
+		out = self.send(q["name"], subject="Your price")
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertEqual(out["quote"]["status_category"], "Sent")
 		self.assertTrue(out["quote"]["sent_on"])
@@ -579,7 +586,7 @@ class TestQuoteActions(QuoteCase):
 		quote.save(q["name"], {"quoted_sell_rate": 2000}, dry_run=False)
 		quote.request_approval(q["name"], dry_run=False)
 		quote.decide_approval(q["name"], "Approved", dry_run=False)
-		self.assertTrue(quote.send(q["name"], dry_run=False)["ok"])
+		self.assertTrue(self.send(q["name"])["ok"])
 
 	def test_the_minimum_is_compared_as_an_amount(self):
 		with patch("vecto.services.quote.fuel_percent", return_value=0):  # no fuel: totals are the linehaul
@@ -625,23 +632,32 @@ class TestQuoteActions(QuoteCase):
 		quote.save(
 			q["name"], {"quoted_buy_rate": 1500}, dry_run=False
 		)  # now above the minimum: no approval needed
-		out = quote.send(q["name"], dry_run=False)
+		out = self.send(q["name"])
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertIsNone(out["quote"]["approval"])
 
-	def test_send_refuses_a_price_other_than_the_preview(self):
+	def test_send_sends_only_what_the_preview_showed(self):
 		q = self.create(contact=self.contact)
-		shown = quote.send(q["name"], dry_run=True)["quote"]["total_sell"]
-		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
+		shown = quote.send(q["name"], dry_run=True)
+		self.assertTrue(shown["confirm"])
 		self.assertEqual(
-			quote.send(q["name"], total=shown, dry_run=False)["errors"][0]["code"], "PRICE_CHANGED"
-		)
+			quote.send(q["name"], dry_run=False)["errors"][0]["code"], "PREVIEW_CHANGED"
+		)  # no confirm
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now: another price
+		out = quote.send(q["name"], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "PREVIEW_CHANGED")
+		shown = quote.send(q["name"], dry_run=True)
+		frappe.db.set_value("Contact Email", {"parent": self.contact}, "email_id", "_q.other@example.com")
+		frappe.db.set_value("Contact", self.contact, "email_id", "_q.other@example.com")  # someone else now
+		out = quote.send(q["name"], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "PREVIEW_CHANGED")
 		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", q["name"], "status")), "Draft")
+		self.make.assert_not_called()
 
 	def test_send_keeps_the_fuel_it_was_checked_at(self):
 		q = self.create(contact=self.contact)
 		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
-		out = quote.send(q["name"], dry_run=False)
+		out = self.send(q["name"])
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertEqual((out["quote"]["fuel_percent"], out["quote"]["fsc_sell"]), (12, 240))
 		self.assertEqual(frappe.db.get_value("Quote", q["name"], "fuel_percent"), 12)
