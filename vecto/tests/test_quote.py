@@ -711,7 +711,9 @@ class TestQuoteActions(QuoteCase):
 		from vecto.tests.test_tendering import carrier
 
 		c = carrier("_Test Carrier Q")
-		s = self.sent_quote(carrier=c, weight=40000, accessorials=[{"accessorial": self.unload}])
+		s = self.sent_quote(
+			carrier=c, weight=40000, weight_uom="Kg", accessorials=[{"accessorial": self.unload}]
+		)
 		self.assertEqual(quote.create_load(s["name"], dry_run=True)["errors"][0]["code"], "NOT_WON")
 		quote.mark_won(s["name"], dry_run=False)
 		before = frappe.db.count("Load Order")
