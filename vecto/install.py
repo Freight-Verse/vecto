@@ -505,8 +505,12 @@ def create_default_exception_vocabulary():
 	rows: a renamed default isn't added again on migrate."""
 	if not frappe.db.exists("DocType", "Exception Type"):
 		return
+	# Manual types are added only when there are none yet: a renamed one isn't added back under its old name.
+	had_manual = frappe.db.exists("Exception Type", {"rule": "manual"})
 	for i, row in enumerate(DEFAULT_EXCEPTION_TYPES):
 		if frappe.db.exists("Exception Type", row["exception_type_name"]):
+			continue
+		if row["rule"] == "manual" and had_manual:
 			continue
 		if row["rule"] != "manual" and frappe.db.exists("Exception Type", {"rule": row["rule"]}):
 			continue

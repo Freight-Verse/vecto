@@ -418,3 +418,42 @@ class TestExceptions(FrappeTestCase):
 			][0]["code"],
 			"NOT_PERMITTED",
 		)
+
+	def test_an_open_exception_follows_a_new_eta(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-1))
+
+		def call(hours):
+			frappe.get_doc(
+				{
+					"doctype": "Load Event",
+					"load_order": self.load.name,
+					"event_type": "Check Call",
+					"location_text": "Meridian, MS",
+					"eta": add_to_date(now_datetime(), hours=hours),
+					"eta_stop": self.delivery.name,
+				}
+			).insert()
+			exceptions.run_rules()
+			return frappe.get_doc("Load Exception", self.mine("late_delivery")[0].name)
+
+		first = call(7)
+		exceptions.assign(first.name, dry_run=False)
+		later = call(9)
+		self.assertEqual(later.name, first.name)
+		self.assertNotEqual(later.title, first.title)  # the new ETA
+		self.assertEqual(later.assigned_to, "Administrator")  # kept
+		self.assertEqual(get_datetime(later.opened_at), get_datetime(first.opened_at))
+
+	def test_the_only_cleared_reason_keeps_its_category(self):
+		got = exceptions.save_vocab("Exception Reason", "Cleared", {"category": "Other"})
+		self.assertEqual(got["errors"][0]["code"], "LAST_CLEARED")
+		renamed = exceptions.save_vocab("Exception Reason", "Cleared", {"reason_name": "Cause Gone"})
+		self.assertTrue(renamed["ok"], renamed["errors"])  # renaming is fine
+
+	def test_migrate_doesnt_add_back_a_renamed_manual_type(self):
+		from vecto.install import create_default_exception_vocabulary
+
+		frappe.rename_doc("Exception Type", "Document Problem", "Paperwork", force=True)
+		create_default_exception_vocabulary()
+		self.assertFalse(frappe.db.exists("Exception Type", "Document Problem"))

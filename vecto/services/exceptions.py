@@ -163,24 +163,35 @@ def run_rules(now=None) -> dict:
 	open_rows = frappe.get_all(
 		DOCTYPE,
 		filters={"status": ["in", OPEN], "open_key": ["is", "set"], "rule": ["in", evaluated or [""]]},
-		fields=["name", "open_key", "load_order"],
+		fields=["name", "open_key", "load_order", "title", "detail", "cause_at"],
 	)
 	have = {r.open_key: r for r in open_rows}
-	loads = sorted({w["load"] for w in wanted.values()} | {r.load_order for r in open_rows})
 	reason = _cleared_reason()
-	counts = {"opened": 0, "closed": 0, "woke": 0}
-	for load in loads:
-		to_open = [w for key, w in wanted.items() if w["load"] == load and key not in have]
-		to_close = [r for key, r in have.items() if r.load_order == load and key not in wanted]
-		if not to_open and not (to_close and reason):
-			continue
+	# One pass groups the work by load: {load: {open: [spec], close: [row], refresh: [(row, spec)]}}.
+	work: dict = {}
+	for key, spec in wanted.items():
+		row = have.get(key)
+		if not row:
+			work.setdefault(spec["load"], {"open": [], "close": [], "refresh": []})["open"].append(spec)
+		elif _stale(row, spec):
+			work.setdefault(spec["load"], {"open": [], "close": [], "refresh": []})["refresh"].append(
+				(row, spec)
+			)
+	if reason:
+		for key, row in have.items():
+			if key not in wanted:
+				work.setdefault(row.load_order, {"open": [], "close": [], "refresh": []})["close"].append(row)
+	counts = {"opened": 0, "closed": 0, "refreshed": 0, "woke": 0}
+	for load in sorted(work):
+		todo = work[load]
 		frappe.db.savepoint("exception_rules")
 		try:
-			for spec in to_open:
+			for spec in todo["open"]:
 				counts["opened"] += _open_from_rule(spec, types[spec["rule"]], now)
-			if reason:
-				for row in to_close:
-					counts["closed"] += _clear(row.name, reason, now)
+			for row, spec in todo["refresh"]:
+				counts["refreshed"] += _refresh(row.name, spec)
+			for row in todo["close"]:
+				counts["closed"] += _clear(row.name, reason, now)
 		except Exception:
 			frappe.db.rollback(save_point="exception_rules")
 			frappe.log_error(title=_("Exception rules failed for {0}").format(load))
@@ -199,6 +210,29 @@ def run_rules(now=None) -> dict:
 		counts["woke"] += 1
 		frappe.db.commit()
 	return counts
+
+
+def _stale(row, spec: dict) -> bool:
+	"""The cause moved on (a new ETA, a longer delay): the open exception shows what is true now."""
+	return (
+		cstr(row.title) != cstr(spec["title"][:140])
+		or cstr(row.detail) != cstr(spec.get("detail"))
+		or (get_datetime(row.cause_at) if row.cause_at else None)
+		!= (get_datetime(spec["cause_at"]) if spec.get("cause_at") else None)
+	)
+
+
+def _refresh(name: str, spec: dict) -> int:
+	"""Update what the cause says; who has it, its snooze and when it opened stay."""
+	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+	if doc.status not in OPEN:
+		return 0
+	doc.title = spec["title"][:140]
+	doc.detail = spec.get("detail")
+	doc.cause_at = spec.get("cause_at")
+	doc.flags.via_exceptions = True
+	doc.save(ignore_permissions=True)  # the scheduler job updates it (ADR-0002: system action)
+	return 1
 
 
 def _key(load: str, rule: str, stop: str | None = None) -> str:
@@ -1072,7 +1106,7 @@ VOCAB = {
 		"choices": {"rule": RULES, "severity": SEVERITIES, "color": ("", *COLORS)},
 		"required": ("exception_type_name", "rule", "severity"),
 	},
-	REASON_DOCTYPE: {
+	REASON_DOCTYPE: {  # LAST_CLEARED: the only Cleared reason keeps its category
 		"name_field": "reason_name",
 		"fields": ("reason_name", "category", "sequence", "is_active"),
 		"choices": {"category": REASON_CATEGORIES},
@@ -1126,6 +1160,23 @@ def save_vocab(
 			errors.append(
 				_error("REQUIRED", _("{0} is required.").format(doc.meta.get_label(field)), field=field)
 			)
+	if (
+		doctype == REASON_DOCTYPE
+		and name
+		and doc.category == CLEARED
+		and clean.get("category", CLEARED) != CLEARED
+		and not frappe.db.exists(REASON_DOCTYPE, {"category": CLEARED, "name": ["!=", doc.name]})
+	):
+		errors.append(
+			_error(
+				"LAST_CLEARED",
+				_(
+					"This is the only Cleared reason; Vecto needs one to close exceptions whose cause is gone."
+				),
+				_("Add another Cleared reason first."),
+				field="category",
+			)
+		)
 	new_name = clean.get(spec["name_field"])
 	if new_name and new_name != doc.name and frappe.db.exists(doctype, new_name):
 		errors.append(

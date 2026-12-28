@@ -51,7 +51,8 @@ def save(
 
 	Returns:
 		{ok, dry_run, replayed, preview, name, errors}. Codes: NOT_PERMITTED, NOT_FOUND, RECORD_CHANGED, REQUIRED,
-		INVALID_VALUE, DUPLICATE, NO_CHANGE, VALIDATION.
+		INVALID_VALUE, DUPLICATE, NO_CHANGE, VALIDATION, LAST_CLEARED (the only Cleared reason keeps
+		its category).
 	"""
 	if isinstance(values, str):
 		values = frappe.parse_json(values)
