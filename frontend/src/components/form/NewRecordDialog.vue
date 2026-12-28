@@ -90,7 +90,7 @@ export type NewRecordField = {
 	label: string
 	required?: boolean
 	wide?: boolean
-	type?: "text" | "tel" | "email" | "number" | "datetime-local"
+	type?: "text" | "tel" | "email" | "number" | "date" | "datetime-local"
 	placeholder?: string
 	link?: { doctype: string; titleField: string }
 }
@@ -101,6 +101,8 @@ const props = defineProps<{
 	method: string // the create tool, e.g. vecto.api.carrier.create
 	fields: NewRecordField[]
 	resultKey: string // the created record's ID in the result, e.g. "carrier"
+	// The created record's ID and title from the result, when they aren't `resultKey` and the first field (New Quote).
+	pick?: (result: Record<string, unknown>) => { name: string; title: string }
 }>()
 const emit = defineEmits<{ created: [record: { name: string; title: string }] }>()
 const fields = computed(() => props.fields)
@@ -156,7 +158,13 @@ async function create() {
 		})
 		pending = null
 		open.value = false
-		emit("created", { name: String(done[props.resultKey]), title: String(args[props.fields[0].key]) })
+		emit(
+			"created",
+			props.pick?.(done) ?? {
+				name: String(done[props.resultKey]),
+				title: String(args[props.fields[0].key]),
+			},
+		)
 	} catch (e) {
 		errors.value =
 			e instanceof ApiError ? (e.errors as FieldError[]) : [{ code: "ERROR", message: String(e) }]

@@ -362,6 +362,7 @@ class TestQuote(QuoteCase):
 		self.assertEqual(
 			(recent["loads"], recent["sell"], recent["buy"], recent["match"]), (2, 2010, 1610, "facility")
 		)
+		self.assertEqual(recent["detail"], "2 loads between these facilities")
 		self.assertFalse(sources["Carrier Quote"]["available"])
 		self.assertFalse(sources["Market Rate"]["available"])
 		# another facility in the same states: the state pair

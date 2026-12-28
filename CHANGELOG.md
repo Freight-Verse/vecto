@@ -13,6 +13,11 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   quote is valid for the days set in Settings (Quotes Valid For, default 7). Quote statuses are configurable over five fixed categories (Draft,
   Sent, Won, Lost, Expired). New tools `vecto_quote_search`, `vecto_quote_get`, `vecto_quote_price_sources` and
   `vecto_quote_save`.
+- Quotes screens: the Quotes list (Open Quotes and All Quotes) under Sales, New Quote, and the quote page with Lane
+  and Freight, Price Sources (Contract from the rate sheets, your recent loads on the lane), Accessorials, Pricing and
+  This Lane, Last 90 Days. While you edit a Draft, Pricing shows the totals and margin for your edits; Set Sell to
+  Margin picks a linehaul for a margin, and a quote below the minimum says it needs a TMS Admin's approval. Save
+  previews first.
 - Quote actions (backend): send a quote by email with its PDF; a quote below the minimum margin needs a TMS Admin's
   approval for its exact totals first; mark it won or lost (with the reason); turn a won quote into a load once, with
   its stops, rates, fuel and charges (the quote's carrier is suggested for the tender, not assigned). Open quotes past

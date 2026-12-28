@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-28 · brief 0041 (Quotes and Rates): parts 1a and 1b merged (#273, #274); part 2a merged (#275); part 2b, the quote actions, in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-28 · brief 0041 (Quotes and Rates): parts 1a and 1b merged (#273, #274); parts 2a and 2b merged (#275, #276); part 3a, the Quotes list and quote page, in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -24,7 +24,9 @@ three fixes, released on 2026-12-19.
 8. Fixes from the whole-app review are merged (#266 to #272).
 9. Quotes and Rates (brief 0041): part 1a, rate sheets, zones and the fuel surcharge backend, is merged (#273); part
    1b, the Rate Sheets and Fuel Surcharge screens, is merged (#274). Part 2a, the quote backend, is merged (#275);
-   2b (Send, approval, won and lost, Create Load Order, expiry) is in review. Part 3 (the quote screens) follows.
+   2b (Send, approval, won and lost, Create Load Order, expiry) is merged (#276). Part 3a (the Quotes list, New Quote
+   and the quote page with pricing, price sources and charges) is in review; 3b (Send, approval, won and lost,
+   Create Load Order on the page, and Settings → Quote Statuses) follows.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

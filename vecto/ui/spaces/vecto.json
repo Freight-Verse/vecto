@@ -53,6 +53,12 @@
    "section": "Sales",
    "items": [
     {
+     "id": "vecto.nav.quotes",
+     "label": "Quotes",
+     "icon": "quotes",
+     "page": "quotes"
+    },
+    {
      "id": "vecto.nav.rate_sheets",
      "label": "Rate Sheets",
      "icon": "rateSheets",
@@ -256,6 +262,24 @@
     {
      "instance": "01a2aad8-c0e4-774a-ab06-876173c50a8a",
      "component": "vecto.billing.freight_bills",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "quotes",
+   "slug": "quotes",
+   "title": "Quotes",
+   "legacy_path": "/quotes",
+   "blocks": [
+    {
+     "instance": "ff2d8133-bc35-4119-acc7-5a23cb5b01ab",
+     "component": "vecto.rating.quotes",
      "version": "^1.0",
      "layout": {
       "x": 0,

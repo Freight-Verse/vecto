@@ -171,6 +171,21 @@
    ]
   },
   {
+   "id": "vecto.rating.quotes",
+   "version": "1.0.0",
+   "title": "Quotes",
+   "description": "Every quote you can see: customer, lane, totals, margin and status; a quote opens to price and send.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Quote",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.rating.rate_sheets",
    "version": "1.0.0",
    "title": "Rate Sheets",
