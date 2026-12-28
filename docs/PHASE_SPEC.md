@@ -637,47 +637,69 @@ scheduler_events = {
 ### Phase 3 — Rate Engine & Quoting
 **Goal:** Auto-calculate customer sell rate and carrier buy rate when a load is created or quoted.
 
-**Rate Sheet** (`rate_sheet`) — ID: UUID; number: `rate_sheet_number` (ADR-0008)
+**Rate Sheet** (`rate_sheet`) — ID: UUID; number: `rate_sheet_number` (ADR-0008); module Vecto Rating (brief 0041)
 | fieldname | fieldtype | options / notes |
 |---|---|---|
-| rate_sheet_number | Data | read-only, unique, title; from TMS Settings → Document Numbers |
-| rate_sheet_name | Data | title_field |
+| rate_sheet_number | Data | read-only, unique, title; from TMS Settings → Document Numbers (RS-) |
+| rate_sheet_name | Data | required |
 | party_type | Select | Customer\nCarrier |
-| shipper | Link | Shipper | shown if party_type = Customer |
-| carrier | Link | Carrier | shown if party_type = Carrier |
-| rate_type | Select | Customer Sell\nCarrier Buy |
+| shipper | Link | Shipper | shown if party_type = Customer; empty = the general tariff, for customers with no sheet of their own |
+| carrier | Link | Carrier | required if party_type = Carrier |
+| rate_type | Select | Customer Sell\nCarrier Buy; read-only, follows party_type |
+| currency | Link | Currency, required |
 | effective_date | Date | required |
 | expiry_date | Date | |
-| is_active | Check | default 1 |
+| is_active | Check | default 0: a new sheet is a Draft until Activate (needs a line; refused while an active sheet of the same party overlaps its dates) |
 | lines | Table | Rate Line Detail | |
 
-**Rate Line Detail** (child of Rate Sheet)
+Status is worked out when read: Draft (not active), Active, Expiring (within 30 days of `expiry_date`), Expired. A load
+prices from the sheet in force on its first pickup date; changing a sheet never reprices quotes sent or loads priced.
+
+**Rate Line Detail** (child of Rate Sheet). One line per lane, equipment and mode.
 | fieldname | fieldtype | options |
 |---|---|---|
 | origin_type | Select | Zip\nState\nZone |
-| origin_value | Data | zip / state abbrev / zone name |
+| origin_value | Data | 5-digit zip / 2-letter state code / Rate Zone name |
 | destination_type | Select | Zip\nState\nZone |
 | destination_value | Data | |
-| equipment_type | Select | Dry Van\nReefer\nFlatbed\nStep Deck\nLTL |
-| mode | Select | FTL\nLTL\nPartial |
-| base_rate | Currency | |
-| rate_unit | Select | Per Mile\nFlat\nPer CWT\nPer Hundredweight |
-| min_charge | Currency | floor charge |
+| equipment_type | Link | Equipment Type |
+| mode | Select | FTL\nLTL\nPartial (the Load Order's `load_type` values) |
+| base_rate | Currency | above 0 |
+| rate_unit | Select | Flat\nPer Mile\nPer CWT (per hundred pounds) |
+| min_charge | Currency | floor before fuel; Per Mile and Per CWT only |
 
-**FSC Table** (`fsc_table`)
+Matching (`services/rating.py`): each end matches by its own type; equipment and mode must match; the most specific
+matching line wins (zip over state over zone, both ends counted). No match gives no price (`matched: false`), never 0.
+
+**Rate Zone** (`rate_zone`) — ID: UUID
+| fieldname | fieldtype | options / notes |
+|---|---|---|
+| zone_name | Data | unique, title; a zone used by lines keeps its name |
+| states | Small Text | 2-letter codes |
+| zip_prefixes | Small Text | 3-digit zip prefixes |
+| description | Small Text | |
+
+**FSC Table** (`fsc_table`) — ID: UUID
 | fieldname | fieldtype | options / notes |
 |---|---|---|
 | table_name | Data | title_field |
 | effective_date | Date | |
-| is_active | Check | only one active FSC Table at a time — `validate()` deactivates others or throws |
+| is_active | Check | one active table: activating one turns the other off (service, previewed); `active_key` (hidden, unique) enforces it |
 | lines | Table | FSC Line Detail | |
 
-**FSC Line Detail** (child of FSC Table)
+**FSC Line Detail** (child of FSC Table). Bands can't overlap; a price in the gap between two bands uses the lower one.
 | fieldname | fieldtype | notes |
 |---|---|---|
 | diesel_price_low | Currency | $/gallon lower bound |
 | diesel_price_high | Currency | $/gallon upper bound |
 | surcharge_rate | Percent | % of linehaul |
+
+**Diesel Price** (`diesel_price`) — ID: UUID. The latest price on or before a date picks the FSC row.
+| fieldname | fieldtype | notes |
+|---|---|---|
+| price_date | Date | the week, unique |
+| price | Currency | $/gallon |
+| source | Data | Entered (a provider later) |
 
 **Accessorial** (`accessorial`): a charge code, module Vecto Rating, named by `accessorial_name` (brief 0038)
 | fieldname | fieldtype | options |

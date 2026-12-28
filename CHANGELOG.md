@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Rate sheets and fuel surcharge (backend): lane rates for a customer or a carrier between two dates, by zip, state or
+  rate zone, equipment and mode, priced Flat, Per Mile or Per CWT with a minimum charge. A new sheet is a Draft until
+  activated; two active sheets of one party can't overlap; one line per lane, equipment and mode. Import lines from a
+  CSV or XLSX with a row-by-row preview, Edit Dates, Copy to New Sheet and Test a Lane. The fuel surcharge table (one
+  active) and the weekly diesel price set the surcharge as a percent of linehaul. New tools `vecto_rate_sheet_*`,
+  `vecto_rate_zone_*` and `vecto_fuel_*`. Rate sheet numbers (RS-) are set in Settings → Number Formats.
 - Freight bill tax: a bill carries the carrier invoice's tax, entered with the bill or a corrected bill. Approve puts
   it on the Purchase Invoice through the purchase tax template ERPNext picks for the carrier, and the bill shows Tax
   and To Pay. Submitting the invoice is refused if its taxes or total no longer match the bill. ERPNext's withholding

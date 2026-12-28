@@ -1,0 +1,200 @@
+{
+ "name": "Rate Sheet",
+ "doctype": "DocType",
+ "module": "Vecto Rating",
+ "field_order": [
+  "rate_sheet_number",
+  "rate_sheet_name",
+  "party_type",
+  "shipper",
+  "carrier",
+  "rate_type",
+  "currency",
+  "column_break_1",
+  "effective_date",
+  "expiry_date",
+  "is_active",
+  "section_lines",
+  "lines"
+ ],
+ "fields": [
+  {
+   "fieldname": "rate_sheet_number",
+   "fieldtype": "Data",
+   "label": "Rate Sheet",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "rate_sheet_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "party_type",
+   "fieldtype": "Select",
+   "label": "Party Type",
+   "options": "Customer\nCarrier",
+   "reqd": 1,
+   "default": "Customer",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
+   "depends_on": "eval:doc.party_type=='Customer'",
+   "in_standard_filter": 1,
+   "description": "Empty on a Customer sheet: the general tariff, for customers with no sheet of their own.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "depends_on": "eval:doc.party_type=='Carrier'",
+   "mandatory_depends_on": "eval:doc.party_type=='Carrier'",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rate_type",
+   "fieldtype": "Select",
+   "label": "Rate Type",
+   "options": "Customer Sell\nCarrier Buy",
+   "read_only": 1,
+   "description": "Follows the party type."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "effective_date",
+   "fieldtype": "Date",
+   "label": "Effective",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "expiry_date",
+   "fieldtype": "Date",
+   "label": "Expires",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "0",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "A new sheet is a Draft and prices nothing. Activate it from the rate sheet page."
+  },
+  {
+   "fieldname": "section_lines",
+   "fieldtype": "Section Break",
+   "label": "Rate Lines"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Rate Lines",
+   "options": "Rate Line Detail"
+  }
+ ],
+ "links": [],
+ "states": [],
+ "actions": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-28 10:00:00.000000",
+ "modified": "2026-12-28 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "naming_rule": "By script",
+ "autoname": "",
+ "track_changes": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "title_field": "rate_sheet_number",
+ "show_title_field_in_link": 1,
+ "search_fields": "rate_sheet_name,shipper,carrier",
+ "description": "Lane rates for a customer (sell) or a carrier (buy), in force between two dates (brief 0041)."
+}

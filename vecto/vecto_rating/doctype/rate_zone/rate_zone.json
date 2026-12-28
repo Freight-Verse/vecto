@@ -1,0 +1,117 @@
+{
+ "name": "Rate Zone",
+ "doctype": "DocType",
+ "module": "Vecto Rating",
+ "field_order": [
+  "zone_name",
+  "states",
+  "zip_prefixes",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "zone_name",
+   "fieldtype": "Data",
+   "label": "Zone",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "states",
+   "fieldtype": "Small Text",
+   "label": "States",
+   "description": "2-letter state codes, separated by commas or spaces, like TX, OK, LA."
+  },
+  {
+   "fieldname": "zip_prefixes",
+   "fieldtype": "Small Text",
+   "label": "Zip Prefixes",
+   "description": "The first 3 digits of zip codes, separated by commas or spaces, like 750, 751."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "links": [],
+ "states": [],
+ "actions": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-28 10:00:00.000000",
+ "modified": "2026-12-28 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "naming_rule": "By script",
+ "autoname": "",
+ "track_changes": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "title_field": "zone_name",
+ "show_title_field_in_link": 1,
+ "search_fields": "zone_name",
+ "description": "A named set of states and zip prefixes that rate lines can use as an origin or destination (brief 0041)."
+}
