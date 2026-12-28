@@ -629,6 +629,85 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(bad.get("isError"))
 		self.assertIn("expected", bad["content"][0]["text"])
 
+	def test_rate_sheet_and_fuel_tools(self):
+		found = self.call("vecto.api.rate_sheet.search", limit=5)
+		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})
+		self.assertFalse(
+			found["can_create"]
+		)  # the MCP user is a Dispatcher: reads rate sheets, doesn't edit them
+		zones = self.call("vecto.api.rate_zone.search")
+		self.assertEqual(set(zones), {"zones", "can_edit"})
+		fuel = self.call("vecto.api.fuel.get")
+		self.assertEqual(
+			set(fuel),
+			{
+				"table",
+				"tables",
+				"fuel",
+				"prices",
+				"next_update",
+				"loads_using",
+				"can_edit",
+				"can_enter_price",
+			},
+		)
+		for method, args in (
+			("vecto.api.rate_sheet.save", {"values": {"rate_sheet_name": "_X", "party_type": "Customer"}}),
+			("vecto.api.rate_zone.save", {"values": {"zone_name": "_X", "states": "TX"}}),
+			("vecto.api.fuel.set_price", {"price_date": "2026-12-01", "price": 3.7}),
+			("vecto.api.fuel.save_table", {"values": {"table_name": "_X"}}),
+		):
+			out = self.call(method, **args)
+			self.assertTrue(out["dry_run"], method)
+			self.assertFalse(out["ok"], method)
+			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"}, method)
+			self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED", method)
+
+	def test_rate_sheet_tools_on_a_sheet(self):
+		from vecto.tests.test_rating import line, make_sheet, shipper
+
+		frappe.set_user("Administrator")
+		sheet = make_sheet([line()], party=shipper(), rate_sheet_name="_MCP Sheet")
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		try:
+			got = self.call("vecto.api.rate_sheet.get", name=sheet.rate_sheet_number)
+			self.assertEqual(got["rate_sheet_number"], sheet.rate_sheet_number)
+			self.assertFalse(got["can_edit"])
+			self.assertTrue(set(got["lines"][0]) >= {"name", "idx", "base_rate", "rate_unit", "used"})
+			lane = self.call(
+				"vecto.api.rate_sheet.test_lane",
+				name=sheet.name,
+				origin_zip="75247",
+				origin_state="TX",
+				destination_zip="30308",
+				destination_state="GA",
+				equipment_type="Dry Van",
+			)
+			self.assertTrue(lane["matched"])
+			self.assertEqual(lane["linehaul"], 2000)
+			self.assertEqual([s["level"] for s in lane["steps"]], ["Zip", "State", "Zone"])
+			row = got["lines"][0]["name"]
+			for method, args in (
+				("vecto.api.rate_sheet.save_line", {"name": sheet.name, "values": line(dest="TN")}),
+				("vecto.api.rate_sheet.remove_line", {"name": sheet.name, "line": row}),
+				("vecto.api.rate_sheet.set_dates", {"name": sheet.name, "effective_date": "2026-01-01"}),
+				("vecto.api.rate_sheet.activate", {"name": sheet.name}),
+				("vecto.api.rate_sheet.copy", {"name": sheet.name}),
+				(
+					"vecto.api.rate_sheet.import_lines",
+					{"name": sheet.name, "file_url": "/private/files/x.csv"},
+				),
+			):
+				out = self.call(method, **args)
+				self.assertTrue(out["dry_run"], method)
+				self.assertFalse(out["ok"], method)
+				self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"}, method)
+				self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED", method)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Rate Sheet", sheet.name, force=True, ignore_permissions=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_freight_bill_tools(self):
 		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)
 		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})

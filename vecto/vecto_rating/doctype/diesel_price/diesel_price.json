@@ -1,0 +1,112 @@
+{
+ "name": "Diesel Price",
+ "doctype": "DocType",
+ "module": "Vecto Rating",
+ "field_order": [
+  "price_date",
+  "price",
+  "source"
+ ],
+ "fields": [
+  {
+   "fieldname": "price_date",
+   "fieldtype": "Date",
+   "label": "Week Of",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "price",
+   "fieldtype": "Currency",
+   "label": "Price ($/gal)",
+   "reqd": 1,
+   "in_list_view": 1,
+   "precision": "3"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Source",
+   "default": "Entered",
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "states": [],
+ "actions": [],
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "creation": "2026-12-28 10:00:00.000000",
+ "modified": "2026-12-28 10:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "naming_rule": "By script",
+ "autoname": "",
+ "track_changes": 1,
+ "sort_field": "price_date",
+ "sort_order": "DESC",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "title_field": "price_date",
+ "description": "The weekly diesel price that picks the fuel surcharge row (brief 0041)."
+}
