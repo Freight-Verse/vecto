@@ -197,6 +197,24 @@ class TestRating(FrappeTestCase):
 		)["sell"]
 		self.assertEqual(side["fuel_percent"], 12)
 
+	def test_an_inactive_table_can_be_opened_by_name(self):
+		self.fsc()
+		saved = fuel_surcharge.save_table(
+			None,
+			{
+				"table_name": "_Spare",
+				"rows": [{"diesel_price_low": 3, "diesel_price_high": 4, "surcharge_rate": 10}],
+			},
+			activate=False,
+			dry_run=False,
+		)
+		self.assertEqual(fuel_surcharge.get()["table"]["table_name"], "_DOE")  # the active one by default
+		got = fuel_surcharge.get(table=saved["table"])
+		self.assertEqual((got["table"]["table_name"], got["table"]["is_active"]), ("_Spare", 0))
+		self.assertEqual(len(got["table"]["rows"]), 1)
+		self.assertFalse(any(r["current"] for r in got["table"]["rows"]))  # only the active table prices now
+		self.assertRaises(frappe.DoesNotExistError, fuel_surcharge.get, table="no-such-table")
+
 	def test_a_price_in_a_gap_stays_in_the_lower_row_and_one_above_the_table_has_no_percent(self):
 		rows = [
 			{"idx": 1, "diesel_price_low": 3.00, "diesel_price_high": 3.19, "surcharge_rate": 12},

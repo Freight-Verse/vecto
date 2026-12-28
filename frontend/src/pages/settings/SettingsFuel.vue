@@ -49,6 +49,15 @@
 							}}
 						</h2>
 						<template v-if="!editing">
+							<!-- Every table can be opened: one saved without "Make It the Active Table" stays reachable. -->
+							<Select
+								v-if="data.tables.length > 1"
+								:model-value="data.table?.name"
+								:options="tableOptions"
+								:aria-label="__('FSC Table')"
+								class="w-56"
+								@update:model-value="openTable"
+							/>
 							<ToneBadge
 								v-if="data.table"
 								:label="data.table.is_active ? __('Active') : __('Inactive')"
@@ -327,7 +336,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue"
-import { Button, DatePicker, Switch, TextInput, toast } from "frappe-ui"
+import { Button, DatePicker, Select, Switch, TextInput, toast } from "frappe-ui"
 import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -335,6 +344,7 @@ import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import PreviewNotes from "@/components/rating/PreviewNotes.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import { get, type ApiError } from "@/api"
+import type { WriteResult } from "@/writeFlow"
 import { formatDate, formatNumber } from "@/list/format"
 import {
 	bandRows,
@@ -403,18 +413,42 @@ const stats = computed(() => {
 	]
 })
 
+// The table on screen; null is the active one. Live refreshes keep it.
+const shownTable = ref<string | null>(null)
+const tableOptions = computed(() =>
+	(data.value?.tables ?? []).map((t) => ({
+		value: t.name,
+		label: t.is_active ? __("{0} · Active", [t.table_name]) : t.table_name,
+	})),
+)
+function openTable(value: unknown) {
+	const name = typeof value === "string" ? value : ""
+	if (!name || name === data.value?.table?.name) return
+	shownTable.value = name
+	void load()
+}
+
 // Only the latest read lands: a slow earlier one (a live refresh) can't replace it.
 let ticket = 0
 async function load() {
 	const mine = ++ticket
 	loading.value = true
 	try {
-		const got = await get<FuelData>("vecto.api.fuel.get")
+		const got = await get<FuelData>(
+			"vecto.api.fuel.get",
+			shownTable.value ? { table: shownTable.value } : {},
+		)
 		if (mine !== ticket) return
 		data.value = got
 		error.value = null
 	} catch (e) {
-		if (mine === ticket) error.value = e as ApiError
+		if (mine !== ticket) return
+		// The table on screen was deleted: go back to the active one.
+		if (shownTable.value && (e as ApiError).status === 404) {
+			shownTable.value = null
+			return void load()
+		}
+		error.value = e as ApiError
 	} finally {
 		if (mine === ticket) loading.value = false
 	}
@@ -468,8 +502,10 @@ function tableShow(field: string, value: unknown): string {
 	return String(value)
 }
 
-async function onSaved() {
+async function onSaved(result: WriteResult) {
 	toast.success(__("Fuel surcharge table saved"))
+	const saved = (result as { table?: unknown }).table
+	if (typeof saved === "string" && saved) shownTable.value = saved // stays on screen, active or not
 	saving.value = false
 	editing.value = null
 	await load()

@@ -12,12 +12,15 @@ from vecto.services import fuel_surcharge
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
-def get() -> dict:
+def get(table: str | None = None) -> dict:
 	"""READ: the fuel surcharge now: the active FSC table and its rows, the latest diesel price and the surcharge it
 	sets (a percent of linehaul), the last 10 weekly prices, when the next price is due and how many open loads carry
 	a fuel surcharge.
 
 	Use to answer "what is the fuel surcharge this week?" or before vecto.api.fuel.save_table or set_price.
+
+	Args:
+		table: Optional. An FSC table's name from `tables`, to open it instead of the active one.
 
 	Returns:
 		{table: {name, table_name, effective_date, is_active, modified, rows: [{idx, diesel_price_low,
@@ -25,7 +28,7 @@ def get() -> dict:
 		fuel: {table_name, price, price_date, source, percent, row, reason}, prices: [{price_date, price, source}],
 		next_update, loads_using, can_edit, can_enter_price}.
 	"""
-	return fuel_surcharge.get()
+	return fuel_surcharge.get(table=table)
 
 
 @frappe.whitelist(methods=["POST"])
