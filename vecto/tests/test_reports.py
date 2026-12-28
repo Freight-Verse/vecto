@@ -234,6 +234,14 @@ class TestReports(FrappeTestCase):
 			row.db_insert()
 		got = reports.on_time(**rng(currency="USD"))["causes"]
 		self.assertEqual(got, [{"category": "No Reason", "count": 2}, {"category": "Weather", "count": 1}])
+		real = frappe.has_permission
+
+		def no_reasons(doctype, *a, **kw):
+			return False if doctype == "Exception Reason" else real(doctype, *a, **kw)
+
+		with patch("vecto.services.reports.frappe.has_permission", side_effect=no_reasons):
+			hidden = reports.on_time(**rng(currency="USD"))["causes"]
+		self.assertEqual(hidden, [{"category": "No Reason", "count": 3}])
 
 	# --- carrier scorecards ---
 	def test_a_stop_late_by_seconds_is_late(self):
@@ -386,15 +394,20 @@ class TestReports(FrappeTestCase):
 		]
 		real = frappe.get_list
 
+		asked = {}
+
 		def fake(doctype, *a, **kw):
-			return (
-				rows
-				if doctype == "Sales Invoice" and kw.get("filters", {}).get("outstanding_amount") == [">", 0]
-				else real(doctype, *a, **kw)
-			)
+			if doctype == "Sales Invoice" and kw.get("filters", {}).get("outstanding_amount") == [">", 0]:
+				asked.update(kw["filters"])
+				return rows
+			return real(doctype, *a, **kw)
 
 		with patch("vecto.services.reports.frappe.get_list", side_effect=fake):
 			got = reports.aging(currency="USD")
+		self.assertEqual(
+			asked["posting_date"], ["<=", today]
+		)  # an invoice posted for a later date isn't owed yet
+		self.assertTrue(asked["company"])
 		self.assertEqual(got["left_out"], {"count": 1, "currencies": ["EUR"]})
 		self.assertEqual(
 			(
@@ -452,6 +465,12 @@ class TestReports(FrappeTestCase):
 		with patch("vecto.services.reports.frappe.has_permission", side_effect=no_locations):
 			lane = reports.margin(**rng(currency="USD"))["lanes"][0]
 		self.assertEqual((lane["origin"], lane["destination"]), (None, None))
+
+	def test_aging_needs_a_default_company(self):
+		with patch("erpnext.get_default_company", return_value=None):
+			with self.assertRaises(VectoError) as e:
+				reports.aging()
+		self.assertEqual(e.exception.code, "NO_COMPANY")
 
 	def test_only_finance_and_admins_read_aging(self):
 		frappe.set_user(user_with("Dispatcher"))

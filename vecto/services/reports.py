@@ -395,6 +395,9 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 	calls = _check_calls(loads, times)
 	tenders = _tenders(first, last, currency)
 
+	offers: dict[str, list] = {}  # grouped once, not rescanned per carrier
+	for x in tenders:
+		offers.setdefault(x.carrier, []).append(x)
 	by_carrier: dict[str, list] = {}
 	for r in loads:
 		if r.assigned_carrier:
@@ -406,7 +409,7 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 			continue
 		t = [times[r.name] for r in mine]
 		on, n = _on_time_counts(t, "delivery")
-		answered = [x for x in tenders if x.carrier == carrier]
+		answered = offers.get(carrier, [])
 		covered = [calls[r.name] for r in mine if r.name in calls]
 		with_miles = [r for r in mine if flt(r.miles) > 0]
 		miles = sum(flt(r.miles) for r in with_miles)
@@ -559,9 +562,14 @@ def _causes(loads: list[str]) -> list[dict]:
 			order_by="resolved_at asc",
 			limit_page_length=0,
 		)
-		categories = {
-			r.name: r.category for r in frappe.get_all("Exception Reason", fields=["name", "category"])
-		}
+		categories = (  # only reasons the user may read; the rest count as No Reason
+			{
+				r.name: r.category
+				for r in frappe.get_list("Exception Reason", fields=["name", "category"], limit_page_length=0)
+			}
+			if frappe.has_permission("Exception Reason", "read")
+			else {}
+		)
 		for r in rows:  # the latest wins; a latest Cleared one leaves No Reason
 			category = categories.get(r.reason)
 			if category and category != "Cleared":
@@ -597,9 +605,20 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 
 	first, last = date_range(period, date_from, date_to)
 	company = get_default_company()
-	filters = {"docstatus": 1, "outstanding_amount": [">", 0]}
-	if company:
-		filters["company"] = company
+	if not company:  # never one sum over several companies
+		raise VectoError(
+			"NO_COMPANY",
+			_("Set a default company to read receivables aging."),
+			_("Settings → Vecto Settings → Default Company, or ERPNext's Global Defaults."),
+		)
+	today = getdate(nowdate())
+	# as of today: an invoice posted for a later date isn't owed yet
+	filters = {
+		"docstatus": 1,
+		"outstanding_amount": [">", 0],
+		"company": company,
+		"posting_date": ["<=", today],
+	}
 	invoices = frappe.get_list(
 		"Sales Invoice",
 		filters=filters,
@@ -617,7 +636,6 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	# The outstanding amount is in the receivable account's currency, not the invoice's (ERPNext).
 	currency, invoices, picked = _pick(invoices, currency, key="party_account_currency")
 	p = _precision(currency, "Sales Invoice", "outstanding_amount")
-	today = getdate(nowdate())
 
 	totals = dict.fromkeys(BUCKETS, 0.0)
 	customers: dict[str, dict] = {}
@@ -714,9 +732,8 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 		"outstanding_amount": 0,
 		"is_return": 0,
 		"party_account_currency": currency,
+		"company": company,
 	}
-	if company:
-		filters["company"] = company
 	paid = frappe.get_list(
 		"Sales Invoice",
 		filters=filters,
