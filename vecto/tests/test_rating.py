@@ -606,6 +606,13 @@ class TestRating(FrappeTestCase):
 		for day in ("", "not-a-date"):
 			self.assertEqual(fuel_surcharge.set_price(day, 3.5)["errors"][0]["code"], "INVALID_VALUE")
 
+	def test_a_rate_that_rounds_to_zero_is_no_price(self):
+		make_sheet([line(rate=0.10, unit="Per CWT", mode="LTL")], party=self.shipper)
+		side = rating.rate_lane(
+			DALLAS, ATLANTA, equipment_type="Dry Van", mode="LTL", shipper=self.shipper, weight=1
+		)["sell"]
+		self.assertEqual((side["matched"], side["total"], side["needs"]), (False, None, "quantity"))
+
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
 		url = self.upload("Origin,Destination\nTX,GA\n")

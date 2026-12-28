@@ -257,10 +257,16 @@ def validate_sheet(doc) -> None:
 			_fail("ACTIVE_PARTY", _("The party of an active sheet can't change."))
 		clash = [s for s in overlapping(doc, lock=True) if cint(s.is_active)]
 		if clash:
+			named = [s for s in clash if frappe.has_permission(DOCTYPE, "read", s.name)]
+			if not named:
+				_fail(
+					"OVERLAPS_ACTIVE",
+					_("Another active sheet for the same party is in force on some of these dates."),
+				)
 			_fail(
 				"OVERLAPS_ACTIVE",
 				_("{0} is active for the same party on some of these dates. Change the dates first.").format(
-					", ".join(s.rate_sheet_number for s in clash)
+					", ".join(s.rate_sheet_number for s in named)
 				),
 			)
 
@@ -399,16 +405,16 @@ def search(
 	items = [_item(r) for r in rows]
 	if status:
 		items = [i for i in items if i["status"] == status]
-	counts = _line_counts([i["name"] for i in items])
-	titles = _party_titles(items)
-	for i in items:
+	start = cint(cursor) if cursor else 0
+	size = max(1, min(cint(limit) or 30, 50))
+	page = items[start : start + size]
+	counts = _line_counts([i["name"] for i in page])  # only for the page shown
+	titles = _party_titles(page)
+	for i in page:
 		i["lines"] = counts.get(i["name"], 0)
 		i["party_title"] = titles.get(i["party"]) or (
 			_("General Tariff") if i["party_type"] == "Customer" else None
 		)
-	start = cint(cursor) if cursor else 0
-	size = max(1, min(cint(limit) or 30, 50))
-	page = items[start : start + size]
 	more = start + size < len(items)
 	return {
 		"items": page,
@@ -687,7 +693,10 @@ def test_lane(
 				out["fuel"] = flt(haul["amount"] * flt(fuel["percent"]) / 100, 2)
 			out["total"] = flt(haul["amount"] + flt(out["fuel"]), 2)
 		else:
-			out["reason"] = _("Enter the miles.") if haul["needs"] == "miles" else _("Enter the weight.")
+			out["reason"] = {
+				"miles": _("Enter the miles."),
+				"weight": _("Enter the weight."),
+			}.get(haul["needs"], _("This line works out to 0 for this quantity."))
 	elif not equipment_type:
 		out["needs"] = "equipment"
 		out["reason"] = _("Pick the equipment: lines are priced per equipment type.")
@@ -1091,7 +1100,9 @@ def set_dates(
 	changes = [c for c in changes if c["from"] != c["to"]]
 	doc.effective_date, doc.expiry_date = start, end
 	notes = []
-	for other in overlapping(doc):
+	# Only sheets the user may read are named; the overlap rule itself counts every sheet (validate).
+	readable = [o for o in overlapping(doc) if frappe.has_permission(DOCTYPE, "read", o.name)]
+	for other in readable:
 		if cint(other.is_active) and cint(doc.is_active):
 			continue  # validate refuses it, naming the sheet
 		who = other.rate_sheet_number if not cint(other.is_active) else doc.rate_sheet_number
@@ -1108,7 +1119,7 @@ def set_dates(
 			"expiry_date": str(o.expiry_date) if o.expiry_date else None,
 			"status": status_of(o),
 		}
-		for o in overlapping(doc)
+		for o in readable
 	]
 	text = _("Dates changed: {0} to {1}").format(
 		frappe.format(start, "Date"), frappe.format(end, "Date") if end else _("no end")

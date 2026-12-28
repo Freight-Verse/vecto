@@ -229,6 +229,8 @@ def linehaul(line, miles=None, weight=None, weight_uom=None) -> dict:
 	floor = flt(line.min_charge, MONEY)
 	if floor and amount < floor:
 		return {"amount": floor, "needs": None, "min_applied": True}
+	if amount <= 0:  # a tiny rate times a quantity that rounds to 0.00 is no price, never a free lane
+		return {"amount": None, "needs": "quantity", "min_applied": False}
 	return {"amount": amount, "needs": None, "min_applied": False}
 
 
@@ -364,6 +366,8 @@ def _side(
 			else _("Line {0} is priced per hundredweight: enter the weight in pounds or kilograms.").format(
 				line.idx
 			)
+			if haul["needs"] == "weight"
+			else _("Line {0} works out to 0 for this quantity. Price it by hand.").format(line.idx)
 		)
 		return side
 	side["matched"] = True
