@@ -49,7 +49,7 @@ vi.mock("frappe-ui", async () => {
 		TextInput: input,
 		Switch: input,
 		Select: input,
-		toast: { success: vi.fn() },
+		toast: { success: vi.fn(), warning: vi.fn() },
 	}
 })
 
@@ -361,6 +361,73 @@ describe("Exceptions page", () => {
 		expect(w.findAll('[role="option"]')).toHaveLength(0)
 		expect(w.text()).toContain("Search failed")
 		expect(live.busy?.()).toBe(false)
+	})
+
+	it("says which address the resolve email skipped", async () => {
+		const { toast } = await import("frappe-ui")
+		vi.mocked(get).mockImplementation(async (method: string) =>
+			method === "vecto.api.exception.get" ? detailOf(item()) : pageOf([item()]),
+		)
+		const w = await mountPage()
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve…")!
+			.trigger("click")
+		await w
+			.find('[data-part="vecto.exceptions.resolve"] input[aria-label="Reason Code"]')
+			.setValue("Carrier Delay")
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve")!
+			.trigger("click")
+		await flushPromises()
+		w.findComponent({ name: "WritePreviewDialog" }).vm.$emit("done", {
+			ok: true,
+			emails_not_sent_to: ["dana@example.com"],
+		})
+		await flushPromises()
+		expect(vi.mocked(toast.warning)).toHaveBeenCalledWith("The email wasn't sent to dana@example.com.")
+	})
+
+	it("keeps a resolve in progress on screen when a refresh empties the list", async () => {
+		let empty = false
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.exception.get") return detailOf(item())
+			return empty ? pageOf([]) : pageOf([item()])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve…")!
+			.trigger("click")
+		await w.find('[data-part="vecto.exceptions.resolve"] input[aria-label="Note"]').setValue("Called")
+		empty = true
+		await w
+			.findAll("button")
+			.find((b) => b.text().includes("Refresh") || b.attributes("aria-label") === "Refresh")
+			?.trigger("click")
+		live.run?.()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.exceptions.resolve"]').exists()).toBe(true)
+	})
+
+	it("says a refresh failed while keeping the list", async () => {
+		const { ApiError } = await import("@/api")
+		let fail = false
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.exception.get") return detailOf(item())
+			if (fail) throw new ApiError([{ code: "VALIDATION", message: "Server busy" }])
+			return pageOf([item()])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		fail = true
+		live.run?.()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.exceptions.refresh_error"]').text()).toContain("Server busy")
+		expect(w.findAll('[role="option"]')).toHaveLength(1)
 	})
 
 	it("shows a failed detail read with Retry, not a spinner", async () => {

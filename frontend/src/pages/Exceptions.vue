@@ -67,10 +67,23 @@
 				</Button>
 			</div>
 			<div class="min-h-0 flex-1 overflow-y-auto" data-part="vecto.exceptions.list">
+				<div
+					v-if="error && page"
+					role="alert"
+					class="m-3 flex items-center gap-3 rounded-4 border border-vecto-danger-tint bg-vecto-danger-tint px-3 py-2 text-vecto-danger-ink"
+					data-part="vecto.exceptions.refresh_error"
+				>
+					<span class="flex-1">
+						<b>{{ __("Couldn't refresh exceptions.") }}</b>
+						{{ error.errors?.[0]?.message ?? error.message }}
+						{{ __("This list may be out of date.") }}
+					</span>
+					<Button :label="__('Retry')" @click="load()" />
+				</div>
 				<div v-if="loading && !page" class="space-y-2 p-3.5" aria-busy="true">
 					<div v-for="i in 4" :key="i" class="h-12 animate-pulse rounded-4 bg-vecto-line" />
 				</div>
-				<ErrorState v-else-if="error && !page" :error="error" class="m-6" @retry="load" />
+				<ErrorState v-else-if="error && !page" :error="error" class="m-6" @retry="load()" />
 				<EmptyState
 					v-else-if="page && !page.items.length"
 					:title="__('No Open Exceptions')"
@@ -135,7 +148,7 @@
 		</section>
 
 		<aside
-			v-if="page?.items.length"
+			v-if="page?.items.length || resolving"
 			class="flex w-[23rem] shrink-0 flex-col gap-3 overflow-y-auto border-l border-vecto-line bg-vecto-surface p-3.5"
 			:aria-label="detail?.title ?? __('Exception')"
 			data-part="vecto.exceptions.detail"
@@ -553,7 +566,7 @@ function run(a: Action) {
 	dialog.value = true
 }
 
-function onDone() {
+function onDone(result: WriteResult) {
 	const done = action.value
 	dialog.value = false
 	action.value = null
@@ -566,7 +579,11 @@ function onDone() {
 				? __("Snoozed for 1 hour")
 				: __("Assigned to you"),
 	)
-	detail.value = null
+	// Frappe leaves out addresses it won't mail (unsubscribed, blocked): the exception is resolved, the email isn't.
+	const skipped = (result.emails_not_sent_to as string[] | undefined) ?? []
+	if (skipped.length) toast.warning(__("The email wasn't sent to {0}.", [skipped.join(", ")]))
+	// The picked one reads again either way, so a failed list refresh can't leave it on a stale version.
+	if (selected.value) loadDetail(selected.value, true)
 	load()
 }
 
