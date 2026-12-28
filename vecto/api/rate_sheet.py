@@ -85,7 +85,7 @@ def test_lane(
 	destination_zip: str | None = None,
 	destination_state: str | None = None,
 	equipment_type: str | None = None,
-	mode: Literal["FTL", "LTL", "Partial"] = "FTL",
+	mode: str = "FTL",
 	miles: float | None = None,
 	weight: float | None = None,
 	weight_uom: str | None = None,
@@ -108,7 +108,7 @@ def test_lane(
 		destination_zip: Destination 5-digit zip.
 		destination_state: Destination 2-letter state code.
 		equipment_type: Equipment Type name, e.g. Dry Van.
-		mode: FTL, LTL or Partial. Defaults to FTL.
+		mode: A load mode (the Load Order's Mode options: FTL, LTL, Partial). Defaults to FTL.
 		miles: Lane miles, for Per Mile lines.
 		weight: Weight, for Per CWT lines.
 		weight_uom: The weight's unit (pounds or kilograms). Defaults to pounds.

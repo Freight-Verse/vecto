@@ -100,10 +100,11 @@ def best_line(
 	"""(line, steps) for the most specific line matching the lane, or (None, steps). Ties go to the earlier line.
 
 	`steps` says, per level (a line's level is its most specific end), whether a line at that level matched, so the
-	lane test can show "Zip line: no line · State line: matched · Zone line: not checked"."""
+	lane test can show "Zip line: no line · State line: matched · Zone line: not checked". not_used: a line at that
+	level matched too but didn't win."""
 	if zone_map is None:
 		zone_map = line_zones(lines)
-	best, best_score = None, 0
+	best, best_score, found = None, 0, set()
 	for ln in lines:
 		if ln.equipment_type != equipment_type or ln.mode != (mode or "FTL"):
 			continue  # equipment and mode are never wildcards: a lane is priced for one of each
@@ -111,18 +112,19 @@ def best_line(
 			continue
 		if not end_matches(ln.destination_type, ln.destination_value, destination, zone_map):
 			continue
+		found.add(level(ln))
 		score = SCORE[ln.origin_type] + SCORE[ln.destination_type]
 		if score > best_score:
 			best, best_score = ln, score
 	won = level(best) if best else None
 	steps = []
 	for lvl in LEVELS:
-		if won is None:
-			state = "no_line"
-		elif LEVELS.index(lvl) < LEVELS.index(won):
-			state = "no_line"
-		elif lvl == won:
+		if lvl == won:
 			state = "matched"
+		elif lvl in found:
+			state = "not_used"  # a line at this level matched too, but a more specific (or earlier) one won
+		elif won is None or LEVELS.index(lvl) < LEVELS.index(won):
+			state = "no_line"
 		else:
 			state = "not_checked"
 		steps.append({"level": lvl, "state": state, "lane": lane_text(best) if state == "matched" else None})

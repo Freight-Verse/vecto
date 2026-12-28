@@ -89,7 +89,7 @@ class TestRating(FrappeTestCase):
 		)
 		best, steps = rating.best_line(rating.sheet_lines(sheet.name), DALLAS, ATLANTA, "Dry Van", "FTL")
 		self.assertEqual(best.base_rate, 2100)
-		self.assertEqual([s["state"] for s in steps], ["matched", "not_checked", "not_checked"])
+		self.assertEqual([s["state"] for s in steps], ["matched", "not_used", "not_checked"])
 		best, steps = rating.best_line(
 			rating.sheet_lines(sheet.name), {"zip": "75001", "state": "TX"}, ATLANTA, "Dry Van", "FTL"
 		)
@@ -647,6 +647,20 @@ class TestRating(FrappeTestCase):
 		res = rate_sheet.save_line(eur.name, None, line(dest="TN", rate=1500), dry_run=False)
 		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
 		self.assertTrue(res["ok"])
+
+	def test_steps_report_every_level_that_matched_on_a_tie(self):
+		frappe.get_doc({"doctype": "Rate Zone", "zone_name": "_SouthTie", "states": "GA"}).insert()
+		sheet = make_sheet(
+			[line(rate=2000), line("Zip", "75247", "Zone", "_SouthTie", rate=1900)], party=self.shipper
+		)
+		best, steps = rating.best_line(rating.sheet_lines(sheet.name), DALLAS, ATLANTA, "Dry Van", "FTL")
+		self.assertEqual(best.base_rate, 2000)  # both score 4: the earlier line wins
+		self.assertEqual([s["state"] for s in steps], ["not_used", "matched", "not_checked"])
+
+	def test_a_sentinel_expiry_is_refused_not_cleared(self):
+		sheet = make_sheet(party=self.shipper, end=add_days(today(), 30))
+		out = rate_sheet.set_dates(sheet.name, sheet.effective_date, "0000-00-00")
+		self.assertEqual(out["errors"][0]["code"], "INVALID_DATE")
 
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)

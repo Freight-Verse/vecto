@@ -1113,6 +1113,8 @@ def set_dates(
 	try:
 		start = getdate(effective_date) if effective_date else None
 		end = getdate(expiry_date) if expiry_date else None
+		if (effective_date and not start) or (expiry_date and not end):
+			raise ValueError  # "0000-00-00" parses to None: never clear a date by accident
 	except Exception:
 		result["errors"] = [_error("INVALID_DATE", _("Not a date."))]
 		return result
