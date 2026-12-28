@@ -325,7 +325,7 @@ def stop_delay(stop, grace: int) -> int | None:
 	if not stop.actual_datetime or not deadline:
 		return None
 	minutes = (_utc(stop.actual_datetime) - _utc(deadline)).total_seconds() / 60
-	return 0 if minutes <= grace else round(minutes)
+	return 0 if minutes <= grace else max(1, round(minutes))  # a late stop never rounds to on time
 
 
 def _first(stops: list, kind: str):
@@ -354,9 +354,13 @@ def _load_times(loads: list, grace: int) -> dict:
 	return out
 
 
-def _on_time(times: list[dict], key: str) -> dict:
+def _on_time_counts(times: list[dict], key: str) -> tuple[int, int]:
 	measured = [t[key] for t in times if t[key] is not None]
-	return _share(sum(1 for d in measured if d == 0), len(measured))
+	return sum(1 for d in measured if d == 0), len(measured)
+
+
+def _on_time(times: list[dict], key: str) -> dict:
+	return _share(*_on_time_counts(times, key))
 
 
 # --- carrier scorecards (board 97) ------------------------------------------------------------------------------
@@ -382,9 +386,9 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 		if len(mine) < MIN_SCORECARD_LOADS or carrier not in names:
 			continue
 		t = [times[r.name] for r in mine]
-		delivery = _on_time(t, "delivery")
+		on, n = _on_time_counts(t, "delivery")
 		answered = [x for x in tenders if x.carrier == carrier]
-		gaps = [g for r in mine for g in calls.get(r.name, [])]
+		covered = [calls[r.name] for r in mine if r.name in calls]
 		with_miles = [r for r in mine if flt(r.miles) > 0]
 		miles = sum(flt(r.miles) for r in with_miles)
 		rows.append(
@@ -393,13 +397,16 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 				"title": names[carrier],
 				"loads": len(mine),
 				"on_time_pickup": _on_time(t, "pickup"),
-				"on_time_delivery": delivery,
+				"on_time_delivery": _share(on, n),
 				"tender_acceptance": _share(
 					sum(1 for x in answered if x.status == "Accepted"), len(answered)
 				),
-				"check_calls": _share(sum(1 for g in gaps if g), len(gaps)),
+				"check_calls": {
+					"pct": _pct_amount(sum(c for c, _t in covered), sum(t for _c, t in covered)),
+					"n": len(covered),
+				},
 				"cost_per_mile": flt(sum(flt(r.total_buy) for r in with_miles) / miles, p) if miles else None,
-				"grade": grade(delivery["pct"], limits),
+				"grade": grade(on * 100.0 / n if n else None, limits),  # unrounded, so 94.96% isn't Excellent
 			}
 		)
 	rows.sort(key=lambda row: (-row["loads"], row["title"] or ""))
@@ -422,21 +429,36 @@ def _tenders(first: date, last: date, currency: str | None) -> list:
 	tenders."""
 	if not frappe.has_permission("Tender", "read"):
 		return []
-	return frappe.get_list(
+	rows = frappe.get_list(
 		"Tender",
 		filters={
 			"status": ["in", ["Accepted", "Rejected"]],
 			"response_datetime": ["between", [f"{first} 00:00:00", f"{last} 23:59:59.999999"]],
 			"currency": currency,
 		},
-		fields=["name", "carrier", "status"],
+		fields=["name", "carrier", "status", "load_order"],
 		limit_page_length=0,
 	)
+	# Tender has no shipper: only offers on loads the user may read count.
+	readable = (
+		set(
+			frappe.get_list(
+				"Load Order",
+				filters={"name": ["in", list({r.load_order for r in rows if r.load_order})]},
+				pluck="name",
+				limit_page_length=0,
+			)
+		)
+		if rows
+		else set()
+	)
+	return [r for r in rows if r.load_order in readable]
 
 
 def _check_calls(loads: list, times: dict) -> dict:
-	"""{load: [gap on time?]}: the gaps between leaving the pickup, each check call and the delivery arrival, each
-	on time when no longer than Check Calls Every. Loads without both ends aren't counted."""
+	"""{load: (covered seconds, in-transit seconds)}: from leaving the pickup to reaching the delivery, each gap
+	between check calls covers at most Check Calls Every, so a long silence counts by its length. Loads without both
+	ends aren't counted."""
 	from vecto.services import tracking
 
 	moving = {r.name: times[r.name] for r in loads if times[r.name]["start"] and times[r.name]["end"]}
@@ -459,7 +481,8 @@ def _check_calls(loads: list, times: dict) -> dict:
 		if end <= start:
 			continue
 		points = [start, *(x for x in by_load.get(name, []) if start < x < end), end]
-		out[name] = [(b - a).total_seconds() <= every for a, b in pairwise(points)]
+		gaps = [(b - a).total_seconds() for a, b in pairwise(points)]
+		out[name] = (sum(min(g, every) for g in gaps), sum(gaps))
 	return out
 
 
@@ -673,16 +696,33 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 	if company:
 		filters["company"] = company
 	paid = frappe.get_list(
-		"Sales Invoice", filters=filters, fields=["name", "posting_date"], limit_page_length=0
+		"Sales Invoice",
+		filters=filters,
+		fields=[
+			"name",
+			"posting_date",
+			"currency",
+			"party_account_currency",
+			"grand_total",
+			"rounded_total",
+			"base_grand_total",
+			"base_rounded_total",
+		],
+		limit_page_length=0,
 	)
 	if not paid:
 		return None
+	for r in paid:  # what was due, in the receivable account's currency (the allocations' currency)
+		same = r.currency == r.party_account_currency
+		r.due = (
+			flt(r.rounded_total or r.grand_total) if same else flt(r.base_rounded_total or r.base_grand_total)
+		)
 	payments: dict[str, list] = {}
-	for invoice, entry, posted in (
+	for invoice, entry, posted, allocated in (
 		frappe.qb.from_(ref)
 		.join(pe)
 		.on(pe.name == ref.parent)
-		.select(ref.reference_name, pe.name, pe.posting_date)
+		.select(ref.reference_name, pe.name, pe.posting_date, ref.allocated_amount)
 		.where(
 			(ref.reference_doctype == "Sales Invoice")
 			& ref.reference_name.isin([r.name for r in paid])
@@ -690,8 +730,8 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 		)
 		.run()
 	):
-		payments.setdefault(invoice, []).append((entry, getdate(posted)))
-	entries = {e for rows in payments.values() for e, _d in rows}
+		payments.setdefault(invoice, []).append((entry, getdate(posted), flt(allocated)))
+	entries = {e for rows in payments.values() for e, *_rest in rows}
 	readable = set(
 		frappe.get_list(
 			"Payment Entry", filters={"name": ["in", list(entries)]}, pluck="name", limit_page_length=0
@@ -701,14 +741,17 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 
 
 def average_days_to_pay(paid: list, payments: dict, readable: set, first: date, last: date) -> int | None:
-	"""Over invoices whose last payment is in the range: days from posting to it. An invoice with any payment the
-	user can't read is left out."""
+	"""Over invoices whose last payment is in the range: days from posting to it. Left out: an invoice with any
+	payment the user can't read, and one that payments didn't settle in full (a credit note or journal entry did the
+	rest), whose last payment isn't when it was paid."""
 	days = []
 	for r in paid:
 		rows = payments.get(r.name) or []
-		if not rows or any(e not in readable for e, _d in rows):
+		if not rows or any(e not in readable for e, _d, _a in rows):
 			continue
-		last_paid = max(d for _e, d in rows)
+		if sum(a for _e, _d, a in rows) < flt(r.get("due")) - 0.005:
+			continue
+		last_paid = max(d for _e, d, _a in rows)
 		if first <= last_paid <= last:
 			days.append((last_paid - getdate(r.posting_date)).days)
 	return round(sum(days) / len(days)) if days else None

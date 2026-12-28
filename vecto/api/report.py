@@ -53,7 +53,9 @@ def carriers(
 	on-time delivery against the Settings limits).
 
 	Use it to compare carriers or answer "how reliable is this carrier?". Each share is {pct, n}; pct is null when
-	n is 0. On time means arrived by the window end plus the On-Time Grace setting. Cost per mile counts only loads
+	n is 0. On time means arrived by the window end plus the On-Time Grace setting. Check calls is the share of
+	in-transit time covered by check calls no further apart than Check Calls Every (n = loads measured). Tender
+	acceptance counts accepted out of answered offers on loads the user may read. Cost per mile counts only loads
 	with miles entered.
 
 	Args:

@@ -231,6 +231,52 @@ class TestReports(FrappeTestCase):
 		self.assertEqual(got, [{"category": "No Reason", "count": 2}, {"category": "Weather", "count": 1}])
 
 	# --- carrier scorecards ---
+	def test_a_stop_late_by_seconds_is_late(self):
+		stop = frappe._dict(
+			actual_datetime=T0 + timedelta(seconds=20),
+			window_end=T0,
+			window_start=None,
+			scheduled_datetime=None,
+		)
+		self.assertEqual(reports.stop_delay(stop, 0), 1)
+		self.assertEqual(reports.stop_delay(stop, 1), 0)
+
+	def test_the_grade_uses_the_unrounded_share(self):
+		good = carrier("_Test Carrier RP Good")
+		for _i in range(5):
+			self.load(assigned_carrier=good)
+		real = reports._on_time_counts
+		with patch.object(
+			reports,
+			"_on_time_counts",
+			side_effect=lambda t, key: (113, 119) if key == "delivery" else real(t, key),
+		):
+			row = reports.carriers(**rng(currency="USD"))["carriers"][0]
+		self.assertEqual((row["on_time_delivery"]["pct"], row["grade"]), (95.0, "good"))  # 94.96%
+
+	def test_tender_acceptance_counts_only_loads_the_user_may_read(self):
+		good = carrier("_Test Carrier RP Good")
+		mine, theirs = self.load(shipper=self.b, assigned_carrier=good), self.load(shipper=self.a)
+		for doc, status in ((mine, "Accepted"), (theirs, "Rejected")):
+			row = frappe.new_doc("Tender")
+			row.update(
+				{
+					"load_order": doc.name,
+					"carrier": good,
+					"status": status,
+					"response_datetime": T0,
+					"currency": "USD",
+				}
+			)
+			row.set_new_name()
+			row.db_insert()
+		user = user_with("Dispatcher")
+		frappe.permissions.add_user_permission("Shipper", self.b, user, ignore_permissions=True)
+		frappe.set_user(user)
+		self.assertEqual(
+			reports.carriers(**rng(currency="USD"))["kpis"]["tender_acceptance"], {"pct": 100.0, "n": 1}
+		)
+
 	def test_grade_bands_at_their_limits(self):
 		limits = (95.0, 90.0, 80.0)
 		self.assertEqual(
@@ -288,7 +334,7 @@ class TestReports(FrappeTestCase):
 		self.times(doc, pickup=0, delivery=0, window=T0 + timedelta(hours=5), departed=T0)
 		# pickup left at T0, delivery reached at T0 + 5 h; every 2 h by default
 		times = r._load_times([doc], 30)
-		self.assertEqual(r._check_calls([doc], times), {doc.name: [False]})
+		self.assertEqual(r._check_calls([doc], times), {doc.name: (7200, 18000)})  # 5 h silent: 2 h covered
 		for hours in (2, 4):
 			event = frappe.new_doc("Load Event")
 			event.update(
@@ -302,7 +348,7 @@ class TestReports(FrappeTestCase):
 			)
 			event.set_new_name()
 			event.db_insert()
-		self.assertEqual(r._check_calls([doc], times), {doc.name: [True, True, True]})
+		self.assertEqual(r._check_calls([doc], times), {doc.name: (18000, 18000)})
 
 	# --- receivables aging ---
 	def test_aging_buckets_at_their_edges(self):
@@ -361,18 +407,26 @@ class TestReports(FrappeTestCase):
 
 	def test_days_to_pay_counts_old_invoices_and_skips_unreadable_payments(self):
 		paid = [
-			frappe._dict(name="SI-OLD", posting_date=date(2016, 1, 1)),  # older than two years, paid in range
-			frappe._dict(name="SI-NEW", posting_date=date(2019, 3, 1)),
-			frappe._dict(name="SI-HID", posting_date=date(2019, 3, 1)),  # one payment can't be read
-			frappe._dict(name="SI-LATE", posting_date=date(2019, 3, 1)),  # last payment after the range
+			frappe._dict(
+				name="SI-OLD", posting_date=date(2016, 1, 1), due=100
+			),  # older than two years, paid in range
+			frappe._dict(name="SI-NEW", posting_date=date(2019, 3, 1), due=100),
+			frappe._dict(name="SI-HID", posting_date=date(2019, 3, 1), due=100),  # one payment can't be read
+			frappe._dict(
+				name="SI-LATE", posting_date=date(2019, 3, 1), due=100
+			),  # last payment after the range
+			frappe._dict(
+				name="SI-CN", posting_date=date(2019, 3, 1), due=100
+			),  # half paid, a credit note did the rest
 		]
 		payments = {
-			"SI-OLD": [("PE-1", date(2019, 3, 10))],
-			"SI-NEW": [("PE-2", date(2019, 3, 5)), ("PE-3", date(2019, 3, 11))],
-			"SI-HID": [("PE-4", date(2019, 3, 5)), ("PE-X", date(2019, 3, 6))],
-			"SI-LATE": [("PE-5", date(2019, 3, 10)), ("PE-6", date(2019, 4, 2))],
+			"SI-OLD": [("PE-1", date(2019, 3, 10), 100)],
+			"SI-NEW": [("PE-2", date(2019, 3, 5), 40), ("PE-3", date(2019, 3, 11), 60)],
+			"SI-HID": [("PE-4", date(2019, 3, 5), 50), ("PE-X", date(2019, 3, 6), 50)],
+			"SI-LATE": [("PE-5", date(2019, 3, 10), 50), ("PE-6", date(2019, 4, 2), 50)],
 		}
-		readable = {"PE-1", "PE-2", "PE-3", "PE-4", "PE-5", "PE-6"}
+		payments["SI-CN"] = [("PE-7", date(2019, 3, 3), 50)]
+		readable = {"PE-1", "PE-2", "PE-3", "PE-4", "PE-5", "PE-6", "PE-7"}
 		got = reports.average_days_to_pay(paid, payments, readable, date(2019, 3, 4), date(2019, 3, 31))
 		self.assertEqual(got, round(((date(2019, 3, 10) - date(2016, 1, 1)).days + 10) / 2))
 
