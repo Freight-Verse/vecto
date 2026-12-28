@@ -1196,9 +1196,21 @@ def _outgoing_account() -> bool:
 		return False
 
 
+def quote_html(doc) -> str:
+	"""The customer's page, from the Quote print format itself: never Frappe's print chooser, which can fall back to
+	the standard print (buy rates, margin)."""
+	html = frappe.db.get_value(
+		"Print Format", {"name": PRINT_FORMAT, "doc_type": DOCTYPE, "disabled": 0}, "html"
+	)
+	if not html:
+		frappe.throw(_("The Quote print format is missing or disabled."), QuoteError)
+	return frappe.render_template(html, {"doc": doc})
+
+
 def _pdf(doc) -> bytes:
-	"""The customer's PDF: the Quote print format only."""
-	return frappe.get_print(DOCTYPE, doc.name, print_format=PRINT_FORMAT, doc=doc, as_pdf=True)
+	from frappe.utils.pdf import get_pdf
+
+	return get_pdf(quote_html(doc))
 
 
 def _print_format_ready() -> bool:
@@ -1282,7 +1294,8 @@ def send(
 	doc.sent_on = frappe.utils.now_datetime()
 	result["email"] = {"to": to, "subject": subject, "message": body, "attachment": f"{doc.quote_number}.pdf"}
 	# The commit sends only what the dry run showed: who, what and at which price.
-	token = _confirm_token(to, subject, body, doc.currency, doc.total_sell)
+	# The quote and its revision too: any edit to what the PDF shows changes `modified`.
+	token = _confirm_token(doc.name, doc.modified, to, subject, body, doc.currency, doc.total_sell)
 	result["confirm"] = token
 	if not dry_run and cstr(confirm) != token:
 		return _refuse(

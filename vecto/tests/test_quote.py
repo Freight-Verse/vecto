@@ -652,6 +652,10 @@ class TestQuoteActions(QuoteCase):
 		out = quote.send(q["name"], confirm=shown["confirm"], dry_run=False)
 		self.assertEqual(out["errors"][0]["code"], "PREVIEW_CHANGED")
 		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", q["name"], "status")), "Draft")
+		other = self.create(contact=self.contact)  # same recipient and price, another quote
+		shown = quote.send(q["name"], dry_run=True)
+		out = quote.send(other["name"], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "PREVIEW_CHANGED")
 		self.make.assert_not_called()
 
 	def test_send_keeps_the_fuel_it_was_checked_at(self):
@@ -742,6 +746,7 @@ class TestQuoteActions(QuoteCase):
 
 	def test_the_quote_pdf_renders(self):
 		q = self.create(accessorials=[{"accessorial": self.unload}])
-		html = frappe.get_print("Quote", q["name"], print_format="Quote")
+		html = quote.quote_html(frappe.get_doc("Quote", q["name"]))
 		self.assertIn(q["quote_number"], html)
 		self.assertIn("2,395", html)
+		self.assertNotIn("1,931", html)  # the buy total isn't on the customer's page
