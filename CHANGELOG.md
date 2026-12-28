@@ -6,6 +6,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Reports, backend: margin by customer and lane, carrier scorecards with a grade, on-time performance by week and
+  cause, and receivables aging from ERPNext, for a date range and one currency, as read tools for the chat and MCP.
+  Settings → Vecto Settings has a new Reports section: On-Time Grace and the three scorecard limits.
 - Tracking on the load page: the Tracking tab shows the load's progress through its stops with the ETA from the latest
   check call, and its check calls with source, location and note. Log Check Call previews, then logs, a check call
   with an optional ETA in the stop's local time; "next due" follows Settings → Check Calls Every (default 2 hours)

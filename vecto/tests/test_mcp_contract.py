@@ -56,6 +56,47 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def call(self, method, **args):
 		return self.tool("call_method", method=method, args=args)["result"]
 
+	def test_report_tools(self):
+		head = {"range", "currency", "currencies", "left_out", "kpis"}
+		margin = self.call("vecto.api.report.margin", period="30d", currency="USD")
+		self.assertLessEqual(head | {"customers", "lanes"}, set(margin))
+		self.assertEqual(set(margin["kpis"]), {"revenue", "margin", "margin_pct", "loads", "margin_per_load"})
+		self.assertEqual((margin["range"]["period"], margin["currency"]), ("30d", "USD"))
+		carriers = self.call(
+			"vecto.api.report.carriers", period="custom", date_from="2019-03-01", date_to="2019-03-31"
+		)
+		self.assertLessEqual(head | {"carriers", "min_loads", "limits"}, set(carriers))
+		on_time = self.call("vecto.api.report.on_time")
+		self.assertEqual(
+			set(on_time["kpis"]),
+			{"on_time_pickup", "on_time_delivery", "late_loads", "average_delay_minutes"},
+		)
+		self.assertIn(on_time["by"], ("week", "month"))
+		bad = self.request(
+			{
+				"jsonrpc": "2.0",
+				"id": 1,
+				"method": "tools/call",
+				"params": {
+					"name": "call_method",
+					"arguments": {"method": "vecto.api.report.margin", "args": {"period": "week"}},
+				},
+			}
+		)
+		self.assertIn("INVALID_RANGE", json.dumps(bad.json))
+		denied = self.request(  # a Dispatcher doesn't read receivables aging
+			{
+				"jsonrpc": "2.0",
+				"id": 1,
+				"method": "tools/call",
+				"params": {
+					"name": "call_method",
+					"arguments": {"method": "vecto.api.report.aging", "args": {}},
+				},
+			}
+		)
+		self.assertNotIn("buckets", json.dumps(denied.json))
+
 	def test_exception_tools(self):
 		frappe.set_user("Administrator")
 		row = frappe.get_doc(

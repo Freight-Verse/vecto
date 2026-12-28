@@ -180,6 +180,7 @@ def after_install():
 	create_default_transition_rules()
 	set_default_weight_uom()
 	ensure_default_layouts()
+	store_setting_defaults()  # before anything saves the whole Single
 	setup_billing()
 	sync_ui()
 	set_default_app()
@@ -200,8 +201,15 @@ def after_migrate():
 	create_default_exception_vocabulary()
 	set_default_weight_uom()
 	ensure_default_layouts()
+	store_setting_defaults()  # before anything saves the whole Single
 	setup_billing()
 	sync_ui()
+
+
+def store_setting_defaults() -> None:
+	from vecto.services.settings import store_defaults
+
+	store_defaults()
 
 
 def set_default_app() -> bool:

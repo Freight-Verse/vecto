@@ -64,6 +64,12 @@ SECTIONS = {
 		"default_weight_uom",
 	),
 	"maps": ("map_style_url",),
+	"reports": (
+		"on_time_grace_minutes",
+		"scorecard_excellent_from",
+		"scorecard_good_from",
+		"scorecard_watch_from",
+	),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
@@ -81,6 +87,10 @@ RANGES = {
 	"quote_valid_days": (1, 365),
 	"bill_tolerance_amount": (0, 1_000_000),
 	"bill_tolerance_percent": (0, 100),
+	"on_time_grace_minutes": (0, 1440),
+	"scorecard_excellent_from": (0, 100),
+	"scorecard_good_from": (0, 100),
+	"scorecard_watch_from": (0, 100),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}
@@ -242,7 +252,35 @@ def _check(doc, changes: dict) -> list[dict]:
 				field="margin_low_below",
 			)
 		)
+	if not errors:
+		errors += _check_grades(changes, doc)
 	return errors
+
+
+def _check_grades(changes: dict, doc) -> list[dict]:
+	"""Excellent ≥ Good ≥ Watch, each read as saved (or its default) unless changed."""
+	from vecto.services.reports import grade_limits
+
+	saved = dict(
+		zip(
+			("scorecard_excellent_from", "scorecard_good_from", "scorecard_watch_from"),
+			grade_limits(),
+			strict=True,
+		)
+	)
+	value = {f: flt(changes[f]) if changes.get(f) not in (None, "") else saved[f] for f in saved}
+	if (
+		value["scorecard_excellent_from"] < value["scorecard_good_from"]
+		or value["scorecard_good_from"] < value["scorecard_watch_from"]
+	):
+		return [
+			_error(
+				"INVALID_GRADE_BANDS",
+				_("Scorecard limits go Excellent ≥ Good ≥ Watch."),
+				field="scorecard_good_from",
+			)
+		]
+	return []
 
 
 def _check_formats(rows) -> list[dict]:
@@ -292,6 +330,21 @@ def _fill_defaults(doc) -> None:
 			default = _default(doc.meta.get_field(field))
 			if default is not None:
 				doc.set(field, default)
+
+
+def store_defaults() -> list[str]:
+	"""Install and migrate: store the default of each setting never saved, so a save from Desk (which writes the
+	whole Single, a missing number as 0) keeps the value the reports and rules use. A saved value, 0 included, is
+	never changed. Returns the fields stored."""
+	stored = frappe.db.get_singles_dict("TMS Settings")
+	meta = frappe.get_meta("TMS Settings")
+	done = []
+	for field in FIELDS:
+		df = meta.get_field(field)
+		if df and stored.get(field) in (None, "") and df.default not in (None, ""):
+			frappe.db.set_single_value("TMS Settings", field, _default(df))
+			done.append(field)
+	return done
 
 
 def _apply(doc, changes: dict) -> list[dict]:

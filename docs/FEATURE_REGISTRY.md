@@ -44,6 +44,7 @@ ERPNext 16.64.0) with migrate, the setup wizard, demo data, `bench update` and t
 | F-028 | Composable UI: component registry, Spaces, Composer (ADR-0010) | UI | P0 | Partially Implemented | v0.1.0 |
 | F-029 | Facilities: hours, appointment rules, dock notes, contacts, map, wait times | Facility | P0 (M1) | Partially Implemented | v0.2.0 |
 | F-030 | Settings screen: statuses, number formats, document types, role layouts, TMS Settings | Vecto | P1 | Partially Implemented | v0.2 |
+| F-031 | Reports: margin, carrier scorecards, on-time, receivables aging | Vecto | P1 | In progress | Backend (brief 0043 part 1): `services/reports.py`, `api/report.py` (margin, carriers, on_time, aging), TMS Settings `on_time_grace_minutes`, `scorecard_excellent_from`, `scorecard_good_from`, `scorecard_watch_from` (Settings → Vecto Settings → Reports); `tests/test_reports.py`, `test_mcp_contract.test_report_tools` |
 
 M2/M3 scope (portals, EDI, load boards, ELD, freight audit, analytics, claims, more modes) stays in
 `FEATURE_MAP.md` until it is planned.

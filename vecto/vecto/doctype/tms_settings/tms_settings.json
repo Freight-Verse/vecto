@@ -30,6 +30,12 @@
   "column_break_margin",
   "margin_good_from",
   "quote_valid_days",
+  "reports_section",
+  "on_time_grace_minutes",
+  "scorecard_excellent_from",
+  "column_break_reports",
+  "scorecard_good_from",
+  "scorecard_watch_from",
   "refresh_section",
   "refresh_interval",
   "billing_section",
@@ -204,6 +210,45 @@
    "default": "7",
    "non_negative": 1,
    "description": "A new quote without a Valid Until date is valid for this many days."
+  },
+  {
+   "fieldname": "reports_section",
+   "fieldtype": "Section Break",
+   "label": "Reports",
+   "description": "On-time and carrier grades on Reports (brief 0043)."
+  },
+  {
+   "fieldname": "on_time_grace_minutes",
+   "fieldtype": "Int",
+   "label": "On-Time Grace (Minutes)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "A stop is on time when it arrived no later than its window end plus this many minutes."
+  },
+  {
+   "fieldname": "scorecard_excellent_from",
+   "fieldtype": "Percent",
+   "label": "Scorecard Excellent From",
+   "default": "95",
+   "description": "A carrier is Excellent from this on-time delivery percent."
+  },
+  {
+   "fieldname": "column_break_reports",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "scorecard_good_from",
+   "fieldtype": "Percent",
+   "label": "Scorecard Good From",
+   "default": "90",
+   "description": "Good from this percent."
+  },
+  {
+   "fieldname": "scorecard_watch_from",
+   "fieldtype": "Percent",
+   "label": "Scorecard Watch From",
+   "default": "80",
+   "description": "Watch from this percent; below it is Poor."
   },
   {
    "fieldname": "refresh_section",
@@ -390,7 +435,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-28 16:00:00.000000",
+ "modified": "2026-12-28 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",
