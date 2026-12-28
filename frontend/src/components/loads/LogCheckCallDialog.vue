@@ -32,7 +32,7 @@
 			<Textarea v-model="notes" :rows="2" :placeholder="__('Moving 62 mph eastbound')" />
 			<span :class="HELP">{{ __("Give a location, a note or both.") }}</span>
 		</label>
-		<div v-if="stopOptions.length" class="grid grid-cols-2 gap-3">
+		<div v-if="stopOptions.length && isCheckCall" class="grid grid-cols-2 gap-3">
 			<label class="flex flex-col gap-1">
 				<span :class="LBL">{{ __("ETA Stop") }}</span>
 				<Select v-model="etaStop" :options="stopOptions" />
@@ -86,6 +86,10 @@ const etaStop = ref(stopOptions[0]?.value ?? "")
 const eta = ref("")
 const etaZone = computed(() => props.tracking.stops.find((s) => s.name === etaStop.value)?.zone_abbr ?? null)
 
+// Only a check call carries an ETA (the load's ETA is the latest check call's).
+const isCheckCall = computed(
+	() => props.tracking.event_types.find((t) => t.name === eventType.value)?.category === "Check Call",
+)
 const ready = computed(() => !!eventType.value && !!(location.value.trim() || notes.value.trim()))
 const args = computed(() => ({
 	load: props.load.name,
@@ -94,7 +98,7 @@ const args = computed(() => ({
 		source: source.value,
 		location: location.value.trim(),
 		notes: notes.value.trim(),
-		...(eta.value ? { eta: eta.value, eta_stop: etaStop.value } : {}),
+		...(eta.value && isCheckCall.value ? { eta: eta.value, eta_stop: etaStop.value } : {}),
 	},
 }))
 

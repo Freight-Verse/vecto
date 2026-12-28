@@ -24,8 +24,9 @@ from vecto.services.time_zones import LocalTimeError, abbreviation, iso, locatio
 DOCTYPE = "Load Event"
 TYPE_DOCTYPE = "Load Event Type"
 CATEGORIES = ("Check Call", "Arrival", "Departure", "Delay", "Note")
-# What a check call counts from: any report of where the truck is.
+# Last contact is any report of where the truck is; "next due" and the ETA come from check calls only.
 CONTACT = ("Check Call", "Arrival", "Departure")
+CHECK_CALL = "Check Call"
 LOG_FROM = ("Dispatched", "In Transit", "Delivered")  # load status categories where events are logged
 DUE_IN = ("In Transit",)  # where a check call is due on a cadence
 DEFAULT_EVERY_HOURS = 2
@@ -69,11 +70,12 @@ def validate_event(doc) -> None:
 	if not kind or not kind.is_active:
 		frappe.throw(_("Pick an active event type."), frappe.ValidationError)
 	doc.category = kind.category  # what the event meant when it was logged
-	stops = set(
+	stops = dict(
 		frappe.get_all(
 			"Load Stop Detail",
 			filters={"parent": doc.load_order, "parenttype": "Load Order"},
-			pluck="name",
+			fields=["name", "actual_datetime"],
+			as_list=True,
 		)
 	)
 	for field in ("stop", "eta_stop"):
@@ -83,6 +85,10 @@ def validate_event(doc) -> None:
 		frappe.throw(_("Give where the truck is or a note."), frappe.ValidationError)
 	if bool(doc.eta) != bool(doc.eta_stop):
 		frappe.throw(_("An ETA names the stop it is for."), frappe.ValidationError)
+	if doc.eta and doc.category != CHECK_CALL:
+		frappe.throw(_("An ETA is given on a check call."), frappe.ValidationError)
+	if doc.eta_stop and stops.get(doc.eta_stop):
+		frappe.throw(_("The truck already reached that stop."), frappe.ValidationError)
 	if not doc.event_time:
 		doc.event_time = now_datetime()
 	if get_datetime(doc.event_time) > now_datetime():
@@ -156,7 +162,12 @@ def get(load_ref: str) -> dict:
 	eta_rows = (
 		frappe.get_list(
 			DOCTYPE,
-			filters={"load_order": name, "eta": ["is", "set"], "eta_stop": next_stop},
+			filters={
+				"load_order": name,
+				"category": CHECK_CALL,
+				"eta": ["is", "set"],
+				"eta_stop": next_stop,
+			},
 			fields=["name", "eta", "eta_stop"],
 			order_by="event_time desc, creation desc",
 			limit_page_length=1,
@@ -173,10 +184,17 @@ def get(load_ref: str) -> dict:
 		limit_page_length=1,
 	)
 	contact = contact[0].event_time if contact else None
+	last_call = frappe.get_list(
+		DOCTYPE,
+		filters={"load_order": name, "category": CHECK_CALL},
+		fields=["event_time"],
+		order_by="event_time desc",
+		limit_page_length=1,
+	)
 	hours = every_hours()
 	next_due = None
 	if category in DUE_IN:
-		since = contact or _left_pickup(stops)
+		since = (last_call[0].event_time if last_call else None) or _left_pickup(stops)
 		next_due = _after(since, hours) if since else _offset(now_datetime())
 	current = next((s.name for s in stops if not s.actual_datetime), None)
 	return {
@@ -418,7 +436,9 @@ def _event_doc(load, values: dict):
 		errors.append(_error("REQUIRED", _("Give where the truck is or a note."), field="location"))
 	stops = sorted(load.stops, key=lambda s: (cint(s.sequence), s.idx))
 	eta = eta_stop = None
-	if values.get("eta"):
+	if values.get("eta") and kind in types and types[kind]["category"] != CHECK_CALL:
+		errors.append(_error("INVALID_VALUE", _("An ETA is given on a check call."), field="eta"))
+	elif values.get("eta"):
 		eta_stop = values.get("eta_stop") or next((s.name for s in stops if not s.actual_datetime), None)
 		row = next((s for s in stops if s.name == eta_stop), None)
 		if not row:

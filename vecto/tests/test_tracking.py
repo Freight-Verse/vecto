@@ -243,3 +243,25 @@ class TestTracking(FrappeTestCase):
 		stop = frappe._dict(location=None, window_end="2027-03-14 01:30:00", actual_datetime=None, name="s")
 		with patch("vecto.services.tracking.get_system_timezone", return_value="America/New_York"):
 			self.assertEqual(tracking._eta([row], {"s": stop}, {})["minutes_late"], 60)
+
+	def test_only_check_calls_set_the_eta_and_next_due(self):
+		bad = self.log(dry_run=True, event_type="Note", notes="x", eta="2027-01-01 10:00")["errors"][0]
+		self.assertEqual(bad["field"], "eta")
+
+		def insert(**kw):
+			return frappe.get_doc(
+				{"doctype": "Load Event", "load_order": self.load.name, "notes": "x", **kw}
+			).insert()
+
+		later = add_to_date(now_datetime(), hours=3)
+		with self.assertRaises(frappe.ValidationError):  # by every door
+			insert(event_type="Delay", eta=later, eta_stop=self.delivery.name)
+		with self.assertRaises(frappe.ValidationError):  # a reached stop gets no ETA, by every door
+			insert(event_type="Check Call", eta=later, eta_stop=self.pickup.name)
+		call = add_to_date(now_datetime(), minutes=-60)
+		self.log(at=str(call))
+		self.log(event_type="Arrival", at=str(add_to_date(now_datetime(), minutes=-5)))
+		got = tracking.get(self.load.name)
+		self.assertEqual(
+			self.due(got), add_to_date(call, hours=2).replace(microsecond=0)
+		)  # not from the arrival

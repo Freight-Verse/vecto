@@ -55,7 +55,8 @@ def log_check_call(
 		values: {event_type (default: the Check Call type), source (Driver Call, Carrier Dispatch, Text Reply, Email,
 			Shipper, Receiver, ELD Ping, Other; default Driver Call), at (when: ISO 8601, default now), location (where
 			the truck is, text), notes, eta (YYYY-MM-DD HH:MM local at the ETA stop's facility), eta_stop (a stop name
-			from vecto_tracking_get; default the next stop not reached)}. A location or a note is required.
+			from vecto_tracking_get; default the next stop not reached)}. A location or a note is required; only a
+			check call carries an ETA.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
