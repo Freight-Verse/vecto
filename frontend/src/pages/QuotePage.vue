@@ -102,7 +102,11 @@
 						<Button
 							v-if="draft"
 							:label="__('Set to {0}% Target', [shown!.target_pct])"
-							:disabled="sellForMargin(shown!.target_pct, shown!) === null"
+							:disabled="
+								estimating ||
+								!!estimateProblem ||
+								sellForMargin(shown!.target_pct, shown!) === null
+							"
 							@click="setRates(sellForMargin(shown!.target_pct, shown!), draftBuy)"
 						/>
 					</div>
@@ -157,7 +161,8 @@
 						@rates="setRates"
 						@valid-until="(v) => draft && (draft.fields.valid_until = v)"
 					/>
-					<QuoteLaneHistory :history="quote.lane_history" />
+					<!-- The lane being priced: the draft's, from the latest totals. -->
+					<QuoteLaneHistory :history="shown!.lane_history" :aria-busy="estimating || undefined" />
 				</aside>
 			</div>
 		</template>
@@ -200,7 +205,7 @@ import {
 	type PriceSources,
 	type QuoteDetail,
 } from "@/modules/quotes"
-import { createQuoteSave, estimate, newCharge, quoteChanges, quoteDraft, withPick } from "@/quoteEdit"
+import { createQuoteSave, estimate, newCharge, quoteChanges, quoteDraft, rebase, withPick } from "@/quoteEdit"
 import { useLive } from "@/realtime"
 import type { RecordDraft } from "@/recordDraft"
 import { useRecordTitle } from "@/recordTitle"
@@ -369,17 +374,22 @@ useLive(onLive, () => (quote.value ? { doc: { doctype: "Quote", name: quote.valu
 /** Show `fresh`. With `keepEdits`, your unsaved changes go on top of it (Load Latest): the baseline and `modified`
  * become the latest, so Save compares with and saves against what is there now. */
 function apply(fresh: QuoteDetail, keepEdits = false) {
-	const edits = keepEdits ? changes.value : {}
-	const kept = draft.value
+	const before = original.value
+	const mine = draft.value
 	pending.value = null
 	quote.value = fresh
 	original.value = fresh.can_edit ? quoteDraft(fresh) : null
 	draft.value = fresh.can_edit ? quoteDraft(fresh) : null
-	if (draft.value && kept)
-		for (const field of Object.keys(edits)) {
-			if (field === "accessorials") draft.value.tables.accessorials = kept.tables.accessorials
-			else draft.value.fields[field] = kept.fields[field]
-		}
+	if (keepEdits && before && mine && draft.value) {
+		const { draft: rebased, dropped } = rebase(before, mine, draft.value)
+		draft.value = rebased
+		if (dropped.length)
+			toast.warning(
+				__("Someone else changed {0} too: their version is kept, your edit there was dropped.", [
+					dropped.map((f) => LABELS[f] ?? f).join(", "),
+				]),
+			)
+	}
 	estimated.value = null
 	estimateProblem.value = null
 	sourcePick.value = null

@@ -120,7 +120,7 @@
 						:key="pct"
 						type="button"
 						class="h-7 px-2.5 text-meta tabular-nums hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal disabled:opacity-50 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-vecto-line"
-						:disabled="sellForMargin(pct, quote) === null"
+						:disabled="pending || !!problem || sellForMargin(pct, quote) === null"
 						:aria-label="__('Set the linehaul sell for a {0}% margin', [pct])"
 						@click="setMargin(pct)"
 					>

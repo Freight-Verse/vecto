@@ -16,7 +16,7 @@ import {
 	type PriceSource,
 	type QuoteDetail,
 } from "@/modules/quotes"
-import { createQuoteSave, newCharge, quoteChanges, quoteDraft, withPick } from "@/quoteEdit"
+import { createQuoteSave, newCharge, quoteChanges, quoteDraft, rebase, withPick } from "@/quoteEdit"
 
 const contract: PriceSource = {
 	source: "Contract",
@@ -201,9 +201,44 @@ describe("quote draft and save", () => {
 		expect(changes.accessorials).toHaveLength(2)
 		expect((changes.accessorials as Record<string, unknown>[])[1]).toMatchObject({
 			quantity: 1,
-			billable_to: "Both",
 		})
 	})
+	it("Load Latest keeps only edits the other person didn't also make; a charge table is one value", () => {
+		const saved = quote({
+			accessorials: [
+				{
+					name: "c1",
+					accessorial: "LUMP",
+					accessorial_title: "Lumper",
+					quantity: 1,
+					rate: 75,
+					carrier_rate: 75,
+					billable_to: "Both",
+					total: 75,
+				},
+			] as QuoteDetail["accessorials"],
+		})
+		const base = quoteDraft(saved)
+		const mine = quoteDraft(saved)
+		mine.fields.quoted_sell_rate = 2100
+		mine.fields.notes = "mine"
+		mine.tables.accessorials = [...mine.tables.accessorials, newCharge()]
+		const latest = quoteDraft(saved)
+		latest.fields.notes = "theirs"
+		latest.fields.miles = 800
+		latest.tables.accessorials = [] // they removed the saved charge
+		const { draft, dropped } = rebase(base, mine, latest)
+		expect(draft.fields.quoted_sell_rate).toBe(2100) // only mine: kept
+		expect(draft.fields.notes).toBe("theirs") // both: theirs kept
+		expect(draft.fields.miles).toBe(800)
+		expect(draft.tables.accessorials).toEqual([]) // both changed the charges: theirs kept
+		expect(dropped.sort()).toEqual(["accessorials", "notes"])
+	})
+
+	it("a new charge leaves Billable To empty, so the charge code's own side applies", () => {
+		expect(newCharge().billable_to ?? "").toBe("")
+	})
+
 	it("sends a source picked again under its saved name, so the server checks the rates against it", () => {
 		// Contract saved; the lane moved and Contract was picked again at the new lane's price.
 		expect(withPick({ origin: "o2", quoted_sell_rate: 2100 }, "Contract", "Contract")).toEqual({

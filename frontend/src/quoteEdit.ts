@@ -63,8 +63,32 @@ export function withPick(
 	return pick && draftSource === pick ? { ...changes, price_source: pick } : { ...changes }
 }
 
+/** Your unsaved edits on top of the latest version (Load Latest): an edit is kept only where the latest still has
+ * the value you started from; where someone else changed it too, theirs is kept and the field is listed in
+ * `dropped`. A charge table counts as one value. */
+export function rebase(
+	before: RecordDraft,
+	mine: RecordDraft,
+	latest: RecordDraft,
+): { draft: RecordDraft; dropped: string[] } {
+	const edits = quoteChanges(before, mine)
+	const theirs = quoteChanges(before, latest)
+	const draft: RecordDraft = JSON.parse(JSON.stringify(latest))
+	const dropped: string[] = []
+	for (const field of Object.keys(edits)) {
+		if (field in theirs) {
+			dropped.push(field)
+			continue
+		}
+		if (field in mine.tables) draft.tables[field] = JSON.parse(JSON.stringify(mine.tables[field]))
+		else draft.fields[field] = mine.fields[field]
+	}
+	return { draft, dropped }
+}
+
 export function newCharge(): DraftRow {
-	return { ...emptyRow(CHARGE_FIELDS), quantity: 1, billable_to: "Both" }
+	// Billable To stays empty, so the charge code's own side applies (the server fills it); the user can still pick.
+	return { ...emptyRow(CHARGE_FIELDS), quantity: 1 }
 }
 
 /** vecto.api.quote.save takes the changes as `values`, and the quote as `name`. */
