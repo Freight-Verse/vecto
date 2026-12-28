@@ -59,6 +59,12 @@ def validate_event(doc) -> None:
 		return
 	if not doc.flags.ignore_permissions and not frappe.has_permission("Load Order", "read", doc.load_order):
 		frappe.throw(_("Not permitted to read {0}").format(doc.load_order), frappe.PermissionError)
+	status = frappe.db.get_value("Load Order", doc.load_order, "status")
+	if category_of(status) not in LOG_FROM:
+		frappe.throw(
+			_("{0} is {1}: events are logged from dispatch to delivery.").format(doc.load_order, status),
+			frappe.ValidationError,
+		)
 	kind = frappe.db.get_value(TYPE_DOCTYPE, doc.event_type, ["category", "is_active"], as_dict=True)
 	if not kind or not kind.is_active:
 		frappe.throw(_("Pick an active event type."), frappe.ValidationError)
@@ -86,6 +92,14 @@ def every_hours() -> int:
 	"""TMS Settings `check_call_every_hours`; the default when never saved."""
 	value = frappe.db.get_single_value("TMS Settings", "check_call_every_hours")
 	return cint(value) if value not in (None, "", 0) else DEFAULT_EVERY_HOURS
+
+
+def _after(value, hours: int) -> str:
+	"""`hours` elapsed after a stored (system-time) moment, as ISO 8601 with its offset: counted on UTC, so a
+	daylight saving change in between doesn't shorten or lengthen it."""
+	system = ZoneInfo(get_system_timezone())
+	start = get_datetime(value).replace(tzinfo=system).astimezone(ZoneInfo("UTC"))
+	return (start + timedelta(hours=hours)).astimezone(system).isoformat()
 
 
 def _offset(value) -> str | None:
@@ -131,13 +145,33 @@ def get(load_ref: str) -> dict:
 	)
 	names = _user_names({e.owner for e in events})
 	by_stop = {s.name: s for s in stops}
-	eta = _eta(events, by_stop, zones)
-	contact = next((e.event_time for e in events if e.category in CONTACT), None)
+	# Both read past the events shown: a long history of notes keeps the ETA and the last contact.
+	open_stops = [s.name for s in stops if not s.actual_datetime]
+	eta_rows = (
+		frappe.get_list(
+			DOCTYPE,
+			filters={"load_order": name, "eta": ["is", "set"], "eta_stop": ["in", open_stops]},
+			fields=["name", "eta", "eta_stop"],
+			order_by="event_time desc, creation desc",
+			limit_page_length=1,
+		)
+		if open_stops
+		else []
+	)
+	eta = _eta(eta_rows, by_stop, zones)
+	contact = frappe.get_list(
+		DOCTYPE,
+		filters={"load_order": name, "category": ["in", CONTACT]},
+		fields=["event_time"],
+		order_by="event_time desc",
+		limit_page_length=1,
+	)
+	contact = contact[0].event_time if contact else None
 	hours = every_hours()
 	next_due = None
 	if category in DUE_IN:
 		since = contact or _left_pickup(stops)
-		next_due = _offset(get_datetime(since) + timedelta(hours=hours)) if since else _offset(now_datetime())
+		next_due = _after(since, hours) if since else _offset(now_datetime())
 	current = next((s.name for s in stops if not s.actual_datetime), None)
 	return {
 		"load": name,

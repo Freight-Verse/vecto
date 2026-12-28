@@ -66,7 +66,7 @@ it or resolves it with a reason that the On-Time report can use later.
   writes the note to the load's timeline as a Load Event.
 - **Email the customer** on resolve is optional and separate (board 80): it sends through the outgoing email account,
   as quote Send does, and is logged on the load. Without an account the option is off with a hint.
-- **Who:** Dispatcher, Account Manager and TMS Admin log check calls and work exceptions; TMS Admin edits types and
+- **Who:** Dispatcher, Account Manager, Tracking Rep and TMS Admin log check calls and work exceptions; TMS Admin edits types and
   reasons; others read.
 - **Exception numbers:** X-0001, set in Settings → Number Formats (ADR-0008).
 - **Spec updates:** PHASE_SPEC Phase 6 (Load Event, Load Exception) is updated in parts 1 and 2, with the event type as

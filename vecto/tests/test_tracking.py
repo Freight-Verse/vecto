@@ -179,6 +179,9 @@ class TestTracking(FrappeTestCase):
 		frappe.db.set_value("Load Event Type", "Delay", "is_active", 0)
 		with self.assertRaises(frappe.ValidationError):
 			insert(event_type="Delay")
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Planning"))
+		with self.assertRaises(frappe.ValidationError):  # not tracked yet, by any door
+			insert(event_time=now_datetime())
 
 	def test_the_latest_eta_for_a_stop_not_reached_wins(self):
 		first = iso(to_local(add_to_date(self.window_end, hours=-1), ZONE))
@@ -189,3 +192,29 @@ class TestTracking(FrappeTestCase):
 		self.assertEqual(got["eta"]["minutes_late"], -60)
 		frappe.db.set_value("Load Stop Detail", self.delivery.name, "actual_datetime", now_datetime())
 		self.assertIsNone(tracking.get(self.load.name)["eta"])  # arrived: no ETA
+
+	def test_the_eta_and_last_contact_hold_past_the_events_shown(self):
+		eta = iso(to_local(add_to_date(self.window_end, minutes=10), ZONE))
+		self.log(eta=eta, at=str(add_to_date(now_datetime(), minutes=-40)))
+		called = get_datetime(add_to_date(now_datetime(), minutes=-30)).replace(microsecond=0)
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load.name,
+				"event_type": "Check Call",
+				"event_time": called,
+				"location_text": "x",
+			}
+		).insert()
+		for minutes in (-20, -10):
+			self.log(event_type="Note", notes="a note", at=str(add_to_date(now_datetime(), minutes=minutes)))
+		with patch("vecto.services.tracking.MAX_EVENTS", 1):  # only the newest note is shown
+			got = tracking.get(self.load.name)
+		self.assertEqual(len(got["events"]), 1)
+		self.assertEqual(got["eta"]["at"], eta)
+		self.assertEqual(get_datetime(got["last_contact"]).replace(tzinfo=None), called)
+
+	def test_the_cadence_counts_elapsed_hours_across_a_clock_change(self):
+		with patch("vecto.services.tracking.get_system_timezone", return_value="America/New_York"):
+			# 01:30 EST on the spring-forward day: two hours later is 04:30 EDT, not 03:30
+			self.assertEqual(tracking._after("2027-03-14 01:30:00", 2), "2027-03-14T04:30:00-04:00")
