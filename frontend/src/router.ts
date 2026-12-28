@@ -13,7 +13,8 @@ export default createRouter({
 		{ path: "/carriers", name: "carriers", component: SpacePage, props: { legacyPath: "/carriers" } },
 		{ path: "/facilities", name: "facilities", component: SpacePage, props: { legacyPath: "/facilities" } },
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
-		// Sales: Rate Sheets (brief 0041 part 1b).
+		// Sales: Quotes (brief 0041 part 3a) and Rate Sheets (part 1b).
+		{ path: "/quotes", name: "quotes", component: SpacePage, props: { legacyPath: "/quotes" } },
 		{
 			path: "/rate-sheets",
 			name: "rate-sheets",
@@ -111,6 +112,13 @@ export default createRouter({
 			path: "/freight-bills/:billRef",
 			name: "freight-bill",
 			component: () => import("@/pages/FreightBillPage.vue"),
+			props: true,
+		},
+		// A Quote: its lane, price sources, charges and pricing, saved with a preview (brief 0041 part 3a).
+		{
+			path: "/quotes/:quoteRef",
+			name: "quote",
+			component: () => import("@/pages/QuotePage.vue"),
 			props: true,
 		},
 		// A Rate Sheet: its lines, Test a Lane and every change with a preview (brief 0041 part 1b).

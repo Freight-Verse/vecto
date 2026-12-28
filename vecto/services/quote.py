@@ -67,6 +67,8 @@ FRAMEWORK = {"modified", "modified_by", "idx", "accessorials", "status"}
 SORTS = {
 	"quote_number": "quote_number",
 	"status": "status",
+	"shipper": "shipper",  # Group By Customer and Equipment sort by these first
+	"equipment_type": "equipment_type",
 	"pickup_date": "pickup_date",
 	"total_sell": "total_sell",
 	"total_buy": "total_buy",
@@ -774,11 +776,13 @@ def _recent_loads(values: dict, currency: str | None) -> dict:
 		sell=flt(sum(sells) / len(sells), MONEY) if sells else None,
 		buy=flt(sum(buys) / len(buys), MONEY) if buys else None,
 	)
-	out["detail"] = (
-		_("{0} loads between these facilities").format(len(rows))
-		if out["match"] == "facility"
-		else _("{0} loads between these states").format(len(rows))
-	)
+	facility = out["match"] == "facility"
+	if len(rows) == 1:
+		out["detail"] = _("1 load between these facilities") if facility else _("1 load between these states")
+	else:
+		out["detail"] = (
+			_("{0} loads between these facilities") if facility else _("{0} loads between these states")
+		).format(len(rows))
 	return out
 
 

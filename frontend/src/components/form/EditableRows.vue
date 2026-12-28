@@ -14,7 +14,13 @@
 		<table class="w-full table-fixed border-separate border-spacing-0">
 			<thead>
 				<tr>
-					<th v-for="c in columns" :key="c.key" scope="col" :class="TH" :style="{ width: c.width }">
+					<th
+						v-for="c in columns"
+						:key="c.key"
+						scope="col"
+						:class="[TH, c.align === 'right' && 'text-right']"
+						:style="{ width: c.width }"
+					>
 						{{ c.label }}
 					</th>
 					<th v-if="rows" scope="col" :class="TH" class="w-10">
@@ -30,6 +36,19 @@
 							:model-value="!!row[c.key]"
 							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
 							@update:model-value="(v) => emit('check', i, c.key, !!v)"
+						/>
+						<span
+							v-else-if="c.kind === 'static'"
+							class="flex h-7 items-center tabular-nums"
+							:class="c.align === 'right' ? 'justify-end' : ''"
+							>{{ c.show?.(row, i) ?? "—" }}</span
+						>
+						<Select
+							v-else-if="c.kind === 'select'"
+							:model-value="(row[c.key] as string) || null"
+							:options="(c.options ?? []).map((o) => ({ label: __(o), value: o }))"
+							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
+							@update:model-value="(v) => (row[c.key] = v ?? null)"
 						/>
 						<LinkValue
 							v-else-if="c.kind === 'link' && c.link"
@@ -133,7 +152,20 @@
 						<span v-else-if="c.kind === 'date' && row[c.key]">{{
 							formatDay(String(row[c.key]))
 						}}</span>
-						<span v-else-if="c.kind !== 'check'" :class="c.strong ? 'font-medium' : ''">
+						<span
+							v-else-if="c.kind === 'static'"
+							class="block tabular-nums"
+							:class="c.align === 'right' ? 'text-right' : ''"
+							>{{ c.show?.(row, i) ?? "—" }}</span
+						>
+						<span
+							v-else-if="c.kind !== 'check'"
+							class="block"
+							:class="[
+								c.strong && 'font-medium',
+								c.align === 'right' && 'text-right tabular-nums',
+							]"
+						>
 							{{ row[c.key] ?? "—" }}
 						</span>
 					</td>
@@ -147,7 +179,7 @@
 </template>
 
 <script setup lang="ts">
-import { Button, Checkbox, DatePicker, FileUploader, TextInput } from "frappe-ui"
+import { Button, Checkbox, DatePicker, FileUploader, Select, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import { formatDay } from "@/list/format"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -157,7 +189,10 @@ export type RowColumn = {
 	key: string
 	label: string
 	width: string
-	kind?: "text" | "check" | "link" | "number" | "date" | "file"
+	kind?: "text" | "check" | "link" | "number" | "date" | "file" | "select" | "static"
+	options?: readonly string[] // kind "select"
+	show?: (row: Record<string, unknown>, index: number) => string // kind "static": a value worked out elsewhere
+	align?: "right"
 	link?: { doctype: string; titleField: string; filters?: Record<string, unknown> }
 	upload?: { doctype: string; docname: string } // where an uploaded file is attached
 	type?: "text" | "tel" | "email"

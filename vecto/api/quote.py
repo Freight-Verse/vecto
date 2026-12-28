@@ -40,7 +40,7 @@ def search(
 		status: Only quotes with this Quote Status.
 		shipper: Only this customer's quotes (Shipper ID).
 		view: all (the default) or open: Draft and Sent quotes only.
-		sort: [{field, dir: asc|desc}] by quote_number, status, pickup_date, total_sell, total_buy, margin, margin_pct,
+		sort: [{field, dir: asc|desc}] by quote_number, status, shipper, equipment_type, pickup_date, total_sell, total_buy, margin, margin_pct,
 			valid_until or creation. Defaults to newest first.
 		limit: Page size, 1 to 50. Defaults to 30.
 		cursor: next_cursor from the previous page.

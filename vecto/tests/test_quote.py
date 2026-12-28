@@ -362,6 +362,7 @@ class TestQuote(QuoteCase):
 		self.assertEqual(
 			(recent["loads"], recent["sell"], recent["buy"], recent["match"]), (2, 2010, 1610, "facility")
 		)
+		self.assertEqual(recent["detail"], "2 loads between these facilities")
 		self.assertFalse(sources["Carrier Quote"]["available"])
 		self.assertFalse(sources["Market Rate"]["available"])
 		# another facility in the same states: the state pair
@@ -398,7 +399,11 @@ class TestQuote(QuoteCase):
 		self.assertEqual([i["name"] for i in got["items"]], [b["name"], a["name"]])
 		self.assertEqual(got["items"][0]["lane"], "Dallas, TX → Atlanta, GA")
 		self.assertEqual(quote.get(a["quote_number"])["name"], a["name"])
-		self.assertRaises(frappe.ValidationError, quote.search, sort=[{"field": "shipper"}])
+		# Group By Customer and Equipment sort by their field first: both are allowed
+		for field in ("shipper", "equipment_type"):
+			got = quote.search(sort=[{"field": field}, {"field": "quote_number", "dir": "desc"}])
+			self.assertEqual({i["name"] for i in got["items"]}, {a["name"], b["name"]})
+		self.assertRaises(frappe.ValidationError, quote.search, sort=[{"field": "notes"}])
 
 	# --- every door: Desk, REST and the generic tools ---------------------------------------------------------
 	def test_a_plain_save_of_a_draft_reprices_and_marks_the_rates_entered(self):
