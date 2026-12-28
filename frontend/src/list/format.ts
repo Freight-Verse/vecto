@@ -48,6 +48,14 @@ export function formatDay(value: string | null | undefined): string {
 	return `${WEEKDAY.format(date)} ${DAY_MONTH.format(date)}`
 }
 
+/** "2026-12-14" → "14 Dec 2026": a date whose year matters (a rate sheet's dates, boards 67–68). */
+export function formatDate(value: string | null | undefined): string {
+	if (!value) return "—"
+	const [y, m, d] = value.slice(0, 10).split("-").map(Number)
+	if (!y || !m || !d) return value
+	return `${DAY_MONTH.format(new Date(y, m - 1, d))} ${y}`
+}
+
 export function formatNumber(value: number | null | undefined, digits = 0): string {
 	if (value === null || value === undefined || value === 0) return value === 0 ? "0" : "—"
 	return value.toLocaleString("en-US", { maximumFractionDigits: digits })

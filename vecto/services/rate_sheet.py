@@ -366,11 +366,14 @@ def search(
 	party_type: str | None = None,
 	party: str | None = None,
 	status: str | None = None,
+	view: str | None = None,
+	sort: list | None = None,
 	cursor: str | None = None,
 	limit: int = 30,
 ) -> dict:
 	"""Rate sheets this user may read: {items, total, next_cursor, has_more, can_create}. `status` is Draft, Active,
-	Expiring or Expired."""
+	Expiring or Expired; `view` "active" keeps the sheets pricing today (Active and Expiring). `sort` is
+	[{field, dir}] over SORTS; the default is by number."""
 	if not frappe.has_permission(DOCTYPE, "read"):
 		raise frappe.PermissionError(_("Not permitted to read rate sheets"))
 	if status and status not in ("Draft", "Active", "Expiring", "Expired"):
@@ -419,6 +422,9 @@ def search(
 	items = [_item(r) for r in rows]
 	if status:
 		items = [i for i in items if i["status"] == status]
+	elif view == "active":
+		items = [i for i in items if i["status"] in ("Active", "Expiring")]
+	items = _sorted(items, sort)
 	start = cint(cursor) if cursor else 0
 	size = max(1, min(cint(limit) or 30, 50))
 	page = items[start : start + size]
@@ -439,6 +445,31 @@ def search(
 	}
 
 
+SORTS = (
+	"rate_sheet_number",
+	"rate_sheet_name",
+	"status",
+	"party_type",
+	"rate_type",
+	"effective_date",
+	"expiry_date",
+)
+
+
+def _sorted(items: list[dict], sort: list | None) -> list[dict]:
+	"""Stable sort with empty values last; an unknown field is refused."""
+	for spec in reversed(sort or []):
+		field = cstr((spec or {}).get("field"))
+		if field not in SORTS:
+			raise frappe.ValidationError(_("Sort by one of {0}").format(", ".join(SORTS)))
+		desc = cstr(spec.get("dir")).lower() == "desc"
+		present = [i for i in items if i.get(field)]
+		absent = [i for i in items if not i.get(field)]
+		present.sort(key=lambda i: i[field], reverse=desc)
+		items = present + absent
+	return items
+
+
 def _item(r) -> dict:
 	return {
 		"name": r.name,
@@ -453,7 +484,7 @@ def _item(r) -> dict:
 		"is_active": cint(r.is_active),
 		"status": status_of(r),
 		"modified": str(r.modified),
-		"url": f"/vecto/rate-sheets/{r.name}",
+		"url": f"/vecto/rate-sheets/{r.rate_sheet_number}",
 	}
 
 
@@ -557,6 +588,13 @@ def get(name: str) -> dict:
 	editable = can_edit() and bool(frappe.has_permission(DOCTYPE, "write", doc.name))
 	item["can_edit"] = editable
 	item["can_activate"] = editable and not doc.is_active and bool(doc.lines)
+	# The line form's choices, from the DocType (the UI offers what the server accepts).
+	meta = frappe.get_meta("Rate Line Detail")
+	item["options"] = {
+		"end_type": [o for o in (meta.get_options("origin_type") or "").split("\n") if o],
+		"rate_unit": [o for o in (meta.get_options("rate_unit") or "").split("\n") if o],
+		"mode": modes(),
+	}
 	return item
 
 
@@ -569,7 +607,12 @@ def history(name: str, limit: int = 20) -> list[dict]:
 		limit=limit,
 	)
 	return [
-		{"when": str(r.creation), "text": frappe.utils.strip_html(r.content), "by": r.owner} for r in rows
+		{
+			"when": str(r.creation),
+			"text": frappe.utils.strip_html(r.content),
+			"by": frappe.utils.get_fullname(r.owner),
+		}
+		for r in rows
 	]
 
 
@@ -748,7 +791,7 @@ def _result(doc, dry_run: bool) -> dict:
 		"rate_sheet": doc.name if doc and not doc.is_new() else None,
 		"rate_sheet_number": doc.rate_sheet_number if doc else None,
 		"modified": cstr(doc.modified) if doc and not doc.is_new() else None,
-		"url": f"/vecto/rate-sheets/{doc.name}" if doc and not doc.is_new() else None,
+		"url": f"/vecto/rate-sheets/{doc.rate_sheet_number}" if doc and not doc.is_new() else None,
 		"preview": None,
 		"notes": [],
 		"errors": [],
@@ -955,7 +998,7 @@ def _insert(doc, result: dict, dry_run: bool, comment: str) -> dict:
 		rate_sheet=None if dry_run else doc.name,
 		rate_sheet_number=doc.rate_sheet_number,
 		modified=None if dry_run else cstr(doc.modified),
-		url=None if dry_run else f"/vecto/rate-sheets/{doc.name}",
+		url=None if dry_run else f"/vecto/rate-sheets/{doc.rate_sheet_number}",
 		preview=preview(changes=changes),
 		notes=[_("A Draft prices nothing until it is activated.")],
 	)
@@ -1342,7 +1385,11 @@ def import_lines(
 		else []
 	)
 	if counts["error"]:
-		notes.append(_("{0} rows with an error are skipped.").format(counts["error"]))
+		notes.append(
+			_("1 row with an error is skipped.")
+			if counts["error"] == 1
+			else _("{0} rows with an error are skipped.").format(counts["error"])
+		)
 	return _commit(doc, result, dry_run, changes, comment, notes)
 
 

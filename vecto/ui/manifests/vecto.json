@@ -171,6 +171,21 @@
    ]
   },
   {
+   "id": "vecto.rating.rate_sheets",
+   "version": "1.0.0",
+   "title": "Rate Sheets",
+   "description": "Each customer's and carrier's lane rates for a date range; quotes and new loads price from them.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Rate Sheet",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.charge.pending",
    "version": "1.0.0",
    "title": "Charges to Approve",
@@ -289,6 +304,21 @@
    "capabilities": [
     {
      "doctype": "Freight Bill Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.fuel",
+   "version": "1.0.0",
+   "title": "Fuel Surcharge",
+   "description": "The fuel surcharge table: diesel price bands and the surcharge each adds, and the weekly diesel price.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "FSC Table",
      "ptype": "read"
     }
    ]

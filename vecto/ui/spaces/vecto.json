@@ -50,6 +50,17 @@
    ]
   },
   {
+   "section": "Sales",
+   "items": [
+    {
+     "id": "vecto.nav.rate_sheets",
+     "label": "Rate Sheets",
+     "icon": "rateSheets",
+     "page": "rate-sheets"
+    }
+   ]
+  },
+  {
    "section": "Finance",
    "items": [
     {
@@ -255,6 +266,24 @@
    ]
   },
   {
+   "id": "rate-sheets",
+   "slug": "rate-sheets",
+   "title": "Rate Sheets",
+   "legacy_path": "/rate-sheets",
+   "blocks": [
+    {
+     "instance": "c4a19466-fedf-42e8-9c42-239e3a8283dd",
+     "component": "vecto.rating.rate_sheets",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "charges-to-approve",
    "slug": "charges-to-approve",
    "title": "Charges to Approve",
@@ -371,6 +400,24 @@
     {
      "instance": "d729aeda-d0d2-4dfa-aa39-9de388c9c008",
      "component": "vecto.settings.bill_statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-fuel",
+   "slug": "settings-fuel",
+   "title": "Fuel Surcharge",
+   "legacy_path": "/settings/fuel",
+   "blocks": [
+    {
+     "instance": "5fbf9291-f7f3-4a4d-9d2b-9149791a3864",
+     "component": "vecto.settings.fuel",
      "version": "^1.0",
      "layout": {
       "x": 0,

@@ -653,6 +653,15 @@ class TestRating(FrappeTestCase):
 		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
 		self.assertTrue(res["ok"])
 
+	def test_search_sorts_and_keeps_the_sheets_pricing_today_in_the_active_view(self):
+		make_sheet(party=self.shipper, rate_sheet_name="_B Active")
+		make_sheet(party=self.shipper, active=False, rate_sheet_name="_A Draft", start=add_days(today(), 400))
+		got = rate_sheet.search(sort=[{"field": "rate_sheet_name", "dir": "asc"}])
+		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_A Draft", "_B Active"])
+		got = rate_sheet.search(view="active")
+		self.assertEqual([i["rate_sheet_name"] for i in got["items"]], ["_B Active"])
+		self.assertRaises(frappe.ValidationError, rate_sheet.search, sort=[{"field": "party"}])
+
 	def test_steps_report_every_level_that_matched_on_a_tie(self):
 		frappe.get_doc({"doctype": "Rate Zone", "zone_name": "_SouthTie", "states": "GA"}).insert()
 		sheet = make_sheet(
