@@ -273,6 +273,7 @@ class TestQuote(QuoteCase):
 			self.assertIsNone(got["carrier_title"])
 		finally:
 			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})  # the Dispatcher test user is shared
 
 	def test_recent_loads_need_the_equipment(self):
 		recent = quote.price_sources(self.values(equipment_type=None))["sources"][1]
@@ -291,6 +292,7 @@ class TestQuote(QuoteCase):
 			self.assertIsNone(out["preview"])
 		finally:
 			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})  # the Dispatcher test user is shared
 
 	def test_a_charge_rate_is_kept_to_the_cent(self):
 		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
