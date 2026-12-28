@@ -873,11 +873,12 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 
 
 def company_currency() -> str | None:
-	"""The default company's currency: a new sheet's currency unless one is given."""
+	"""The default company's currency (else the site's default currency): a new sheet's currency unless one is
+	given."""
 	from erpnext import get_company_currency, get_default_company
 
 	company = get_default_company()
-	return get_company_currency(company) if company else None
+	return (get_company_currency(company) if company else None) or frappe.db.get_default("currency")
 
 
 def _check_new(values: dict) -> list[dict]:

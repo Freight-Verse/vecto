@@ -634,15 +634,20 @@ class TestRating(FrappeTestCase):
 		self.assertEqual(rate_sheet.activate(second.name)["errors"][0]["code"], "OVERLAPS_ACTIVE")
 
 	def test_a_new_sheet_defaults_to_the_company_currency_and_shows_rates_in_its_own(self):
-		out = rate_sheet.save(
-			None,
-			{"rate_sheet_name": "_NoCurrency", "party_type": "Customer", "effective_date": today()},
-			dry_run=False,
-		)
+		from unittest.mock import patch
+
+		from vecto.tests.test_billing import ensure_company
+
+		company = ensure_company()  # USD; CI sites have no default company
+		with patch("erpnext.get_default_company", return_value=company):
+			self.assertEqual(rate_sheet.company_currency(), "USD")
+			out = rate_sheet.save(
+				None,
+				{"rate_sheet_name": "_NoCurrency", "party_type": "Customer", "effective_date": today()},
+				dry_run=False,
+			)
 		self.assertTrue(out["ok"], out["errors"])
-		self.assertEqual(
-			frappe.db.get_value("Rate Sheet", out["rate_sheet"], "currency"), rate_sheet.company_currency()
-		)
+		self.assertEqual(frappe.db.get_value("Rate Sheet", out["rate_sheet"], "currency"), "USD")
 		eur = make_sheet(party=self.shipper, currency="EUR", active=False, rate_sheet_name="_EUR")
 		res = rate_sheet.save_line(eur.name, None, line(dest="TN", rate=1500), dry_run=False)
 		self.assertIn("€", rate_sheet.get(eur.name)["history"][0]["text"])
