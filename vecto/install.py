@@ -72,6 +72,15 @@ DEFAULT_QUOTE_STATUSES = [
 ]
 
 
+DEFAULT_LOAD_EVENT_TYPES = [
+	{"event_type_name": "Check Call", "category": "Check Call", "sequence": 10},
+	{"event_type_name": "Arrival", "category": "Arrival", "sequence": 20},
+	{"event_type_name": "Departure", "category": "Departure", "sequence": 30},
+	{"event_type_name": "Delay", "category": "Delay", "sequence": 40},
+	{"event_type_name": "Note", "category": "Note", "sequence": 50},
+]
+
+
 def after_install():
 	ensure_sequences()
 	set_default_agent_instructions()
@@ -82,6 +91,7 @@ def after_install():
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
+	create_default_load_event_types()
 	create_default_compliance_regions()
 	create_default_compliance_policies()
 	create_default_transition_rules()
@@ -103,6 +113,7 @@ def after_migrate():
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
+	create_default_load_event_types()
 	set_default_weight_uom()
 	ensure_default_layouts()
 	setup_billing()
@@ -401,6 +412,20 @@ def create_default_quote_statuses():
 		frappe.get_doc(
 			{"doctype": "Quote Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
+
+
+def create_default_load_event_types():
+	"""One event type per category; a category that already has one gets none."""
+	if not frappe.db.exists("DocType", "Load Event Type"):
+		return
+	for row in DEFAULT_LOAD_EVENT_TYPES:
+		if frappe.db.exists("Load Event Type", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Load Event Type", row["event_type_name"]):
+			continue
+		frappe.get_doc({"doctype": "Load Event Type", **row, "is_active": 1}).insert(
 			ignore_permissions=True  # install/migrate hook, runs as Administrator
 		)
 

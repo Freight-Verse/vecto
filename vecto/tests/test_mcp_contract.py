@@ -560,6 +560,18 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(quote_missing["errors"][0]["code"], "INVALID_ORDER")
 		self.assertEqual(set(quote_missing["errors"][0]), {"code", "message", "hint", "field"})
 
+		tracked = self.call("vecto.api.tracking.get", load=self.load.load_number)
+		self.assertTrue(
+			{"stops", "eta", "events", "next_due", "every_hours", "can_log", "event_types", "sources"}
+			<= set(tracked)
+		)
+		not_yet = self.call(
+			"vecto.api.tracking.log_check_call", load=self.load.name, values={"location": "Here"}
+		)
+		self.assertTrue(not_yet["dry_run"])  # a new load isn't tracked yet
+		self.assertEqual(not_yet["errors"][0]["code"], "NOT_TRACKING")
+		self.assertEqual(set(not_yet["errors"][0]), {"code", "message", "hint", "field"})
+
 		types = self.call("vecto.api.carrier_document_type.search")
 		self.assertEqual(set(types), {"document_types", "can_edit"})
 		added = self.call(

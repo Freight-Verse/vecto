@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Tracking on the load page: the Tracking tab shows the load's progress through its stops with the ETA from the latest
+  check call, and its check calls with source, location and note. Log Check Call previews, then logs, a check call
+  with an optional ETA in the stop's local time; "next due" follows Settings → Check Calls Every (default 2 hours)
+  while the load is in transit. Check calls are never changed after they're logged. Event types (Check Call, Arrival,
+  Departure, Delay, Note) can be renamed; Vecto uses their fixed category. New tools `vecto_tracking_get` and
+  `vecto_tracking_log_check_call`.
 - Quotes (backend): a price for one load on a lane, numbered Q-0001 (Settings → Number Formats), with its linehaul
   sell and buy, the fuel surcharge for the pickup date, charges on each side, totals and the margin against the
   minimum and target. Price it from the customer's rate sheet (Contract), the average of your recent loads on the

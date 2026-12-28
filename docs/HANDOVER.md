@@ -26,7 +26,9 @@ three fixes, released on 2026-12-19.
    1b, the Rate Sheets and Fuel Surcharge screens, is merged (#274). Part 2a, the quote backend, is merged (#275);
    2b (Send, approval, won and lost, Create Load Order, expiry) is merged (#276). Part 3a (the Quotes list, New Quote
    and the quote page with pricing, price sources and charges) is merged (#277); 3b (Send, approval, won and lost,
-   Create Load Order on the page, and Settings → Quote Statuses) is in review. That finishes brief 0041.
+   Create Load Order on the page, and Settings → Quote Statuses) is merged (#278). That finishes brief 0041.
+10. Tracking and Exceptions (brief 0042): part 1, tracking (check calls, ETA and the load's Tracking tab), is in
+    review. Part 2 (the exceptions backend and rules job) and part 3 (the Exceptions workbench) follow.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

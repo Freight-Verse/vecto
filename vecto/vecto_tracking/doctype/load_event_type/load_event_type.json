@@ -1,0 +1,120 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "event_type_name",
+  "category",
+  "sequence",
+  "is_active"
+ ],
+ "fields": [
+  {
+   "fieldname": "event_type_name",
+   "fieldtype": "Data",
+   "label": "Event Type Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Check Call\nArrival\nDeparture\nDelay\nNote",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Fixed meaning used by Vecto; the name is yours to change."
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Is Active",
+   "default": "1"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-28 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Tracking",
+ "name": "Load Event Type",
+ "owner": "Administrator",
+ "states": [],
+ "track_changes": 1,
+ "allow_rename": 1,
+ "autoname": "field:event_type_name",
+ "naming_rule": "By fieldname",
+ "title_field": "event_type_name",
+ "search_fields": "event_type_name",
+ "sort_field": "sequence",
+ "sort_order": "ASC",
+ "description": "Kinds of load events (check calls, arrivals, delays…). Rename freely; rules use the category (ADR-0006, brief 0042).",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Carrier Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ]
+}

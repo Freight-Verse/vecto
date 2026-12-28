@@ -971,17 +971,25 @@ GL entry under freight revenue; the load shows the invoice and is in Billing.
 ### Phase 6 — Track & Trace & Document Management
 **Goal:** Live event timeline on each load; auto-notify customers; digital POD with e-signature.
 
-**Load Event** (`load_event`)
+**Load Event** (`load_event`, module Vecto Tracking; built in brief 0042 part 1). Rows are never changed after they
+are logged.
 | fieldname | fieldtype | options / notes |
 |---|---|---|
 | load_order | Link | Load Order | required |
-| event_type | Select | Pickup\nDelivery\nCheck Call\nDelay\nException\nCustom |
-| timestamp | Datetime | default: now |
+| event_type | Link | Load Event Type | required |
+| category | Data | the type's category when logged (read only) |
+| source | Select | Driver Call\nCarrier Dispatch\nText Reply\nEmail\nShipper\nReceiver\nELD Ping\nOther |
+| event_time | Datetime | required; never in the future |
 | location_text | Data | free-text location description |
-| latitude | Float | |
-| longitude | Float | |
-| notes | Text | |
-| notified | Check | set after sending customer notification |
+| stop | Data | a stop row of this load (read only) |
+| eta | Datetime | expected arrival at `eta_stop` (system time; typed in the stop's local time) |
+| eta_stop | Data | a stop row of this load (read only) |
+| notes | Small Text | |
+
+`latitude`, `longitude` and `notified` come with a GPS feed and customer notifications.
+
+**Load Event Type** (`load_event_type`): `event_type_name` (unique), `category` (Select, fixed: Check Call, Arrival,
+Departure, Delay, Note), `sequence`, `is_active`. Names are configurable; rules use the category (ADR-0006).
 
 > Do **not** add a custom `created_by` field — use Frappe's standard `owner` (and `modified_by`) instead.
 
