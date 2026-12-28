@@ -241,10 +241,7 @@ def sales_invoice(
 	result = _result(load, dry_run)
 	status = get_status(load.status)
 	errors = []
-	if not status or not (
-		status.category in (*SALES_FROM, *REINVOICE_FROM)
-		or (status.category == "Cancelled" and status.billable_cancellation)
-	):
+	if not may_sales_invoice(status):
 		errors.append(
 			error(
 				"NOT_BILLABLE",
@@ -265,6 +262,15 @@ def sales_invoice(
 	return _create(load, "sales", result, dry_run, submit=submit, expect=expect)
 
 
+def may_sales_invoice(status) -> bool:
+	"""Whether a load in this status may get its customer invoice: delivered, a billable cancellation, or left in
+	Billing by a cancelled invoice. The Billing tab and the invoice action use this one rule."""
+	return bool(status) and (
+		status.category in (*SALES_FROM, *REINVOICE_FROM)
+		or (status.category == "Cancelled" and bool(status.billable_cancellation))
+	)
+
+
 def _status_log(load) -> list:
 	"""The load's Load Status Log rows; read from the database when the load came from a field query."""
 	rows = load.get("status_log")
@@ -277,13 +283,14 @@ def _status_log(load) -> list:
 	return rows or []
 
 
-def needs_pod(status, log_rows) -> bool:
+def needs_pod(status, log_rows, statuses: dict | None = None) -> bool:
 	"""A delivered load needs its POD for the customer invoice; a billable cancellation (no delivery) doesn't. A load
 	left in Billing by a cancelled invoice needs it as the status it had before Billing did."""
 	if status.category in SALES_FROM:
 		return True
 	if status.category in REINVOICE_FROM:
-		before = get_status(status_before_billing(log_rows)) or {}
+		look = statuses.get if statuses is not None else get_status
+		before = look(status_before_billing(log_rows, statuses)) or {}
 		return not (before.get("category") == "Cancelled" and before.get("billable_cancellation"))
 	return False
 
@@ -1128,16 +1135,27 @@ def _status_before_billing(load) -> str:
 	return status_before_billing(load.get("status_log") or [])
 
 
-def status_before_billing(log_rows) -> str:
+def status_before_billing(log_rows, statuses: dict | None = None) -> str:
 	"""_status_before_billing from the load's Load Status Log rows (status, timestamp, idx), so a list can read many
-	loads' logs in one query."""
+	loads' logs in one query; `statuses` ({name: {category, billable_cancellation}}) saves a lookup per row. Moves
+	between Billing statuses are skipped back to where the load came from."""
+	look = statuses.get if statuses is not None else get_status
+
+	def category(name):
+		return (look(name) or {}).get("category")
+
 	rows = sorted(log_rows, key=lambda r: (str(r.timestamp or ""), r.idx))
-	for i in range(len(rows) - 1, 0, -1):
-		if (get_status(rows[i].status) or {}).get("category") == "Billing":
-			before = rows[i - 1].status
-			if (get_status(before) or {}).get("category") in ("Delivered", "Cancelled"):
-				return before
-			break
+	i = len(rows) - 1
+	while i > 0 and category(rows[i].status) != "Billing":  # the latest move into Billing
+		i -= 1
+	while i > 0 and category(rows[i - 1].status) == "Billing":
+		i -= 1
+	if (
+		i > 0
+		and category(rows[i].status) == "Billing"
+		and category(rows[i - 1].status) in ("Delivered", "Cancelled")
+	):
+		return rows[i - 1].status
 	return default_status("Delivered")
 
 

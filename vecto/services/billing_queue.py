@@ -13,7 +13,6 @@ from frappe.utils import cint, cstr, flt, get_datetime, get_system_timezone
 from vecto.services import billing
 from vecto.services.load_edit import _error
 from vecto.services.preview import realtime_mark, rollback_quietly
-from vecto.services.status import get_status
 from vecto.services.time_zones import location_zones
 
 QUEUE_CATEGORIES = ("Delivered", "Billing")
@@ -397,9 +396,14 @@ def _pod_needed(loads: list[str], category: dict) -> dict:
 		fields=["parent", "status", "timestamp", "idx"],
 	):
 		logs[row.parent].append(row)
+	statuses = {
+		s.name: s for s in frappe.get_all("Load Status", fields=["name", "category", "billable_cancellation"])
+	}  # one read for every log row
 	billing_status = next((s for s, c in category.items() if c == "Billing"), None)
-	status = get_status(billing_status) if billing_status else None
-	return {name: billing.needs_pod(status, rows) if status else True for name, rows in logs.items()}
+	status = statuses.get(billing_status)
+	return {
+		name: billing.needs_pod(status, rows, statuses) if status else True for name, rows in logs.items()
+	}
 
 
 def _invoices(doctype: str, loads: list[str]) -> dict:

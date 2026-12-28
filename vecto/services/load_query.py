@@ -634,9 +634,7 @@ def _can_bill(doc, doctype: str) -> bool:
 	if not status:
 		return False
 	if doctype == "Sales Invoice":
-		allowed = status.category in billing.SALES_FROM or (
-			status.category == "Cancelled" and bool(status.billable_cancellation)
-		)
+		allowed = billing.may_sales_invoice(status)
 	else:
 		allowed = status.category in billing.PURCHASE_FROM and bool(doc.assigned_carrier)
 	return allowed and not billing.open_invoices(doctype, doc.name)

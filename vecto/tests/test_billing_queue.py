@@ -377,6 +377,30 @@ class TestBillingQueue(FrappeTestCase):
 		again = billing.sales_invoice(load.name, dry_run=False)
 		self.assertTrue(again["ok"], again["errors"])
 
+	def test_moves_between_billing_statuses_lead_back_to_where_the_load_came_from(self):
+		statuses = {
+			"TONU": frappe._dict(category="Cancelled", billable_cancellation=1),
+			"Billing A": frappe._dict(category="Billing", billable_cancellation=0),
+			"Billing B": frappe._dict(category="Billing", billable_cancellation=0),
+		}
+		log = [
+			frappe._dict(status="TONU", timestamp="2026-01-01 10:00:00", idx=1),
+			frappe._dict(status="Billing A", timestamp="2026-01-01 11:00:00", idx=2),
+			frappe._dict(status="Billing B", timestamp="2026-01-01 12:00:00", idx=3),
+		]
+		self.assertEqual(billing.status_before_billing(log, statuses), "TONU")
+		self.assertFalse(billing.needs_pod(statuses["Billing B"], log, statuses))
+
+	def test_the_billing_tab_offers_the_invoice_again_too(self):
+		load = self.load("BT", category="Billing")
+		status = frappe.db.get_value(
+			"Load Status", load.status, ["category", "billable_cancellation"], as_dict=True
+		)
+		self.assertTrue(billing.may_sales_invoice(status))
+		from vecto.services.load_query import _can_bill
+
+		self.assertTrue(_can_bill(load, "Sales Invoice"))
+
 	def test_a_load_moved_to_billing_by_hand_isnt_marked_cancelled(self):
 		load = self.load("BH", category="Billing")
 		row = self.rows()[load.load_number]
