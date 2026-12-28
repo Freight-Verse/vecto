@@ -468,7 +468,7 @@ def _find(rules: list[str], now) -> dict:
 			)
 		)
 		for load in loads:
-			if load.category not in MOVING:
+			if load.category not in (*MOVING, "Delivered"):  # delivered with the truck still at the dock
 				continue
 			for s in by_load.get(load.name, []):
 				if not s.actual_datetime or s.actual_departure:
@@ -705,6 +705,7 @@ def _items(rows) -> list[dict]:
 			"Load Order",
 			filters={"name": ["in", list(loads) or [""]]},
 			fields=["name", "load_number", "shipper", "assigned_carrier", "origin", "destination", "status"],
+			limit_page_length=0,  # every load on the page (at most 50), whatever the default page length
 		)
 	}
 	carriers = dict(

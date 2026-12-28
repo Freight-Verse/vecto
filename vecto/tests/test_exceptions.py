@@ -669,3 +669,33 @@ class TestExceptions(FrappeTestCase):
 			).insert()
 		later.assert_called_once()
 		self.assertEqual(get_datetime(doc.act_by), get_datetime("2030-01-01 00:00:00"))
+
+	def test_detention_lasts_after_delivered_until_the_truck_leaves(self):
+		self.status("Delivered")
+		frappe.db.set_value("Load Order", self.load.name, "pod_received", 1)
+		self.stop(
+			self.pickup,
+			actual_datetime=add_to_date(now_datetime(), hours=-6),
+			actual_departure=add_to_date(now_datetime(), hours=-5),
+		)
+		self.stop(self.delivery, actual_datetime=add_to_date(now_datetime(), hours=-3))
+		exceptions.run_rules()
+		self.assertEqual(len(self.mine("detention")), 1)
+		self.stop(self.delivery, actual_departure=now_datetime())
+		exceptions.run_rules()
+		self.assertEqual(self.mine("detention"), [])
+
+	def test_search_keeps_load_details_past_twenty_loads(self):
+		for _i in range(21):
+			load = make_load()
+			frappe.get_doc(
+				{
+					"doctype": "Load Exception",
+					"load_order": load.name,
+					"exception_type": "Other",
+					"title": "x",
+				}
+			).insert()
+		got = exceptions.search(limit=50)
+		self.assertGreaterEqual(len(got["items"]), 21)
+		self.assertTrue(all(i["load_number"] for i in got["items"]))
