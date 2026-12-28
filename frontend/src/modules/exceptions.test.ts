@@ -15,6 +15,8 @@ import {
 	resolveReasons,
 	searchArgs,
 	typeRows,
+	vocabChoices,
+	vocabDraft,
 	vocabValues,
 	type ExceptionDetail,
 	type ExceptionItem,
@@ -234,6 +236,26 @@ describe("exceptions helpers", () => {
 		expect(keepSelection(pageOf([]), "e1")).toBeNull()
 	})
 
+	it("offers From Severity as a color, and sends it back as empty", () => {
+		expect(vocabChoices("color", ["", "Red"])).toEqual([
+			{ label: "From Severity", value: "from_severity" },
+			{ label: "Red", value: "Red" },
+		])
+		const row = {
+			name: "Late",
+			rule: "late_pickup",
+			severity: "Critical",
+			color: "Red",
+			act_within_minutes: 60,
+			is_active: 1,
+			sequence: 1,
+			modified: "m",
+		}
+		const draft = { ...vocabDraft("type", row), color: "from_severity" }
+		expect(vocabValues("type", row, draft)).toEqual({ color: "" })
+		expect(vocabDraft("type", { ...row, color: null }).color).toBe("from_severity")
+	})
+
 	it("sends every value for a new type and only changes for an existing one", () => {
 		const row = {
 			name: "Late",
@@ -291,6 +313,71 @@ describe("Exceptions page", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia())
 		vi.mocked(get).mockReset()
+	})
+
+	it("loads the next page, and a refresh keeps both", async () => {
+		const many = Array.from({ length: 50 }, (_, i) => item({ name: `e${i}`, exception_number: `X-${i}` }))
+		const later = item({ name: "e50", exception_number: "X-50", title: "Fifty-first" })
+		vi.mocked(get).mockImplementation(async (method: string, args?: Record<string, unknown>) => {
+			if (method === "vecto.api.exception.get") return detailOf(many[0])
+			if (args?.cursor) return pageOf([later], { total: 51 })
+			return pageOf(many, { total: 51, has_more: true, next_cursor: "50" })
+		})
+		const w = await mountPage()
+		await flushPromises()
+		expect(w.findAll('[role="option"]')).toHaveLength(50)
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Load More")!
+			.trigger("click")
+		await flushPromises()
+		expect(w.findAll('[role="option"]')).toHaveLength(51)
+		live.run?.()
+		await flushPromises()
+		expect(w.findAll('[role="option"]')).toHaveLength(51)
+		expect(w.findAll("button").some((b) => b.text() === "Load More")).toBe(false)
+	})
+
+	it("shows a failed detail read with Retry, not a spinner", async () => {
+		const { ApiError } = await import("@/api")
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.exception.get")
+				throw new ApiError([{ code: "NOT_PERMITTED", message: "Not permitted" }], undefined, 403)
+			return pageOf([item()])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.exceptions.detail"] [aria-busy="true"]').exists()).toBe(false)
+		expect(w.find('[data-part="vecto.exceptions.detail"]').text()).toContain("Not permitted")
+	})
+
+	it("keeps Assign and Snooze off while a resolve is in progress, and drops a late refresh", async () => {
+		const first = item()
+		let answer: (v: ExceptionDetail) => void = () => {}
+		let calls = 0
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.exception.get") {
+				calls += 1
+				if (calls === 1) return detailOf(first)
+				return new Promise<ExceptionDetail>((r) => (answer = r))
+			}
+			return pageOf([first])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		live.run?.() // a refresh starts before the person begins resolving
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve…")!
+			.trigger("click")
+		await w.find('[data-part="vecto.exceptions.resolve"] input[aria-label="Note"]').setValue("Called")
+		answer(detailOf({ ...first, title: "Changed meanwhile" }, { modified: "newer" }))
+		await flushPromises()
+		expect(w.find('[data-part="vecto.exceptions.detail"]').text()).toContain("Truck not at pickup")
+		const button = (label: string) => w.findAll("button").find((b) => b.text() === label)!
+		expect(button("Assign to Me").attributes("disabled")).toBeDefined()
+		expect(button("Snooze 1 h").attributes("disabled")).toBeDefined()
 	})
 
 	async function mountPage() {

@@ -116,13 +116,7 @@
 								v-if="f.kind === 'select'"
 								v-model="draft[f.field] as string"
 								:aria-label="f.label"
-								:placeholder="f.field === 'color' ? __('From severity') : undefined"
-								:options="
-									(data.options[f.field] ?? []).map((v) => ({
-										label: optionLabel(f.field, v),
-										value: v,
-									}))
-								"
+								:options="vocabChoices(f.field, data.options[f.field] ?? [])"
 							/>
 							<TextInput
 								v-else
@@ -185,6 +179,7 @@ import {
 	optionLabel,
 	span,
 	tone,
+	vocabChoices,
 	vocabDraft,
 	vocabValues,
 	type VocabKind,

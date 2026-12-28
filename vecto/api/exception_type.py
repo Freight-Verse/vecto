@@ -19,7 +19,7 @@ def search() -> dict:
 
 	Returns:
 		{items: [{name, rule, severity, color, act_within_minutes, is_active, sequence, modified}], can_edit,
-		options: {rule, severity, color}} (the values a save accepts).
+		options: {rule, severity, color}} (the values a save accepts; an empty color takes the severity's).
 	"""
 	if not frappe.has_permission("Exception Type", "read"):
 		raise frappe.PermissionError

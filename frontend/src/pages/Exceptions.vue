@@ -61,7 +61,7 @@
 					:aria-label="__('Refresh')"
 					:tooltip="__('Refresh')"
 					:loading="loading"
-					@click="load"
+					@click="load()"
 				>
 					<template #icon><VIcon name="refresh" :stroke-width="1.8" /></template>
 				</Button>
@@ -128,6 +128,9 @@
 						}}</span>
 					</li>
 				</ul>
+				<div v-if="page?.has_more" class="flex justify-center py-3">
+					<Button :label="__('Load More')" :loading="loading" @click="load(true)" />
+				</div>
 			</div>
 		</section>
 
@@ -137,7 +140,12 @@
 			:aria-label="detail?.title ?? __('Exception')"
 			data-part="vecto.exceptions.detail"
 		>
-			<div v-if="!detail || detail.name !== selected" class="space-y-2" aria-busy="true">
+			<ErrorState
+				v-if="detailError"
+				:error="detailError"
+				@retry="selected && loadDetail(selected, true)"
+			/>
+			<div v-else-if="!detail || detail.name !== selected" class="space-y-2" aria-busy="true">
 				<div class="h-6 animate-pulse rounded-4 bg-vecto-line" />
 				<div class="h-24 animate-pulse rounded-4 bg-vecto-line" />
 			</div>
@@ -264,11 +272,13 @@
 					<Button
 						v-if="detail.actions.includes('assign_to_me')"
 						:label="__('Assign to Me')"
+						:disabled="resolving"
 						@click="run('assign')"
 					/>
 					<Button
 						v-if="detail.actions.includes('snooze')"
 						:label="__('Snooze 1 h')"
+						:disabled="resolving"
 						@click="run('snooze')"
 					/>
 					<Button
@@ -409,6 +419,7 @@ const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const selected = ref<string | null>(null)
 const detail = ref<ExceptionDetail | null>(null)
+const detailError = ref<ApiError | null>(null)
 const resolving = ref(false)
 const draft = ref<ResolveDraft>(blankResolve(null))
 const action = ref<Action | null>(null)
@@ -431,15 +442,37 @@ const facts = computed(() => {
 
 // Only the latest list read lands: a slow earlier one (another filter, a live refresh) can't replace it.
 let ticket = 0
-async function load() {
+const held = () => holdRefresh({ resolving: resolving.value, draft: draft.value, dialog: dialog.value })
+// Pages loaded with Load More: a refresh reads as many again, so the list on screen doesn't shrink.
+let pages = 1
+async function load(more = false) {
 	const mine = ++ticket
 	const asked = JSON.stringify(filters.value)
 	loading.value = true
 	try {
-		const got = await get<ExceptionPage>("vecto.api.exception.search", searchArgs(filters.value))
+		let got: ExceptionPage
+		if (more && page.value?.next_cursor) {
+			const next = await get<ExceptionPage>(
+				"vecto.api.exception.search",
+				searchArgs(filters.value, page.value.next_cursor),
+			)
+			got = { ...next, items: [...page.value.items, ...next.items] }
+		} else {
+			got = await get<ExceptionPage>("vecto.api.exception.search", searchArgs(filters.value))
+			for (let i = 1; i < pages && got.next_cursor; i++) {
+				const next = await get<ExceptionPage>(
+					"vecto.api.exception.search",
+					searchArgs(filters.value, got.next_cursor),
+				)
+				got = { ...next, items: [...got.items, ...next.items] }
+			}
+		}
 		if (mine !== ticket || asked !== JSON.stringify(filters.value)) return
+		if (more) pages += 1
 		page.value = got
 		error.value = null
+		// A resolve in progress keeps its exception, even if the refreshed list no longer shows it.
+		if (held()) return
 		const keep = keepSelection(got, selected.value)
 		if (keep !== selected.value) select(keep)
 		else if (keep) loadDetail(keep)
@@ -452,15 +485,17 @@ async function load() {
 
 // The detail follows the selection: an answer for one picked before is dropped.
 let detailTicket = 0
-async function loadDetail(name: string) {
-	if (holdRefresh({ resolving: resolving.value, draft: draft.value, dialog: dialog.value })) return
+async function loadDetail(name: string, force = false) {
+	if (!force && held()) return
 	const mine = ++detailTicket
 	try {
 		const got = await get<ExceptionDetail>("vecto.api.exception.get", { exception: name })
-		if (mine !== detailTicket || selected.value !== name) return
+		// Dropped if another was picked, or the person started resolving while it was on its way.
+		if (mine !== detailTicket || selected.value !== name || (!force && held())) return
 		detail.value = got
+		detailError.value = null
 	} catch (e) {
-		if (mine === detailTicket && selected.value === name) error.value = e as ApiError
+		if (mine === detailTicket && selected.value === name) detailError.value = e as ApiError
 	}
 }
 
@@ -470,6 +505,7 @@ function select(name: string | null) {
 	resolving.value = false
 	draft.value = blankResolve(null)
 	detail.value = null
+	detailError.value = null
 	if (name) loadDetail(name)
 }
 
@@ -486,7 +522,14 @@ function move(step: number) {
 function setFilters(change: Partial<Filters>) {
 	filters.value = { ...filters.value, ...change }
 }
-watch(filters, load, { deep: true })
+watch(
+	filters,
+	() => {
+		pages = 1
+		load()
+	},
+	{ deep: true },
+)
 
 function startResolve() {
 	draft.value = blankResolve(detail.value)
@@ -510,10 +553,8 @@ function onDone() {
 	const done = action.value
 	dialog.value = false
 	action.value = null
-	if (done === "resolve") {
-		resolving.value = false
-		draft.value = blankResolve(null)
-	}
+	resolving.value = false
+	draft.value = blankResolve(null)
 	toast.success(
 		done === "resolve"
 			? __("Exception resolved")
@@ -525,9 +566,12 @@ function onDone() {
 	load()
 }
 
-onMounted(load)
-useLive(load, () => ({
-	doctypes: ["Load Exception"],
-	busy: () => holdRefresh({ resolving: resolving.value, draft: draft.value, dialog: dialog.value }),
-}))
+onMounted(() => load())
+useLive(
+	() => load(),
+	() => ({
+		doctypes: ["Load Exception"],
+		busy: () => holdRefresh({ resolving: resolving.value, draft: draft.value, dialog: dialog.value }),
+	}),
+)
 </script>

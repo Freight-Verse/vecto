@@ -83,8 +83,9 @@ export const OWNERS: { value: Owner; label: string }[] = [
 ]
 
 /** The search tool's arguments for the filters on screen. */
-export function searchArgs(f: Filters): Record<string, unknown> {
+export function searchArgs(f: Filters, cursor?: string | null): Record<string, unknown> {
 	const args: Record<string, unknown> = { view: "open", limit: 50 }
+	if (cursor) args.cursor = cursor
 	if (f.type) args.exception_type = f.type
 	if (f.owner !== "everyone") args.owner = f.owner
 	return args
@@ -295,7 +296,16 @@ export const VOCAB: Record<
 	},
 }
 
+// A Select can't hold an empty value: an empty color (the severity's) is this on screen.
+export const FROM_SEVERITY = "from_severity"
+
+/** A picker's options from the server's, an empty color shown as From Severity. */
+export function vocabChoices(field: string, values: string[]): { label: string; value: string }[] {
+	return values.map((v) => ({ label: optionLabel(field, v), value: v === "" ? FROM_SEVERITY : v }))
+}
+
 export function optionLabel(field: string, value: string): string {
+	if (field === "color" && (value === "" || value === FROM_SEVERITY)) return __("From Severity")
 	if (field === "rule") return RULE_LABELS[value] ?? value
 	return __(value)
 }
@@ -307,6 +317,7 @@ export function vocabDraft(kind: VocabKind, row: VocabRow | null): Record<string
 		const v = row?.[f.field]
 		if (f.kind === "switch") out[f.field] = row ? !!v : true
 		else if (f.kind === "number") out[f.field] = String(v ?? (f.field === "act_within_minutes" ? 60 : 0))
+		else if (f.field === "color") out[f.field] = v ? String(v) : FROM_SEVERITY
 		else out[f.field] = String(v ?? (f.field === "severity" ? "Warning" : f.field === "rule" ? "manual" : ""))
 	}
 	return out
@@ -324,7 +335,8 @@ export function vocabValues(
 	if (!row || name !== row.name) out[spec.nameField] = name
 	for (const f of spec.fields) {
 		const v = draft[f.field]
-		const value = f.kind === "switch" ? (v ? 1 : 0) : f.kind === "number" ? Number(v || 0) : String(v ?? "")
+		const raw = f.kind === "switch" ? (v ? 1 : 0) : f.kind === "number" ? Number(v || 0) : String(v ?? "")
+		const value = f.field === "color" && raw === FROM_SEVERITY ? "" : raw
 		if (!row) {
 			out[f.field] = value
 			continue

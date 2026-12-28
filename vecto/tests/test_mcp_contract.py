@@ -97,6 +97,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			self.assertEqual(set(types), {"items", "can_edit", "options"})
 			self.assertIn("manual", types["options"]["rule"])
 			self.assertEqual(types["options"]["severity"], ["Critical", "Warning", "Info"])
+			self.assertIn("", types["options"]["color"])  # an empty color takes the severity's
 			self.assertTrue({"rule", "severity", "act_within_minutes"} <= set(types["items"][0]))
 			refused = self.call("vecto.api.exception_type.save", values={"exception_type_name": "X"})
 			self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")  # TMS Admins only
