@@ -277,9 +277,12 @@ def set_price(price_date, price, *, dry_run: bool = True) -> dict:
 	if not frappe.has_permission(PRICE, "create"):
 		return _denied(result)
 	try:
+		if not cstr(price_date).strip():
+			raise ValueError
 		day = getdate(price_date)
 		value = flt(float(price), 3)
-	except TypeError, ValueError:
+	except TypeError, ValueError, frappe.ValidationError:
+		frappe.clear_last_message()
 		result["errors"] = [_error("INVALID_VALUE", _("Enter the week and the price."))]
 		return result
 	if day > getdate(today()):

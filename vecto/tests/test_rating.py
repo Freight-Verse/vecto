@@ -564,6 +564,48 @@ class TestRating(FrappeTestCase):
 		self.assertIsNone(rating.fuel_now()["percent"])
 		self.assertEqual(rating.fuel_now(add_days(today(), 30))["percent"], 15)
 
+	def test_a_carrier_sheet_counts_its_carriers_loads(self):
+		c = carrier("_Test Carrier RS Used")
+		sheet = make_sheet([line(rate=1600)], party=c, party_type="Carrier", rate_sheet_name="_Used")
+		dallas = ensure(
+			"TMS Location",
+			"_Test Dallas RS",
+			{
+				"location_name": "_Test Dallas RS",
+				"location_type": "Warehouse",
+				"state": "TX",
+				"zip_code": "75247",
+			},
+		)
+		atlanta = ensure(
+			"TMS Location",
+			"_Test Atlanta RS",
+			{
+				"location_name": "_Test Atlanta RS",
+				"location_type": "Customer",
+				"state": "GA",
+				"zip_code": "30308",
+			},
+		)
+		load = frappe.get_doc(
+			{
+				"doctype": "Load Order",
+				"shipper": self.shipper,
+				"origin": dallas.name,
+				"destination": atlanta.name,
+				"equipment_type": "Dry Van",
+				"load_type": "FTL",
+				"pickup_date": add_days(today(), -3),
+				"stops": [{"sequence": 1, "stop_type": "Pickup", "location": dallas.name}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.set_value("Load Order", load.name, "assigned_carrier", c)
+		self.assertEqual(rate_sheet.get(sheet.name)["lines"][0]["used"], 1)
+
+	def test_a_diesel_price_needs_a_real_date(self):
+		for day in ("", "not-a-date"):
+			self.assertEqual(fuel_surcharge.set_price(day, 3.5)["errors"][0]["code"], "INVALID_VALUE")
+
 	def test_import_needs_the_columns(self):
 		sheet = make_sheet(party=self.shipper)
 		url = self.upload("Origin,Destination\nTX,GA\n")

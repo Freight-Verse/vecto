@@ -507,7 +507,7 @@ def get(name: str) -> dict:
 	item["line_count"] = len(doc.lines)
 	item["others"] = [
 		{**_item(r), "party_title": item["party_title"]}
-		for r in frappe.get_all(
+		for r in frappe.get_list(
 			DOCTYPE,
 			filters={
 				"party_type": doc.party_type,
@@ -573,7 +573,7 @@ def used_counts(doc) -> dict:
 	since = add_days(today(), -USED_DAYS)
 	filters = {"pickup_date": ["between", [since, today()]]}
 	if doc.party_type == "Carrier":
-		filters["carrier"] = doc.carrier
+		filters["assigned_carrier"] = doc.carrier
 	elif doc.shipper:
 		filters["shipper"] = doc.shipper
 	own = (
