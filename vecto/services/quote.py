@@ -187,8 +187,9 @@ def validate_quote(doc) -> None:
 		# A draft prices at today's fuel: the percent for its pickup date is read again on every save.
 		doc.fuel_percent = fuel_percent(doc.pickup_date)
 		_check_contract(doc)
-	elif before:
+	elif before and category_of(before.status) != "Draft":
 		doc.fuel_percent = before.fuel_percent  # sent or decided: the figures the customer saw stay
+	# Leaving Draft (Send, Mark Lost): the fuel the action priced at, read fresh by _reprice, is the one kept.
 	apply_totals(doc)
 	if category == "Draft" and before:
 		_follow_the_price(doc, before)
@@ -1203,6 +1204,8 @@ def send(
 			"NOT_SENDABLE",
 			_("{0} is {1}: only a Draft or Sent quote is sent.").format(doc.quote_number, doc.status),
 		)
+	if doc.contact and not frappe.has_permission("Contact", "read", doc.contact):
+		return _refuse(result, "NOT_PERMITTED", _("You can't read this quote's contact."), field="contact")
 	to = _recipient(doc)
 	if not to:
 		return _refuse(

@@ -602,6 +602,21 @@ class TestQuoteActions(QuoteCase):
 		self.assertEqual(out["quote"]["fuel_percent"], 12)
 		self.assertEqual(out["quote"]["approval"], "Pending")
 
+	def test_send_keeps_the_fuel_it_was_checked_at(self):
+		q = self.create(contact=self.contact)
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
+		out = quote.send(q["name"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual((out["quote"]["fuel_percent"], out["quote"]["fsc_sell"]), (12, 240))
+		self.assertEqual(frappe.db.get_value("Quote", q["name"], "fuel_percent"), 12)
+
+	def test_send_needs_read_access_to_the_contact(self):
+		q = self.create(contact=self.contact)
+		with patch("frappe.has_permission", side_effect=lambda doctype, *a, **k: doctype != "Contact"):
+			out = quote.send(q["name"], dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertNotIn("email", out)
+
 	def test_a_quote_above_the_minimum_needs_no_approval(self):
 		q = self.create()
 		self.assertEqual(
