@@ -57,6 +57,12 @@ export default createRouter({
 			props: { legacyPath: "/settings/bill-statuses" },
 		},
 		{
+			path: "/settings/quote-statuses",
+			name: "settings-quote-statuses",
+			component: SpacePage,
+			props: { legacyPath: "/settings/quote-statuses" },
+		},
+		{
 			path: "/settings/fuel",
 			name: "settings-fuel",
 			component: SpacePage,

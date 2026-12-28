@@ -49,6 +49,29 @@
 				data-part="vecto.rating.quote.state"
 			>
 				<span class="min-w-0 flex-1 truncate">{{ stateLine(shown!) }}</span>
+				<RouterLink
+					v-if="quote.load_order && quote.load_number"
+					:to="{ name: 'load', params: { loadRef: quote.load_number } }"
+					class="shrink-0 font-medium text-vecto-ink underline-offset-2 hover:underline"
+				>
+					{{ __("Open {0}", [quote.load_number]) }}
+				</RouterLink>
+				<!-- The actions the server offers this user now; they act on the saved quote, so not over unsaved edits. -->
+				<div
+					v-if="buttons.length"
+					class="flex shrink-0 items-center gap-2"
+					data-part="vecto.rating.quote.actions"
+				>
+					<Button
+						v-for="(a, i) in buttons"
+						:key="a"
+						:variant="i === buttons.length - 1 ? 'solid' : 'subtle'"
+						:label="ACTION_LABELS[a]"
+						:disabled="dirty"
+						:tooltip="dirty ? __('Save or discard your changes first') : undefined"
+						@click="openAction(a)"
+					/>
+				</div>
 			</div>
 			<div class="flex min-h-0 flex-1 overflow-auto">
 				<div class="flex min-w-0 flex-1 flex-col gap-3 px-4 py-3.5">
@@ -173,6 +196,13 @@
 			</div>
 		</template>
 
+		<QuoteActionDialog
+			v-if="quote && action"
+			v-model:open="actionOpen"
+			:action="action"
+			:quote="quote"
+			@done="onActionDone"
+		/>
 		<SavePreviewDialog
 			:open="save.state.step === 'preview'"
 			:title="__('Save {0}', [quote?.quote_number || ''])"
@@ -193,6 +223,7 @@ import ToneBadge from "@/components/ToneBadge.vue"
 import EditableRows, { type RowColumn } from "@/components/form/EditableRows.vue"
 import RecordFieldsSection, { type RecordField } from "@/components/form/RecordFieldsSection.vue"
 import SavePreviewDialog, { type DiffRow } from "@/components/form/SavePreviewDialog.vue"
+import QuoteActionDialog from "@/components/quotes/QuoteActionDialog.vue"
 import QuoteLaneHistory from "@/components/quotes/QuoteLaneHistory.vue"
 import QuotePriceSources from "@/components/quotes/QuotePriceSources.vue"
 import QuotePricing from "@/components/quotes/QuotePricing.vue"
@@ -200,6 +231,8 @@ import { ApiError, get } from "@/api"
 import { formatAmount, formatDay } from "@/list/format"
 import { errorsByField, type PreviewChange } from "@/loadEdit"
 import {
+	ACTION_LABELS,
+	actionButtons,
 	BILLABLE_TO,
 	fuelText,
 	pickedSource,
@@ -209,8 +242,10 @@ import {
 	stateLine,
 	type PriceSource,
 	type PriceSources,
+	type QuoteAction,
 	type QuoteDetail,
 } from "@/modules/quotes"
+import type { WriteResult } from "@/writeFlow"
 import { createQuoteSave, estimate, newCharge, quoteChanges, quoteDraft, rebase, withPick } from "@/quoteEdit"
 import { useLive } from "@/realtime"
 import type { RecordDraft } from "@/recordDraft"
@@ -607,6 +642,27 @@ function pickSource(s: PriceSource) {
 	if (!next) return
 	Object.assign(draft.value.fields, next)
 	sourcePick.value = s.source
+}
+
+// --- actions (Send, approval, Won and Lost, Create Load Order) -------------------------------------------------------
+const buttons = computed(() => actionButtons(quote.value?.actions))
+const action = ref<QuoteAction | null>(null)
+const actionOpen = ref(false)
+function openAction(a: QuoteAction) {
+	action.value = a
+	actionOpen.value = true
+}
+// The action answers with the quote as it is now: shown at once, so the live event for it finds it current.
+function onActionDone(result: WriteResult) {
+	const done = action.value
+	const after = result.quote as QuoteDetail | undefined
+	if (after && after.name === quote.value?.name) apply(after)
+	else void fetchQuote()
+	if (done === "create_load" && result.load_number) {
+		toast.success(__("Created {0}", [String(result.load_number)]))
+		if (result.suggested_carrier)
+			toast.info(__("Tender it from the load: the quote's carrier is suggested, not assigned."))
+	} else if (done) toast.success(__("{0}: done", [ACTION_LABELS[done]]))
 }
 
 // --- saving -------------------------------------------------------------------------------------------------------

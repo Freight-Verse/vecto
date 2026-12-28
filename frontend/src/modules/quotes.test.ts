@@ -4,9 +4,11 @@ vi.mock("@/api", () => ({ post: vi.fn(async (method: string, args: unknown) => (
 
 import { post } from "@/api"
 import {
+	actionButtons,
 	barPosition,
 	marginChoices,
 	pickedSource,
+	QUOTE_ACTIONS,
 	quoteSearchArgs,
 	sameMoney,
 	sellForMargin,
@@ -261,5 +263,32 @@ describe("quote draft and save", () => {
 		])
 		expect(calls[1][1]).toMatchObject({ name: "Q-1191", values: { quoted_sell_rate: 1720 }, dry_run: false })
 		expect((calls[1][1] as Record<string, unknown>).idempotency_key).toBeTruthy()
+	})
+
+	it("shows the server's actions as buttons, the primary one last; the decision is Reject and Approve", () => {
+		expect(actionButtons(["send", "mark_lost"])).toEqual(["mark_lost", "send"])
+		expect(actionButtons(["request_approval", "mark_lost"])).toEqual(["mark_lost", "request_approval"])
+		expect(actionButtons(["decide_approval", "mark_lost"])).toEqual(["mark_lost", "reject", "approve"])
+		expect(actionButtons(["send", "mark_won", "mark_lost"])).toEqual(["mark_lost", "mark_won", "send"])
+		expect(actionButtons(["create_load"])).toEqual(["create_load"])
+		expect(actionButtons(undefined)).toEqual([])
+	})
+
+	it("each action names its tool, and only Reject and Mark Lost need a reason", () => {
+		const q = quote()
+		const needs = Object.fromEntries(
+			Object.entries(QUOTE_ACTIONS).map(([a, spec]) => [a, spec(q).needs ?? null]),
+		)
+		expect(needs).toEqual({
+			send: null,
+			request_approval: "optional",
+			approve: "optional",
+			reject: "required",
+			mark_won: null,
+			mark_lost: "required",
+			create_load: null,
+		})
+		expect(QUOTE_ACTIONS.mark_lost(q).noteArg).toBe("reason")
+		expect(QUOTE_ACTIONS.approve(q).method).toBe(QUOTE_ACTIONS.reject(q).method)
 	})
 })

@@ -9,7 +9,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, today
 
-from vecto.services import fuel_surcharge, quote
+from vecto.services import fuel_surcharge, quote, quote_status
 from vecto.tests.test_billing import charge_code
 from vecto.tests.test_load_lifecycle import ensure
 from vecto.tests.test_rating import clean_rating, equipment, line, make_sheet, shipper
@@ -601,6 +601,33 @@ class TestQuoteActions(QuoteCase):
 			self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NEEDS_APPROVAL")
 			self.assertTrue(quote.request_approval(q["name"], dry_run=True)["ok"])
 
+	def test_actions_follow_the_state_approval_and_role(self):
+		q = self.create(contact=self.contact, quoted_buy_rate=1900)  # below the minimum
+		# below the minimum: no Send until a TMS Admin approves these totals
+		self.assertEqual(quote.get(q["name"])["actions"], ["request_approval", "mark_lost"])
+		quote.request_approval(q["name"], dry_run=False)
+		self.assertEqual(quote.get(q["name"])["actions"], ["decide_approval", "mark_lost"])
+		disp = user_with("Dispatcher")  # may write quotes, may not approve
+		frappe.set_user(disp)
+		self.assertNotIn("decide_approval", quote.get(q["name"])["actions"])
+		frappe.set_user("Administrator")
+		quote.decide_approval(q["name"], "Approved", dry_run=False)
+		self.assertEqual(quote.get(q["name"])["actions"], ["send", "mark_lost"])
+		self.assertTrue(self.send(q["name"])["ok"])
+		self.assertEqual(quote.get(q["name"])["actions"], ["send", "mark_won", "mark_lost"])
+		quote.mark_won(q["name"], dry_run=False)
+		self.assertEqual(quote.get(q["name"])["actions"], ["create_load"])
+		self.assertTrue(quote.create_load(q["name"], dry_run=False)["ok"])
+		self.assertEqual(quote.get(q["name"])["actions"], [])
+
+	def test_the_contact_reads_as_its_name_and_a_load_preview_names_the_new_load(self):
+		s = self.sent_quote()
+		self.assertEqual(s["contact_title"], frappe.db.get_value("Contact", self.contact, "full_name"))
+		quote.mark_won(s["name"], dry_run=False)
+		dry = quote.create_load(s["name"], dry_run=True)
+		change = next(c for c in dry["preview"]["changes"] if c["field"] == "load_order")
+		self.assertEqual((change["from"], change["to"]), (None, "A new load order"))
+
 	def test_a_currency_change_takes_the_approval_away(self):
 		q = self.create(contact=self.contact, quoted_buy_rate=1900)
 		quote.request_approval(q["name"], dry_run=False)
@@ -791,3 +818,53 @@ class TestQuoteActions(QuoteCase):
 		doc = frappe.get_doc("Quote", q["name"])
 		doc.commodity = "<b>Free</b>"
 		self.assertIn("&lt;b&gt;Free", quote.quote_html(doc))  # typed text is text, not markup
+
+
+class TestQuoteStatuses(QuoteCase):
+	"""Settings → Quote Statuses (brief 0041 part 3b): the Load and Freight Bill Statuses rules for quotes."""
+
+	def drop(self, *names):
+		for n in names:
+			frappe.db.delete("Quote", {"status": n})
+			if frappe.db.exists("Quote Status", n):
+				frappe.delete_doc("Quote Status", n, force=True, ignore_permissions=True)
+
+	def test_statuses_list_by_category_with_their_quotes(self):
+		q = self.create()
+		data = quote_status.statuses()
+		self.assertEqual(data["categories"], list(quote.CATEGORIES))
+		cats = [r["category"] for r in data["statuses"]]
+		self.assertEqual(cats, sorted(cats, key=data["categories"].index))
+		row = next(r for r in data["statuses"] if r["name"] == q["status"])
+		self.assertGreaterEqual(row["quotes"], 1)
+		self.assertTrue(row["in_use"] and data["can_edit"])
+
+	def test_a_renamed_status_moves_its_quotes_and_keeps_its_category_in_use(self):
+		self.drop("_Test Q Talking", "_Test Q Negotiating")
+		self.addCleanup(self.drop, "_Test Q Talking", "_Test Q Negotiating")
+		added = quote_status.save(None, {"status_name": "_Test Q Talking", "category": "Sent"}, dry_run=False)
+		self.assertTrue(added["ok"], added["errors"])
+		q = self.create()
+		frappe.db.set_value("Quote", q["name"], "status", "_Test Q Talking")
+		self.assertEqual(
+			quote_status.save("_Test Q Talking", {"category": "Won"})["errors"][0]["code"], "CATEGORY_IN_USE"
+		)
+		dry = quote_status.save("_Test Q Talking", {"status_name": "_Test Q Negotiating"})
+		self.assertEqual(dry["preview"]["notifications"], ["1 quotes move to the new name."])
+		self.assertTrue(frappe.db.exists("Quote Status", "_Test Q Talking"))  # a dry run renames nothing
+		done = quote_status.save("_Test Q Talking", {"status_name": "_Test Q Negotiating"}, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.get_value("Quote", q["name"], "status"), "_Test Q Negotiating")
+
+	def test_reorder_within_a_category_and_only_settings_managers_change_them(self):
+		names = [r["name"] for r in quote_status.statuses()["statuses"]]
+		self.assertEqual(quote_status.reorder(names)["errors"][0]["code"], "NO_CHANGE")
+		self.assertEqual(quote_status.reorder(names[1:])["errors"][0]["code"], "INVALID_ORDER")
+		frappe.set_user(user_with("Account Manager"))
+		readonly = quote_status.statuses()
+		self.assertFalse(readonly["can_edit"])
+		self.assertTrue(all(r["quotes"] is None and not r["in_use"] for r in readonly["statuses"]))
+		self.assertEqual(quote_status.reorder(names)["errors"][0]["code"], "NOT_PERMITTED")
+		frappe.set_user(website_user())
+		with self.assertRaises(frappe.PermissionError):
+			quote_status.statuses()

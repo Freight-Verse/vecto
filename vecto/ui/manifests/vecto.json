@@ -324,6 +324,21 @@
    ]
   },
   {
+   "id": "vecto.settings.quote_statuses",
+   "version": "1.0.0",
+   "title": "Quote Statuses",
+   "description": "Quote Statuses: names, colors and order per fixed category, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Quote Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.fuel",
    "version": "1.0.0",
    "title": "Fuel Surcharge",

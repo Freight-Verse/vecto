@@ -434,6 +434,24 @@
    ]
   },
   {
+   "id": "settings-quote-statuses",
+   "slug": "settings-quote-statuses",
+   "title": "Quote Statuses",
+   "legacy_path": "/settings/quote-statuses",
+   "blocks": [
+    {
+     "instance": "24d9d4ab-a7d8-411f-906d-b5d19b2b569c",
+     "component": "vecto.settings.quote_statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-fuel",
    "slug": "settings-fuel",
    "title": "Fuel Surcharge",

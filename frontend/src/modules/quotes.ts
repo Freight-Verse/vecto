@@ -73,6 +73,7 @@ export type QuoteDetail = {
 	contact: string | null
 	carrier: string | null
 	carrier_title: string | null
+	contact_title?: string | null
 	origin: string | null
 	origin_title: string | null
 	destination: string | null
@@ -116,6 +117,7 @@ export type QuoteDetail = {
 	notes: string | null
 	modified: string
 	can_edit: boolean
+	actions?: ServerAction[] // what this user can start now (quote.actions); each checks again when it runs
 	url: string
 	lane_history: LaneHistory
 }
@@ -412,3 +414,101 @@ export function fuelText(fuel: PriceSources["fuel"] | null, currency: string | n
 }
 
 export const BILLABLE_TO = ["Customer", "Carrier", "Both"] as const
+
+// --- actions (brief 0041 part 3b) ---------------------------------------------------------------------------------
+/** What the server says this user can start on the quote now (`quote.actions`). */
+export type ServerAction =
+	"send" | "request_approval" | "decide_approval" | "mark_won" | "mark_lost" | "create_load"
+/** The page's actions: decide_approval is two, Approve and Reject. */
+export type QuoteAction = Exclude<ServerAction, "decide_approval"> | "approve" | "reject"
+
+export type ActionSpec = {
+	method: string
+	title: string
+	subtitle?: string
+	confirm: string
+	needs?: "optional" | "required" // a note or reason
+	noteArg?: string // the tool's argument for it: `note`, or `reason` for Mark Lost
+	noteLabel?: string
+	placeholder?: string
+}
+
+export const QUOTE_ACTIONS: Record<QuoteAction, (q: QuoteDetail) => ActionSpec> = {
+	send: (q) => ({
+		method: "vecto.api.quote.send",
+		title: __("Send {0}", [q.quote_number]),
+		subtitle: __("After sending, the quote moves to Sent. The PDF is saved to the quote."),
+		confirm: __("Confirm and Send"),
+	}),
+	request_approval: (q) => ({
+		method: "vecto.api.quote.request_approval",
+		title: __("Request Approval for {0}", [q.quote_number]),
+		subtitle: __("The margin is below the minimum. TMS Admins are asked to approve these exact totals."),
+		confirm: __("Request Approval"),
+		needs: "optional",
+		noteLabel: __("Why This Price"),
+		placeholder: __("For the approver, for example a new customer's first load"),
+	}),
+	approve: (q) => ({
+		method: "vecto.api.quote.decide_approval",
+		title: __("Approve {0}", [q.quote_number]),
+		subtitle: __("It can then be sent at these exact totals."),
+		confirm: __("Approve"),
+		needs: "optional",
+		noteLabel: __("Note"),
+	}),
+	reject: (q) => ({
+		method: "vecto.api.quote.decide_approval",
+		title: __("Reject {0}", [q.quote_number]),
+		subtitle: __("It can't be sent at this price."),
+		confirm: __("Reject"),
+		needs: "required",
+		noteLabel: __("Reason"),
+	}),
+	mark_won: (q) => ({
+		method: "vecto.api.quote.mark_won",
+		title: __("Mark {0} Won", [q.quote_number]),
+		subtitle: __("The customer accepted. You can then create the load order."),
+		confirm: __("Mark Won"),
+	}),
+	mark_lost: (q) => ({
+		method: "vecto.api.quote.mark_lost",
+		title: __("Mark {0} Lost", [q.quote_number]),
+		confirm: __("Mark Lost"),
+		needs: "required",
+		noteArg: "reason",
+		noteLabel: __("Why It Was Lost"),
+		placeholder: __("Price, service, no load…"),
+	}),
+	create_load: (q) => ({
+		method: "vecto.api.quote.create_load",
+		title: __("Create Load Order from {0}", [q.quote_number]),
+		subtitle: __(
+			"The quote keeps a link to the new load. Rates stay editable on the load until it reaches Billing.",
+		),
+		confirm: __("Confirm and Create"),
+	}),
+}
+
+/** The buttons for the server's actions, in the order the page shows them (the primary one last, at the right). */
+export function actionButtons(actions: ServerAction[] = []): QuoteAction[] {
+	const has = new Set(actions)
+	const out: QuoteAction[] = []
+	if (has.has("mark_lost")) out.push("mark_lost")
+	if (has.has("decide_approval")) out.push("reject", "approve")
+	if (has.has("request_approval")) out.push("request_approval")
+	if (has.has("mark_won")) out.push("mark_won")
+	if (has.has("send")) out.push("send")
+	if (has.has("create_load")) out.push("create_load")
+	return out
+}
+
+export const ACTION_LABELS: Record<QuoteAction, string> = {
+	send: __("Send Quote"),
+	request_approval: __("Request Approval"),
+	approve: __("Approve"),
+	reject: __("Reject"),
+	mark_won: __("Mark Won"),
+	mark_lost: __("Mark Lost"),
+	create_load: __("Create Load Order"),
+}

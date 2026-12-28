@@ -550,6 +550,7 @@ def shape(doc) -> dict:
 				doc.equipment_type
 			),
 			"carrier_title": _titles("Carrier", "carrier_name", [doc.carrier]).get(doc.carrier),
+			"contact_title": _titles("Contact", "full_name", [doc.contact]).get(doc.contact),
 			"price_source": doc.price_source,
 			"rate_sheet_sell": doc.rate_sheet_sell,
 			"rate_sheet_buy": doc.rate_sheet_buy,
@@ -587,6 +588,7 @@ def shape(doc) -> dict:
 			"load_number": _titles("Load Order", "load_number", [doc.load_order]).get(doc.load_order),
 			"modified": str(doc.modified),
 			"can_edit": category == "Draft" and bool(frappe.has_permission(DOCTYPE, "write", doc.name)),
+			"actions": actions(doc, category),
 			"url": quote_url(doc.quote_number),
 			"lane_history": lane_history(doc.origin, doc.destination, exclude=doc.name),
 		}
@@ -1064,6 +1066,29 @@ def _check_contract(doc) -> None:
 # --- actions: send, approval, won and lost, the load, expiry (brief 0041 part 2b) -----------------------------------
 APPROVER_ROLES = {"TMS Admin", "System Manager"}
 PRINT_FORMAT = "Quote"
+
+
+def actions(doc, category: str | None = None) -> list[str]:
+	"""The actions this user can start on the quote now, by its category, approval and their permissions: the ones
+	the screen offers. Each action checks again, with the rest (recipient, price, approval at these totals), when it
+	runs; this is the same first check, not a second copy of the rules."""
+	category = category or category_of(doc.status)
+	write = bool(frappe.has_permission(DOCTYPE, "write", doc.name))
+	out = []
+	needs_approval = category == "Draft" and below_minimum(doc) and doc.approval != "Approved"
+	if category in OPEN and not needs_approval and frappe.has_permission(DOCTYPE, "email", doc.name):
+		out.append("send")
+	if category == "Draft" and write and below_minimum(doc) and doc.approval not in ("Pending", "Approved"):
+		out.append("request_approval")
+	if category == "Draft" and doc.approval == "Pending" and can_approve():
+		out.append("decide_approval")
+	if category == "Sent" and write:
+		out.append("mark_won")
+	if category in OPEN and write:
+		out.append("mark_lost")
+	if category == "Won" and write and not doc.load_order and frappe.has_permission("Load Order", "create"):
+		out.append("create_load")
+	return out
 
 
 def can_approve(user: str | None = None) -> bool:
@@ -1567,7 +1592,12 @@ def create_load(ref: str, *, modified: str | None = None, dry_run: bool = True) 
 		)
 		out["preview"]["changes"] = [
 			field_change(
-				DOCTYPE, doc.name, "load_order", before["load_order"], None if dry_run else load.name
+				# A dry run makes no load: it reads as the new one to come, not as "—" on both sides.
+				DOCTYPE,
+				doc.name,
+				"load_order",
+				before["load_order"],
+				_("A new load order") if dry_run else load.name,
 			),
 			*(
 				field_change("Load Order", None, f, None, load.get(f))
