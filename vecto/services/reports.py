@@ -636,20 +636,17 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 		"company": company_name,
 		"posting_date": ["<=", today],
 	}
-	invoices = frappe.get_list(
-		"Sales Invoice",
-		filters=filters,
-		fields=[
-			"name",
-			"customer",
-			"customer_name",
-			"party_account_currency",
-			"due_date",
-			"posting_date",
-			"outstanding_amount",
-		],
-		limit_page_length=0,
-	)
+	fields = [
+		"name",
+		"customer",
+		"customer_name",
+		"party_account_currency",
+		"due_date",
+		"posting_date",
+		"outstanding_amount",
+	]
+	invoices = frappe.get_list("Sales Invoice", filters=filters, fields=fields, limit_page_length=0)
+	invoices = _as_of_today(invoices, filters, fields, _future_settlements(company_name, today))
 	# The outstanding amount is in the receivable account's currency, not the invoice's (ERPNext).
 	currency, invoices, picked = _pick(invoices, currency, key="party_account_currency")
 	p = _precision(currency, "Sales Invoice", "outstanding_amount")
@@ -706,6 +703,46 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 		"buckets": [{"bucket": b, "amount": flt(totals[b], p)} for b in BUCKETS],
 		"customers": top,
 	}
+
+
+def _future_settlements(company_name: str, today: date) -> dict:
+	"""{invoice: amount} that payments, credit notes and journals dated after today took off its outstanding amount
+	(ERPNext lowers it when they're submitted, whatever their date), in the receivable account's currency."""
+	ple = frappe.qb.DocType("Payment Ledger Entry")
+	from frappe.query_builder.functions import Sum
+
+	rows = (
+		frappe.qb.from_(ple)
+		.select(ple.against_voucher_no, Sum(ple.amount_in_account_currency))
+		.where(
+			(ple.against_voucher_type == "Sales Invoice")
+			& (ple.company == company_name)
+			& (ple.posting_date > today)
+			& (ple.delinked == 0)
+			& (ple.voucher_no != ple.against_voucher_no)
+		)
+		.groupby(ple.against_voucher_no)
+		.run()
+	)
+	return {name: -flt(amount) for name, amount in rows if flt(amount)}
+
+
+def _as_of_today(invoices: list, filters: dict, fields: list, future: dict) -> list:
+	"""Each invoice's balance as of today: its outstanding amount plus what later-dated entries took off. An
+	invoice those entries settled in full is read back (through the user's permissions) and counted again."""
+	if not future:
+		return invoices
+	have = {r.name for r in invoices}
+	missing = [n for n in future if n not in have]
+	if missing:
+		again = {**filters, "name": ["in", missing]}
+		again.pop("outstanding_amount", None)
+		invoices = invoices + frappe.get_list(
+			"Sales Invoice", filters=again, fields=fields, limit_page_length=0
+		)
+	for r in invoices:
+		r.outstanding_amount = flt(r.outstanding_amount) + flt(future.get(r.name))
+	return [r for r in invoices if flt(r.outstanding_amount) > 0]
 
 
 def _bucket(days_past_due: int) -> str:

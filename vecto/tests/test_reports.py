@@ -446,6 +446,39 @@ class TestReports(FrappeTestCase):
 			[(c["title"], c["total"]) for c in got["customers"]], [("Acme", 150.0), ("Bolt", 25.0)]
 		)
 
+	def test_aging_adds_back_what_later_dated_entries_took_off(self):
+		today = getdate(nowdate())
+		row = lambda name, amt: frappe._dict(  # noqa: E731
+			name=name,
+			customer="Acme",
+			customer_name="Acme",
+			party_account_currency="USD",
+			due_date=today - timedelta(days=40),
+			posting_date=today - timedelta(days=70),
+			outstanding_amount=amt,
+		)
+		open_now = [row("SI-PART", 30)]  # 100, of which 70 paid by a payment dated tomorrow
+		settled = [row("SI-ALL", 0)]  # paid in full by a payment dated tomorrow
+		real = frappe.get_list
+
+		def fake(doctype, *a, **kw):
+			if doctype != "Sales Invoice":
+				return real(doctype, *a, **kw)
+			f = kw.get("filters", {})
+			if f.get("outstanding_amount") == [">", 0]:
+				return open_now
+			if f.get("name") == ["in", ["SI-ALL"]]:
+				return settled
+			return real(doctype, *a, **kw)
+
+		with (
+			patch("vecto.services.reports.frappe.get_list", side_effect=fake),
+			patch.object(reports, "_future_settlements", return_value={"SI-PART": 70.0, "SI-ALL": 50.0}),
+		):
+			got = reports.aging(currency="USD")
+		self.assertEqual((got["kpis"]["open"], got["kpis"]["overdue"]), (150.0, 150.0))
+		self.assertEqual({b["bucket"]: b["amount"] for b in got["buckets"]}["31_60"], 150.0)
+
 	def test_days_to_pay_counts_old_invoices_and_skips_unreadable_payments(self):
 		paid = [
 			frappe._dict(
