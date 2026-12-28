@@ -764,7 +764,8 @@ class TestQuoteActions(QuoteCase):
 		old = self.create(valid_until=add_days(today(), 2))
 		frappe.db.set_value("Quote", old["name"], "valid_until", add_days(today(), -1))
 		fresh = self.create(valid_until=add_days(today(), 2))
-		self.assertEqual(quote.expire_quotes(), 1)
+		with patch.object(frappe.db, "commit"):  # the job commits each quote; the test keeps its rollback
+			self.assertEqual(quote.expire_quotes(), 1)
 		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", old["name"], "status")), "Expired")
 		self.assertEqual(quote.category_of(frappe.db.get_value("Quote", fresh["name"], "status")), "Draft")
 
