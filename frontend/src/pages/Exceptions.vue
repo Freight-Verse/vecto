@@ -525,7 +525,11 @@ function setFilters(change: Partial<Filters>) {
 watch(
 	filters,
 	() => {
+		// Another filter is another list: the old one (and a resolve on it) goes, so nothing shown belongs to
+		// filters that are no longer picked, even if the new read fails.
 		pages = 1
+		page.value = null
+		select(null)
 		load()
 	},
 	{ deep: true },

@@ -137,9 +137,11 @@ export function actWithin(item: ExceptionItem, now: Date = new Date()): ActWithi
 		return { text, short: text, urgent: false }
 	}
 	if (!item.act_by) return { text: "—", short: "—", urgent: false }
-	const minutes = Math.round((new Date(item.act_by).getTime() - now.getTime()) / 60000)
-	if (minutes <= 0) {
-		const text = __("Overdue {0}", [span(-minutes || 1)])
+	const ms = new Date(item.act_by).getTime() - now.getTime()
+	// Past or not is decided on the exact time; only the shown span is rounded.
+	const minutes = Math.max(1, Math.round(Math.abs(ms) / 60000))
+	if (ms <= 0) {
+		const text = __("Overdue {0}", [span(minutes)])
 		return { text, short: text, urgent: true }
 	}
 	return { text: __("Act within {0}", [span(minutes)]), short: span(minutes), urgent: minutes < 60 }

@@ -191,6 +191,8 @@ describe("exceptions helpers", () => {
 
 	it("says how long is left to act", () => {
 		const now = new Date("2027-01-04T09:42:00-05:00")
+		// 20 seconds left is not overdue.
+		expect(actWithin(item({ act_by: "2027-01-04T09:42:20-05:00" }), now).text).toBe("Act within 1 min")
 		expect(actWithin(item(), now)).toEqual({ text: "Act within 18 min", short: "18 min", urgent: true })
 		expect(actWithin(item({ act_by: "2027-01-04T10:47:00-05:00" }), now).text).toBe("Act within 1 h 05 min")
 		expect(actWithin(item({ act_by: "2027-01-04T12:42:00-05:00" }), now)).toMatchObject({
@@ -336,6 +338,29 @@ describe("Exceptions page", () => {
 		await flushPromises()
 		expect(w.findAll('[role="option"]')).toHaveLength(51)
 		expect(w.findAll("button").some((b) => b.text() === "Load More")).toBe(false)
+	})
+
+	it("doesn't keep the old list when the read for a new filter fails", async () => {
+		const { ApiError } = await import("@/api")
+		vi.mocked(get).mockImplementation(async (method: string, args?: Record<string, unknown>) => {
+			if (method === "vecto.api.exception.get") return detailOf(item())
+			if (args?.owner === "me") throw new ApiError([{ code: "VALIDATION", message: "Search failed" }])
+			return pageOf([item()])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Resolve…")!
+			.trigger("click")
+		await w
+			.findAll('[data-part="vecto.exceptions.filters"] button')
+			.find((b) => b.text() === "Assigned to Me")!
+			.trigger("click")
+		await flushPromises()
+		expect(w.findAll('[role="option"]')).toHaveLength(0)
+		expect(w.text()).toContain("Search failed")
+		expect(live.busy?.()).toBe(false)
 	})
 
 	it("shows a failed detail read with Retry, not a spinner", async () => {
