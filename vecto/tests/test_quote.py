@@ -620,6 +620,17 @@ class TestQuoteActions(QuoteCase):
 		self.assertTrue(quote.create_load(q["name"], dry_run=False)["ok"])
 		self.assertEqual(quote.get(q["name"])["actions"], [])
 
+	def test_a_sent_quote_below_a_raised_minimum_isnt_offered_a_resend(self):
+		s = self.sent_quote()
+		self.assertIn("send", s["actions"])
+		with patch(
+			"vecto.services.margin.limits", return_value=(60.0, 70.0)
+		):  # the minimum rose above its margin
+			got = quote.get(s["name"])
+			self.assertNotIn("send", got["actions"])
+			self.assertNotIn("request_approval", got["actions"])  # a Sent quote isn't asked to approve
+			self.assertEqual(quote.send(s["name"], dry_run=True)["errors"][0]["code"], "NEEDS_APPROVAL")
+
 	def test_the_contact_reads_as_its_name_and_a_load_preview_names_the_new_load(self):
 		s = self.sent_quote()
 		self.assertEqual(s["contact_title"], frappe.db.get_value("Contact", self.contact, "full_name"))

@@ -1078,13 +1078,13 @@ def actions(doc, category: str | None = None) -> list[str]:
 	if category == "Draft":
 		priced = frappe.get_doc(doc.as_dict())  # a copy: repricing it saves and changes nothing
 		_reprice(priced)
-	low = category == "Draft" and below_minimum(priced)
+	low = category in OPEN and below_minimum(priced)  # a resend is gated too: the minimum may have risen
 	current = doc.approval in ("Pending", "Approved") and _approved_for(priced)  # for the totals it will have
 	out = []
 	approved = doc.approval == "Approved" and current
 	if category in OPEN and not (low and not approved) and frappe.has_permission(DOCTYPE, "email", doc.name):
 		out.append("send")
-	if low and write and not current:
+	if category == "Draft" and low and write and not current:
 		out.append("request_approval")
 	if category == "Draft" and doc.approval == "Pending" and current and write and can_approve():  # it saves
 		out.append("decide_approval")

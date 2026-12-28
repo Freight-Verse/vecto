@@ -16,6 +16,15 @@
 		@done="(r) => emit('done', r)"
 	>
 		<template v-if="spec.needs" #default>
+			<!-- The requester's reason, for the one deciding. -->
+			<div
+				v-if="(action === 'approve' || action === 'reject') && quote.approval_note"
+				class="rounded-4 bg-vecto-surface px-3 py-2 text-meta text-vecto-ink-secondary"
+				data-part="vecto.rating.quote.approval.request"
+			>
+				<span class="font-medium text-vecto-ink">{{ __("Asked for because") }}:</span>
+				{{ quote.approval_note }}
+			</div>
 			<FormControl
 				v-model="note"
 				type="textarea"
