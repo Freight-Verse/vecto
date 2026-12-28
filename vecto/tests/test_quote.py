@@ -649,6 +649,11 @@ class TestQuoteActions(QuoteCase):
 		q = self.create(quoted_buy_rate=1900)
 		quote.request_approval(q["name"], dry_run=False)
 		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now: other totals
+		# the screen offers asking again, not deciding on totals the quote no longer has
+		self.assertEqual(quote.get(q["name"])["actions"], ["request_approval", "mark_lost"])
+		self.assertEqual(
+			quote.get(q["name"])["total_sell"], q["total_sell"]
+		)  # judging it changed nothing shown
 		self.assertEqual(
 			quote.decide_approval(q["name"], "Approved", dry_run=True)["errors"][0]["code"], "PRICE_CHANGED"
 		)

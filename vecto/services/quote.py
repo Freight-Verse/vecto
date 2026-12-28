@@ -1070,17 +1070,23 @@ PRINT_FORMAT = "Quote"
 
 def actions(doc, category: str | None = None) -> list[str]:
 	"""The actions this user can start on the quote now, by its category, approval and their permissions: the ones
-	the screen offers. Each action checks again, with the rest (recipient, price, approval at these totals), when it
-	runs; this is the same first check, not a second copy of the rules."""
+	the screen offers. A Draft is judged at today's fuel, as the approval actions price it (`_reprice`), on a copy, so
+	the quote shown keeps its saved totals. Each action checks again, with the rest, when it runs."""
 	category = category or category_of(doc.status)
 	write = bool(frappe.has_permission(DOCTYPE, "write", doc.name))
+	priced = doc
+	if category == "Draft":
+		priced = frappe.get_doc(doc.as_dict())  # a copy: repricing it saves and changes nothing
+		_reprice(priced)
+	low = category == "Draft" and below_minimum(priced)
+	current = doc.approval in ("Pending", "Approved") and _approved_for(priced)  # for the totals it will have
 	out = []
-	needs_approval = category == "Draft" and below_minimum(doc) and doc.approval != "Approved"
-	if category in OPEN and not needs_approval and frappe.has_permission(DOCTYPE, "email", doc.name):
+	approved = doc.approval == "Approved" and current
+	if category in OPEN and not (low and not approved) and frappe.has_permission(DOCTYPE, "email", doc.name):
 		out.append("send")
-	if category == "Draft" and write and below_minimum(doc) and doc.approval not in ("Pending", "Approved"):
+	if low and write and not current:
 		out.append("request_approval")
-	if category == "Draft" and doc.approval == "Pending" and can_approve():
+	if category == "Draft" and doc.approval == "Pending" and current and can_approve():
 		out.append("decide_approval")
 	if category == "Sent" and write:
 		out.append("mark_won")

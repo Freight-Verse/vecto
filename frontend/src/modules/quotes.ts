@@ -437,7 +437,9 @@ export const QUOTE_ACTIONS: Record<QuoteAction, (q: QuoteDetail) => ActionSpec> 
 	send: (q) => ({
 		method: "vecto.api.quote.send",
 		title: __("Send {0}", [q.quote_number]),
-		subtitle: __("After sending, the quote moves to Sent. The PDF is saved to the quote."),
+		subtitle: __(
+			"After sending, the quote is marked as sent; the preview shows its new status. The PDF is saved to the quote.",
+		),
 		confirm: __("Confirm and Send"),
 	}),
 	request_approval: (q) => ({

@@ -197,10 +197,10 @@
 		</template>
 
 		<QuoteActionDialog
-			v-if="quote && action"
+			v-if="actionQuote && action"
 			v-model:open="actionOpen"
 			:action="action"
-			:quote="quote"
+			:quote="actionQuote"
 			@done="onActionDone"
 		/>
 		<SavePreviewDialog
@@ -648,8 +648,13 @@ function pickSource(s: PriceSource) {
 const buttons = computed(() => actionButtons(quote.value?.actions))
 const action = ref<QuoteAction | null>(null)
 const actionOpen = ref(false)
+// The quote as it was when the action opened: a live update meanwhile doesn't move its `modified`, so the server
+// still refuses the action if someone changed the quote since (RECORD_CHANGED).
+const actionQuote = ref<QuoteDetail | null>(null)
 function openAction(a: QuoteAction) {
+	if (!quote.value) return
 	action.value = a
+	actionQuote.value = JSON.parse(JSON.stringify(quote.value))
 	actionOpen.value = true
 }
 // The action answers with the quote as it is now: shown at once, so the live event for it finds it current.
