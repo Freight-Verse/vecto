@@ -67,6 +67,8 @@ FRAMEWORK = {"modified", "modified_by", "idx", "accessorials", "status"}
 SORTS = {
 	"quote_number": "quote_number",
 	"status": "status",
+	"shipper": "shipper",  # Group By Customer and Equipment sort by these first
+	"equipment_type": "equipment_type",
 	"pickup_date": "pickup_date",
 	"total_sell": "total_sell",
 	"total_buy": "total_buy",
