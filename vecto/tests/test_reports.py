@@ -196,6 +196,11 @@ class TestReports(FrappeTestCase):
 			got["series"],
 			[{"start": "2019-03-04", "pct": 100.0, "n": 1}, {"start": "2019-03-11", "pct": 0.0, "n": 1}],
 		)
+		# 182 days from a Tuesday touch 27 Monday weeks: more than 26 bars, so by month
+		self.assertEqual(reports.on_time("custom", "2019-03-05", "2019-09-02", "USD")["by"], "month")
+		self.assertEqual(
+			reports.on_time("custom", "2019-03-04", "2019-09-01", "USD")["by"], "week"
+		)  # 26 weeks
 		wide = reports.on_time("custom", "2018-10-01", "2019-04-30", "USD")
 		self.assertEqual((wide["by"], [s["start"] for s in wide["series"]]), ("month", ["2019-03-01"]))
 
@@ -430,6 +435,13 @@ class TestReports(FrappeTestCase):
 		got = reports.average_days_to_pay(paid, payments, readable, date(2019, 3, 4), date(2019, 3, 31))
 		self.assertEqual(got, round(((date(2019, 3, 10) - date(2016, 1, 1)).days + 10) / 2))
 
+	def test_settled_in_full_is_judged_at_the_currency_precision(self):
+		paid = [frappe._dict(name="SI-3", posting_date=date(2019, 3, 1), due=100)]
+		payments = {"SI-3": [("PE-1", date(2019, 3, 10), 99.996)]}  # a credit note settled 0.004
+		args = (paid, payments, {"PE-1"}, date(2019, 3, 4), date(2019, 3, 31))
+		self.assertIsNone(reports.average_days_to_pay(*args, precision=3))
+		self.assertEqual(reports.average_days_to_pay(*args, precision=2), 9)
+
 	def test_lane_names_need_location_read(self):
 		self.load()
 		real = frappe.has_permission
@@ -456,6 +468,17 @@ class TestReports(FrappeTestCase):
 		self.assertIn("kpis", reports.aging())
 
 	# --- settings ---
+	def test_a_direct_save_checks_the_report_settings(self):
+		for field, value in (
+			("scorecard_good_from", 99),
+			("on_time_grace_minutes", -5),
+			("scorecard_watch_from", 120),
+		):
+			doc = frappe.get_doc("TMS Settings")
+			doc.set(field, value)
+			with self.assertRaises(frappe.ValidationError):
+				doc.save(ignore_permissions=True)
+
 	def test_scorecard_limits_keep_their_order(self):
 		codes = [e["code"] for e in settings.update({"scorecard_good_from": 97})["errors"]]
 		self.assertIn("INVALID_GRADE_BANDS", codes)

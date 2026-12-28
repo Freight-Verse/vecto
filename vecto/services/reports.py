@@ -77,6 +77,23 @@ def grade_limits() -> tuple[float, float, float]:
 	)
 
 
+def validate_settings(doc) -> None:
+	"""TMS Settings validate, by every door: grace from 0 to 1440 minutes, limits 0 to 100 and Excellent ≥ Good ≥
+	Watch."""
+	grace = doc.get("on_time_grace_minutes")
+	if grace not in (None, "") and not 0 <= cint(grace) <= 1440:
+		frappe.throw(_("On-Time Grace must be from 0 to 1440 minutes."), title="INVALID_VALUE")
+	fields = ("scorecard_excellent_from", "scorecard_good_from", "scorecard_watch_from")
+	value = [
+		default if doc.get(f) in (None, "") else flt(doc.get(f))
+		for f, default in zip(fields, GRADE_DEFAULTS, strict=True)
+	]
+	if any(not 0 <= v <= 100 for v in value):
+		frappe.throw(_("Scorecard limits must be from 0 to 100."), title="INVALID_VALUE")
+	if not value[0] >= value[1] >= value[2]:
+		frappe.throw(_("Scorecard limits go Excellent ≥ Good ≥ Watch."), title="INVALID_GRADE_BANDS")
+
+
 def grade(pct, limits: tuple[float, float, float] | None = None) -> str | None:
 	"""excellent, good, watch or poor for an on-time delivery percent; None without one."""
 	if pct is None:
@@ -124,8 +141,10 @@ def _check_read() -> None:
 		raise frappe.PermissionError(_("Not permitted to read loads"))
 
 
-def _precision() -> int:
-	return frappe.get_precision("Load Order", "total_sell") or 2
+def _precision(currency: str | None = None, doctype: str = "Load Order", field: str = "total_sell") -> int:
+	"""The amount precision for the report's currency; a real 0 stays 0."""
+	p = frappe.get_precision(doctype, field, currency=currency)
+	return 2 if p is None else cint(p)
 
 
 def _delivered_statuses() -> list[str]:
@@ -203,7 +222,7 @@ def margin(period: str | None = None, date_from=None, date_to=None, currency: st
 	_check_read()
 	first, last = date_range(period, date_from, date_to)
 	currency, loads, picked = _pick(_loads(first, last), currency)
-	p = _precision()
+	p = _precision(currency)
 	revenue = flt(sum(flt(r.total_sell) for r in loads), p)
 	total = flt(sum(flt(r.margin) for r in loads), p)
 
@@ -370,7 +389,7 @@ def carriers(period: str | None = None, date_from=None, date_to=None, currency: 
 	_check_read()
 	first, last = date_range(period, date_from, date_to)
 	currency, loads, picked = _pick(_loads(first, last), currency)
-	p = _precision()
+	p = _precision(currency)
 	grace, limits = grace_minutes(), grade_limits()
 	times = _load_times(loads, grace)
 	calls = _check_calls(loads, times)
@@ -499,7 +518,10 @@ def on_time(period: str | None = None, date_from=None, date_to=None, currency: s
 	delays = [d for t in all_times for d in t["delays"]]
 	late = [r for r in loads if times[r.name]["delays"]]
 
-	monthly = (last - first).days + 1 > MAX_WEEKS * 7
+	weeks = (
+		(last - timedelta(days=last.weekday())) - (first - timedelta(days=first.weekday()))
+	).days // 7 + 1
+	monthly = weeks > MAX_WEEKS  # Monday weeks the range touches, not its length
 	buckets: dict[date, list] = {}
 	for r in loads:
 		d = getdate(r.delivery_date)
@@ -594,7 +616,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	)
 	# The outstanding amount is in the receivable account's currency, not the invoice's (ERPNext).
 	currency, invoices, picked = _pick(invoices, currency, key="party_account_currency")
-	p = frappe.get_precision("Sales Invoice", "outstanding_amount") or 2
+	p = _precision(currency, "Sales Invoice", "outstanding_amount")
 	today = getdate(nowdate())
 
 	totals = dict.fromkeys(BUCKETS, 0.0)
@@ -737,10 +759,14 @@ def _days_to_pay(first: date, last: date, currency: str | None, company: str | N
 			"Payment Entry", filters={"name": ["in", list(entries)]}, pluck="name", limit_page_length=0
 		)
 	)
-	return average_days_to_pay(paid, payments, readable, first, last)
+	return average_days_to_pay(
+		paid, payments, readable, first, last, _precision(currency, "Sales Invoice", "outstanding_amount")
+	)
 
 
-def average_days_to_pay(paid: list, payments: dict, readable: set, first: date, last: date) -> int | None:
+def average_days_to_pay(
+	paid: list, payments: dict, readable: set, first: date, last: date, precision: int = 2
+) -> int | None:
 	"""Over invoices whose last payment is in the range: days from posting to it. Left out: an invoice with any
 	payment the user can't read, and one that payments didn't settle in full (a credit note or journal entry did the
 	rest), whose last payment isn't when it was paid."""
@@ -749,7 +775,7 @@ def average_days_to_pay(paid: list, payments: dict, readable: set, first: date, 
 		rows = payments.get(r.name) or []
 		if not rows or any(e not in readable for e, _d, _a in rows):
 			continue
-		if sum(a for _e, _d, a in rows) < flt(r.get("due")) - 0.005:
+		if flt(sum(a for _e, _d, a in rows), precision) < flt(r.get("due"), precision):
 			continue
 		last_paid = max(d for _e, d, _a in rows)
 		if first <= last_paid <= last:
