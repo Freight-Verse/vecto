@@ -565,6 +565,43 @@ class TestQuoteActions(QuoteCase):
 		quote.decide_approval(q["name"], "Approved", dry_run=False)
 		self.assertTrue(quote.send(q["name"], dry_run=False)["ok"])
 
+	def test_the_minimum_is_compared_as_an_amount(self):
+		with patch("vecto.services.quote.fuel_percent", return_value=0):  # no fuel: totals are the linehaul
+			q = self.create(contact=self.contact, quoted_sell_rate=1000, quoted_buy_rate=900.01)
+			self.assertEqual(q["margin_pct"], 10)  # 9.999% rounds to 10.00, but it is below a 10% minimum
+			self.assertTrue(q["below_minimum"])
+			self.assertEqual(quote.send(q["name"], dry_run=True)["errors"][0]["code"], "NEEDS_APPROVAL")
+			self.assertTrue(quote.request_approval(q["name"], dry_run=True)["ok"])
+
+	def test_a_currency_change_takes_the_approval_away(self):
+		q = self.create(contact=self.contact, quoted_buy_rate=1900)
+		quote.request_approval(q["name"], dry_run=False)
+		quote.decide_approval(q["name"], "Approved", dry_run=False)
+		out = quote.save(q["name"], {"currency": "EUR"}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertIsNone(out["quote"]["approval"])
+
+	def test_an_admin_asking_for_their_own_approval_is_notified_too(self):
+		q = self.create(quoted_buy_rate=1900)
+		admin = user_with("TMS Admin")
+		frappe.set_user(admin)
+		out = quote.request_approval(q["name"], dry_run=False)
+		frappe.set_user("Administrator")
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertTrue(frappe.db.exists("Notification Log", {"for_user": admin, "document_name": q["name"]}))
+
+	def test_fuel_moving_after_the_request_is_a_price_change(self):
+		q = self.create(quoted_buy_rate=1900)
+		quote.request_approval(q["name"], dry_run=False)
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now: other totals
+		self.assertEqual(
+			quote.decide_approval(q["name"], "Approved", dry_run=True)["errors"][0]["code"], "PRICE_CHANGED"
+		)
+		out = quote.request_approval(q["name"], dry_run=False)  # asked again at the new totals
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["fuel_percent"], 12)
+		self.assertEqual(out["quote"]["approval"], "Pending")
+
 	def test_a_quote_above_the_minimum_needs_no_approval(self):
 		q = self.create()
 		self.assertEqual(

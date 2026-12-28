@@ -203,7 +203,7 @@ def _follow_the_price(doc, before) -> None:
 	if doc.price_source == "Recent Loads" and not doc.flags.vecto_recent:
 		if any(cstr(doc.get(f)) != cstr(before.get(f)) for f in LANE_FIELDS):
 			doc.price_source = "Entered"
-	if doc.approval and not _approved_for(doc):
+	if doc.approval and (not _approved_for(doc) or cstr(doc.currency) != cstr(before.currency)):
 		doc.approval = doc.approved_by = doc.approval_note = None
 		doc.approved_sell = doc.approved_buy = None
 
@@ -570,7 +570,8 @@ def shape(doc) -> dict:
 			"band": margin.band(doc.margin, doc.total_sell, (low, good)),
 			"minimum_pct": low,
 			"target_pct": good,
-			"below_minimum": margin.band(doc.margin, doc.total_sell, (low, good)) == "low",
+			"below_minimum": margin.band(doc.margin, doc.total_sell, (low, good))
+			== "low",  # as below_minimum()
 			"approval": doc.approval or None,
 			"approved_by": doc.approved_by,
 			"approval_note": doc.approval_note,
@@ -1067,7 +1068,18 @@ def can_approve(user: str | None = None) -> bool:
 
 
 def below_minimum(doc) -> bool:
-	return flt(doc.margin_pct, MONEY) < flt(margin.limits()[0])
+	"""The margin is below the minimum, compared as an amount as the screen shows it (margin.band), never rounded."""
+	return margin.band(doc.margin, doc.total_sell) == "low"
+
+
+def _reprice(doc) -> bool:
+	"""A Draft priced again at today's fuel, as its next save would: True when its totals moved since it was saved."""
+	if category_of(doc.status) != "Draft":
+		return False
+	was = (flt(doc.total_sell, MONEY), flt(doc.total_buy, MONEY))
+	doc.fuel_percent = fuel_percent(doc.pickup_date)
+	apply_totals(doc)
+	return was != (flt(doc.total_sell, MONEY), flt(doc.total_buy, MONEY))
 
 
 def _start(ref: str, dry_run: bool, modified: str | None, ptype: str = "write"):
@@ -1204,6 +1216,7 @@ def send(
 			_("Set a new Valid Until date first."),
 			field="valid_until",
 		)
+	_reprice(doc)  # checked at the totals it is sent with
 	if below_minimum(doc) and not (doc.approval == "Approved" and _approved_for(doc)):
 		return _refuse(
 			result,
@@ -1256,6 +1269,7 @@ def request_approval(
 		return result
 	if category_of(doc.status) != "Draft":
 		return _refuse(result, "NOT_DRAFT", _("Only a Draft quote asks for approval."))
+	_reprice(doc)  # fuel moved since the save: the request is for the totals it will have
 	if not below_minimum(doc):
 		return _refuse(result, "NOT_BELOW_MINIMUM", _("The margin meets the minimum: no approval is needed."))
 	if doc.approval in ("Pending", "Approved") and _approved_for(doc):
@@ -1274,13 +1288,13 @@ def request_approval(
 			from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
 
 			make_notification_logs(
-				{
-					"type": "Alert",
-					"subject": frappe.utils.escape_html(subject),
-					"document_type": DOCTYPE,
-					"document_name": doc.name,
-					"from_user": frappe.session.user,
-				},
+				frappe._dict(
+					type="Alert",
+					subject=frappe.utils.escape_html(subject),
+					document_type=DOCTYPE,
+					document_name=doc.name,
+					from_user=frappe.session.user,
+				),
 				admins,
 			)
 
@@ -1313,8 +1327,13 @@ def decide_approval(
 		return _refuse(result, "INVALID_VALUE", _("The decision is Approved or Rejected."), field="decision")
 	if doc.approval != "Pending" or category_of(doc.status) != "Draft":
 		return _refuse(result, "NOT_PENDING", _("{0} has no approval waiting.").format(doc.quote_number))
-	if not _approved_for(doc):
-		return _refuse(result, "PRICE_CHANGED", _("The price changed since approval was asked for."))
+	if _reprice(doc) or not _approved_for(doc):
+		return _refuse(
+			result,
+			"PRICE_CHANGED",
+			_("The price changed since approval was asked for."),
+			_("Ask the requester to request approval again."),
+		)
 	if decision == "Rejected" and not cstr(note).strip():
 		return _refuse(result, "REASON_REQUIRED", _("Say why the quote is rejected."), field="note")
 	before = _snapshot(doc, ("approval", "approved_by", "approval_note"))
