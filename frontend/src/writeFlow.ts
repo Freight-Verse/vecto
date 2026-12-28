@@ -3,6 +3,7 @@
 // Save (loadEdit.ts) follow the same pattern; this one serves Tender and Dispatch (brief 0017).
 import { reactive } from "vue"
 import { ApiError, post } from "@/api"
+import { __ } from "@/translate"
 
 export type PreviewChange = {
 	doctype: string
@@ -17,11 +18,14 @@ export type WriteResult = {
 	[key: string]: unknown
 }
 
-// Commits whose answer never came (the network, not a refusal), by tool and values: they may have been written. A
-// later preview of the same values, in this flow or a dialog opened again, reuses the key, so confirming replays on the
-// server instead of writing twice. Cleared once a commit with that key answers.
-const uncertainKeys = new Map<string, string>()
-const requestId = (method: string, args: Record<string, unknown>) => `${method} ${JSON.stringify(args)}`
+// Only the server's own answer says nothing was written: a tool's ok: false, or Frappe refusing the request (4xx). A
+// proxy's 502 or 504, a server error, a lost or unreadable answer: the write may have been saved.
+export function refused(e: unknown): boolean {
+	if (!(e instanceof ApiError)) return false
+	if (e.result) return true
+	const status = e.status ?? 0
+	return status >= 400 && status < 500 && status !== 408 && status !== 429
+}
 
 export function createWriteFlow(method: string, send: typeof post = post) {
 	const state = reactive({
@@ -30,6 +34,10 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		preview: null as WriteResult | null,
 		result: null as WriteResult | null,
 		error: null as ApiError | null,
+		// A confirm's outcome is unknown (see `refused`). Its key then stays for this flow, through Back and new
+		// previews, until the server answers for it: the same values replay, changed ones are refused with
+		// IDEMPOTENCY_CONFLICT if the first try was saved, and saved if it wasn't. So nothing is written twice.
+		uncertain: false,
 		key: "",
 		args: {} as Record<string, unknown>,
 	})
@@ -43,16 +51,14 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		state.error = null
 		try {
 			const preview = await send<WriteResult>(method, { ...args, dry_run: true })
-			if (!valid(preview)) throw new Error("The server's preview couldn't be read. Try again.")
+			if (!valid(preview)) throw new Error(__("The server's preview couldn't be read. Try again."))
 			state.preview = preview
 			state.args = args
-			state.key =
-				uncertainKeys.get(requestId(method, args)) ??
-				globalThis.crypto?.randomUUID?.() ??
-				`${Date.now()}-${Math.random()}`
+			if (!state.uncertain || !state.key)
+				state.key = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
 			state.step = "preview"
 		} catch (e) {
-			state.error = e as ApiError
+			state.error = shown(e, "PREVIEW_FAILED")
 		} finally {
 			state.busy = false
 		}
@@ -62,21 +68,22 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		if (state.busy || !state.key) return
 		state.busy = true
 		state.error = null
+		const wasUncertain = state.uncertain
 		try {
 			const result = await send<WriteResult>(method, {
 				...state.args,
 				dry_run: false,
 				idempotency_key: state.key,
 			})
-			if (!valid(result)) throw new Error("The server's answer couldn't be read; it may have been saved.")
+			if (!valid(result)) throw new Error(__("The server's answer couldn't be read."))
 			state.result = result
-			uncertainKeys.delete(requestId(method, state.args))
+			state.uncertain = false
 			state.step = "done"
 		} catch (e) {
-			// Not a refusal: it may have been written. A refusal wrote nothing, so a new key is fine.
-			if (!(e instanceof ApiError)) uncertainKeys.set(requestId(method, state.args), state.key)
-			else uncertainKeys.delete(requestId(method, state.args))
-			state.error = e as ApiError
+			// A refusal wrote nothing. After an unknown outcome, only the tool's own answer for this key settles it (it
+			// would have replayed a saved write): a 403 once the session ended says nothing about the first try.
+			state.uncertain = !refused(e) || (wasUncertain && !(e instanceof ApiError && e.result))
+			state.error = state.uncertain ? lost(e) : (e as ApiError)
 		} finally {
 			state.busy = false
 		}
@@ -84,9 +91,29 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 
 	function back() {
 		state.step = "input"
-		state.key = "" // a lost answer's key is in uncertainKeys, for the next preview of the same values
+		if (!state.uncertain) state.key = ""
 		state.error = null
 	}
 
 	return { state, runPreview, confirm, back }
+}
+
+// Errors the dialog's error box can show: it reads ApiError's list.
+function shown(e: unknown, code: string): ApiError {
+	return e instanceof ApiError
+		? e
+		: new ApiError([{ code, message: e instanceof Error ? e.message : String(e) }])
+}
+
+function lost(e: unknown): ApiError {
+	// Batch dialogs show only the message: it carries the warning, the hint the cause.
+	return new ApiError([
+		{
+			code: "OUTCOME_UNKNOWN",
+			message: __(
+				"No clear answer came from the server, so it may have been saved. Confirm again here to finish it: it won't be saved twice.",
+			),
+			hint: e instanceof Error && e.message ? e.message : null,
+		},
+	])
 }

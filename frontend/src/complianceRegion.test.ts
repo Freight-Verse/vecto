@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+	readGate,
 	cardLine,
 	changesOf,
 	digits,
@@ -243,5 +244,18 @@ describe("polling under unsaved changes", () => {
 		expect(merged.last_run?.checked).toBe(4)
 		expect(merged.running).toBe(true)
 		expect(merged.affected.out_of_date).toBe(3)
+	})
+})
+
+describe("region reads", () => {
+	it("a poll while a picked region loads doesn't start, so the picked region's answer still applies", () => {
+		const gate = readGate()
+		const picked = gate.start(false) as number
+		expect(gate.start(true)).toBeNull()
+		expect(gate.current(picked)).toBe(true)
+		gate.end(picked)
+		const poll = gate.start(true) as number
+		expect(gate.current(poll)).toBe(true)
+		expect(gate.current(picked)).toBe(false)
 	})
 })

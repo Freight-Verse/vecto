@@ -523,6 +523,7 @@ import {
 	showSetting,
 	withProgress,
 	keepingBaselines,
+	readGate,
 	type Draft,
 	type RegionsOverview,
 } from "@/complianceRegion"
@@ -636,13 +637,14 @@ const effectsOf = (result: WriteResult | null) =>
 // `progressOnly`: the poll while a run is going. With unsaved changes it takes only the run and the counts, so the
 // draft keeps the settings and `modified` it was made from: a save then can't undo someone else's change unseen, and
 // the server still refuses it with REGION_CHANGED.
-let reads = 0
+const reads = readGate()
 async function load(region?: string, progressOnly = false) {
-	const ticket = ++reads // only the latest read is applied: an older one may be for the region the user left
+	const ticket = reads.start(progressOnly)
+	if (ticket === null) return
 	loading.value = true
 	try {
 		const got = await get<RegionsOverview>(GET_METHOD, region ? { region } : {})
-		if (ticket !== reads) return
+		if (!reads.current(ticket)) return
 		error.value = null
 		const mine = overview.value?.region
 		if (progressOnly && changeCount.value && mine && got.region?.name === mine.name) {
@@ -668,9 +670,10 @@ async function load(region?: string, progressOnly = false) {
 		if (got.region && !keepSettings) draft.value = draftOf(got.region.settings)
 		if (got.region?.policy && !keepPolicy) policyDraft.value = policyDraftOf(got.region.policy)
 	} catch (e) {
-		if (ticket === reads) error.value = e as ApiError
+		if (reads.current(ticket)) error.value = e as ApiError
 	} finally {
-		if (ticket === reads) loading.value = false
+		reads.end(ticket)
+		if (reads.current(ticket)) loading.value = false
 	}
 }
 

@@ -41,9 +41,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 
 ### Fixed
 - Shell, customer, carrier, compliance and freight bill screens:
-  - A write whose answer was lost (the network, not a refusal) keeps its key: previewing the same values again, even in
-    a dialog opened again, replays it instead of writing a second charge. A success the browser can't read (a login
-    page, a cut-off body) is an error, never a preview or a finished write.
+  - A write whose outcome is unknown (a lost answer, a gateway error, a server error) keeps its key in the open
+    dialog, through Back and new previews, until the server answers for it, so Confirm again replays it instead of
+    writing a second charge. The dialog says it may have been saved. A success the browser can't read (a login page, a
+    cut-off body) is an error, never a preview or a finished write.
   - CSV exports open a cell that would run as a spreadsheet formula as text; amounts stay numbers.
   - Appointment windows show the facility's time as written, even when the browser's zone changes for daylight saving.
   - Lists: Export Selected writes the rows as last read; a read that works clears the last error; a quiet refresh that
