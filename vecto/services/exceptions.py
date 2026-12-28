@@ -268,15 +268,14 @@ def run_rules(now=None) -> dict:
 
 
 def _new_occurrence(row, spec: dict) -> bool:
-	"""A cause that isn't the one someone resolved: another stop, or one that began after the resolve (the next
-	check call's deadline)."""
+	"""A cause that isn't the one someone resolved: another stop, or a later cause than the resolved one's that also
+	began after the resolve (the next check call's deadline, a later ETA). The same ETA stays resolved."""
 	if row.stop and cstr(row.stop) != cstr(spec.get("stop")):
 		return True
-	return bool(
-		spec.get("cause_at")
-		and row.resolved_at
-		and get_datetime(spec["cause_at"]) > get_datetime(row.resolved_at)
-	)
+	if not spec.get("cause_at") or not row.resolved_at:
+		return False
+	cause = get_datetime(spec["cause_at"])
+	return cause > get_datetime(row.resolved_at) and (not row.cause_at or cause > get_datetime(row.cause_at))
 
 
 def _later(value, minutes: int):
@@ -820,7 +819,7 @@ def types() -> list[dict]:
 			"sequence": cint(t.sequence),
 			"modified": str(t.modified),
 		}
-		for t in frappe.get_all(
+		for t in frappe.get_list(  # with the reader's permissions
 			TYPE_DOCTYPE,
 			fields=[
 				"name",
@@ -846,7 +845,7 @@ def reasons() -> list[dict]:
 			"sequence": cint(r.sequence),
 			"modified": str(r.modified),
 		}
-		for r in frappe.get_all(
+		for r in frappe.get_list(  # with the reader's permissions
 			REASON_DOCTYPE,
 			fields=["name", "category", "is_active", "sequence", "modified"],
 			order_by="sequence asc, name asc",

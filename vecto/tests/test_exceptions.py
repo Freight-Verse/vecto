@@ -602,3 +602,22 @@ class TestExceptions(FrappeTestCase):
 	def test_the_vocabulary_lists_carry_modified(self):
 		self.assertTrue(all(t["modified"] for t in exceptions.types()))
 		self.assertTrue(all(r["modified"] for r in exceptions.reasons()))
+
+	def test_a_resolved_late_delivery_stays_resolved_with_the_same_eta(self):
+		self.status("In Transit")
+		self.stop(self.pickup, actual_datetime=add_to_date(now_datetime(), hours=-1))
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load.name,
+				"event_type": "Check Call",
+				"location_text": "Meridian, MS",
+				"eta": add_to_date(now_datetime(), hours=7),
+				"eta_stop": self.delivery.name,
+			}
+		).insert()
+		exceptions.run_rules()
+		row = self.mine("late_delivery")[0]
+		exceptions.resolve_exception(row.name, "Carrier Delay", dry_run=False)
+		exceptions.run_rules()
+		self.assertEqual(self.mine("late_delivery"), [])
