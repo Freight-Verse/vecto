@@ -11,6 +11,7 @@ is edited, and the status, approval, sent, won and load fields change only throu
 """
 
 import math
+from collections import Counter
 
 import frappe
 from frappe import _
@@ -200,12 +201,16 @@ def _check_rows(doc, before=None) -> None:
 			fields=["name", "accessorial_name", "is_active"],
 		)
 	}
-	kept = set(_rows_signature(before.get("accessorials") if before else []))
+	# Each charge the quote already had may stay once: a copy of a retired one is an addition.
+	kept = Counter(_rows_signature(before.get("accessorials") if before else []))
 	for row in doc.get("accessorials") or []:
 		code = codes.get(row.accessorial)
 		if not code:
 			frappe.throw(_("Row {0}: pick the charge code.").format(row.idx), QuoteError)
-		if not code.is_active and _rows_signature([row])[0] not in kept:
+		signature = _rows_signature([row])[0]
+		if not code.is_active and kept[signature] > 0:
+			kept[signature] -= 1
+		elif not code.is_active:
 			# A retired code isn't added or changed; a charge the quote already had stays as it was.
 			frappe.throw(
 				_("Row {0}: {1} is no longer in use. Pick another charge code.").format(
@@ -305,8 +310,11 @@ def _places(names) -> dict:
 	names = [n for n in set(names) if n]
 	if not names:
 		return {}
-	rows = frappe.get_all(
-		"TMS Location", filters={"name": ["in", names]}, fields=["name", "location_name", "city", "state"]
+	rows = frappe.get_list(  # only facilities this user may read
+		"TMS Location",
+		filters={"name": ["in", names]},
+		fields=["name", "location_name", "city", "state"],
+		limit_page_length=0,
 	)
 	return {
 		r.name: ", ".join(p for p in (r.city, cstr(r.state).upper()) if p) or r.location_name for r in rows
@@ -317,8 +325,15 @@ def _titles(doctype: str, field: str, names) -> dict:
 	names = [n for n in set(names) if n]
 	if not names:
 		return {}
+	# Only the records this user may read (user permissions apply): a quote doesn't reveal a hidden one's name.
 	return dict(
-		frappe.get_all(doctype, filters={"name": ["in", names]}, fields=["name", field], as_list=True)
+		frappe.get_list(
+			doctype,
+			filters={"name": ["in", names]},
+			fields=["name", field],
+			as_list=True,
+			limit_page_length=0,
+		)
 	)
 
 
@@ -807,10 +822,8 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 	if errors:
 		result["errors"] = errors
 		return result
-	old = {
-		f: doc.get(f)
-		for f in (*EDIT_FIELDS, "price_source", "fuel_percent", "total_sell", "total_buy", "margin")
-	}
+	tracked = (*EDIT_FIELDS, "price_source", "rate_sheet_sell", "rate_sheet_buy")
+	old = {f: doc.get(f) for f in (*tracked, "fuel_percent", "total_sell", "total_buy", "margin")}
 	old_rows = _rows_signature(doc.get("accessorials"))
 	for field in EDIT_FIELDS:
 		if field in values:
@@ -841,7 +854,7 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		return result
 	changes = [
 		field_change(DOCTYPE, doc.name if name else None, f, old[f], doc.get(f))
-		for f in (*EDIT_FIELDS, "price_source")
+		for f in tracked
 		if cstr(old[f]) != cstr(doc.get(f))
 		and not (f in NUMBERS and old[f] is not None and flt(old[f], 3) == flt(doc.get(f), 3))
 	]

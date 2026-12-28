@@ -145,6 +145,12 @@ class TestQuote(FrappeTestCase):
 		sheet = make_sheet([line(rate=2050)], party=self.shipper)
 		q = self.create(price_source="Contract", quoted_sell_rate=2050)
 		self.assertEqual(q["rate_sheet_sell"], sheet.name)
+		# A newer sheet takes over the lane at the same price: applying Contract again records it.
+		frappe.db.set_value("Rate Sheet", sheet.name, "expiry_date", add_days(today(), -1))
+		newer = make_sheet([line(rate=2050)], party=self.shipper, rate_sheet_name="_Newer", start=today())
+		out = quote.save(q["name"], {"price_source": "Contract"}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["rate_sheet_sell"], newer.name)
 		q = quote.save(q["name"], {"price_source": "Entered"}, dry_run=False)["quote"]
 		self.assertIsNone(q["rate_sheet_sell"])
 
@@ -226,6 +232,10 @@ class TestQuote(FrappeTestCase):
 			self.assertTrue(out["ok"], out["errors"])
 			out = quote.save(None, self.values(accessorials=[{"accessorial": retired}]), dry_run=False)
 			self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+			fields = ("accessorial", "description", "quantity", "rate", "carrier_rate", "billable_to")
+			row = {k: q["accessorials"][0][k] for k in fields}
+			out = quote.save(q["name"], {"accessorials": [row, row]}, dry_run=False)  # kept once, copied once
+			self.assertEqual(out["errors"][0]["code"], "VALIDATION")
 		finally:
 			frappe.db.set_value("Accessorial", retired, "is_active", 1)
 
@@ -239,6 +249,24 @@ class TestQuote(FrappeTestCase):
 		for pieces in ("abc", 2.9, -1):
 			out = quote.save(None, self.values(pieces=pieces), dry_run=True)
 			self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE", pieces)
+
+	def test_a_quote_names_only_the_records_the_user_may_read(self):
+		from frappe.permissions import add_user_permission
+
+		from vecto.tests.test_tendering import carrier
+
+		hidden = carrier("_Test Carrier Hidden")
+		q = self.create(carrier=hidden)
+		user = user_with("Dispatcher")
+		other = carrier("_Test Carrier Seen")
+		add_user_permission("Carrier", other, user, applicable_for="Carrier")  # sees one carrier, any quote
+		frappe.set_user(user)
+		try:
+			got = quote.get(q["name"])
+			self.assertEqual(got["carrier"], hidden)
+			self.assertIsNone(got["carrier_title"])
+		finally:
+			frappe.set_user("Administrator")
 
 	def test_a_charge_rate_is_kept_to_the_cent(self):
 		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
