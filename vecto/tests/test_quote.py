@@ -204,6 +204,42 @@ class TestQuote(FrappeTestCase):
 		]
 		self.assertIsNone(q["rate_sheet_buy"])  # a buy typed over the sheet's is the user's own
 
+	def test_a_weight_without_a_unit_prices_and_saves_in_the_default_unit(self):
+		make_sheet([line(rate=18.40, unit="Per CWT", mode="LTL")], party=self.shipper)
+		saved = frappe.db.get_single_value("TMS Settings", "default_weight_uom")
+		frappe.db.set_single_value("TMS Settings", "default_weight_uom", "Kg")
+		try:
+			lane = self.values(load_type="LTL", weight=1000)
+			contract = quote.price_sources(lane)["sources"][0]
+			self.assertEqual(contract["sell"], 405.65)  # 1000 kg, not 1000 lb
+			q = self.create(load_type="LTL", weight=1000, price_source="Contract", quoted_sell_rate=405.65)
+			self.assertEqual(q["weight_uom"], "Kg")
+		finally:
+			frappe.db.set_single_value("TMS Settings", "default_weight_uom", saved)
+
+	def test_a_retired_charge_code_isnt_added_but_a_kept_charge_stays(self):
+		retired = charge_code("_Q Retired", default_amount=40)
+		q = self.create(accessorials=[{"accessorial": retired}])
+		frappe.db.set_value("Accessorial", retired, "is_active", 0)
+		try:
+			out = quote.save(q["name"], {"notes": "kept"}, dry_run=False)
+			self.assertTrue(out["ok"], out["errors"])
+			out = quote.save(None, self.values(accessorials=[{"accessorial": retired}]), dry_run=False)
+			self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+		finally:
+			frappe.db.set_value("Accessorial", retired, "is_active", 1)
+
+	def test_a_quote_needs_a_currency_and_whole_pieces(self):
+		from unittest.mock import patch
+
+		doc = frappe.get_doc({"doctype": "Quote", **self.values(currency=None)})
+		doc.currency = None  # a site with no company and no default currency
+		with patch("vecto.services.rate_sheet.company_currency", return_value=None):
+			self.assertRaises(quote.QuoteError, quote.validate_quote, doc)
+		for pieces in ("abc", 2.9, -1):
+			out = quote.save(None, self.values(pieces=pieces), dry_run=True)
+			self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE", pieces)
+
 	def test_a_charge_rate_is_kept_to_the_cent(self):
 		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
 		self.assertEqual((q["accessorials"][0]["rate"], q["accessorials"][0]["total"]), (10, 1000))

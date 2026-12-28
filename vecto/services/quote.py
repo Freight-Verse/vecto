@@ -139,6 +139,11 @@ def apply_totals(doc) -> None:
 	doc.margin_pct = flt(doc.margin / doc.total_sell * 100, 2) if doc.total_sell else 0
 
 
+def default_weight_uom() -> str | None:
+	"""The unit a weight sent without one is in: the same for a price lookup and a save."""
+	return frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
+
+
 # --- validate (every save) ----------------------------------------------------------------------------------------
 def validate_quote(doc) -> None:
 	"""Quote validate: the rules hold for every save, also from Desk, REST and the generic tools."""
@@ -160,6 +165,8 @@ def validate_quote(doc) -> None:
 		from vecto.services.rate_sheet import company_currency
 
 		doc.currency = company_currency()
+	if not doc.currency:
+		frappe.throw(_("Pick the quote's currency: the company has none set."), QuoteError)
 	if doc.is_new() and not doc.valid_until:
 		doc.valid_until = add_days(nowdate(), settings.int_setting("quote_valid_days", VALID_DAYS))
 	if doc.origin and doc.origin == doc.destination:
@@ -169,9 +176,9 @@ def validate_quote(doc) -> None:
 			frappe.throw(_("{0} is 0 or more.").format(_(doc.meta.get_label(field))), QuoteError)
 	if cint(doc.pieces) < 0:
 		frappe.throw(_("Pieces is 0 or more."), QuoteError)
-	_check_rows(doc)
+	_check_rows(doc, before)
 	if doc.weight and not doc.weight_uom:
-		doc.weight_uom = frappe.db.get_single_value("TMS Settings", "default_weight_uom") or None
+		doc.weight_uom = default_weight_uom()
 		if not doc.weight_uom:
 			frappe.throw(_("Pick the weight unit."), QuoteError)
 	category = moved_to
@@ -184,7 +191,7 @@ def validate_quote(doc) -> None:
 	apply_totals(doc)
 
 
-def _check_rows(doc) -> None:
+def _check_rows(doc, before=None) -> None:
 	codes = {
 		r.name: r
 		for r in frappe.get_all(
@@ -193,10 +200,19 @@ def _check_rows(doc) -> None:
 			fields=["name", "accessorial_name", "is_active"],
 		)
 	}
+	kept = set(_rows_signature(before.get("accessorials") if before else []))
 	for row in doc.get("accessorials") or []:
 		code = codes.get(row.accessorial)
 		if not code:
 			frappe.throw(_("Row {0}: pick the charge code.").format(row.idx), QuoteError)
+		if not code.is_active and _rows_signature([row])[0] not in kept:
+			# A retired code isn't added or changed; a charge the quote already had stays as it was.
+			frappe.throw(
+				_("Row {0}: {1} is no longer in use. Pick another charge code.").format(
+					row.idx, code.accessorial_name
+				),
+				QuoteError,
+			)
 		row.description = cstr(row.description).strip() or code.accessorial_name
 		# Checked as stored: a quantity that rounds to 0 would bill as 1 (charges.side_amount).
 		if row.quantity is None or flt(row.quantity, 3) <= 0:
@@ -574,7 +590,9 @@ def price_sources(values: dict) -> dict:
 	detail, sheet, reason}]}. Rates are linehaul; fuel and charges are added by the quote."""
 	if not frappe.has_permission(DOCTYPE, "read"):
 		raise frappe.PermissionError(_("Not permitted to read quotes"))
-	values = values or {}
+	values = dict(values or {})
+	if values.get("weight") and not values.get("weight_uom"):
+		values["weight_uom"] = default_weight_uom()
 	currency = values.get("currency") or _default_currency()
 	fuel = rating.fuel_now(values.get("pickup_date"))
 	return {
@@ -885,6 +903,11 @@ def _check_values(values: dict) -> list[dict]:
 			errors.append(
 				_error("INVALID_VALUE", _("{0} is a number, 0 or more.").format(field), field=field)
 			)
+	pieces = values.get("pieces")
+	if pieces not in (None, "") and (
+		money(pieces) is None or money(pieces) < 0 or money(pieces) != int(money(pieces))
+	):
+		errors.append(_error("INVALID_VALUE", _("pieces is a whole number, 0 or more."), field="pieces"))
 	for field in ("pickup_date", "valid_until"):
 		value = values.get(field)
 		if value not in (None, ""):
