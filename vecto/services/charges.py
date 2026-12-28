@@ -256,7 +256,7 @@ def classify(doc) -> None:
 		if not old or _terms_changed(row, old):
 			normalise(row)
 		if not old or _terms_changed(row, old):
-			_check_terms(row)
+			_check_terms(row, agreed=doc.flags.get("vecto_agreed_codes") or ())
 		if old:
 			for field in APPROVAL_FIELDS:
 				row.set(field, old.get(field))
@@ -313,11 +313,12 @@ def sync_approved(doc) -> None:
 	doc.flags.charges_approved = []
 
 
-def _check_terms(row) -> None:
+def _check_terms(row, agreed=()) -> None:
 	"""As `add`, for a charge saved directly: an active code, a quantity above 0 and a rate of 0 or more. A reduction is a
-	credit note in ERPNext, not a negative charge."""
+	credit note in ERPNext, not a negative charge. `agreed` codes may be retired: a load made from a won quote keeps the
+	charges the customer accepted (quote.create_load)."""
 	code = _code(row.accessorial)
-	if row.accessorial and not (code and code.is_active):
+	if row.accessorial and not (code and (code.is_active or row.accessorial in agreed)):
 		frappe.throw(_("Charge {0}: {1} isn't an active charge code.").format(row.idx, row.accessorial))
 	if row.get("quantity") is None:
 		row.quantity = 1  # left empty: one unit, stored as billed

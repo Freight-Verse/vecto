@@ -737,6 +737,29 @@ class TestQuoteActions(QuoteCase):
 		self.assertEqual(out["quote"]["load_number"], load.load_number)
 		self.assertEqual(quote.create_load(s["name"], dry_run=False)["errors"][0]["code"], "ALREADY_CREATED")
 
+	def test_a_charge_retired_after_the_quote_still_goes_on_the_load(self):
+		retired = charge_code("_Q Retired Later", default_amount=40)
+		s = self.sent_quote(accessorials=[{"accessorial": retired}])
+		quote.mark_won(s["name"], dry_run=False)
+		frappe.db.set_value("Accessorial", retired, "is_active", 0)
+		try:
+			self.assertTrue(quote.create_load(s["name"], dry_run=True)["ok"])
+			out = quote.create_load(s["name"], dry_run=False)
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertEqual(frappe.get_doc("Load Order", out["load"]).accessorials[0].accessorial, retired)
+		finally:
+			frappe.db.set_value("Accessorial", retired, "is_active", 1)
+
+	def test_the_load_preview_runs_the_loads_checks(self):
+		s = self.sent_quote()
+		quote.mark_won(s["name"], dry_run=False)
+		with patch(
+			"vecto.vecto.doctype.load_order.load_order.compute_load_totals",
+			side_effect=frappe.ValidationError("refused by the load"),
+		):
+			out = quote.create_load(s["name"], dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "VALIDATION")
+
 	def test_the_daily_job_expires_open_quotes_past_their_date(self):
 		old = self.create(valid_until=add_days(today(), 2))
 		frappe.db.set_value("Quote", old["name"], "valid_until", add_days(today(), -1))

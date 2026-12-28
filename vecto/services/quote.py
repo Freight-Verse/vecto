@@ -1529,9 +1529,14 @@ def create_load(ref: str, *, modified: str | None = None, dry_run: bool = True) 
 		}
 	)
 	before = _snapshot(doc, ("load_order",))
+	load.flags.vecto_agreed_codes = {
+		row.accessorial for row in doc.accessorials
+	}  # accepted, even if retired since
 
 	def insert():
-		if dry_run:  # no insert: a dry run doesn't use a load number (ADR-0008)
+		if dry_run:  # validated, not inserted: a dry run doesn't use a load number (ADR-0008)
+			load.set("__islocal", 1)  # new, as insert would mark it
+			load.run_method("validate")
 			return {"load": None, "load_number": None, "load_url": None, "suggested_carrier": doc.carrier}
 		load.insert()  # the Draft category's status; planned charges are approved (charges.classify)
 		frappe.db.set_value(DOCTYPE, doc.name, "load_order", load.name, update_modified=False)  # unique: once
