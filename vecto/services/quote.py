@@ -198,6 +198,9 @@ def _check_rows(doc) -> None:
 			frappe.throw(_("Row {0}: the quantity is more than 0.").format(row.idx), QuoteError)
 		if flt(row.rate) < 0 or flt(row.carrier_rate) < 0:
 			frappe.throw(_("Row {0}: rates are 0 or more.").format(row.idx), QuoteError)
+		# Stored as compared (_rows_signature) and as priced: a fraction of a cent can't change a total unseen.
+		row.quantity = flt(row.quantity, 3)
+		row.rate, row.carrier_rate = flt(row.rate, MONEY), flt(row.carrier_rate, MONEY)
 		row.billable_to = row.billable_to or "Both"
 
 
@@ -766,7 +769,10 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 	if errors:
 		result["errors"] = errors
 		return result
-	old = {f: doc.get(f) for f in (*EDIT_FIELDS, "price_source", "total_sell", "total_buy", "margin")}
+	old = {
+		f: doc.get(f)
+		for f in (*EDIT_FIELDS, "price_source", "fuel_percent", "total_sell", "total_buy", "margin")
+	}
 	old_rows = _rows_signature(doc.get("accessorials"))
 	for field in EDIT_FIELDS:
 		if field in values:
@@ -774,8 +780,11 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 			doc.set(field, None if value == "" else value)
 	if "price_source" in values:
 		doc.price_source = values["price_source"] or "Entered"
-	elif doc.is_new():
-		doc.price_source = "Entered"
+	elif doc.is_new() or any(
+		f in values and flt(old[f], MONEY) != flt(doc.get(f), MONEY)
+		for f in ("quoted_sell_rate", "quoted_buy_rate")
+	):
+		doc.price_source = "Entered"  # rates typed without naming a source are entered
 	if "accessorials" in values:
 		doc.set("accessorials", [])
 		for row in values["accessorials"] or []:
@@ -798,6 +807,9 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		if cstr(old[f]) != cstr(doc.get(f))
 		and not (f in NUMBERS and old[f] is not None and flt(old[f], 3) == flt(doc.get(f), 3))
 	]
+	for f in ("fuel_percent", "total_sell", "total_buy"):  # repriced by fuel alone still saves
+		if name and flt(old[f], 3) != flt(doc.get(f), 3) and not any(c["field"] == f for c in changes):
+			changes.append(field_change(DOCTYPE, doc.name, f, old[f], doc.get(f)))
 	if _rows_signature(doc.get("accessorials")) != old_rows:
 		changes.append(
 			field_change(

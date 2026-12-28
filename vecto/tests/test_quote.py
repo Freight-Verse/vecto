@@ -159,6 +159,20 @@ class TestQuote(FrappeTestCase):
 		doc.save()
 		self.assertEqual((doc.price_source, doc.rate_sheet_sell), ("Entered", None))
 
+	def test_fuel_alone_reprices_a_draft_and_typed_rates_are_entered(self):
+		q = self.create(price_source="Recent Loads")
+		fuel_surcharge.set_price(today(), 3.10, dry_run=False)  # 12% now
+		out = quote.save(q["name"], {"notes": q["notes"]}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["quote"]["fuel_percent"], 12)
+		self.assertEqual(out["quote"]["price_source"], "Recent Loads")
+		out = quote.save(q["name"], {"quoted_buy_rate": 1500}, dry_run=False)
+		self.assertEqual(out["quote"]["price_source"], "Entered")
+
+	def test_a_charge_rate_is_kept_to_the_cent(self):
+		q = self.create(accessorials=[{"accessorial": self.unload, "quantity": 100, "rate": 10.004}])
+		self.assertEqual((q["accessorials"][0]["rate"], q["accessorials"][0]["total"]), (10, 1000))
+
 	def test_a_weight_gets_its_unit(self):
 		default = frappe.db.get_single_value("TMS Settings", "default_weight_uom")
 		q = self.create(weight=40000)
