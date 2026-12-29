@@ -444,3 +444,53 @@ export function editableFields(c: ClaimDetail): Set<string> {
 	if (c.actions.includes("save")) return new Set(CARRIER_FIELDS)
 	return new Set()
 }
+
+export type ActionInputs = {
+	picked: Set<string>
+	amount: string | number
+	paidOn: string
+	payer: string
+	reference: string
+	reason: string
+}
+
+/** What an action's tool gets: the claim as read (`modified`, so a change since is refused) and the action's values.
+ * File sends only the ticked photos and documents. */
+export function actionArgs(
+	action: ClaimAction,
+	claim: ClaimDetail,
+	inputs: ActionInputs,
+): Record<string, unknown> {
+	const out: Record<string, unknown> = { name: claim.name, modified: claim.modified }
+	if (action === "file")
+		out.attachments = claim.attachments.filter((f) => inputs.picked.has(f.name)).map((f) => f.name)
+	if (action === "record_payment") {
+		out.amount = Number(inputs.amount)
+		out.paid_on = inputs.paidOn || null
+		out.payer = inputs.payer
+		out.reference = inputs.reference.trim() || null
+	}
+	if (action === "deny") out.reason = inputs.reason.trim()
+	return out
+}
+
+/** The payment a Record Payment preview adds, or null. */
+export function previewPayment(claim: ClaimDetail, preview: Record<string, unknown> | null): ClaimPayment | null {
+	const rows = (preview?.claim as ClaimDetail | undefined)?.payments ?? []
+	return rows.length > claim.payments.length ? rows[rows.length - 1] : null
+}
+
+/** What Confirm sends on top of the previewed values, so the write is the one previewed: the filing email's token
+ * (the server refuses another, PREVIEW_CHANGED), and the payment's date as the preview resolved it. */
+export function confirmPins(
+	action: ClaimAction,
+	claim: ClaimDetail,
+	preview: Record<string, unknown>,
+): Record<string, unknown> {
+	if (action === "file") return { confirm: preview.confirm }
+	if (action === "record_payment") {
+		const p = previewPayment(claim, preview)
+		return p ? { paid_on: p.paid_on } : {}
+	}
+	return {}
+}

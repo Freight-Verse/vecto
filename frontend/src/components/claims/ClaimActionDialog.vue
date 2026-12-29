@@ -12,7 +12,7 @@
 		:disabled="(spec.reason && !reason.trim()) || (action === 'record_payment' && !(Number(amount) > 0))"
 		:label="label"
 		:show="show"
-		:pin="action === 'file' ? pinConfirm : action === 'record_payment' ? pinPayment : undefined"
+		:pin="pin"
 		@done="(r) => emit('done', r)"
 	>
 		<template v-if="hasInputs" #default>
@@ -121,7 +121,16 @@ import { computed, ref, watch } from "vue"
 import { Checkbox, FormControl } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { formatAmount, formatDate, formatDay } from "@/list/format"
-import { CLAIM_ACTIONS, formatFileSize, PAYERS, type ClaimAction, type ClaimDetail } from "@/modules/claims"
+import {
+	actionArgs,
+	CLAIM_ACTIONS,
+	confirmPins,
+	formatFileSize,
+	PAYERS,
+	previewPayment,
+	type ClaimAction,
+	type ClaimDetail,
+} from "@/modules/claims"
 import type { WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 
@@ -160,31 +169,18 @@ function toggle(name: string, on: boolean) {
 }
 const payerOptions = PAYERS.map((p) => ({ label: __(p), value: p }))
 
-// What the tool gets: the claim as read (`modified`, so a change since is refused) and the action's own values.
-const args = computed<Record<string, unknown>>(() => {
-	const out: Record<string, unknown> = { name: props.claim.name, modified: props.claim.modified }
-	if (props.action === "file")
-		out.attachments = props.claim.attachments.filter((f) => picked.value.has(f.name)).map((f) => f.name)
-	if (props.action === "record_payment") {
-		out.amount = Number(amount.value)
-		out.paid_on = paidOn.value || null
-		out.payer = payer.value
-		out.reference = reference.value.trim() || null
-	}
-	if (props.action === "deny") out.reason = reason.value.trim()
-	return out
-})
-// The email the preview showed is the email sent: the server refuses another (PREVIEW_CHANGED).
-const pinConfirm = (preview: WriteResult) => ({ confirm: preview.confirm })
-// The payment the preview shows (the site's date when none was typed) is the payment recorded, even after midnight.
-const newPayment = (r: WriteResult | null) => {
-	const rows = (r?.claim as ClaimDetail | undefined)?.payments ?? []
-	return rows.length > props.claim.payments.length ? rows[rows.length - 1] : null
-}
-const pinPayment = (preview: WriteResult) => {
-	const p = newPayment(preview)
-	return p ? { paid_on: p.paid_on } : {}
-}
+const args = computed(() =>
+	actionArgs(props.action, props.claim, {
+		picked: picked.value,
+		amount: amount.value,
+		paidOn: paidOn.value,
+		payer: payer.value,
+		reference: reference.value,
+		reason: reason.value,
+	}),
+)
+const pin = (preview: WriteResult) => confirmPins(props.action, props.claim, preview)
+const newPayment = (r: WriteResult | null) => previewPayment(props.claim, r)
 
 type Email = { to: string; subject: string; message: string; attachments: string[] }
 const emailOf = (r: WriteResult | null) => (r?.email as Email | undefined) ?? null

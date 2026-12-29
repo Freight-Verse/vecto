@@ -7,7 +7,9 @@ import { formatDate } from "@/list/format"
 import { claimChanges, claimDraft, createClaimSave, newLine } from "@/claimEdit"
 import {
 	actionButtons,
+	actionArgs,
 	CLAIM_ACTIONS,
+	confirmPins,
 	claimColumns,
 	CLAIM_GROUPS,
 	CLAIM_SORTS,
@@ -238,6 +240,47 @@ describe("actions and list", () => {
 		expect(claimSearchArgs("all", [{ field: "carrier", op: "Is", value: "car1" }])).toEqual({
 			view: "all",
 			carrier: "car1",
+		})
+	})
+	it("files only the ticked attachments and confirms the email previewed", () => {
+		const c = claim({
+			attachments: [
+				{ name: "f1", file_name: "a.png", file_url: "/a", file_size: 1, is_image: true },
+				{ name: "f2", file_name: "b.png", file_url: "/b", file_size: 1, is_image: true },
+			],
+		} as Partial<ClaimDetail>)
+		const inputs = {
+			picked: new Set(["f2"]),
+			amount: "",
+			paidOn: "",
+			payer: "Carrier",
+			reference: "",
+			reason: "",
+		}
+		expect(actionArgs("file", c, inputs)).toEqual({ name: c.name, modified: c.modified, attachments: ["f2"] })
+		expect(confirmPins("file", c, { confirm: "tok" })).toEqual({ confirm: "tok" })
+	})
+	it("records the payment previewed, on the day previewed", () => {
+		const c = claim()
+		const inputs = {
+			picked: new Set<string>(),
+			amount: "250",
+			paidOn: "",
+			payer: "Insurer",
+			reference: " R1 ",
+			reason: "",
+		}
+		expect(actionArgs("record_payment", c, inputs)).toEqual({
+			name: c.name,
+			modified: c.modified,
+			amount: 250,
+			paid_on: null,
+			payer: "Insurer",
+			reference: "R1",
+		})
+		const paid = { name: "p", idx: 1, paid_on: "2026-12-29", amount: 250, payer: "Insurer", reference: "R1" }
+		expect(confirmPins("record_payment", c, { claim: { ...c, payments: [...c.payments, paid] } })).toEqual({
+			paid_on: "2026-12-29",
 		})
 	})
 })
