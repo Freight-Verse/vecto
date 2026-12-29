@@ -740,6 +740,13 @@ class TestAiExtract(FrappeTestCase):
 			self.assertIn("provider's key", e.exception.message)
 		finally:
 			frappe.db.set_value("Flow Model", keyless, "base_url", None)
+		frappe.db.set_value(
+			"Flow Model", keyless, "base_url", "https://api.anthropic.com/v1/"
+		)  # its own, written out
+		try:
+			self.assertEqual(llm._route(keyless)[1], "https://api.anthropic.com/v1/")
+		finally:
+			frappe.db.set_value("Flow Model", keyless, "base_url", None)
 		with patch.dict("os.environ", {"ANTHROPIC_BASE_URL": "https://env.example.com"}):
 			with self.assertRaises(VectoError):
 				llm._route(keyless)  # an endpoint from the server environment

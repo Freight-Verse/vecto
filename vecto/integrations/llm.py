@@ -33,6 +33,11 @@ ENDPOINT_VARIABLES = {
 	"openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
 	"custom_openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
 }
+# Each hosted route's own endpoint, as a Base URL may write it out.
+DEFAULT_ENDPOINTS = {
+	"anthropic": frozenset({"https://api.anthropic.com", "https://api.anthropic.com/v1"}),
+	"openai": frozenset({"https://api.openai.com", "https://api.openai.com/v1"}),
+}
 # Routes with no endpoint of their own: litellm would fall back to api.openai.com.
 NEEDS_ENDPOINT = frozenset({"custom_openai"})
 GENERATION_OPTIONS = frozenset(
@@ -242,7 +247,15 @@ def _key_belongs_to(model: str, api_base: str | None) -> bool:
 		return True
 	provider = doc.provider or _inferred_provider(doc.model_id)
 	provider_base = frappe.db.get_value("Flow Provider", provider, "base_url") if provider else None
-	return _clean(api_base or "") == _clean(provider_base or "")
+	route = doc.model_id.split("/", 1)[0]
+
+	def where(
+		url: str | None,
+	) -> str:  # the provider's default endpoint, written out or not, is the same place
+		url = _clean(url or "")
+		return "" if url in DEFAULT_ENDPOINTS.get(route, ()) else url
+
+	return where(api_base) == where(provider_base)
 
 
 def _litellm_model(config: dict) -> str:
