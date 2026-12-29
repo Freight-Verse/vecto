@@ -8,6 +8,7 @@ import { claimChanges, claimDraft, createClaimSave, newLine } from "@/claimEdit"
 import {
 	actionButtons,
 	CLAIM_ACTIONS,
+	claimColumns,
 	CLAIM_GROUPS,
 	CLAIM_SORTS,
 	claimSearchArgs,
@@ -205,6 +206,11 @@ describe("actions and list", () => {
 		expect(CLAIM_ACTIONS.file(c).method).toBe("vecto.api.claim.file")
 		expect(CLAIM_ACTIONS.deny(c).reason).toBe(true)
 		expect(CLAIM_ACTIONS.settle(c).reason).toBeUndefined()
+	})
+	it("shows amounts to the cent, so the export keeps them", () => {
+		const amount = claimColumns().find((c) => c.key.endsWith(".amount"))!
+		const row = { net_claim: 100.49, currency: "USD" } as Parameters<typeof amount.value>[0]
+		expect(amount.value(row)).toBe("$100.49")
 	})
 	it("groups only by fields the server sorts by", () => {
 		const sortable = new Set(CLAIM_SORTS.map((s) => s.field))

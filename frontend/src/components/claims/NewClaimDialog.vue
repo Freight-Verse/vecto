@@ -19,6 +19,7 @@
 
 <script setup lang="ts">
 import NewRecordDialog, { type NewRecordField } from "@/components/form/NewRecordDialog.vue"
+import { CLAIM_TYPES } from "@/modules/claims"
 import { __ } from "@/translate"
 
 const open = defineModel<boolean>("open", { default: false })
@@ -32,6 +33,7 @@ const FIELDS: NewRecordField[] = [
 		wide: true,
 		link: { doctype: "Load Order", titleField: "load_number" },
 	},
+	{ key: "claim_type", label: __("Claim Type"), required: true, options: CLAIM_TYPES, initial: "Damage" },
 	{
 		key: "what_happened",
 		label: __("What Happened"),

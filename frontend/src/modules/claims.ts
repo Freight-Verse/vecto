@@ -1,7 +1,7 @@
 // Claims (brief 0044 part 2, boards 83–85): the list and the claim page. Pure logic only; the server works out every
 // amount, deadline, progress step and what the user may do (services/claims.py).
 import type { Column } from "@/list/columns"
-import { formatAmount, formatDate, formatDay, formatMoney } from "@/list/format"
+import { formatAmount, formatDate, formatDay } from "@/list/format"
 import { isComplete, type Condition, type FilterField } from "@/list/filters"
 import { statusTone, type Tone } from "@/list/tones"
 import { __ } from "@/translate"
@@ -165,7 +165,7 @@ export function claimColumns(): Column<ClaimRow>[] {
 			align: "right",
 			kind: "money",
 			sortField: "net_claim",
-			value: (r) => formatMoney(r.net_claim, r.currency),
+			value: (r) => formatAmount(r.net_claim, r.currency), // to the cent: the CSV export uses it too
 		},
 		{
 			key: `${ID}paid`,
@@ -173,7 +173,7 @@ export function claimColumns(): Column<ClaimRow>[] {
 			width: 110,
 			align: "right",
 			kind: "money",
-			value: (r) => (r.paid_amount ? formatMoney(r.paid_amount, r.currency) : "—"),
+			value: (r) => (r.paid_amount ? formatAmount(r.paid_amount, r.currency) : "—"),
 		},
 		{
 			key: `${ID}filed`,
