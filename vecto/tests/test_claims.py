@@ -421,6 +421,10 @@ class TestFiling(ClaimCase):
 			),
 			["INVALID"],
 		)
+		for bad in ("0000-00-00", "not a date"):
+			self.assertEqual(
+				codes(claims.record_payment(c["name"], amount=5, paid_on=bad, dry_run=True)), ["INVALID"]
+			)
 		out = claims.record_payment(c["name"], amount=4000, reference="CHK 1", dry_run=False)
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertEqual(out["claim"]["paid_amount"], 4000)
@@ -527,6 +531,38 @@ class TestPermissions(ClaimCase):
 		self.assertEqual(claims.get(c["name"])["actions"], [])
 		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_PERMITTED"])
 		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
+
+	def test_hidden_carriers_and_loads_stay_hidden(self):
+		real = frappe.has_permission
+
+		def no_carrier(doctype, *a, **kw):  # a user who may read the load but not its carrier
+			return False if doctype == "Carrier" else real(doctype, *a, **kw)
+
+		frappe.set_user(user_with("Dispatcher"))
+		try:
+			with patch("vecto.services.claims.frappe.has_permission", side_effect=no_carrier):
+				out = claims.save(None, {"load": self.load.name}, dry_run=True)
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertIsNone(out["claim"]["file_to"])  # the hidden carrier's email isn't copied
+		finally:
+			frappe.set_user("Administrator")
+		c = self.open()
+		user = user_with("Claims Manager")
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user,
+				"allow": "Load Order",
+				"for_value": self.make_load().name,
+			}
+		).insert(ignore_permissions=True)
+		try:
+			frappe.set_user(user)
+			with patch("vecto.services.claims._outgoing_account", return_value=True):
+				self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_PERMITTED"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})
 
 	def test_a_desk_edit_of_a_shared_claim_needs_a_claims_manager(self):
 		c = self.open()

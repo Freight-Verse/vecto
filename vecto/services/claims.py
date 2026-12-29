@@ -338,7 +338,11 @@ def _from_load(doc) -> None:
 		)
 	doc.carrier, doc.shipper, doc.currency = load.assigned_carrier, load.shipper, load.currency
 	doc.responsible_party = doc.responsible_party or "Carrier"
-	if not doc.file_to and doc.carrier:
+	if (
+		not doc.file_to
+		and doc.carrier
+		and (doc.flags.ignore_permissions or frappe.has_permission("Carrier", "read", doc.carrier))
+	):
 		doc.file_to = frappe.db.get_value("Carrier", doc.carrier, "email")
 	doc.reported_on = doc.reported_on or now_datetime()
 
@@ -1014,6 +1018,9 @@ def file(
 	doc = _open(ref, result, modified)
 	if not doc:
 		return result
+	if not frappe.has_permission("Load Order", "read", doc.load):
+		# The email and the form name the load: only someone who may read it files the claim.
+		return _refuse(result, "NOT_PERMITTED", _("You can't read this claim's load."), field="load")
 	if category_of(doc.status) not in OPEN:
 		return _refuse(
 			result,
@@ -1155,7 +1162,12 @@ def record_payment(
 		return _refuse(result, "INVALID", _("The amount is more than 0."), field="amount")
 	if payer not in PAYERS:
 		return _refuse(result, "INVALID", _("Pick who paid: Carrier, Insurer or Other."), field="payer")
-	day = getdate(paid_on) if paid_on else getdate(nowdate())
+	try:
+		day = getdate(paid_on) if paid_on else getdate(nowdate())
+	except Exception:
+		day = None
+	if not day:
+		return _refuse(result, "INVALID", _("Enter the payment date as YYYY-MM-DD."), field="paid_on")
 	if day > getdate(nowdate()):
 		return _refuse(result, "INVALID", _("The payment date is today or earlier."), field="paid_on")
 	before = _snapshot(doc, ("paid_amount",))
