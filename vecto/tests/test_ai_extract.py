@@ -547,8 +547,53 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(
 			(got["errors"][0]["code"], got["errors"][0]["field"]), ("INVALID_VALUE", "intake_reads_documents")
 		)
-		got = settings.update({"intake_model": MODEL, "intake_reads_documents": 1}, dry_run=True)
+		got = settings.update(
+			{
+				"intake_model": MODEL,
+				"intake_reads_documents": 1,
+				"intake_destination": llm.destination(MODEL),
+			},
+			dry_run=True,
+		)
 		self.assertTrue(got["ok"], got["errors"])
+
+	def test_turning_reading_on_agrees_to_the_destination_shown(self):
+		self.turn_on(reads=0)
+		frappe.set_user(self.admin)
+		shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
+		self.assertEqual((shown["provider"], shown["endpoint"]), ("anthropic", ""))
+		turn_on = {"intake_reads_documents": 1, "intake_destination": shown["destination"]}
+		got = settings.update(turn_on, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertIn("will be sent to anthropic", " ".join(got["preview"]["notifications"]))
+		self.assertEqual(
+			settings.update({"intake_reads_documents": 1}, dry_run=True)["errors"][0]["code"],
+			"DESTINATION_CHANGED",
+		)
+		frappe.set_user("Administrator")  # a System Manager changes the endpoint after the preview
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://user:pw@elsewhere.example.com/v1?key=k")
+		try:
+			frappe.set_user(self.admin)
+			refused = settings.update(turn_on, dry_run=False)
+			self.assertEqual(refused["errors"][0]["code"], "DESTINATION_CHANGED")
+			self.assertEqual(cint_single("intake_reads_documents"), 0)
+			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
+			self.assertEqual(
+				shown["endpoint"], "https://elsewhere.example.com/v1"
+			)  # no user, password or query
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_the_save_itself_checks_the_destination_shown(self):
+		# The destination changes between the service's check and the save: validate_settings refuses.
+		self.turn_on(reads=0)
+		doc = frappe.get_doc("TMS Settings")
+		doc.flags.intake_destination = llm.fingerprint("anthropic|https://elsewhere.example.com/v1")
+		doc.intake_reads_documents = 1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		self.assertEqual(cint_single("intake_reads_documents"), 0)
 
 	def test_a_flow_provider_turned_off_stops_reading(self):
 		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 0)
@@ -605,7 +650,9 @@ class TestAiExtract(FrappeTestCase):
 		names = [m["name"] for m in got["ai_models"]]
 		self.assertIn(MODEL, names)
 		self.assertNotIn("_Test Embedding Model", names)
-		self.assertTrue(all(set(m) == {"name", "model_id"} for m in got["ai_models"]))  # never a key
+		fields = {"name", "model_id", "provider", "endpoint", "destination"}
+		self.assertTrue(all(set(m) == fields for m in got["ai_models"]))  # never a key
+		self.assertNotIn(KEY, frappe.as_json(got))
 		self.assertEqual(got["values"]["intake_model"], MODEL)
 		bad = settings.update({"intake_model": "_Test Embedding Model"}, dry_run=True)
 		self.assertEqual(

@@ -106,6 +106,32 @@ def destination(model: str | None) -> str | None:
 	return _fingerprint(model_id, api_base)
 
 
+def describe(model: str | None) -> dict | None:
+	"""Where a Flow Model's requests go, for people to see before they agree: {provider, endpoint, destination}.
+	`endpoint` is the host and path without user, password or query (empty: the provider's own); `destination` is the
+	fingerprint the agreement stores. None when the model can't be routed."""
+	if not model:
+		return None
+	try:
+		model_id, api_base, _config = _route(model)
+	except Exception:
+		return None
+	return {
+		"provider": model_id.split("/", 1)[0],
+		"endpoint": _shown_endpoint(api_base),
+		"destination": _fingerprint(model_id, api_base),
+	}
+
+
+def _shown_endpoint(api_base: str | None) -> str:
+	from urllib.parse import urlsplit
+
+	if not (api_base or "").strip():
+		return ""
+	parts = urlsplit(api_base.strip())
+	return f"{parts.scheme}://{parts.hostname or ''}{f':{parts.port}' if parts.port else ''}{parts.path.rstrip('/')}"
+
+
 def fingerprint(where: str) -> str:
 	"""A one-way fingerprint of "provider|endpoint": an endpoint may carry a key in its user part or query, so the
 	agreement never stores the URL itself."""

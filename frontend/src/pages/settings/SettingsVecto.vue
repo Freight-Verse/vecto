@@ -286,6 +286,13 @@
 							(v) => (draft.intake_model = !v || v === NO_MODEL ? null : String(v))
 						"
 					/>
+					<span
+						v-if="destinationText"
+						:class="HELP"
+						data-part="vecto.settings.vecto.ai.destination"
+					>
+						{{ destinationText }}
+					</span>
 					<span v-if="data.ai_models" :class="HELP">
 						{{
 							data.ai_models.length
@@ -476,7 +483,9 @@ import { useUnsaved } from "@/unsaved"
 import {
 	bandScale,
 	GET_METHOD,
+	intakeDestinationText,
 	intakeModelOptions,
+	withIntakeDestination,
 	NO_MODEL,
 	markupOf,
 	UPDATE_METHOD,
@@ -534,6 +543,11 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
+const destinationText = computed(() =>
+	data.value
+		? intakeDestinationText(data.value.ai_models, draft.intake_model ? String(draft.intake_model) : null)
+		: null,
+)
 const modelOptions = computed(() =>
 	intakeModelOptions(
 		data.value ? data.value.ai_models : [],
@@ -632,7 +646,12 @@ const changes = computed(() => {
 		if (value === null) out[field] = ""
 		else if (value.trim()) out[field] = value.trim()
 	}
-	return out
+	return withIntakeDestination(
+		out,
+		data.value.values,
+		data.value.ai_models,
+		draft.intake_model ? String(draft.intake_model) : null,
+	)
 })
 
 // Brief 0039 (board 213a): "Vecto was updated" says a reload would discard these.

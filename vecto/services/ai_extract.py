@@ -175,6 +175,15 @@ def validate_settings(doc) -> None:
 		)  # still on for the same model: the agreement stays as it was
 	else:
 		where = llm.destination(doc.intake_model) if llm.model_ready(doc.intake_model) else None
+		shown = doc.flags.get("intake_destination")
+		if where and shown and shown != where:
+			# The Settings screen showed another destination; it changed between the preview and this save.
+			frappe.throw(
+				_(
+					"Where the Intake Model sends documents changed since you were shown it. Reload and try again."
+				),
+				title=_("Destination Changed"),
+			)
 		if not where:
 			frappe.throw(
 				_("Intake Reads Documents can't be turned on: the Intake Model's provider isn't set up."),

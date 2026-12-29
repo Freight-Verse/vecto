@@ -156,9 +156,10 @@ def _intake_model_ready(model: str | None) -> bool:
 
 def ai_models() -> list[dict]:
 	"""The Flow Models an Intake Model may be: on, not for embeddings, their provider on, and ones the admin may use
-	under Flow's own rules (its Flow User role and each model's roles): {name, model_id}. `overview` sends the list only
-	to those who may change settings (None to others)."""
-	from vecto.integrations.llm import model_ready
+	under Flow's own rules (its Flow User role and each model's roles): {name, model_id, provider, endpoint,
+	destination}, where documents would go (see llm.describe). `overview` sends the list only to those who may change
+	settings (None to others)."""
+	from vecto.integrations.llm import describe, model_ready
 
 	if not frappe.has_permission("Flow Model", "read"):
 		return []  # no Flow User role: Flow lets them use no model
@@ -168,7 +169,12 @@ def ai_models() -> list[dict]:
 		fields=["name", "model_id"],
 		order_by="name asc",
 	)
-	return [r for r in rows if model_ready(r.name)]  # its provider on too, as a save checks
+	out = []
+	for row in rows:
+		where = describe(row.name) if model_ready(row.name) else None  # its provider on too, as a save checks
+		if where:
+			out.append({**row, **where})
+	return out
 
 
 def _default(df):
@@ -233,7 +239,9 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 			)
 		]
 		return result
-	changes = changes or {}
+	changes = dict(changes or {})
+	# Where documents would go, as the screen showed it (llm.describe): turning reading on agrees to exactly that.
+	shown_destination = changes.pop("intake_destination", None)
 	_fill_defaults(doc)
 	errors = _check(doc, changes)
 	if errors:
@@ -247,13 +255,41 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 		# Another model may send documents somewhere else: reading stops until it's turned on again for it
 		# (ai_extract.validate_settings does the same on every save; here the preview shows it).
 		changes = {**changes, "intake_reads_documents": 0}
+	notifications = []
+	if cint(changes.get("intake_reads_documents")) and not cint(doc.intake_reads_documents):
+		from vecto.integrations.llm import describe
+
+		model_after = changes["intake_model"] if "intake_model" in changes else doc.intake_model
+		where = describe(model_after)
+		if not where or shown_destination != where["destination"]:
+			result["errors"] = [
+				_error(
+					"DESTINATION_CHANGED",
+					_("Where the Intake Model sends documents isn't what you were shown."),
+					_(
+						"Reload Settings, check the provider and endpoint, and turn reading on again. Tools send "
+						"intake_destination from the model's entry in ai_models."
+					),
+					field="intake_reads_documents",
+				)
+			]
+			return result
+		notifications.append(
+			_("Email text and attachments will be sent to {0} ({1}).").format(
+				where["provider"], where["endpoint"] or _("its own endpoint")
+			)
+		)
 	diff = _apply(doc, changes)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
-	result["preview"] = preview(changes=diff)
+	result["preview"] = preview(changes=diff, notifications=notifications)
 	mark = realtime_mark()
 	frappe.db.savepoint("settings_update")
+	if shown_destination:
+		doc.flags.intake_destination = (
+			shown_destination  # validate_settings records it only if it still holds
+		)
 	try:
 		doc.save()  # write permission and the role rule were checked above
 	except frappe.ValidationError as e:

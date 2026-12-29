@@ -18,11 +18,19 @@ export type VectoSettings = {
 	keys: Record<string, boolean>
 	number_formats: NumberFormat[]
 	/** The Flow Models the Intake Model may be (brief 0046). */
-	ai_models: { name: string; model_id: string }[] | null
+	ai_models: IntakeModel[] | null
 	/** Whether the saved Intake Model is on (whoever may use it). */
 	intake_model_ready: boolean
 	/** Why reading is on but Intake reads nothing (a provider or endpoint changed since), else null. */
 	intake_paused: string | null
+}
+/** A Flow Model the Intake Model may be, and where it sends documents (endpoint empty: the provider's own). */
+export type IntakeModel = {
+	name: string
+	model_id: string
+	provider: string
+	endpoint: string
+	destination: string
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
@@ -111,4 +119,26 @@ export function intakeModelOptions(
 		out.push({ label: currentReady ? current : __("{0} (Off)", [current]), value: current })
 	}
 	return out
+}
+
+/** Where the picked model sends documents, in words, or null when it isn't in the list. */
+export function intakeDestinationText(models: IntakeModel[] | null, model: string | null): string | null {
+	const m = models?.find((x) => x.name === model)
+	if (!m) return null
+	return m.endpoint
+		? __("Sends documents to {0} at {1}.", [m.provider, m.endpoint])
+		: __("Sends documents to {0}, at its own endpoint.", [m.provider])
+}
+
+/** Turning reading on agrees to where the picked model sends documents, as shown: the save carries it, and the
+ * server refuses it if that changed since. */
+export function withIntakeDestination(
+	out: Record<string, unknown>,
+	stored: Record<string, string | number | null>,
+	models: IntakeModel[] | null,
+	model: string | null,
+): Record<string, unknown> {
+	if (Number(out.intake_reads_documents) !== 1 || Number(stored.intake_reads_documents)) return out
+	const m = models?.find((x) => x.name === model)
+	return m ? { ...out, intake_destination: m.destination } : out
 }

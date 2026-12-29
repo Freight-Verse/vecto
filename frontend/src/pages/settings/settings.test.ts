@@ -22,6 +22,7 @@ import {
 	formatChanges,
 	formatOf,
 	intakeModelOptions,
+	withIntakeDestination,
 	markupOf,
 	NO_MODEL,
 	newValues,
@@ -337,8 +338,20 @@ describe("SettingsVecto", () => {
 			intake_model_ready: true,
 			intake_paused: "The Intake Model's provider or endpoint changed since reading was turned on.",
 			ai_models: [
-				{ name: "Claude", model_id: "anthropic/claude-opus-5-5" },
-				{ name: "GPT", model_id: "openai/gpt-x" },
+				{
+					name: "Claude",
+					model_id: "anthropic/claude-opus-5-5",
+					provider: "anthropic",
+					endpoint: "",
+					destination: "d1",
+				},
+				{
+					name: "GPT",
+					model_id: "openai/gpt-x",
+					provider: "openai",
+					endpoint: "https://llm.example.com/v1",
+					destination: "d2",
+				},
 			],
 		})
 		const { default: Page } = await import("./SettingsVecto.vue")
@@ -356,7 +369,10 @@ describe("SettingsVecto", () => {
 		expect(reads.attributes("value")).toBe("true")
 		expect(reads.attributes("disabled")).toBeUndefined()
 		expect(card.find('[data-part="vecto.settings.vecto.ai.paused"]').text()).toContain("endpoint changed")
+		const where = () => card.find('[data-part="vecto.settings.vecto.ai.destination"]').text()
+		expect(where()).toBe("Sends documents to anthropic, at its own endpoint.")
 		await model.setValue("GPT")
+		expect(where()).toBe("Sends documents to openai at https://llm.example.com/v1.")
 		expect(reads.attributes("value")).toBe("false")
 		expect(reads.attributes("disabled")).toBeDefined()
 		expect(card.text()).toContain("save it, then turn reading on again")
@@ -389,6 +405,20 @@ describe("intake model choices", () => {
 	it("shows only the stored model, never Off, to people without the list", () => {
 		expect(intakeModelOptions(null, "Claude")).toEqual([{ label: "Claude", value: "Claude" }])
 		expect(intakeModelOptions(null, null)).toEqual([{ label: "No Model", value: NO_MODEL }])
+	})
+	it("turning reading on carries the destination shown, and only then", () => {
+		const models = [
+			{ name: "GPT", model_id: "openai/x", provider: "openai", endpoint: "", destination: "d2" },
+		]
+		const off = { intake_reads_documents: 0 }
+		expect(withIntakeDestination({ intake_reads_documents: 1 }, off, models, "GPT")).toEqual({
+			intake_reads_documents: 1,
+			intake_destination: "d2",
+		})
+		expect(
+			withIntakeDestination({ intake_reads_documents: 0 }, { intake_reads_documents: 1 }, models, "GPT"),
+		).toEqual({ intake_reads_documents: 0 })
+		expect(withIntakeDestination({ x: 1 }, off, models, "GPT")).toEqual({ x: 1 })
 	})
 	it("doesn't call a model Off that is on but not this admin's to pick", () => {
 		expect(intakeModelOptions([{ name: "Claude" }], "Restricted", true).at(-1)).toEqual({
