@@ -197,7 +197,17 @@ def refresh_deadlines(load: str | None = None) -> int:
 	)
 	categories = dict(frappe.get_all(STATUS, fields=["name", "category"], as_list=True))
 	changed = 0
-	for r in rows:
+	for row in rows:
+		# Locked and read again: a claim settled or acknowledged meanwhile gets its own state's deadline.
+		r = frappe.db.get_value(
+			DOCTYPE,
+			row.name,
+			["name", "load", "status", "filed_on", "acknowledged_on", "decided_on", "next_deadline"],
+			as_dict=True,
+			for_update=True,
+		)
+		if not r:
+			continue
 		due = next_deadline(r, categories.get(r.status), deadlines(r, delivered.get(r.load) or "", bounds))
 		if cstr(due or "") != cstr(r.next_deadline or ""):
 			frappe.db.set_value(
@@ -249,6 +259,10 @@ def validate_claim(doc) -> None:
 	category = _locked_category(doc.status)
 	if not category:
 		frappe.throw(_("Claim Status {0} not found.").format(doc.status), ClaimError)
+	if (doc.is_new() or doc.has_value_changed("status")) and not frappe.db.get_value(
+		STATUS, doc.status, "is_active"
+	):
+		frappe.throw(_("{0} is turned off in Settings → Claim Statuses.").format(doc.status), ClaimError)
 	if doc.flags.vecto_category and category != doc.flags.vecto_category:
 		frappe.throw(
 			_("{0} was moved to category {1} in Settings just now. Try again.").format(doc.status, category),
@@ -596,7 +610,7 @@ def progress(doc, files: list[dict], category: str | None) -> list[dict]:
 
 
 def actions(doc, category: str | None) -> list[str]:
-	if not frappe.has_permission(DOCTYPE, "write", doc.name):
+	if not (can_manage() and frappe.has_permission(DOCTYPE, "write", doc.name)):
 		return []
 	return {
 		"Collecting Evidence": ["save", "file"],
@@ -665,7 +679,9 @@ def shape(doc) -> dict:
 			"progress": progress(doc, files, category),
 			"attachments": files,
 			"modified": cstr(doc.modified),
-			"can_edit": category in OPEN and bool(frappe.has_permission(DOCTYPE, "write", doc.name)),
+			"can_edit": category in OPEN
+			and can_manage()
+			and bool(frappe.has_permission(DOCTYPE, "write", doc.name)),
 			"actions": actions(doc, category) if doc.name and not doc.is_new() else [],
 			"url": claim_url(doc.claim_number),
 		}
@@ -697,7 +713,9 @@ def _open(ref: str, result: dict, modified: str | None):
 	if not name:
 		_refuse(result, "NOT_FOUND", _("Claim {0} not found.").format(ref))
 		return None
-	if not frappe.has_permission(DOCTYPE, "write", name):
+	# The role as well as the record's permission: a claim shared with someone for writing doesn't let them file it,
+	# record money or decide it (brief 0044: Claims Managers work claims).
+	if not (can_manage() and frappe.has_permission(DOCTYPE, "write", name)):
 		_refuse(result, "NOT_PERMITTED", _("You can't change this claim."), _("Ask a Claims Manager."))
 		return None
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
@@ -982,7 +1000,8 @@ def file(
 	dry_run: bool = True,
 ) -> dict:
 	"""Email the claim to the carrier with the claim form PDF and the picked attachments, then move it to Filed. Codes:
-	NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_FILEABLE, NO_AMOUNT, NO_RECIPIENT, NO_RESPONSIBLE, BAD_ATTACHMENT,
+	NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_FILEABLE, NO_AMOUNT, NO_RECIPIENT, NO_RESPONSIBLE, NO_WHY,
+	BAD_ATTACHMENT,
 	NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, PREVIEW_CHANGED, VALIDATION. The dry run returns `confirm`; the commit needs it
 	and is refused when the recipient, text, amount or attachments changed since. The claim is Filed only once the
 	email is queued: if that fails, nothing is saved."""
@@ -1009,6 +1028,14 @@ def file(
 	if not doc.file_to:
 		return _refuse(
 			result, "NO_RECIPIENT", _("Enter the carrier's claims email in File To."), field="file_to"
+		)
+	overridden = doc.responsible_party != "Carrier" or doc.responsible_carrier != doc.carrier
+	if overridden and not cstr(doc.why).strip():
+		return _refuse(
+			result,
+			"NO_WHY",
+			_("Say why someone other than the load's carrier is responsible."),
+			field="why",
 		)
 	files = {f["name"]: f for f in claim_files(doc.name)}
 	picked = list(dict.fromkeys(attachments or []))

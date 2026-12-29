@@ -166,7 +166,7 @@ def file(
 	Returns:
 		{ok, dry_run, replayed, confirm, email: {to, subject, message, attachments}, communication, preview, warnings,
 		claim, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_FILEABLE, NO_AMOUNT, NO_RECIPIENT,
-		NO_RESPONSIBLE, BAD_ATTACHMENT, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, PREVIEW_CHANGED, VALIDATION,
+		NO_RESPONSIBLE, NO_WHY, BAD_ATTACHMENT, NO_PRINT_FORMAT, NO_EMAIL_ACCOUNT, PREVIEW_CHANGED, VALIDATION,
 		IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return claims.file(

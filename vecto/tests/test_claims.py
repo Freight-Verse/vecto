@@ -194,6 +194,28 @@ class TestClaims(ClaimCase):
 		)
 		self.assertEqual(codes(claims.save(c["name"], {"claim_type": "Damage"}, dry_run=True)), ["NO_CHANGE"])
 
+	def test_a_deadline_refresh_reads_each_claim_again(self):
+		c = self.open()
+		stale = frappe.get_all(
+			"Claim",
+			filters={"name": c["name"]},
+			fields=["name", "load", "status", "filed_on", "acknowledged_on", "decided_on", "next_deadline"],
+		)
+		stale[0].next_deadline = None  # as listed before a settings change moved it
+		# Settled after the refresh listed it: the locked read sees that and leaves no deadline.
+		frappe.db.set_value(
+			"Claim", c["name"], {"status": claims.default_status("Settled"), "next_deadline": None}
+		)
+		real = frappe.get_all
+		calls = iter([stale])
+
+		def listed(doctype, *a, **kw):
+			return next(calls) if doctype == "Claim" else real(doctype, *a, **kw)
+
+		with patch("vecto.services.claims.frappe.get_all", side_effect=listed):
+			claims.refresh_deadlines(self.load.name)
+		self.assertIsNone(frappe.db.get_value("Claim", c["name"], "next_deadline"))
+
 	def test_deadlines_follow_the_settings_and_the_delivery_date(self):
 		c = self.open()
 		frappe.db.set_single_value("TMS Settings", "claim_file_within_months", 9)
@@ -205,6 +227,20 @@ class TestClaims(ClaimCase):
 		frappe.db.set_value("Load Order", self.load.name, "delivery_date", "2026-04-10")
 		self.assertEqual(claims.refresh_deadlines(self.load.name), 1)
 		self.assertEqual(str(self.doc(c).next_deadline), "2026-10-10")
+
+	def test_a_turned_off_status_isnt_picked_but_claims_keep_it(self):
+		c = self.open()
+		review = claims.default_status("Under Review")
+		extra = frappe.get_doc(
+			{
+				"doctype": "Claim Status",
+				"status_name": "_Waiting CL",
+				"category": "Under Review",
+				"is_active": 0,
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(codes(claims.save(c["name"], {"status": extra.name}, dry_run=True)), ["VALIDATION"])
+		self.assertTrue(claims.save(c["name"], {"status": review}, dry_run=False)["ok"])
 
 	def test_a_desk_save_of_settings_keeps_the_claim_periods_in_range(self):
 		settings = frappe.get_single("TMS Settings")
@@ -330,6 +366,12 @@ class TestFiling(ClaimCase):
 		out = claims.file(c["name"], confirm=shown["confirm"], dry_run=False)
 		self.assertEqual(codes(out), ["PREVIEW_CHANGED"])
 		self.make.assert_not_called()
+
+	def test_another_responsible_party_needs_a_why_before_filing(self):
+		c = self.open(responsible_party="Shipper")
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NO_WHY"])
+		claims.save(c["name"], {"why": "Shipper load and count"}, dry_run=False)
+		self.assertTrue(claims.file(c["name"], dry_run=True)["ok"])
 
 	def test_file_refusals(self):
 		c = self.open(lines=[])
@@ -468,6 +510,15 @@ class TestPermissions(ClaimCase):
 		frappe.set_user(website_user())
 		with self.assertRaises(frappe.PermissionError):
 			claims.search()
+
+	def test_a_claim_shared_for_writing_doesnt_make_a_dispatcher_a_claims_manager(self):
+		c = self.open()
+		user = user_with("Dispatcher")
+		frappe.share.add("Claim", c["name"], user, write=1, flags={"ignore_share_permission": True})
+		frappe.set_user(user)
+		self.assertEqual(claims.get(c["name"])["actions"], [])
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_PERMITTED"])
+		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
 
 	def test_search_orders_by_the_next_deadline_and_finds_by_text(self):
 		late = self.open()
