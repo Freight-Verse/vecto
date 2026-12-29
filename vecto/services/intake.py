@@ -696,8 +696,8 @@ def match(
 		reason = _("Picked by {0}.").format(frappe.utils.get_fullname(frappe.session.user))
 		new = (doctype, record, reason, "Picked")
 	else:
-		declined = _seen_title(doc.match_doctype, doc.match_name) if doc.match_name else None
-		new = (None, None, _("Not this record: {0}.").format(declined) if declined else None, "Declined")
+		# The stored reason names nothing: once the match is gone no one can check who may see that record.
+		new = (None, None, _("Not this record.") if doc.match_name else None, "Declined")
 	same = (doc.match_doctype, doc.match_name) == new[:2]
 	if same and (not new[1] or doc.match_decision == "Picked"):  # picking Vecto's own match pins it
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
@@ -923,7 +923,7 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 			pluck="tender_number",
 		)
 	)
-	if named and tender.tender_number not in named:
+	if named and named != {tender.tender_number}:  # it names another tender too, perhaps an old one
 		result["errors"] = [
 			_error(
 				"TENDER_MISMATCH",
@@ -977,7 +977,7 @@ def _quote_defaults(doc) -> dict:
 
 	out = {}
 	date = _field(doc, "pickup_date").strip()
-	if date:
+	if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):  # only a full ISO date; 03/04/2027 could be either month
 		try:
 			out["pickup_date"] = str(getdate(date))
 		except Exception:

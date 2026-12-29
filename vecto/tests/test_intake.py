@@ -837,6 +837,40 @@ class TestIntake(FrappeTestCase):
 		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
 		self.assertNotIn(first.load_number, str(got))
 
+	def test_a_rate_confirmation_naming_two_tenders_is_refused(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC5", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		new_number = frappe.db.get_value("Tender", new, "tender_number")
+		tendering.respond(new, "accept", dry_run=False)
+		name = received(
+			f"RE: {new_number}", content=f"Signed copy of {old_number} attached", files=["rc2.pdf"]
+		)
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
+	def test_a_decline_stores_no_title(self):
+		load = self.delivered("_TIN-DC")
+		name = received(f"POD {load.load_number}")
+		frappe.set_user(self.dispatcher)
+		intake.match(name, record=None, doctype="Load Order", dry_run=False)
+		self.assertNotIn(load.load_number, cstr(item(name).match_reason))
+
+	def test_only_a_full_iso_date_fills_the_pickup_date(self):
+		name = received("Quote please")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Quote Request", dry_run=False)
+		for value, want in (("2027-04-03", "2027-04-03"), ("03/04/2027", None), ("April 3", None)):
+			intake.edit(name, fields=[{"key": "pickup_date", "value": value}], dry_run=False)
+			self.assertEqual(intake._quote_defaults(item(name)).get("pickup_date"), want, value)
+
 	# --- every door and reads -----------------------------------------------------------------------------------
 
 	def test_a_plain_save_is_refused(self):
