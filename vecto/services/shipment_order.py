@@ -157,7 +157,7 @@ def validate_order(doc) -> None:
 		reset_plain_insert(doc, category)
 	if before and not doc.flags.vecto_shipment:
 		check_plain_edit(doc, before, category)
-	if not doc.currency:
+	if not doc.currency:  # ShipmentOrder.insert sets it first, before Frappe fills the site's currency
 		from vecto.services.rate_sheet import company_currency
 
 		doc.currency = company_currency()
@@ -184,8 +184,11 @@ def check_stops(doc) -> None:
 			frappe.throw(_("Stop {0}: a stop is a Pickup or a Delivery.").format(i), ShipmentOrderError)
 		if not stop.location:
 			frappe.throw(_("Stop {0}: pick the facility.").format(i), ShipmentOrderError)
-		if flt(stop.weight) < 0 or cint(stop.pieces) < 0:
-			frappe.throw(_("Stop {0}: weight and pallets are 0 or more.").format(i), ShipmentOrderError)
+		if flt(stop.weight) < 0 or flt(stop.pieces) < 0 or flt(stop.pieces) != cint(stop.pieces):
+			frappe.throw(
+				_("Stop {0}: weight is 0 or more, and pallets a whole number 0 or more.").format(i),
+				ShipmentOrderError,
+			)
 		if (
 			stop.window_start
 			and stop.window_end
@@ -314,6 +317,29 @@ def on_load_update(load, method=None) -> None:
 		)
 
 
+def _billed_cancellations(names: list) -> set:
+	"""The loads among `names` that reached Billing from a cancellation (a cancellation fee), not from a delivery.
+	One query for all their status logs."""
+	if not names:
+		return set()
+	from vecto.services.billing import status_before_billing
+	from vecto.services.status import get_status
+
+	logs: dict = {}
+	for row in frappe.get_all(
+		"Load Status Log",
+		filters={"parenttype": "Load Order", "parent": ["in", names]},
+		fields=["parent", "status", "timestamp", "idx"],
+	):
+		logs.setdefault(row.parent, []).append(row)
+	out = set()
+	for name, rows in logs.items():
+		before = status_before_billing(rows, fallback=False)
+		if before and (get_status(before) or {}).get("category") == "Cancelled":
+			out.add(name)
+	return out
+
+
 def load_counts(order: str) -> dict:
 	rows = frappe.get_all(
 		"Load Order",
@@ -321,7 +347,9 @@ def load_counts(order: str) -> dict:
 		fields=["name", "status", "assigned_carrier", "total_sell", "currency"],
 	)
 	currency = frappe.db.get_value(DOCTYPE, order, "currency")
-	live = [r for r in rows if load_category(r.status) != "Cancelled"]
+	billed_cancellations = _billed_cancellations([r.name for r in rows if load_category(r.status) in DONE])
+	# Cancelled loads aren't counted, nor a cancellation billed afterwards: it moved no freight.
+	live = [r for r in rows if load_category(r.status) != "Cancelled" and r.name not in billed_cancellations]
 	categories = [load_category(r.status) for r in live]
 	return {
 		"loads_count": len(live),
@@ -369,7 +397,8 @@ def refresh(order: str) -> None:
 		if target and locked and locked[0] == to and cint(locked[1]):
 			values["status"] = target
 	if values:
-		frappe.db.set_value(DOCTYPE, order, values)
+		# notify: open Shipments lists and the order's page hear of it (list_update, doc_update), as a save does.
+		frappe.get_doc(DOCTYPE, order).db_set(values, notify=True)
 	if "status" in values:
 		frappe.get_doc(DOCTYPE, order).add_comment(
 			"Info", _("Moved to {0} as its loads moved.").format(values["status"])
@@ -820,7 +849,7 @@ def _check_values(values: dict, category: str | None) -> list[dict]:
 		else:
 			errors.append(_error("UNKNOWN_FIELD", _("Unknown field {0}.").format(field), field=field))
 	stops = values.get("stops")
-	if stops is not None and not isinstance(stops, list | tuple):
+	if "stops" in values and not isinstance(stops, list | tuple):  # null too: send [] to clear the stops
 		return [*errors, _error("INVALID", _("Stops are a list of rows."), field="stops")]
 	for i, row in enumerate(stops or [], start=1):
 		if not isinstance(row, dict):
@@ -889,6 +918,11 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		doc = frappe.new_doc(DOCTYPE)
 		# A new order is Received, whatever default a user or User Permission sets for the status link.
 		doc.status = default_status("Received")
+		if not values.get("currency"):
+			from vecto.services.rate_sheet import company_currency
+
+			# new_doc filled the site's default currency; the order is in the company's unless one is sent.
+			doc.currency = company_currency()
 		category = None
 	errors = _check_values(values, category)
 	if isinstance(values.get("stops"), tuple):
@@ -1157,6 +1191,17 @@ def split(
 				"Set Max Payload and Payload UOM on the Equipment Type in Desk, or split one truck per delivery."
 			),
 		)
+	if mode == "fill_payload":
+		unweighed = [cint(s.sequence) for s in stops[1:] if flt(s.weight) <= 0]
+		if unweighed:
+			return _refuse(
+				result,
+				"NO_WEIGHT",
+				_("Stops {0} have no weight, so Fill Trucks can't tell how much they take.").format(
+					", ".join(str(n) for n in unweighed)
+				),
+				_("Enter each delivery's weight, or split one truck per delivery."),
+			)
 	planned = plan(doc, mode)
 	trucks = []
 	for truck in planned["trucks"]:

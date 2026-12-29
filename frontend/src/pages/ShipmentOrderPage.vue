@@ -623,9 +623,11 @@ const totals = computed(() => {
 
 // --- reading the order, and keeping it current ---------------------------------------------------------------------
 let reads = 0
+const reloading = ref(false) // while a read replaces the draft, nothing can be typed that it would drop
 async function fetchOrder() {
 	const mine = ++reads
 	const ref_ = props.orderRef
+	reloading.value = true
 	try {
 		const fresh = await get<OrderDetail>("vecto.api.shipment_order.get", { name: ref_ })
 		if (mine !== reads || ref_ !== props.orderRef) return
@@ -635,6 +637,8 @@ async function fetchOrder() {
 		if (mine === reads && ref_ === props.orderRef)
 			error.value =
 				e instanceof ApiError ? e : new ApiError([{ code: "LOAD_FAILED", message: String(e) }])
+	} finally {
+		if (mine === reads) reloading.value = false
 	}
 }
 // A live read while you edit, split or preview a save waits for Load Latest, so the draft and the `modified` it saves
@@ -706,7 +710,16 @@ async function loadLatest() {
 const moreActions = computed(() => [
 	// Not with unsaved edits: cancelling shows the saved order, which would drop them. Save or discard first.
 	...(order.value?.actions.includes("cancel") && !dirty.value
-		? [{ label: __("Cancel Order"), icon: "lucide-x", onClick: () => (cancelOpen.value = true) }]
+		? [
+				{
+					label: __("Cancel Order"),
+					icon: "lucide-x",
+					onClick: () => {
+						cancelReason.value = "" // a fresh reason each time, never another order's
+						cancelOpen.value = true
+					},
+				},
+			]
 		: []),
 	{
 		label: __("Open in Desk"),
@@ -720,7 +733,7 @@ const original = ref<RecordDraft | null>(null)
 const draft = ref<RecordDraft | null>(null)
 // While the split plan is open the order stays as saved: the loads are made from it, so it isn't edited meanwhile.
 const editable = computed(() =>
-	order.value && !splitOpen.value ? editableFields(order.value) : new Set<string>(),
+	order.value && !splitOpen.value && !reloading.value ? editableFields(order.value) : new Set<string>(),
 )
 const save = ref(createOrderSave(props.orderRef))
 const changes = computed(() =>
@@ -849,9 +862,14 @@ function closeSplit() {
 async function confirmSplit() {
 	const preview = split.value.state.preview
 	if (!preview || !order.value) return
+	const flow = split.value
+	const ref_ = props.orderRef
+	const name = order.value.name
 	// The plan's own `confirm` value goes back: the server creates the loads only if the plan is still this one.
 	split.value.state.args = { ...split.value.state.args, confirm: preview.confirm }
-	await split.value.confirm()
+	await flow.confirm()
+	// Another order opened meanwhile: its page isn't this split's to change.
+	if (ref_ !== props.orderRef || flow !== split.value || order.value?.name !== name) return
 	const result = split.value.state.result as
 		(WriteResult & { order?: OrderDetail; loads?: { load_number: string }[] }) | null
 	if (split.value.state.step === "done" && result) {
@@ -862,7 +880,7 @@ async function confirmSplit() {
 				(result.loads ?? []).map((l) => l.load_number).join(", "),
 			]),
 		)
-		if (result.order?.name === order.value.name) apply(result.order)
+		if (result.order?.name === name) apply(result.order)
 		else await fetchOrder()
 	}
 }
@@ -923,6 +941,7 @@ watch(
 		error.value = null
 		splitOpen.value = false
 		cancelOpen.value = false
+		cancelReason.value = ""
 		fetchOrder()
 	},
 	{ immediate: true },

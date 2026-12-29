@@ -313,6 +313,54 @@ class TestShipmentOrder(ShipmentCase):
 		doc.notes = "late note"
 		self.assertRaises(so.ShipmentOrderError, doc.save)
 
+	def test_loads_moving_the_order_tell_open_lists(self):
+		order = self.make()
+		_, out = self.split(order)
+		frappe.db.set_value("Load Order", out["loads"][0]["name"], "status", load_status("In Transit"))
+		mark = len(getattr(frappe.local, "_realtime_log", None) or [])
+		so.refresh(order["name"])
+		log = (getattr(frappe.local, "_realtime_log", None) or [])[mark:]
+		events = [e for e in log if e[0] in ("list_update", "doc_update")]
+		self.assertTrue(any((e[1] or {}).get("doctype") == "Shipment Order" for e in events), events)
+
+	def test_fill_trucks_needs_every_deliverys_weight(self):
+		order = self.make(weights=(10000, 0))
+		self.assertEqual(codes(so.split(order["name"], mode="fill_payload", dry_run=True)), ["NO_WEIGHT"])
+		self.assertTrue(so.split(order["name"], mode="per_delivery", dry_run=True)["ok"])
+
+	def test_null_stops_are_refused_not_cleared(self):
+		order = self.make()
+		out = so.save(order["name"], {"stops": None}, dry_run=True)
+		self.assertEqual(codes(out), ["INVALID"])
+
+	def test_a_billed_cancellation_is_not_a_delivery(self):
+		order = self.make(weights=(10000,))
+		_, out = self.split(order)
+		load = out["loads"][0]["name"]
+		self.move(load, "Cancelled")
+		self.move(load, "Billing")
+		got = so.get(order["name"])
+		self.assertEqual((got["loads_count"], got["loads_delivered"]), (0, 0))
+		self.assertNotEqual(got["status_category"], "Delivered")
+
+	def test_a_new_order_takes_the_companys_currency_not_the_sites(self):
+		from vecto.services.rate_sheet import company_currency
+
+		company = company_currency()
+		site = frappe.db.get_default("currency")
+		frappe.db.set_default("currency", "EUR" if company != "EUR" else "USD")
+		try:
+			out = so.save(None, {"shipper": self.shipper}, dry_run=False)
+		finally:
+			frappe.db.set_default("currency", site)
+		self.assertEqual(out["order"]["currency"], company)
+
+	def test_desk_refuses_part_pallets(self):
+		order = self.make()
+		doc = frappe.get_doc("Shipment Order", order["name"])
+		doc.stops[1].pieces = 1.5
+		self.assertRaises(so.ShipmentOrderError, doc.save)
+
 	def test_a_dry_run_writes_nothing(self):
 		before = frappe.db.count("Shipment Order")
 		out = so.save(None, {"shipper": self.shipper, "stops": self.stops()}, dry_run=True)

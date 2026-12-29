@@ -157,7 +157,7 @@ def split(
 		{ok, dry_run, replayed, plan: {mode, trucks: [{truck, stops, weight, pieces, percent, over, sell_rate,
 		fsc_sell, total, sheet, price_reason}], payload, payload_uom, equipment_type, currency, total_sell}, confirm,
 		loads (after a commit: [{name, load_number, url}]), order, warnings, preview, errors}. Codes: NOT_FOUND,
-		NOT_PERMITTED, RECORD_CHANGED, NOT_RECEIVED, INVALID_MODE, NO_STOPS, NO_EQUIPMENT, NO_PAYLOAD, PLAN_CHANGED,
+		NOT_PERMITTED, RECORD_CHANGED, NOT_RECEIVED, INVALID_MODE, NO_STOPS, NO_EQUIPMENT, NO_PAYLOAD, NO_WEIGHT, PLAN_CHANGED,
 		VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	return shipment_order.split(name, mode=mode, confirm=confirm, modified=modified, dry_run=sbool(dry_run))

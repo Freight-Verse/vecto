@@ -11,6 +11,15 @@ from vecto.services.numbering import new_id, next_number, number_format, peek, r
 
 
 class ShipmentOrder(Document):
+	def insert(self, *args, **kwargs):
+		# Frappe fills a new `currency` from the site default inside insert(), before any hook; the company's
+		# currency first, while a missing one is still missing (as Load Order does).
+		if not self.get("currency"):
+			from vecto.services.rate_sheet import company_currency
+
+			self.currency = company_currency()
+		return super().insert(*args, **kwargs)
+
 	def autoname(self):
 		self.name = new_id()
 
