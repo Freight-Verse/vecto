@@ -344,16 +344,17 @@ class TestShipmentOrder(ShipmentCase):
 		self.assertNotEqual(got["status_category"], "Delivered")
 
 	def test_a_new_order_takes_the_companys_currency_not_the_sites(self):
-		from vecto.services.rate_sheet import company_currency
+		from unittest.mock import patch
 
-		company = company_currency()
 		site = frappe.db.get_default("currency")
-		frappe.db.set_default("currency", "EUR" if company != "EUR" else "USD")
+		frappe.db.set_default("currency", "EUR")
 		try:
-			out = so.save(None, {"shipper": self.shipper}, dry_run=False)
+			# The company bills in CAD; the site's default is EUR (CI has no default company of its own).
+			with patch("vecto.services.rate_sheet.company_currency", return_value="CAD"):
+				out = so.save(None, {"shipper": self.shipper}, dry_run=False)
 		finally:
 			frappe.db.set_default("currency", site)
-		self.assertEqual(out["order"]["currency"], company)
+		self.assertEqual(out["order"]["currency"], "CAD")
 
 	def test_desk_refuses_part_pallets(self):
 		order = self.make()
