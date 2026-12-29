@@ -515,6 +515,9 @@ async function onLive() {
 			claim.value.progress = fresh.progress
 			claim.value.deadlines = fresh.deadlines
 			claim.value.rules = fresh.rules
+			// A status renamed or recoloured in Settings changes no claim.
+			claim.value.status = fresh.status
+			claim.value.status_color = fresh.status_color
 			// Worked out from the carrier: its insurance can change without the claim changing.
 			claim.value.insurance_limit = fresh.insurance_limit
 			claim.value.insurance_currency = fresh.insurance_currency

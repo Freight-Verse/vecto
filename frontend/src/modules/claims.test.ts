@@ -143,6 +143,19 @@ describe("deadlines and progress", () => {
 		expect(filed[1].value).toBe(formatDate("2027-01-19"))
 		expect(filed[1].value).toContain("2027")
 	})
+	it("a settled or denied claim has nothing outstanding", () => {
+		for (const status_category of ["Settled", "Denied"] as const)
+			expect(deadlineRows(claim({ status_category, filed_on: "2026-12-20" })).every((d) => d.done)).toBe(true)
+	})
+	it("a reopened claim keeps showing its payments", () => {
+		const paid = claim({
+			payments: [
+				{ name: "p1", idx: 1, paid_on: "2026-12-21", amount: 100, payer: "Carrier", reference: null },
+			],
+			paid_amount: 100,
+		})
+		expect(tiles(paid)[3].note).toBe("1 payment")
+	})
 	it("uses the settings' months when the load has no delivery date yet", () => {
 		const rows = deadlineRows(claim({ deadlines: { file_by: null, acknowledge_by: null, decide_by: null } }))
 		expect(rows[0].value).toBe("9 months after delivery")

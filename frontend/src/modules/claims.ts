@@ -281,11 +281,12 @@ export function tiles(c: ClaimDetail): Tile[] {
 			key: "paid",
 			label: __("Paid So Far"),
 			value: formatAmount(c.paid_amount, cur),
-			note: !c.filed_on
-				? __("not filed yet")
-				: c.payments.length === 1
-					? __("1 payment")
-					: __("{0} payments", [String(c.payments.length)]),
+			note:
+				!c.filed_on && !c.payments.length
+					? __("not filed yet")
+					: c.payments.length === 1
+						? __("1 payment")
+						: __("{0} payments", [String(c.payments.length)]),
 		},
 	]
 }
@@ -322,6 +323,8 @@ export function deadlineRows(c: ClaimDetail) {
 	const ruled = (date: string | null, n: number | undefined) =>
 		date ? formatDate(date) : n ? __("{0} days after filing", [String(n)]) : __("After filing")
 	const days = { ack: c.rules?.acknowledge_days, decide: c.rules?.decide_days }
+	// A settled or denied claim has no deadline left (as next_deadline on the server): every row reads as done.
+	const closed = c.status_category === "Settled" || c.status_category === "Denied"
 	return [
 		{
 			key: "file",
@@ -331,19 +334,19 @@ export function deadlineRows(c: ClaimDetail) {
 				: c.rules?.file_months
 					? __("{0} months after delivery", [String(c.rules.file_months)])
 					: __("After delivery"),
-			done: !!c.filed_on,
+			done: closed || !!c.filed_on,
 		},
 		{
 			key: "acknowledge",
 			label: __("Carrier Must Acknowledge"),
 			value: ruled(c.deadlines.acknowledge_by, days.ack),
-			done: !!c.acknowledged_on,
+			done: closed || !!c.acknowledged_on,
 		},
 		{
 			key: "decide",
 			label: __("Carrier Must Decide"),
 			value: ruled(c.deadlines.decide_by, days.decide),
-			done: !!c.decided_on,
+			done: closed || !!c.decided_on,
 		},
 	]
 }
