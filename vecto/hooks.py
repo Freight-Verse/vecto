@@ -87,6 +87,8 @@ doc_events = {
 	# Frappe grants a share's access without a role and after permission hooks: a claim is never shared with a Website
 	# User or with everyone (brief 0044).
 	"DocShare": {"validate": "vecto.services.claims.check_share"},
+	# A received email on an Email Account marked Vecto Intake becomes an Intake Item (brief 0046).
+	"Communication": {"after_insert": "vecto.services.intake.on_communication"},
 	"Tender": {
 		"on_update": [
 			"vecto.vecto.doctype.tender.tender.hand_over_open_key",

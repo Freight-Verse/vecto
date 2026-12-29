@@ -12,6 +12,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   document type and fields, each with a confidence and the words it came from; a person confirms anything it does.
   Every model call is in the tool-call audit, without the email or documents. New tool `vecto_ai_intake_status`.
 - Vecto now needs Frappe 16.61.0 or later (it uses Frappe Flow's AI models).
+- Intake, part 2 (backend): mark an incoming Email Account Vecto Intake and each email it receives becomes an Intake
+  item; uploaded files can become one too. Vecto reads it (when reading is on) and matches it by its own rules (a load,
+  PO, tender, quote or shipment order number; the sender's customer or carrier; a carrier's MC or DOT number), saying
+  why. One Confirm files it: a POD on its load, marking the POD received; a rate confirmation on the load's accepted
+  tender; a quote request as a draft quote; a carrier packet as the carrier's documents. Edit, Not This Load and Not
+  Needed first if needed. New tools `vecto_intake_search`, `_get`, `_upload`, `_read_again`, `_edit`, `_match`,
+  `_confirm` and `_dismiss`; the screen comes next.
 - Operations → Shipments: customer orders with one pickup and several deliveries (weight, pallets and a reference
   each), above Loads in the sidebar. Split Into Loads shows the plan first: one truck per delivery, or Fill Trucks to
   the equipment's Max Payload in stop order, never splitting a delivery; each truck priced from the customer's rate
