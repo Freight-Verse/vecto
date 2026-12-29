@@ -398,9 +398,12 @@ def _tokens(doc, text: str) -> list[str]:
 	stems = [cstr(r.file_name).rsplit(".", 1)[0] for r in doc.files]  # LOAD-12345.pdf names LOAD-12345
 	# Only read fields that are references: a piece count, an amount or an MC number names no load.
 	refs = [cstr(f.get("value")) for f in read_fields(doc) if f["key"] in REFERENCE_KEYS]
-	parts = [text, *stems, *refs]
-	seen = dict.fromkeys(t.strip(".-/#") for p in parts for t in TOKEN.findall(p))
-	return [t for t in seen if 3 <= len(t) <= 40][:MAX_TOKENS]
+	seen = dict.fromkeys(t.strip(".-/#") for p in (*refs, *stems, text) for t in TOKEN.findall(p))
+	kept = [t for t in seen if 3 <= len(t) <= 40]
+	firm = len(dict.fromkeys(t.strip(".-/#") for p in (*refs, *stems) for t in TOKEN.findall(p)))
+	return kept[
+		: max(MAX_TOKENS, firm)
+	]  # references and file names first; only the email's own text is capped
 
 
 def _where(token: str, doc, text: str) -> str:
@@ -606,7 +609,9 @@ def edit(
 		doc.fields = json.dumps([f for f in read_fields(doc) if f["key"] in keep])
 		if doc.match_doctype and MATCH_TARGET.get(document_type) != doc.match_doctype:
 			changes.append(
-				field_change(DOCTYPE, doc.name, "match_name", _title(doc.match_doctype, doc.match_name), None)
+				field_change(
+					DOCTYPE, doc.name, "match_name", _seen_title(doc.match_doctype, doc.match_name), None
+				)
 			)
 			doc.match_doctype = doc.match_name = doc.match_reason = doc.match_decision = None
 	if fields is not None:
@@ -644,9 +649,9 @@ def edit(
 	if not changes:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
-	before = _title(doc.match_doctype, doc.match_name)
+	before = _seen_title(doc.match_doctype, doc.match_name)
 	_match(doc, _text(doc))  # what was corrected may name another record; a person's pick or decline stays
-	after = _title(doc.match_doctype, doc.match_name)
+	after = _seen_title(doc.match_doctype, doc.match_name)
 	if after != before and not any(c["field"] == "match_name" for c in changes):
 		changes.append(field_change(DOCTYPE, doc.name, "match_name", before, after))
 	result["preview"] = preview(changes=changes)
@@ -699,7 +704,7 @@ def match(
 		reason = _("Picked by {0}.").format(frappe.utils.get_fullname(frappe.session.user))
 		new = (doctype, record, reason, "Picked")
 	else:
-		declined = _title(doc.match_doctype, doc.match_name) if doc.match_name else None
+		declined = _seen_title(doc.match_doctype, doc.match_name) if doc.match_name else None
 		new = (None, None, _("Not this record: {0}.").format(declined) if declined else None, "Declined")
 	same = (doc.match_doctype, doc.match_name) == new[:2]
 	if same and (not new[1] or doc.match_decision == "Picked"):  # picking Vecto's own match pins it
@@ -711,8 +716,8 @@ def match(
 				DOCTYPE,
 				doc.name,
 				"match_name",
-				_title(doc.match_doctype, doc.match_name) if doc.match_name else None,
-				_title(new[0], new[1]) if new[1] else None,
+				_seen_title(doc.match_doctype, doc.match_name) if doc.match_name else None,
+				_seen_title(new[0], new[1]) if new[1] else None,
 			)
 		]
 	)
@@ -1094,6 +1099,22 @@ TITLE_FIELD = {
 	"Tender": "tender_number",
 	"Quote": "quote_number",
 }
+
+
+def _seen_title(doctype: str | None, name: str | None) -> str | None:
+	"""A title for the person working the item: a record they can't open stays unnamed."""
+	if name and not frappe.has_permission(doctype, "read", name):
+		return _("a record you can't open")
+	return _title(doctype, name)
+
+
+def has_permission(doc, ptype=None, user=None) -> bool:
+	"""Intake Item has_permission hook: every door (Desk, REST, the generic tools) refuses an item whose match or
+	result the user can't open, since the item stores that record's name and why it matched."""
+	for doctype, name in ((doc.match_doctype, doc.match_name), (doc.result_doctype, doc.result_name)):
+		if doctype and name and not frappe.has_permission(doctype, "read", name, user=user):
+			return False
+	return True
 
 
 def _title(doctype: str | None, name: str | None) -> str | None:

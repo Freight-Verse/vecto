@@ -78,6 +78,7 @@ permission_query_conditions = {
 }
 
 has_permission = {
+	"Intake Item": "vecto.services.intake.has_permission",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto Idempotency Key": "vecto.vecto_agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.has_permission",

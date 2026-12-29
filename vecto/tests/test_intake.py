@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, today
+from frappe.utils import add_days, cstr, today
 
 from vecto.services import intake
 from vecto.services.status import default_status
@@ -749,6 +749,61 @@ class TestIntake(FrappeTestCase):
 		done = intake.upload([mine], dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertTrue(item(done["item"]["name"]).files[0].file_url.endswith(long))
+
+	def test_every_door_refuses_an_item_whose_match_the_user_cant_open(self):
+		load = self.delivered("_TIN-D1")
+		name = received(f"POD {load.load_number}")
+		doc = item(name)
+		self.assertTrue(intake.has_permission(doc, "read", self.dispatcher))
+		real = frappe.has_permission
+		with patch(
+			"frappe.has_permission",
+			side_effect=lambda dt, *a, **k: False if dt == "Load Order" else real(dt, *a, **k),
+		):
+			self.assertFalse(intake.has_permission(doc, "read", self.dispatcher))
+
+	def test_previews_dont_name_a_record_the_user_cant_open(self):
+		load = self.delivered("_TIN-D2")
+		name = received(f"POD {load.load_number}")
+		frappe.set_user(self.dispatcher)
+		real = frappe.has_permission
+		with patch(
+			"frappe.has_permission",
+			side_effect=lambda dt, *a, **k: False if dt == "Load Order" else real(dt, *a, **k),
+		):
+			got = intake.match(name, record=None, doctype="Load Order", dry_run=False)
+			self.assertEqual(intake._seen_title("Load Order", load.name), "a record you can't open")
+		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")  # the item itself is closed to them
+		self.assertNotIn(load.load_number, str(got))
+		self.assertEqual(item(name).match_name, load.name)  # nothing changed
+
+	def test_a_read_reference_survives_a_long_email(self):
+		load = self.delivered("_TIN-LONG")
+		noise = " ".join(f"REF-{i:05d}" for i in range(400))
+		with (
+			patch(
+				"vecto.services.ai_extract.reading_state",
+				return_value={"ready": True, "model": "m", "reason": None},
+			),
+			patch(
+				"vecto.services.ai_extract.extract",
+				return_value={
+					"document_type": "POD",
+					"summary": "",
+					"fields": [
+						{
+							"key": "load_number",
+							"label": "Load",
+							"value": load.load_number,
+							"confidence": "High",
+							"source": "",
+						}
+					],
+				},
+			),
+		):
+			doc = item(received("Thread", content=noise))
+		self.assertEqual(doc.match_name, load.name)
 
 	# --- every door and reads -----------------------------------------------------------------------------------
 
