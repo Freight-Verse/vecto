@@ -540,15 +540,28 @@ async function onLive() {
 	try {
 		const fresh = await get<ClaimDetail>("vecto.api.claim.get", { name: ref_ })
 		if (mine !== liveReads || ref_ !== props.claimRef || !claim.value) return
-		if (fresh.modified === claim.value.modified) {
+		// What you may do can change without the claim changing (a role, a share): handled like a new version, so
+		// unsaved edits wait for Load Latest rather than being dropped or kept where they no longer save.
+		const sameRights =
+			fresh.can_edit === claim.value.can_edit &&
+			JSON.stringify(fresh.actions) === JSON.stringify(claim.value.actions)
+		if (fresh.modified === claim.value.modified && sameRights) {
 			// The same version, but a new photo or a settings change shows at once.
 			claim.value.attachments = fresh.attachments
 			claim.value.progress = fresh.progress
 			claim.value.deadlines = fresh.deadlines
 			claim.value.rules = fresh.rules
 			// A status renamed or recoloured in Settings changes no claim.
+			// A rename keeps the picker in step: the baseline, and the draft unless you picked another status.
+			const renamed = fresh.status !== claim.value.status
+			if (renamed && original.value && draft.value) {
+				if (draft.value.fields.status === original.value.fields.status)
+					draft.value.fields.status = fresh.status
+				original.value.fields.status = fresh.status
+			}
 			claim.value.status = fresh.status
 			claim.value.status_color = fresh.status_color
+			if (renamed) loadStatuses()
 			// Worked out from the carrier: its insurance can change without the claim changing.
 			claim.value.insurance_limit = fresh.insurance_limit
 			claim.value.insurance_currency = fresh.insurance_currency
