@@ -269,6 +269,9 @@ def validate_claim(doc) -> None:
 			ClaimError,
 		)
 	if before and not doc.flags.vecto_claim:
+		if not doc.flags.ignore_permissions and not can_manage():
+			# Opening a claim is for more roles than changing it: a claim shared for writing stays theirs to read.
+			frappe.throw(_("Only a Claims Manager changes a claim."), frappe.PermissionError)
 		check_plain_edit(doc, before, category)
 	if doc.is_new():
 		if not doc.flags.vecto_claim:

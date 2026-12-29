@@ -528,6 +528,38 @@ class TestPermissions(ClaimCase):
 		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_PERMITTED"])
 		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
 
+	def test_a_desk_edit_of_a_shared_claim_needs_a_claims_manager(self):
+		c = self.open()
+		user = user_with("Dispatcher")
+		frappe.share.add("Claim", c["name"], user, write=1, flags={"ignore_share_permission": True})
+		frappe.set_user(user)
+		doc = frappe.get_doc("Claim", c["name"])
+		doc.why = "Edited by a Dispatcher"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+
+	def test_the_claim_form_leaves_out_records_the_reader_cant_open(self):
+		import json
+		import os
+
+		c = self.open()
+		path = os.path.join(
+			os.path.dirname(claims.__file__), "..", "vecto_claims/print_format/claim/claim.json"
+		)
+		with open(path) as f:
+			html = json.load(f)["html"]
+		user = user_with("Claims Manager")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "Carrier", "for_value": self.other.name}
+		).insert(ignore_permissions=True)
+		try:
+			frappe.set_user(user)
+			page = frappe.render_template(html, {"doc": self.doc(c)})
+			self.assertNotIn("_Test Carrier CL<", page)
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})
+
 	def test_search_orders_by_the_next_deadline_and_finds_by_text(self):
 		late = self.open()
 		self.load = self.make_load(delivered="2026-01-15")
