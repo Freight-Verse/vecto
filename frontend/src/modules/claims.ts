@@ -475,7 +475,10 @@ export function actionArgs(
 }
 
 /** The payment a Record Payment preview adds, or null. */
-export function previewPayment(claim: ClaimDetail, preview: Record<string, unknown> | null): ClaimPayment | null {
+export function previewPayment(
+	claim: ClaimDetail,
+	preview: Record<string, unknown> | null,
+): ClaimPayment | null {
 	const rows = (preview?.claim as ClaimDetail | undefined)?.payments ?? []
 	return rows.length > claim.payments.length ? rows[rows.length - 1] : null
 }
