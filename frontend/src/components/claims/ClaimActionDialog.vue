@@ -12,7 +12,7 @@
 		:disabled="(spec.reason && !reason.trim()) || (action === 'record_payment' && !(Number(amount) > 0))"
 		:label="label"
 		:show="show"
-		:pin="action === 'file' ? pinConfirm : undefined"
+		:pin="action === 'file' ? pinConfirm : action === 'record_payment' ? pinPayment : undefined"
 		@done="(r) => emit('done', r)"
 	>
 		<template v-if="hasInputs" #default>
@@ -91,18 +91,18 @@
 			</dl>
 			<!-- Record Payment: the payment as it is recorded. -->
 			<dl
-				v-if="action === 'record_payment'"
+				v-if="action === 'record_payment' && newPayment(result)"
 				class="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 rounded-4 border border-vecto-line px-3 py-2.5"
 				data-part="vecto.claims.claim.payment.preview"
 			>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Amount") }}</dt>
-				<dd>{{ formatAmount(Number(args.amount), claim.currency) }}</dd>
+				<dd>{{ formatAmount(newPayment(result)!.amount, claim.currency) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid On") }}</dt>
-				<dd>{{ args.paid_on ? formatDay(String(args.paid_on)) : __("Today") }}</dd>
+				<dd>{{ formatDay(newPayment(result)!.paid_on) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid By") }}</dt>
-				<dd>{{ __(String(args.payer)) }}</dd>
+				<dd>{{ __(newPayment(result)!.payer) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Reference") }}</dt>
-				<dd>{{ args.reference || "—" }}</dd>
+				<dd>{{ newPayment(result)!.reference || "—" }}</dd>
 			</dl>
 			<div
 				v-for="(w, i) in warningsOf(result)"
@@ -145,17 +145,13 @@ watch(
 		// Every photo and document goes unless unticked, as board 85 lists them all.
 		picked.value = new Set(props.claim.attachments.map((f) => f.name))
 		amount.value = ""
-		// Today, sent with the preview and the confirm alike, so a confirm after midnight records the day previewed.
-		paidOn.value = localToday()
+		paidOn.value = "" // empty: the site's today, which the preview names and Confirm then sends as it is
+
 		payer.value = "Carrier"
 		reference.value = reason.value = ""
 	},
 	{ immediate: true },
 )
-function localToday(): string {
-	const d = new Date()
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
-}
 function toggle(name: string, on: boolean) {
 	const next = new Set(picked.value)
 	if (on) next.add(name)
@@ -180,6 +176,15 @@ const args = computed<Record<string, unknown>>(() => {
 })
 // The email the preview showed is the email sent: the server refuses another (PREVIEW_CHANGED).
 const pinConfirm = (preview: WriteResult) => ({ confirm: preview.confirm })
+// The payment the preview shows (the site's date when none was typed) is the payment recorded, even after midnight.
+const newPayment = (r: WriteResult | null) => {
+	const rows = (r?.claim as ClaimDetail | undefined)?.payments ?? []
+	return rows.length > props.claim.payments.length ? rows[rows.length - 1] : null
+}
+const pinPayment = (preview: WriteResult) => {
+	const p = newPayment(preview)
+	return p ? { paid_on: p.paid_on } : {}
+}
 
 type Email = { to: string; subject: string; message: string; attachments: string[] }
 const emailOf = (r: WriteResult | null) => (r?.email as Email | undefined) ?? null
