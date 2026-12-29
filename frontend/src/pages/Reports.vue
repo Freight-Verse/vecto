@@ -99,7 +99,7 @@
 								margin.customers.map((c) => ({
 									label: c.title,
 									value: c.margin,
-									text: formatMoney(c.margin, margin.currency),
+									text: formatAmount(c.margin, margin.currency),
 								}))
 							"
 						/>
@@ -141,10 +141,10 @@
 									<td class="px-2 py-1.5 font-medium">{{ laneText(l) }}</td>
 									<td class="px-2 py-1.5 text-right tabular-nums">{{ l.loads }}</td>
 									<td class="px-2 py-1.5 text-right tabular-nums">
-										{{ formatMoney(l.revenue, margin.currency) }}
+										{{ formatAmount(l.revenue, margin.currency) }}
 									</td>
 									<td class="px-2 py-1.5 text-right tabular-nums">
-										{{ formatMoney(l.margin, margin.currency) }}
+										{{ formatAmount(l.margin, margin.currency) }}
 									</td>
 									<td class="px-2 py-1.5 text-right tabular-nums">
 										{{ formatPercent(l.margin_pct) }}
@@ -451,7 +451,7 @@ import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
 import { ApiError, get } from "@/api"
 import { downloadCsv } from "@/list/csv"
-import { formatAmount, formatDate, formatMoney, formatPercent } from "@/list/format"
+import { formatAmount, formatDate, formatPercent } from "@/list/format"
 import {
 	GRADE_TONE,
 	METHODS,
@@ -614,14 +614,14 @@ const kpis = computed(() => {
 	if (shown.value === "margin") {
 		const k = (r as MarginReport).kpis
 		return [
-			{ label: __("Revenue"), value: formatMoney(k.revenue, r.currency), note: __("delivered loads") },
+			{ label: __("Revenue"), value: formatAmount(k.revenue, r.currency), note: __("delivered loads") },
 			{
 				label: __("Margin"),
-				value: formatMoney(k.margin, r.currency),
+				value: formatAmount(k.margin, r.currency),
 				note: __("{0} of revenue", [formatPercent(k.margin_pct)]),
 			},
 			{ label: __("Loads"), value: String(k.loads), note: __("delivered · cancelled excluded") },
-			{ label: __("Margin per Load"), value: formatMoney(k.margin_per_load, r.currency), note: days },
+			{ label: __("Margin per Load"), value: formatAmount(k.margin_per_load, r.currency), note: days },
 		]
 	}
 	if (shown.value === "carriers") {

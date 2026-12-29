@@ -218,7 +218,15 @@ class TestSpaces(FrappeTestCase):
 		frappe.set_user(user_with("Dispatcher"))  # Settings is for TMS Admin, System Manager, Carrier Manager
 		got = ui_api.space()
 		self.assertNotIn("settings", [i["page"] for g in got["navigation"] for i in g["items"]])
+		self.assertIn("reports", [i["page"] for g in got["navigation"] for i in g["items"]])
 		frappe.set_user("Administrator")
+
+		# Reports is for the roles the report service serves; these two read loads but get no report.
+		for role in ("Tracking Rep", "Carrier Manager"):
+			frappe.set_user(user_with(role))
+			got = ui_api.space()
+			self.assertNotIn("reports", [i["page"] for g in got["navigation"] for i in g["items"]], role)
+			frappe.set_user("Administrator")
 
 		frappe.set_user(user_with("Desk User"))  # a Desk user with no TMS role: no data permissions
 		got = ui_api.space()

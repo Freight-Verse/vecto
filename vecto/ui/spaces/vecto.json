@@ -97,7 +97,14 @@
      "id": "vecto.nav.reports",
      "label": "Reports",
      "icon": "reports",
-     "page": "reports"
+     "page": "reports",
+     "roles": [
+      "TMS Finance",
+      "TMS Admin",
+      "System Manager",
+      "Account Manager",
+      "Dispatcher"
+     ]
     }
    ]
   },
