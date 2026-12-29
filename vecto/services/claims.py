@@ -160,11 +160,16 @@ def next_deadline(doc, category: str | None, dates: dict):
 	"""The date that comes next for this claim: filing while it isn't filed, then the carrier's answers."""
 	if category in OPEN:
 		return dates["file_by"]
-	if category == "Filed":
-		if not doc.acknowledged_on:
-			return dates["acknowledge_by"]
-		if not doc.decided_on:
-			return dates["decide_by"]
+	if category == "Filed":  # the earliest of the carrier's answers still due
+		due = [
+			d
+			for d, done in (
+				(dates["acknowledge_by"], doc.acknowledged_on),
+				(dates["decide_by"], doc.decided_on),
+			)
+			if d and not done
+		]
+		return min(due) if due else None
 	return None
 
 
@@ -205,11 +210,28 @@ def refresh_deadlines(load: str | None = None) -> int:
 	return changed
 
 
+SETTINGS = ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days")
+
+
+def validate_settings(doc) -> None:
+	"""TMS Settings validate: the claim periods stay in their ranges on every save, also from Desk."""
+	from vecto.services.settings import RANGES
+
+	for field in SETTINGS:
+		value = doc.get(field)
+		if value in (None, ""):
+			continue  # never stored: the default applies
+		low, high = RANGES[field]
+		if not low <= cint(value) <= high:
+			frappe.throw(
+				_("{0} is from {1} to {2}.").format(_(doc.meta.get_label(field)), low, high), ClaimError
+			)
+
+
 def on_settings_update(doc, method=None) -> None:
 	"""TMS Settings saved: a changed claim limit moves the deadlines of open claims."""
 	before = doc.get_doc_before_save()
-	fields = ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days")
-	if before is None or any(cint(doc.get(f)) != cint(before.get(f)) for f in fields):
+	if before is None or any(cint(doc.get(f)) != cint(before.get(f)) for f in SETTINGS):
 		refresh_deadlines()
 
 
@@ -1044,16 +1066,9 @@ def file(
 			return None
 		from frappe.core.doctype.communication.email import make
 
-		form = frappe.get_doc(
-			{
-				"doctype": "File",
-				"file_name": f"{doc.claim_number}.pdf",
-				"attached_to_doctype": DOCTYPE,
-				"attached_to_name": doc.name,
-				"is_private": 1,
-				"content": _pdf(page),
-			}
-		).insert()
+		# The claim form goes on the email (its Communication) only: it isn't evidence, so it isn't one of the claim's
+		# photos and documents.
+		form = {"fname": f"{doc.claim_number}.pdf", "fcontent": _pdf(page)}
 		out = make(
 			doctype=DOCTYPE,
 			name=doc.name,
@@ -1061,7 +1076,7 @@ def file(
 			subject=subject,
 			recipients=doc.file_to,
 			send_email=True,
-			attachments=[form.name, *picked],
+			attachments=[form, *picked],
 		)
 		comm = out.get("name")
 		if not _queued(comm):

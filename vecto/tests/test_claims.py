@@ -206,6 +206,12 @@ class TestClaims(ClaimCase):
 		self.assertEqual(claims.refresh_deadlines(self.load.name), 1)
 		self.assertEqual(str(self.doc(c).next_deadline), "2026-10-10")
 
+	def test_a_desk_save_of_settings_keeps_the_claim_periods_in_range(self):
+		settings = frappe.get_single("TMS Settings")
+		settings.claim_acknowledge_within_days = 0
+		with self.assertRaises(claims.ClaimError):
+			settings.save(ignore_permissions=True)
+
 	def test_the_status_moves_only_between_the_before_filing_statuses_on_save(self):
 		c = self.open()
 		review = claims.default_status("Under Review")
@@ -260,6 +266,11 @@ class TestFiling(ClaimCase):
 		self.make.assert_called_once()
 		self.assertEqual(self.make.call_args.kwargs["recipients"], "claims@carrier.example")
 		self.assertEqual(len(self.make.call_args.kwargs["attachments"]), 2)
+		form = self.make.call_args.kwargs["attachments"][0]
+		self.assertEqual(
+			form["fname"], f"{c['claim_number']}.pdf"
+		)  # on the email, not one of the claim's files
+		self.assertEqual([f["name"] for f in claims.claim_files(c["name"])], [photo.name])
 		claim = out["claim"]
 		self.assertEqual(claim["status_category"], "Filed")
 		today = getdate(nowdate())
@@ -274,6 +285,20 @@ class TestFiling(ClaimCase):
 		out = self.file(c["name"])
 		self.assertEqual(codes(out), ["VALIDATION"])
 		self.assertEqual(claims.category_of(self.doc(c).status), "Collecting Evidence")
+
+	def test_filing_without_attachments_doesnt_count_as_evidence(self):
+		c = self.open()
+		claim = self.file(c["name"])["claim"]
+		self.assertEqual([p["done"] for p in claim["progress"]][:3], [True, False, True])
+		self.assertEqual(claim["attachments"], [])
+
+	def test_the_next_deadline_is_the_earliest_carrier_answer_due(self):
+		c = self.open()
+		frappe.db.set_single_value(
+			"TMS Settings", "claim_decide_within_days", 15
+		)  # shorter than acknowledging
+		claim = self.file(c["name"])["claim"]
+		self.assertEqual(claim["next_deadline"], str(add_days(getdate(nowdate()), 15)))
 
 	def test_an_email_that_wasnt_queued_leaves_the_claim_unfiled(self):
 		c = self.open()
