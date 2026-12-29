@@ -683,6 +683,37 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(out["document_type"], "POD")
 		self.assertEqual(cache.cache.cache_dict, {})
 
+	def test_a_keyless_custom_endpoint_never_gets_the_servers_key(self):
+		keyless = ("anthropic/claude-opus-5-5", "https://self-hosted.example.com/v1", {"api_key": None})
+		with (
+			patch.object(llm, "_route", return_value=keyless),
+			patch.dict("os.environ", {"ANTHROPIC_API_KEY": "server-key"}),
+		):
+			self.turn_on()
+			_, call, _ = self.read()
+		self.assertEqual(call.call_args.kwargs["api_key"], llm.NO_KEY)
+		self.assertEqual(call.call_args.kwargs["api_base"], "https://self-hosted.example.com/v1")
+
+	def test_a_refusal_before_the_call_is_not_audited(self):
+		real = ai_extract.status
+
+		def then_changed():
+			state = real()
+			frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
+			return state
+
+		try:
+			with (
+				patch.object(ai_extract, "status", side_effect=then_changed),
+				patch("litellm.completion"),
+				patch("vecto.mcp.registry.frappe.enqueue") as audit,
+				self.assertRaises(VectoError),
+			):
+				ai_extract.extract(POD_EMAIL)
+			audit.assert_not_called()
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
 	def test_a_provider_suffix_reads_its_family_settings(self):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
 		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):

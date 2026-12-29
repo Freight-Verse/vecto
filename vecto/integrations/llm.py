@@ -21,6 +21,9 @@ from frappe import _
 from vecto.exceptions import VectoError
 
 TIMEOUT_SECONDS = 120
+NO_KEY = "no-key"
+# Raised before any request is made: no call to audit.
+BEFORE_CALL = frozenset({"AI_NOT_SET_UP", "AI_FILE_TYPE"})
 # The litellm routes Intake reads through (brief 0046, decision 2): Anthropic, and OpenAI-compatible endpoints.
 ROUTES = frozenset({"anthropic", "openai"})
 GENERATION_OPTIONS = frozenset(
@@ -268,7 +271,9 @@ def complete_json(
 		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
 		"model": model_id,
 		"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
-		"api_key": config.get("api_key"),
+		# A custom endpoint with no key of its own gets a placeholder: without one litellm would send the server's
+		# own provider key (OPENAI_API_KEY…) to it.
+		"api_key": config.get("api_key") or (NO_KEY if api_base else None),
 		"api_base": api_base,
 		"timeout": TIMEOUT_SECONDS,
 		"max_tokens": MAX_TOKENS,

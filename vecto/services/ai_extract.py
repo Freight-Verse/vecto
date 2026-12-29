@@ -252,7 +252,8 @@ def extract(
 		answer = answer or getattr(e, "answer", None)  # an unreadable answer still has its token counts
 		raise
 	finally:
-		_audit(state["model"], reference, started, outcome, code, answer, len(attachments))
+		if code not in llm.BEFORE_CALL:  # refused before any request: nothing was sent
+			_audit(state["model"], reference, started, outcome, code, answer, len(attachments))
 	return {**read, "model": state["model"], "truncated": truncated}
 
 
