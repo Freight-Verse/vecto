@@ -871,6 +871,46 @@ class TestIntake(FrappeTestCase):
 			intake.edit(name, fields=[{"key": "pickup_date", "value": value}], dry_run=False)
 			self.assertEqual(intake._quote_defaults(item(name)).get("pickup_date"), want, value)
 
+	def test_an_old_tender_late_in_a_long_email_is_found(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC6", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		tendering.respond(new, "accept", dry_run=False)
+		noise = " ".join(f"REF-{i:05d}" for i in range(2000))
+		name = received("Signed RC", content=f"{noise} {old_number}", files=["rc3.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		got = intake.confirm(name, dry_run=True)
+		self.assertEqual(got["errors"][0]["code"], "TENDER_MISMATCH")
+		self.assertNotIn(old_number, str(got))
+
+	def test_a_tender_the_user_cant_change_is_not_named(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC7", sell_rate=2000)
+		frappe.set_user("Administrator")
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		number = frappe.db.get_value("Tender", new, "tender_number")
+		tendering.respond(new, "accept", dry_run=False)
+		name = received("Signed RC", files=["rc4.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		real = frappe.has_permission
+		with patch(
+			"frappe.has_permission",
+			side_effect=lambda dt, *a, **k: False if dt == "Tender" else real(dt, *a, **k),
+		):
+			got = intake.confirm(name, dry_run=True)
+		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertNotIn(number, str(got))
+
 	# --- every door and reads -----------------------------------------------------------------------------------
 
 	def test_a_plain_save_is_refused(self):

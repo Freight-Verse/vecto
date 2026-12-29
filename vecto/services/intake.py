@@ -916,27 +916,16 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 			)
 		]
 		return None
-	named = set(
-		frappe.get_all(
-			"Tender",
-			filters={"tender_number": ["in", _tokens(doc, _text(doc)) or [""]]},  # on any load
-			pluck="tender_number",
-		)
-	)
-	if named and named != {tender.tender_number}:  # it names another tender too, perhaps an old one
+	if not frappe.has_permission("Tender", "write", tender.name):  # first: a refusal names no tender
+		result["errors"] = [_error("NOT_PERMITTED", _("You can't change the accepted tender."))]
+		return None
+	if _names_another_tender(doc, tender.tender_number):
 		result["errors"] = [
 			_error(
 				"TENDER_MISMATCH",
-				_("It names tender {0}, but the accepted tender is {1}.").format(
-					", ".join(sorted(named)), tender.tender_number
-				),
+				_("It names another tender than the accepted one, {0}.").format(tender.tender_number),
 				_("Check with the carrier: this may be an old rate confirmation."),
 			)
-		]
-		return None
-	if not frappe.has_permission("Tender", "write", tender.name):
-		result["errors"] = [
-			_error("NOT_PERMITTED", _("You can't change tender {0}.").format(tender.tender_number))
 		]
 		return None
 	names = _attach(doc, "Tender", tender.name, dry_run)
@@ -944,6 +933,21 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 		changes=[], notifications=[_files_notice(names, _("tender {0}").format(tender.tender_number))]
 	)
 	return ("Tender", tender.name)
+
+
+def _names_another_tender(doc, accepted: str) -> bool:
+	"""Whether the whole email (not the capped text matching reads), its file names or its read fields name a tender
+	other than `accepted`. Checked in chunks; which tenders they are isn't said."""
+	content = (
+		cstr(frappe.db.get_value("Communication", doc.communication, "content")) if doc.communication else ""
+	)
+	parts = [cstr(doc.subject), content, *(cstr(r.file_name) for r in doc.files)]
+	parts += [cstr(f.get("value")) for f in read_fields(doc)]
+	tokens = sorted({t.strip(".-/#") for p in parts for t in TOKEN.findall(p)} - {accepted})
+	for k in range(0, len(tokens), 500):
+		if frappe.db.exists("Tender", {"tender_number": ["in", tokens[k : k + 500]]}):
+			return True
+	return False
 
 
 def _file_quote_request(doc, values, dry_run, result):
