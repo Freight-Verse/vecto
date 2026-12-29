@@ -354,6 +354,21 @@
    ]
   },
   {
+   "id": "vecto.settings.claim_statuses",
+   "version": "1.0.0",
+   "title": "Claim Statuses",
+   "description": "Claim Statuses: names, colors and order per fixed category, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Claim Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.tracking.exceptions",
    "version": "1.0.0",
    "title": "Exceptions",
@@ -364,6 +379,21 @@
    "capabilities": [
     {
      "doctype": "Load Exception",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.claims.list",
+   "version": "1.0.0",
+   "title": "Claims",
+   "description": "OS&D and cargo claims: status, load, carrier, amount and the next deadline; a claim opens to file with the carrier.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Claim",
      "ptype": "read"
     }
    ]

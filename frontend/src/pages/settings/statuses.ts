@@ -2,7 +2,7 @@
 // form's draft and the values a save sends.
 import { __ } from "@/translate"
 
-export type StatusKind = "load" | "freight_bill" | "quote"
+export type StatusKind = "load" | "freight_bill" | "quote" | "claim"
 
 /** What differs between the two kinds; the rules (fixed categories, order within a category) are the same. */
 export const STATUS_KINDS: Record<
@@ -67,10 +67,27 @@ export const STATUS_KINDS: Record<
 			]),
 		count: (n) => __("{0} quotes have this status now.", [String(n)]),
 	},
+	claim: {
+		title: __("Claim Statuses"),
+		page: "settings-claim-statuses",
+		part: "vecto.settings.claim_statuses",
+		doctype: "Claim Status",
+		search: "vecto.api.claim_status.search",
+		save: "vecto.api.claim_status.save",
+		reorder: "vecto.api.claim_status.reorder",
+		labels: false,
+		cancellation: false,
+		inUse: (n) =>
+			__("{0} claims use it, so its category stays. Rename it, turn it off or add a new status.", [
+				String(n),
+			]),
+		count: (n) => __("{0} claims have this status now.", [String(n)]),
+	},
 }
 
 /** How many records have the status: loads for a Load Status, bills for a Freight Bill Status. */
-export const usedBy = (row: StatusRow): number | null => row.loads ?? row.bills ?? row.quotes ?? null
+export const usedBy = (row: StatusRow): number | null =>
+	row.loads ?? row.bills ?? row.quotes ?? row.claims ?? null
 
 export type StatusRow = {
 	name: string // empty for a status being added
@@ -88,6 +105,7 @@ export type StatusRow = {
 	loads?: number | null // null: counts go only to those who may change statuses
 	bills?: number | null
 	quotes?: number | null
+	claims?: number | null
 	in_use: boolean
 }
 export type Statuses = { statuses: StatusRow[]; categories: string[]; can_edit: boolean }

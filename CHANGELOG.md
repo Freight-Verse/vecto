@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Operations → Claims: the list of open and all claims, the next deadline first, and New Claim on a load. The claim
+  page shows the four amounts, what happened, photos and documents with Upload, the lines, who pays, progress and
+  deadlines; File With Carrier previews the email and its attachments, and Record Payment, Settle, Deny and Reopen
+  each preview first. Settings → Claim Statuses.
 - Claims, backend: cargo claims (damage, shortage, loss) on a load In Transit or later, with what happened, lines
   (product, salvage, freight), who pays (the load's carrier by default), insurer and the amounts in the load's
   currency. File emails the claim form PDF and picked attachments to the carrier, then marks it Filed; payments,

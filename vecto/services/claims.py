@@ -736,6 +736,7 @@ def shape(doc) -> dict:
 			"denied_reason": doc.denied_reason,
 			"deadlines": {k: cstr(v) if v else None for k, v in dates.items()},
 			"next_deadline": cstr(doc.next_deadline) if doc.next_deadline else None,
+			"rules": dict(zip(("file_months", "acknowledge_days", "decide_days"), limits(), strict=True)),
 			"progress": progress(doc, files, category),
 			"attachments": files,
 			"modified": cstr(doc.modified),
