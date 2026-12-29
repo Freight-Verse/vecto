@@ -18,6 +18,12 @@
    "section": "Operations",
    "items": [
     {
+     "id": "vecto.nav.shipments",
+     "label": "Shipments",
+     "icon": "shipments",
+     "page": "shipments"
+    },
+    {
      "id": "vecto.nav.loads",
      "label": "Loads",
      "icon": "loads",
@@ -513,6 +519,24 @@
    ]
   },
   {
+   "id": "settings-shipment-order-statuses",
+   "slug": "settings-shipment-order-statuses",
+   "title": "Shipment Order Statuses",
+   "legacy_path": "/settings/shipment-order-statuses",
+   "blocks": [
+    {
+     "instance": "124597d7-a449-4179-a466-75adf9829643",
+     "component": "vecto.settings.shipment_order_statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-fuel",
    "slug": "settings-fuel",
    "title": "Fuel Surcharge",
@@ -593,6 +617,24 @@
     {
      "instance": "777c3a4e-4265-4148-90c2-fda7df937902",
      "component": "vecto.claims.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "shipments",
+   "slug": "shipments",
+   "title": "Shipments",
+   "legacy_path": "/shipments",
+   "blocks": [
+    {
+     "instance": "dfd5145b-5c27-4a17-86bd-d91b0bc38619",
+     "component": "vecto.shipments.list",
      "version": "^1.0",
      "layout": {
       "x": 0,

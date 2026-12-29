@@ -6,6 +6,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Operations → Shipments: customer orders with one pickup and several deliveries (weight, pallets and a reference
+  each), above Loads in the sidebar. Split Into Loads shows the plan first: one truck per delivery, or Fill Trucks to
+  the equipment's Max Payload in stop order, never splitting a delivery; each truck priced from the customer's rate
+  sheet for its lane. Confirm creates the loads as Draft, linked back to the order, which then follows them (In
+  Progress, Delivered) with Loads Covered. Stop windows are in each facility's time zone. Equipment Types get Max
+  Payload and Payload UOM (in Desk). Settings → Shipment Order Statuses. New tools `vecto_shipment_order_*` and
+  `vecto_shipment_order_status_*`.
 - Operations → Claims: the list of open and all claims, the next deadline first, and New Claim on a load. The claim
   page shows the four amounts, what happened, photos and documents with Upload, the lines, who pays, progress and
   deadlines; File With Carrier previews the email and its attachments, and Record Payment, Settle, Deny and Reopen

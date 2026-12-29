@@ -134,6 +134,8 @@ export type LoadSummary = LoadItem & {
 	commodity: string | null
 	pieces: number | null
 	po_number: string | null
+	shipment_order?: string | null
+	shipment_number?: string | null
 	stops: LoadStop[]
 	total_sell: number
 	total_buy: number

@@ -176,6 +176,7 @@ class TestSpaces(FrappeTestCase):
 			items,
 			[
 				"home",
+				"shipments",
 				"loads",
 				"dispatch",
 				"exceptions",
@@ -199,6 +200,7 @@ class TestSpaces(FrappeTestCase):
 			[i["page"] for g in got["navigation"] for i in g["items"]],
 			[
 				"home",
+				"shipments",
 				"loads",
 				"dispatch",
 				"exceptions",
@@ -245,6 +247,7 @@ class TestSpaces(FrappeTestCase):
 				"carriers": "no_access",
 				"facilities": "no_access",
 				"claims": "no_access",
+				"shipments": "no_access",
 				"quotes": "no_access",
 				"rate-sheets": "no_access",
 				"billing-queue": "no_access",
@@ -259,6 +262,7 @@ class TestSpaces(FrappeTestCase):
 				"settings-bill-statuses": "no_access",
 				"settings-quote-statuses": "no_access",
 				"settings-claim-statuses": "no_access",
+				"settings-shipment-order-statuses": "no_access",
 				"settings-exception-types": "no_access",
 				"settings-exception-reasons": "no_access",
 				"settings-fuel": "no_access",

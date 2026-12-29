@@ -19,6 +19,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.reports": () => import("@/pages/Reports.vue"),
 	"vecto.rating.quotes": () => import("@/pages/Quotes.vue"),
 	"vecto.claims.list": () => import("@/pages/Claims.vue"),
+	"vecto.shipments.list": () => import("@/pages/Shipments.vue"),
 	"vecto.rating.rate_sheets": () => import("@/pages/RateSheets.vue"),
 	"vecto.settings.compliance": () => import("@/pages/SettingsCompliance.vue"),
 	"vecto.settings.statuses": () => import("@/pages/settings/SettingsStatuses.vue"),
@@ -28,6 +29,8 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.settings.bill_statuses": () => import("@/pages/settings/SettingsBillStatuses.vue"),
 	"vecto.settings.quote_statuses": () => import("@/pages/settings/SettingsQuoteStatuses.vue"),
 	"vecto.settings.claim_statuses": () => import("@/pages/settings/SettingsClaimStatuses.vue"),
+	"vecto.settings.shipment_order_statuses": () =>
+		import("@/pages/settings/SettingsShipmentOrderStatuses.vue"),
 	"vecto.tracking.exceptions": () => import("@/pages/Exceptions.vue"),
 	"vecto.settings.exception_types": () => import("@/pages/settings/SettingsExceptionTypes.vue"),
 	"vecto.settings.exception_reasons": () => import("@/pages/settings/SettingsExceptionReasons.vue"),

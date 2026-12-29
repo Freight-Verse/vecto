@@ -18,6 +18,8 @@ export default createRouter({
 		{ path: "/reports", name: "reports", component: SpacePage, props: { legacyPath: "/reports" } },
 		// Operations: OS&D and cargo claims (brief 0044 part 2).
 		{ path: "/claims", name: "claims", component: SpacePage, props: { legacyPath: "/claims" } },
+		// Operations: customer orders split into loads (brief 0045).
+		{ path: "/shipments", name: "shipments", component: SpacePage, props: { legacyPath: "/shipments" } },
 		// Operations: loads at risk (brief 0042 part 3).
 		{ path: "/exceptions", name: "exceptions", component: SpacePage, props: { legacyPath: "/exceptions" } },
 		{
@@ -72,6 +74,12 @@ export default createRouter({
 			name: "settings-exception-reasons",
 			component: SpacePage,
 			props: { legacyPath: "/settings/exception-reasons" },
+		},
+		{
+			path: "/settings/shipment-order-statuses",
+			name: "settings-shipment-order-statuses",
+			component: SpacePage,
+			props: { legacyPath: "/settings/shipment-order-statuses" },
 		},
 		{
 			path: "/settings/claim-statuses",
@@ -141,6 +149,13 @@ export default createRouter({
 			path: "/freight-bills/:billRef",
 			name: "freight-bill",
 			component: () => import("@/pages/FreightBillPage.vue"),
+			props: true,
+		},
+		// A Shipment Order: its stops, loads and the split into loads (brief 0045).
+		{
+			path: "/shipments/:orderRef",
+			name: "shipment",
+			component: () => import("@/pages/ShipmentOrderPage.vue"),
 			props: true,
 		},
 		// A Claim: amounts, evidence, who pays, filing with the carrier and payments (brief 0044 part 2).

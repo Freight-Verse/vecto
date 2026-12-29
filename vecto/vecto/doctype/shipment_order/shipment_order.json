@@ -1,0 +1,281 @@
+{
+ "actions": [],
+ "creation": "2026-12-29 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "shipment_number",
+  "status",
+  "shipper",
+  "customer_po",
+  "source",
+  "column_break_1",
+  "commodity",
+  "equipment_type",
+  "temperature",
+  "currency",
+  "owner_user",
+  "stops_section",
+  "stops",
+  "totals_section",
+  "weight_uom",
+  "total_weight",
+  "total_pieces",
+  "deliveries",
+  "pickup_location",
+  "pickup_date",
+  "column_break_2",
+  "loads_count",
+  "loads_covered",
+  "loads_delivered",
+  "total_sell",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "shipment_number",
+   "fieldtype": "Data",
+   "label": "Shipment Order",
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Link",
+   "label": "Status",
+   "options": "Shipment Order Status",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "customer_po",
+   "fieldtype": "Data",
+   "label": "Customer PO"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Came From",
+   "options": "Manual\nEmail\nEDI 204\nPortal",
+   "default": "Manual"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "commodity",
+   "fieldtype": "Link",
+   "label": "Commodity",
+   "options": "Commodity"
+  },
+  {
+   "fieldname": "equipment_type",
+   "fieldtype": "Link",
+   "label": "Equipment",
+   "options": "Equipment Type"
+  },
+  {
+   "fieldname": "temperature",
+   "fieldtype": "Data",
+   "label": "Temperature",
+   "description": "For example Reefer −10 °F."
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "label": "Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "stops_section",
+   "fieldtype": "Section Break",
+   "label": "Stops"
+  },
+  {
+   "fieldname": "stops",
+   "fieldtype": "Table",
+   "label": "Stops",
+   "options": "Shipment Order Stop"
+  },
+  {
+   "fieldname": "totals_section",
+   "fieldtype": "Section Break",
+   "label": "Totals"
+  },
+  {
+   "fieldname": "weight_uom",
+   "fieldtype": "Link",
+   "label": "Weight UOM",
+   "options": "UOM"
+  },
+  {
+   "fieldname": "total_weight",
+   "fieldtype": "Float",
+   "label": "Weight",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_pieces",
+   "fieldtype": "Int",
+   "label": "Pallets",
+   "read_only": 1
+  },
+  {
+   "fieldname": "deliveries",
+   "fieldtype": "Int",
+   "label": "Deliveries",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "pickup_location",
+   "fieldtype": "Link",
+   "label": "Pickup",
+   "options": "TMS Location",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pickup_date",
+   "fieldtype": "Date",
+   "label": "Pickup Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "loads_count",
+   "fieldtype": "Int",
+   "label": "Loads",
+   "read_only": 1
+  },
+  {
+   "fieldname": "loads_covered",
+   "fieldtype": "Int",
+   "label": "Loads Covered",
+   "read_only": 1
+  },
+  {
+   "fieldname": "loads_delivered",
+   "fieldtype": "Int",
+   "label": "Loads Delivered",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_sell",
+   "fieldtype": "Currency",
+   "label": "Total Sell",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Text",
+   "label": "Notes"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-29 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "autoname": "",
+ "naming_rule": "By script",
+ "title_field": "shipment_number",
+ "show_title_field_in_link": 1,
+ "track_changes": 1,
+ "search_fields": "shipper,customer_po",
+ "description": "A customer's order with one pickup and several deliveries, split into loads (brief 0045).",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "email": 1,
+   "share": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "email": 1,
+   "share": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "email": 1,
+   "share": 1,
+   "create": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "email": 1,
+   "share": 1,
+   "create": 1
+  },
+  {
+   "role": "Tracking Rep",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "name": "Shipment Order"
+}

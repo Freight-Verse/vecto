@@ -17,7 +17,7 @@
 				<label :for="`r-${f.key}`" class="text-meta text-vecto-ink-muted">
 					{{ f.label }}<span v-if="f.required" class="text-vecto-danger-ink"> *</span>
 				</label>
-				<template v-if="draft && editable">
+				<template v-if="draft && editable && (!editableKeys || editableKeys.has(f.key))">
 					<Select
 						v-if="f.kind === 'select'"
 						:id="`r-${f.key}`"
@@ -106,6 +106,7 @@ const props = defineProps<{
 	fields: RecordField[]
 	record: Record<string, unknown>
 	editable: boolean
+	editableKeys?: ReadonlySet<string> // when given, only these fields take input; the others show their value
 	fieldErrors: Record<string, string>
 	currency?: string | null
 }>()

@@ -354,6 +354,21 @@
    ]
   },
   {
+   "id": "vecto.settings.shipment_order_statuses",
+   "version": "1.0.0",
+   "title": "Shipment Order Statuses",
+   "description": "Shipment Order Statuses: names, colors and order per fixed category, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Shipment Order Status",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.claim_statuses",
    "version": "1.0.0",
    "title": "Claim Statuses",
@@ -379,6 +394,21 @@
    "capabilities": [
     {
      "doctype": "Load Exception",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.shipments.list",
+   "version": "1.0.0",
+   "title": "Shipments",
+   "description": "Customer orders with one pickup and several deliveries: status, customer, pickup, deliveries and how many loads are covered; an order opens to split into loads.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Shipment Order",
      "ptype": "read"
     }
    ]

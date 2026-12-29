@@ -504,6 +504,14 @@ def get_load(name: str) -> dict:
 			"commodity": doc.commodity,
 			"pieces": doc.pieces,
 			"po_number": doc.po_number,
+			# The shipment order it was split from (brief 0045), by its number when the reader may open it.
+			"shipment_order": doc.get("shipment_order"),
+			"shipment_number": (
+				frappe.db.get_value("Shipment Order", doc.shipment_order, "shipment_number")
+				if doc.get("shipment_order")
+				and frappe.has_permission("Shipment Order", "read", doc.shipment_order)
+				else None
+			),
 			# Stop times are in the facility's own time zone (brief 0018), with its abbreviation at that time.
 			"stops": [
 				{
