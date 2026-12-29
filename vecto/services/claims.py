@@ -316,6 +316,15 @@ def validate_claim(doc) -> None:
 		if row.payer not in PAYERS:
 			frappe.throw(_("Payment {0}: pick who paid.").format(row.idx), ClaimError)
 	for field in ("acknowledged_on", "decided_on"):
+		if doc.get(field):
+			try:
+				parsed = getdate(doc.get(field))
+			except Exception:
+				parsed = None
+			if not parsed:
+				frappe.throw(
+					_("{0} is a date (YYYY-MM-DD).").format(_(doc.meta.get_label(field))), ClaimError
+				)
 		if doc.get(field) and getdate(doc.get(field)) > getdate(nowdate()):
 			frappe.throw(_("{0} is today or earlier.").format(_(doc.meta.get_label(field))), ClaimError)
 		if doc.get(field) and doc.filed_on and getdate(doc.get(field)) < getdate(doc.filed_on):
@@ -520,6 +529,8 @@ def search(
 			("Carrier", "carrier_name", "carrier"),
 			("Shipper", "shipper_name", "shipper"),
 		):
+			if not frappe.has_permission(doctype, "read"):
+				continue  # matched by what the reader may see; the claim number still finds it
 			found = frappe.get_list(
 				doctype, filters={field: ["like", like]}, pluck="name", limit_page_length=0
 			)

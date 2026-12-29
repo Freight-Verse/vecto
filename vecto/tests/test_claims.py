@@ -416,6 +416,9 @@ class TestFiling(ClaimCase):
 		self.assertTrue(out["ok"], out["errors"])
 		today = getdate(nowdate())
 		self.assertEqual(out["claim"]["next_deadline"], str(add_days(today, 120)))
+		self.assertEqual(
+			codes(claims.save(c["name"], {"acknowledged_on": "0000-00-00"}, dry_run=True)), ["VALIDATION"]
+		)
 		later = add_days(today, 3)
 		self.assertEqual(
 			codes(claims.save(c["name"], {"decided_on": str(later)}, dry_run=True)), ["VALIDATION"]
@@ -628,6 +631,17 @@ class TestPermissions(ClaimCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.delete("User Permission", {"user": user})
+
+	def test_search_by_text_skips_records_the_reader_cant_open(self):
+		c = self.open()
+		real = frappe.has_permission
+
+		def no_carriers(doctype, *a, **kw):
+			return False if doctype == "Carrier" else real(doctype, *a, **kw)
+
+		with patch("vecto.services.claims.frappe.has_permission", side_effect=no_carriers):
+			found = claims.search(query=c["claim_number"])
+		self.assertIn(c["name"], [i["name"] for i in found["items"]])
 
 	def test_malformed_lines_are_invalid_not_a_crash(self):
 		c = self.open()
