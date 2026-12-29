@@ -269,7 +269,7 @@
 				</section>
 
 				<RecordFieldsSection
-					v-if="claim.filed_on || claim.acknowledged_on || claim.decided_on"
+					v-if="showAnswers"
 					id="vecto.claims.claim.carrier_answers"
 					v-model:draft="detailDraft"
 					:title="__('Carrier Answers')"
@@ -496,9 +496,13 @@ const whoFields = computed<RecordField[]>(() => {
 			kind: "email",
 			help: __("The carrier's claims email. One address."),
 		},
-		{ key: "notes", label: __("Notes"), kind: "textarea" },
+		// Once filed, Notes moves to Carrier Answers, so it shows (and edits) in one place.
+		...(showAnswers.value ? [] : [{ key: "notes", label: __("Notes"), kind: "textarea" } as RecordField]),
 	]
 })
+const showAnswers = computed(
+	() => !!(claim.value?.filed_on || claim.value?.acknowledged_on || claim.value?.decided_on),
+)
 const answerFields: RecordField[] = [
 	{ key: "acknowledged_on", label: __("Carrier Acknowledged On"), kind: "date" },
 	{ key: "decided_on", label: __("Carrier Decided On"), kind: "date" },

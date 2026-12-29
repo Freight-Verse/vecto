@@ -222,14 +222,13 @@ export function claimFilterFields(): FilterField[] {
 	]
 }
 
-/** Search arguments for `vecto.api.claim.search`; incomplete conditions are ignored. A status filter looks at every
- * claim, so a settled one is found from Open Claims too. */
+/** Search arguments for `vecto.api.claim.search`; incomplete conditions are ignored. The view stays the one shown:
+ * a settled status is found from All Claims, as the toolbar says. */
 export function claimSearchArgs(view: ClaimView, conditions: Condition[]): Record<string, unknown> {
 	const args: Record<string, unknown> = { view }
 	for (const c of conditions.filter(isComplete)) {
 		if (c.field === "status" || c.field === "carrier" || c.field === "shipper") args[c.field] = c.value
 	}
-	if (args.status) args.view = "all"
 	return args
 }
 

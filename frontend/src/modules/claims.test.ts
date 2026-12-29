@@ -229,10 +229,10 @@ describe("actions and list", () => {
 		const sortable = new Set(CLAIM_SORTS.map((s) => s.field))
 		for (const g of CLAIM_GROUPS) expect(sortable.has(g.field), g.key).toBe(true)
 	})
-	it("a status filter looks at every claim", () => {
+	it("a status filter keeps the view shown", () => {
 		expect(claimSearchArgs("open", [])).toEqual({ view: "open" })
 		expect(claimSearchArgs("open", [{ field: "status", op: "Is", value: "Settled" }])).toEqual({
-			view: "all",
+			view: "open",
 			status: "Settled",
 		})
 		expect(claimSearchArgs("all", [{ field: "carrier", op: "Is", value: "car1" }])).toEqual({
