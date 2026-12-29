@@ -45,7 +45,14 @@ MAX_UPLOAD_FILES = 20
 MAX_TOKENS = 300
 MAX_BODY_CHARS = ai_extract.MAX_TEXT_CHARS
 # Numbers are configurable (ADR-0008), so any word with a digit in it may be one: the database says which are.
-TOKEN = re.compile(r"[A-Za-z0-9#_][A-Za-z0-9\-_/.#]*[0-9][A-Za-z0-9\-_/.#]*")
+RUN = re.compile(r"[A-Za-z0-9\-_/.#]+")  # maximal runs, scanned once: no backtracking on long text
+
+
+def _find_tokens(text: str) -> list[str]:
+	"""Runs of number characters that hold a digit, trimmed of punctuation at either end."""
+	return [t for t in (m.strip(".-/#") for m in RUN.findall(text)) if t and any(c.isdigit() for c in t)]
+
+
 READABLE = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif")
 
 
@@ -398,9 +405,9 @@ def _tokens(doc, text: str) -> list[str]:
 	stems = [cstr(r.file_name).rsplit(".", 1)[0] for r in doc.files]  # LOAD-12345.pdf names LOAD-12345
 	# Only read fields that are references: a piece count, an amount or an MC number names no load.
 	refs = [cstr(f.get("value")) for f in read_fields(doc) if f["key"] in REFERENCE_KEYS]
-	seen = dict.fromkeys(t.strip(".-/#") for p in (*refs, *stems, text) for t in TOKEN.findall(p))
+	seen = dict.fromkeys(t for p in (*refs, *stems, text) for t in _find_tokens(p))
 	kept = [t for t in seen if 3 <= len(t) <= 40]
-	firm = len(dict.fromkeys(t.strip(".-/#") for p in (*refs, *stems) for t in TOKEN.findall(p)))
+	firm = len(dict.fromkeys(t for p in (*refs, *stems) for t in _find_tokens(p)))
 	return kept[
 		: max(MAX_TOKENS, firm)
 	]  # references and file names first; only the email's own text is capped
@@ -941,9 +948,15 @@ def _names_another_tender(doc, accepted: str) -> bool:
 	content = (
 		cstr(frappe.db.get_value("Communication", doc.communication, "content")) if doc.communication else ""
 	)
-	parts = [cstr(doc.subject), content, *(cstr(r.file_name) for r in doc.files)]
+	files = [cstr(r.file_name) for r in doc.files]
+	parts = [
+		cstr(doc.subject),
+		content,
+		*files,
+		*(f.rsplit(".", 1)[0] for f in files),
+	]  # TND-1.pdf names TND-1
 	parts += [cstr(f.get("value")) for f in read_fields(doc)]
-	tokens = sorted({t.strip(".-/#") for p in parts for t in TOKEN.findall(p)} - {accepted})
+	tokens = sorted({t for p in parts for t in _find_tokens(p)} - {accepted})
 	for k in range(0, len(tokens), 500):
 		if frappe.db.exists("Tender", {"tender_number": ["in", tokens[k : k + 500]]}):
 			return True

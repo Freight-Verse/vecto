@@ -911,6 +911,29 @@ class TestIntake(FrappeTestCase):
 		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
 		self.assertNotIn(number, str(got))
 
+	def test_an_old_tender_in_a_file_name_is_found(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC8", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		tendering.respond(new, "accept", dry_run=False)
+		name = received("Signed", files=[f"{old_number}.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
+	def test_tokens_scan_long_text_quickly(self):
+		import time
+
+		start = time.monotonic()
+		self.assertEqual(intake._find_tokens("a" * 50000 + " L-102 x.pdf -TND-9-"), ["L-102", "TND-9"])
+		self.assertLess(time.monotonic() - start, 0.5)
+
 	# --- every door and reads -----------------------------------------------------------------------------------
 
 	def test_a_plain_save_is_refused(self):
