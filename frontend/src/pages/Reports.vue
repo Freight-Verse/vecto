@@ -64,7 +64,12 @@
 						: __('Reports are for Account Managers, Dispatchers, TMS Finance and TMS Admins.')
 				"
 			/>
-			<ErrorState v-else-if="error" :error="error" />
+			<div v-else-if="error" data-part="vecto.reports.error">
+				<ErrorState :error="error" />
+				<div class="mt-3 flex justify-center">
+					<Button :label="__('Retry')" data-part="vecto.reports.retry" @click="load()" />
+				</div>
+			</div>
 			<template v-else-if="current">
 				<p class="mb-3 text-meta text-vecto-ink-muted" data-part="vecto.reports.head">
 					{{ headText(tab, current) }}
