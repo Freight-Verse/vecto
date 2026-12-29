@@ -21,6 +21,8 @@ from frappe import _
 from vecto.exceptions import VectoError
 
 TIMEOUT_SECONDS = 120
+# The litellm routes Intake reads through (brief 0046, decision 2): Anthropic, and OpenAI-compatible endpoints.
+ROUTES = frozenset({"anthropic", "openai"})
 GENERATION_OPTIONS = frozenset(
 	{
 		"temperature",
@@ -156,6 +158,14 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	config = model_config(model, check_permission=False)
 	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	if model_id.split("/", 1)[0] not in ROUTES:
+		# Decision 2: Anthropic and OpenAI-compatible models. Each litellm route reads its own server settings;
+		# Vecto knows these two's, so it can tell where documents go.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} isn't an Anthropic or OpenAI-compatible model.").format(model),
+			_("A TMS Admin picks an Anthropic or OpenAI-compatible Flow Model for Intake."),
+		)
 	if _server_reroutes(model_id):
 		raise VectoError(
 			"AI_NOT_SET_UP",
@@ -181,6 +191,8 @@ def _server_reroutes(model_id: str) -> bool:
 	or fallbacks (tried when a call fails)."""
 	import litellm
 
+	if litellm.global_disable_no_log_param:
+		return True  # litellm's logging would then see the documents (the request asks for no-log)
 	aliases = litellm.model_alias_map or {}
 	bare = model_id.split("/", 1)[-1]
 	if model_id in aliases or bare in aliases:
@@ -266,6 +278,8 @@ def complete_json(
 			"json_schema": {"name": schema_name, "schema": schema, "strict": True},
 		},
 		"stream": False,
+		# No litellm logging callbacks: they'd see the email and attachments, which Vecto's audit leaves out.
+		"no-log": True,
 	}
 	started = time.monotonic()
 	try:

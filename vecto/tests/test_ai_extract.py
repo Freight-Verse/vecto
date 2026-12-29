@@ -644,6 +644,28 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(got["errors"][0]["field"], "intake_reads_documents")
 		self.assertIn("may not use", got["errors"][0]["message"])
 
+	def test_only_anthropic_and_openai_compatible_routes(self):
+		frappe.db.set_value("Flow Model", MODEL, {"model_id": "vertex_ai/gemini-x", "provider": None})
+		try:
+			self.assertFalse(ai_extract.status()["ready"])
+			frappe.set_user(self.admin)
+			self.assertNotIn(MODEL, [m["name"] for m in settings.overview()["ai_models"]])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value(
+				"Flow Model", MODEL, {"model_id": "anthropic/claude-opus-5-5", "provider": "anthropic"}
+			)
+		self.assertTrue(ai_extract.status()["ready"])
+
+	def test_litellm_logging_never_sees_documents(self):
+		_, call, _ = self.read()
+		self.assertIs(call.call_args.kwargs["no-log"], True)
+		with patch("litellm.global_disable_no_log_param", True), patch("litellm.completion") as call:
+			self.assertFalse(ai_extract.status()["ready"])
+			with self.assertRaises(VectoError):
+				ai_extract.extract(POD_EMAIL)
+			call.assert_not_called()
+
 	def test_a_provider_suffix_reads_its_family_settings(self):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
 		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):
