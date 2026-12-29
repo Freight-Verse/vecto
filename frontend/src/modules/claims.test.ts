@@ -107,11 +107,12 @@ describe("claim amounts (board 84)", () => {
 		const [product, salvage, freight] = claim().lines
 		expect(lineAmount(product, "USD")).toBe("$4,816.80")
 		expect(lineAmount(salvage, "USD")).toBe("−$600.00")
-		expect(lineAmount(freight, "USD")).toBe("$0.00")
+		expect(lineAmount(freight, "USD")).toBe("$300.00") // as recorded; the net claim leaves it out
 		expect(lineSource(freight)).toBe("Not claimed")
+		expect(lineSource({ ...freight, source: "Rate con" })).toBe("Rate con · not claimed")
 		expect(lineSource(product)).toBe("Invoice")
 		// Salvage not claimed comes off nothing, as on the server.
-		expect(lineAmount({ ...salvage, claimed: 0 }, "USD")).toBe("$0.00")
+		expect(lineAmount({ ...salvage, claimed: 0 }, "USD")).toBe("$600.00")
 	})
 	it("lists every stored part of a line in the save preview", () => {
 		const [, , freight] = claim().lines

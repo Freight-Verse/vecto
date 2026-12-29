@@ -89,6 +89,21 @@
 					{{ emailOf(result)!.message }}
 				</dd>
 			</dl>
+			<!-- Record Payment: the payment as it is recorded. -->
+			<dl
+				v-if="action === 'record_payment'"
+				class="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 rounded-4 border border-vecto-line px-3 py-2.5"
+				data-part="vecto.claims.claim.payment.preview"
+			>
+				<dt class="text-meta text-vecto-ink-muted">{{ __("Amount") }}</dt>
+				<dd>{{ formatAmount(Number(args.amount), claim.currency) }}</dd>
+				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid On") }}</dt>
+				<dd>{{ args.paid_on ? formatDay(String(args.paid_on)) : __("Today") }}</dd>
+				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid By") }}</dt>
+				<dd>{{ __(String(args.payer)) }}</dd>
+				<dt class="text-meta text-vecto-ink-muted">{{ __("Reference") }}</dt>
+				<dd>{{ args.reference || "—" }}</dd>
+			</dl>
 			<div
 				v-for="(w, i) in warningsOf(result)"
 				:key="i"
@@ -130,12 +145,17 @@ watch(
 		// Every photo and document goes unless unticked, as board 85 lists them all.
 		picked.value = new Set(props.claim.attachments.map((f) => f.name))
 		amount.value = ""
-		paidOn.value = ""
+		// Today, sent with the preview and the confirm alike, so a confirm after midnight records the day previewed.
+		paidOn.value = localToday()
 		payer.value = "Carrier"
 		reference.value = reason.value = ""
 	},
 	{ immediate: true },
 )
+function localToday(): string {
+	const d = new Date()
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
 function toggle(name: string, on: boolean) {
 	const next = new Set(picked.value)
 	if (on) next.add(name)

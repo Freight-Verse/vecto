@@ -300,13 +300,13 @@ export function lineText(l: ClaimLine, currency: string | null): string {
 
 /** A line's amount as the Amounts table shows it: salvage negative, a line not claimed in its own words. */
 export function lineAmount(l: ClaimLine, currency: string | null): string {
+	// The amount as recorded; a line not claimed says so in its source and the net claim leaves it out.
 	const amount = Number(l.amount) || 0
-	if (!claimedLine(l)) return formatAmount(0, currency) // the server counts only claimed lines
-	if (l.kind === "Salvage") return `−${formatAmount(amount, currency)}`
+	if (l.kind === "Salvage" && claimedLine(l)) return `−${formatAmount(amount, currency)}`
 	return formatAmount(amount, currency)
 }
 export function lineSource(l: ClaimLine): string {
-	if (!claimedLine(l)) return __("Not claimed")
+	if (!claimedLine(l)) return l.source ? __("{0} · not claimed", [l.source]) : __("Not claimed")
 	return l.source || "—"
 }
 
@@ -373,7 +373,7 @@ export const CLAIM_ACTIONS: Record<ClaimAction, (c: ClaimDetail) => ActionSpec> 
 		method: "vecto.api.claim.file",
 		title: __("File {0} With Carrier", [c.claim_number]),
 		subtitle: __(
-			"The claim moves to Filed once the email is queued to go out. If it can't be queued, it stays unfiled and you can retry; check the email's delivery on the claim afterwards.",
+			"The claim is marked filed once the email is queued to go out; the preview shows its new status. If it can't be queued, nothing changes and you can retry.",
 		),
 		confirm: __("Confirm and Send"),
 	}),
@@ -399,7 +399,9 @@ export const CLAIM_ACTIONS: Record<ClaimAction, (c: ClaimDetail) => ActionSpec> 
 	reopen: (c) => ({
 		method: "vecto.api.claim.reopen",
 		title: __("Reopen {0}", [c.claim_number]),
-		subtitle: __("Back to Under Review: the filing and the carrier's dates are cleared; payments stay."),
+		subtitle: __(
+			"Back to review, to correct it and file again: the filing and the carrier's dates are cleared; payments stay. The preview shows its new status.",
+		),
 		confirm: __("Reopen"),
 	}),
 }
