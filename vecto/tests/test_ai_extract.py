@@ -56,6 +56,10 @@ class TestAiExtract(FrappeTestCase):
 			frappe.get_doc(
 				{"doctype": "Flow Provider", "provider": "anthropic", "enabled": 1, "api_key": KEY}
 			).insert()
+		else:  # a site's own provider (a demo one may have no key): the tests' key and settings
+			provider = frappe.get_doc("Flow Provider", "anthropic")
+			provider.update({"enabled": 1, "api_key": KEY, "base_url": None})
+			provider.save()
 		for title, extra in ((MODEL, {}), ("_Test Embedding Model", {"embedding": 1})):
 			if not frappe.db.exists("Flow Model", title):
 				frappe.get_doc(
@@ -755,6 +759,22 @@ class TestAiExtract(FrappeTestCase):
 				MODEL,
 				{"model_id": "anthropic/claude-opus-5-5", "provider": "anthropic", "base_url": None},
 			)
+
+	def test_newer_flow_names_a_providers_api(self):
+		for api, route in (
+			("chat_completions", "custom_openai/llama-x"),
+			("anthropic_messages", "anthropic/llama-x"),
+		):
+			self.assertEqual(llm._litellm_model({"model": "acme/llama-x", "api": api}), route)
+		self.assertEqual(llm._litellm_model({"model": "acme/llama-x", "api": "responses"}), "acme/llama-x")
+		self.assertEqual(llm._litellm_model({"model": "grove/claude-x"}), "grove/claude-x")  # not a route
+		config = {
+			"model": "acme/llama-x",
+			"api": "chat_completions",
+			"api_base": "https://acme.example.com/v1",
+		}
+		with patch("frappe.flow.lib.model.model_config", return_value=config):
+			self.assertEqual(llm._route(MODEL)[:2], ("custom_openai/llama-x", "https://acme.example.com/v1"))
 
 	def test_each_route_reads_only_its_own_endpoint_variables(self):
 		self.assertEqual(llm._server_endpoints("custom_openai/llama"), set())

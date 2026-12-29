@@ -164,12 +164,12 @@ def _fingerprint(model_id: str, api_base: str | None) -> str:
 
 def _route(model: str) -> tuple[str, str | None, dict]:
 	"""The model ID and endpoint litellm is called with, and Flow's config for the model (its key, Extra Params)."""
-	from frappe.flow.lib.model import litellm_route, model_config
+	from frappe.flow.lib.model import model_config
 
 	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	config = model_config(model, check_permission=False)
-	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	model_id, api_base = _litellm_model(config), config.get("api_base")
 	if model_id.split("/", 1)[0] not in ROUTES:
 		# Decision 2: Anthropic and OpenAI-compatible models. Each litellm route reads its own server settings;
 		# Vecto knows these two's, so it can tell where documents go.
@@ -203,6 +203,16 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("A System Manager sets its Base URL in Settings → Models."),
 		)
 	return model_id, api_base, config
+
+
+def _litellm_model(config: dict) -> str:
+	"""The litellm model name for a Flow Model's config. Newer Flow names a provider of one's own by its API
+	(`api`: chat_completions is OpenAI-compatible, anthropic_messages is Anthropic's); 16.61's names it
+	custom_openai. Anything else keeps its prefix, which ROUTES then accepts or refuses (Grove's gateway too)."""
+	name = config["model"].split("/", 1)[-1]
+	return {"chat_completions": f"custom_openai/{name}", "anthropic_messages": f"anthropic/{name}"}.get(
+		config.get("api") or "", config["model"]
+	)
 
 
 def _server_reroutes(model_id: str) -> bool:
