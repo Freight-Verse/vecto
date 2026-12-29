@@ -426,6 +426,7 @@ export function actionButtons(actions: ServerAction[] = []): ClaimAction[] {
 /** The fields a save may change now, by the server's rules: details and lines before filing, then the carrier's
  * dates and notes. */
 export const DETAIL_FIELDS = [
+	"status", // within Collecting Evidence and Under Review; File moves it on
 	"claim_type",
 	"what_happened",
 	"reported_by",

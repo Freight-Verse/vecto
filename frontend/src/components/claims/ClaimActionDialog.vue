@@ -98,7 +98,7 @@
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Amount") }}</dt>
 				<dd>{{ formatAmount(newPayment(result)!.amount, claim.currency) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid On") }}</dt>
-				<dd>{{ formatDay(newPayment(result)!.paid_on) }}</dd>
+				<dd>{{ formatDate(newPayment(result)!.paid_on) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Paid By") }}</dt>
 				<dd>{{ __(newPayment(result)!.payer) }}</dd>
 				<dt class="text-meta text-vecto-ink-muted">{{ __("Reference") }}</dt>
@@ -120,7 +120,7 @@
 import { computed, ref, watch } from "vue"
 import { Checkbox, FormControl } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
-import { formatAmount, formatDay } from "@/list/format"
+import { formatAmount, formatDate, formatDay } from "@/list/format"
 import { CLAIM_ACTIONS, formatFileSize, PAYERS, type ClaimAction, type ClaimDetail } from "@/modules/claims"
 import type { WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"

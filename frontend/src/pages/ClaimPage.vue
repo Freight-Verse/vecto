@@ -185,6 +185,10 @@
 					:row-errors="{}"
 					:error="fieldErrors.lines"
 					@add="draft?.tables.lines.push(newLine())"
+					@check="
+						(i: number, key: string, on: boolean) =>
+							draft && (draft.tables.lines[i][key] = on ? 1 : 0)
+					"
 					@remove="(i) => draft?.tables.lines.splice(i, 1)"
 				/>
 				<section
@@ -253,7 +257,7 @@
 						</thead>
 						<tbody>
 							<tr v-for="p in claim.payments" :key="p.name" class="h-9">
-								<td :class="TD">{{ formatDay(p.paid_on) }}</td>
+								<td :class="TD">{{ formatDate(p.paid_on) }}</td>
 								<td :class="TD">{{ __(p.payer) }}</td>
 								<td :class="TD">{{ p.reference || "—" }}</td>
 								<td :class="TD" class="text-right">
@@ -391,7 +395,7 @@ import SavePreviewDialog, { type DiffRow } from "@/components/form/SavePreviewDi
 import { ApiError, get } from "@/api"
 import { claimChanges, claimDraft, createClaimSave, newLine } from "@/claimEdit"
 import { TABLE_TD as TD, TABLE_TH as TH } from "@/list/columns"
-import { formatAmount, formatDay } from "@/list/format"
+import { formatAmount, formatDate, formatDay } from "@/list/format"
 import { errorsByField, type PreviewChange } from "@/loadEdit"
 import {
 	ACTION_LABELS,
@@ -401,6 +405,7 @@ import {
 	deadlineRows,
 	editableFields,
 	LINE_KINDS,
+	OPEN_CATEGORIES,
 	lineAmount,
 	lineSource,
 	lineText,
@@ -427,11 +432,37 @@ useRecordTitle(
 )
 
 // --- fields -------------------------------------------------------------------------------------------------------
-const whatFields: RecordField[] = [
+// The statuses a save may pick before filing (Collecting Evidence, Under Review), as named in Settings.
+const openStatuses = ref<string[]>([])
+async function loadStatuses() {
+	try {
+		const got = await get<{ statuses: { name: string; category: string; is_active: 0 | 1 }[] }>(
+			"vecto.api.claim_status.search",
+		)
+		openStatuses.value = got.statuses
+			.filter((s) => s.is_active && (OPEN_CATEGORIES as string[]).includes(s.category))
+			.map((s) => s.name)
+	} catch {
+		openStatuses.value = [] // the status stays as it is; the rest of the claim still edits
+	}
+}
+const whatFields = computed<RecordField[]>(() => [
+	...(openStatuses.value.length
+		? [
+				{
+					key: "status",
+					label: __("Status"),
+					kind: "select",
+					options: [...new Set([...openStatuses.value, String(claim.value?.status ?? "")])].filter(
+						Boolean,
+					),
+				} as RecordField,
+			]
+		: []),
 	{ key: "claim_type", label: __("Claim Type"), kind: "select", options: [...CLAIM_TYPES], required: true },
 	{ key: "reported_by", label: __("Reported By") },
 	{ key: "what_happened", label: __("What Happened"), kind: "textarea", wide: true },
-]
+])
 const whoFields = computed<RecordField[]>(() => {
 	const party = (draft.value?.fields.responsible_party ?? claim.value?.responsible_party) as string | null
 	return [
@@ -694,6 +725,7 @@ async function confirmSave() {
 }
 
 const LABELS: Record<string, string> = {
+	status: __("Status"),
 	claim_type: __("Claim Type"),
 	what_happened: __("What Happened"),
 	reported_by: __("Reported By"),
@@ -793,6 +825,7 @@ watch(
 		actionOpen.value = false
 		action.value = actionClaim.value = null
 		fetchClaim()
+		loadStatuses()
 	},
 	{ immediate: true },
 )
