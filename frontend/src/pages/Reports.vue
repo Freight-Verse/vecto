@@ -44,7 +44,7 @@
 				class="w-24"
 				data-part="vecto.reports.currency"
 			/>
-			<Button :disabled="!report" data-part="vecto.reports.export" @click="exportCsv">
+			<Button :disabled="!current" data-part="vecto.reports.export" @click="exportCsv">
 				{{ __("Export") }}
 			</Button>
 		</div>
@@ -65,9 +65,9 @@
 				"
 			/>
 			<ErrorState v-else-if="error" :error="error" />
-			<template v-else-if="report && shown === tab">
+			<template v-else-if="current">
 				<p class="mb-3 text-meta text-vecto-ink-muted" data-part="vecto.reports.head">
-					{{ headText(tab, report) }}
+					{{ headText(tab, current) }}
 				</p>
 
 				<!-- KPI tiles -->
@@ -413,9 +413,9 @@
 									</td>
 									<td
 										class="px-2 py-1.5 text-right tabular-nums"
-										:class="c['61_90'] + c.over_90 ? 'text-vecto-danger-ink' : ''"
+										:class="over60(c) ? 'text-vecto-danger-ink' : ''"
 									>
-										{{ moneyOrDash(c["61_90"] + c.over_90, aging.currency) }}
+										{{ moneyOrDash(over60(c), aging.currency) }}
 									</td>
 									<td class="px-2 py-1.5 text-right font-medium tabular-nums">
 										{{ formatMoney(c.total, aging.currency) }}
@@ -469,6 +469,9 @@ import {
 	isTab,
 	laneText,
 	moneyOrDash,
+	over60,
+	currentReport,
+	reportKey,
 	periodLabel,
 	reportArgs,
 	seriesLabel,
@@ -507,12 +510,16 @@ const viewOptions = [
 
 const report = ref<AnyReport | null>(null)
 const shown = ref<ReportTab | null>(null) // the tab `report` belongs to
+const shownKey = ref<string | null>(null) // the tab and arguments `report` answers
 const error = ref<ApiError | null>(null)
 const refused = ref(false)
 const loading = ref(false)
 let ticket = 0 // an answer for an older tab, range or currency is dropped
 
 const args = computed(() => reportArgs(period.value, dateFrom.value, dateTo.value, currency.value))
+const wantedKey = computed(() => reportKey(tab.value, args.value))
+// The report on screen answers what is picked now: after a change the old one is neither shown nor exported.
+const current = computed(() => currentReport(report.value, shownKey.value, wantedKey.value))
 const customIncomplete = computed(() => args.value === null)
 const currencies = computed(() => currencyOptions(report.value))
 // The picker shows the currency the report used (the company's by default) without storing it, so the first answer
@@ -529,7 +536,8 @@ const carriers = computed(() => report.value as CarriersReport)
 const onTime = computed(() => report.value as OnTimeReport)
 const aging = computed(() => report.value as AgingReport)
 const seriesData = computed(() =>
-	onTime.value.series.map((s) => ({ label: seriesLabel(s.start, onTime.value.by), pct: s.pct ?? 0 })),
+	// A period with no measured delivery stays empty (null), not 0%: no bar, and the table shows a dash.
+	onTime.value.series.map((s) => ({ label: seriesLabel(s.start, onTime.value.by), pct: s.pct })),
 )
 
 function nText(share: Share): string {
@@ -552,10 +560,12 @@ async function load() {
 		if (mine !== ticket) return
 		report.value = got
 		shown.value = which
+		shownKey.value = reportKey(which, wanted)
 	} catch (e) {
 		if (mine !== ticket) return
 		report.value = null
 		shown.value = null
+		shownKey.value = null
 		if (e instanceof ApiError && e.status === 403) refused.value = true
 		else error.value = e instanceof ApiError ? e : new ApiError([{ code: "ERROR", message: String(e) }])
 	} finally {
@@ -667,8 +677,9 @@ useLive(
 )
 
 function exportCsv() {
-	if (!report.value || !shown.value) return
-	const { name, csv } = csvFor(shown.value, report.value)
-	downloadCsv(`${name}-${report.value.range.from}-${report.value.range.to}.csv`, csv)
+	const r = current.value
+	if (!r || !shown.value) return
+	const { name, csv } = csvFor(shown.value, r)
+	downloadCsv(`${name}-${r.range.from}-${r.range.to}.csv`, csv)
 }
 </script>

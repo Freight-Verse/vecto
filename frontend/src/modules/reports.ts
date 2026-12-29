@@ -268,18 +268,32 @@ export function csvFor(tab: ReportTab, report: AnyReport): CsvExport {
 	const money = (v: number | null) => (v === null || v === undefined ? "" : v)
 	const pct = (s: Share) => (s.pct === null ? "" : s.pct)
 	if (tab === "margin") {
+		// Both tables on screen, one after the other: a Table column says which each row is from.
 		const r = report as MarginReport
-		return sheet<MarginReport["customers"][number]>(
-			"margin-by-customer",
+		type Row = {
+			table: string
+			name: string
+			loads: number
+			revenue: number
+			margin: number
+			margin_pct: number | null
+		}
+		const rows: Row[] = [
+			...r.customers.map((c) => ({ table: __("Customer"), name: c.title, ...c })),
+			...r.lanes.map((l) => ({ table: __("Lane"), name: laneText(l), ...l })),
+		]
+		return sheet<Row>(
+			"margin",
 			[
-				{ label: __("Customer"), value: (x) => x.title },
+				{ label: __("Table"), value: (x) => x.table },
+				{ label: __("Name"), value: (x) => x.name },
 				{ label: __("Loads"), value: (x) => x.loads },
 				{ label: __("Revenue"), value: (x) => money(x.revenue) },
 				{ label: __("Margin"), value: (x) => money(x.margin) },
 				{ label: __("Margin %"), value: (x) => (x.margin_pct === null ? "" : x.margin_pct) },
 				{ label: __("Currency"), value: () => r.currency },
 			],
-			r.customers,
+			rows,
 		)
 	}
 	if (tab === "carriers") {
@@ -317,12 +331,35 @@ export function csvFor(tab: ReportTab, report: AnyReport): CsvExport {
 		"receivables-aging",
 		[
 			{ label: __("Customer"), value: (x) => x.title },
-			...BUCKETS.map((b) => ({ label: bucketLabel(b), value: (x: AgingCustomer) => x[b] })),
+			// The columns on screen: 61 to 90 and over 90 together as 61+.
+			{ label: __("Current"), value: (x) => x.current },
+			{ label: __("1–30"), value: (x) => x["1_30"] },
+			{ label: __("31–60"), value: (x) => x["31_60"] },
+			{ label: __("61+"), value: (x) => over60(x) },
 			{ label: __("Total"), value: (x) => x.total },
 			{ label: __("Currency"), value: () => r.currency },
 		],
 		r.customers,
 	)
+}
+
+/** The key of what a report answers: the tab and its arguments. Null while a custom range is incomplete. */
+export function reportKey(tab: ReportTab, args: object | null): string | null {
+	return args ? JSON.stringify([tab, args]) : null
+}
+
+/** The report to show and export: only one that answers what is picked now, never the previous pick's. */
+export function currentReport<T>(
+	report: T | null,
+	shownKey: string | null,
+	wantedKey: string | null,
+): T | null {
+	return report && wantedKey !== null && shownKey === wantedKey ? report : null
+}
+
+/** A customer's 61+ column on board 99: 61 to 90 days and over 90 together, at cent precision. */
+export function over60(row: AgingCustomer): number {
+	return Math.round((row["61_90"] + row.over_90) * 100) / 100
 }
 
 /** A money cell: an empty bucket shows a dash, as on board 99. */

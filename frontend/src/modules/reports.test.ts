@@ -3,6 +3,11 @@ import { formatDate } from "@/list/format"
 import {
 	barWidth,
 	csvFor,
+	currentReport,
+	reportKey,
+	laneText,
+	over60,
+	type AgingCustomer,
 	currencyOptions,
 	delayText,
 	headText,
@@ -93,12 +98,23 @@ describe("reports", () => {
 			customers: [
 				{ shipper: "S1", title: "Acme, Inc", loads: 2, revenue: 1000, margin: 200.5, margin_pct: 20.1 },
 			],
-			lanes: [],
-		} as MarginReport
+			lanes: [
+				{
+					origin: { city: "Joliet", state: "IL" },
+					destination: { city: "Phoenix", state: "AZ" },
+					loads: 1,
+					revenue: 500,
+					margin: 90,
+					margin_pct: 18,
+				},
+			],
+		} as unknown as MarginReport
 		const m = csvFor("margin", margin)
+		// Both tables on screen: the lanes come after the customers.
 		expect(m.csv.split(/\r?\n/).filter(Boolean)).toEqual([
-			"Customer,Loads,Revenue,Margin,Margin %,Currency",
-			'"Acme, Inc",2,1000,200.5,20.1,USD',
+			"Table,Name,Loads,Revenue,Margin,Margin %,Currency",
+			'Customer,"Acme, Inc",2,1000,200.5,20.1,USD',
+			`Lane,${laneText(margin.lanes[0])},1,500,90,18,USD`,
 		])
 		const carriers = {
 			...head,
@@ -125,5 +141,39 @@ describe("reports", () => {
 		} as CarriersReport
 		const c = csvFor("carriers", carriers)
 		expect(c.csv.split(/\r?\n/)[1]).toBe("Ridgeline,6,100,,80,50,,USD,—")
+	})
+
+	it("exports aging with the 61+ column the screen shows", () => {
+		const row = {
+			customer: "S1",
+			title: "Acme",
+			current: 10,
+			"1_30": 0,
+			"31_60": 0,
+			"61_90": 100.1,
+			over_90: 0.2,
+			total: 110.3,
+		}
+		expect(over60(row as AgingCustomer)).toBe(100.3)
+		const aging = {
+			...head,
+			as_of: "2026-12-20 06:00:00",
+			company: "Demo LLC",
+			kpis: {},
+			buckets: [],
+			customers: [row],
+		} as unknown as AgingReport
+		const lines = csvFor("aging", aging).csv.split(/\r?\n/)
+		expect(lines[0]).toBe("Customer,Current,1–30,31–60,61+,Total,Currency")
+		expect(lines[1]).toBe("Acme,10,0,0,100.3,110.3,USD")
+	})
+
+	it("shows and exports only the report for what is picked now", () => {
+		const a = reportKey("margin", { period: "90d", currency: "USD" })
+		const b = reportKey("margin", { period: "30d", currency: "USD" })
+		expect(currentReport({ x: 1 }, a, a)).toEqual({ x: 1 })
+		expect(currentReport({ x: 1 }, a, b)).toBeNull() // the period changed and the new one hasn't come
+		expect(currentReport({ x: 1 }, a, reportKey("aging", { period: "90d", currency: "USD" }))).toBeNull()
+		expect(currentReport({ x: 1 }, a, reportKey("margin", null))).toBeNull() // Custom, dates not set
 	})
 })
