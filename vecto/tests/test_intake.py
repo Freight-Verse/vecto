@@ -520,6 +520,75 @@ class TestIntake(FrappeTestCase):
 		self.assertEqual(got["errors"][0]["code"], "NO_DOCUMENTS")
 		self.assertIn("coi.pdf", got["errors"][0]["message"])
 
+	def test_an_email_confirmed_before_its_job_has_its_files(self):
+		load = self.delivered("_TIN-J1")
+		with patch("vecto.services.intake.process"):  # the job hasn't run yet
+			name = received(f"POD {load.load_number}", files=["early.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="POD", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		count = frappe.db.count("File")
+		self.assertTrue(intake.confirm(name, dry_run=True)["ok"])
+		self.assertEqual(frappe.db.count("File"), count)  # a preview writes no file
+		done = intake.confirm(name, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertTrue(
+			frappe.db.exists(
+				"File",
+				{
+					"attached_to_doctype": "Load Order",
+					"attached_to_name": load.name,
+					"file_name": "early.pdf",
+				},
+			)
+		)
+
+	def test_a_type_set_while_the_job_waits_stays(self):
+		load = self.delivered("_TIN-J2")
+		with patch("vecto.services.intake.process"):
+			name = received(f"{load.load_number}")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		frappe.set_user("Administrator")
+		with (
+			patch(
+				"vecto.services.ai_extract.reading_state",
+				return_value={"ready": True, "model": "m", "reason": None},
+			),
+			patch("vecto.services.ai_extract.extract") as read,
+		):
+			intake.process(name)
+		read.assert_not_called()
+		self.assertEqual(item(name).document_type, "Rate Confirmation")
+
+	def test_another_type_drops_the_old_types_fields(self):
+		name = received("Packet")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Carrier Packet", dry_run=False)
+		intake.edit(name, fields=[{"key": "mc_number", "value": "778812"}], dry_run=False)
+		got = intake.edit(name, document_type="POD", dry_run=False)
+		self.assertIn("fields.mc_number", [c["field"] for c in got["preview"]["changes"]])
+		self.assertEqual(intake.get(name)["fields"], [])
+
+	def test_a_rate_confirmation_for_an_old_tender_is_refused(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC2", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, carrier("_Test Carrier Intake 2"), 1750, dry_run=False)[
+			"tender"
+		]
+		tendering.respond(new, "accept", dry_run=False)
+		name = received(f"Signed RC {old_number}", files=["old-rc.pdf"])
+		self.assertIsNone(item(name).match_name)  # a rejected tender names no load
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
 	# --- every door and reads -----------------------------------------------------------------------------------
 
 	def test_a_plain_save_is_refused(self):

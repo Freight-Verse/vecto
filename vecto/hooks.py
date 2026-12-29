@@ -89,6 +89,7 @@ doc_events = {
 	"DocShare": {"validate": "vecto.services.claims.check_share"},
 	# A received email on an Email Account marked Vecto Intake becomes an Intake Item (brief 0046).
 	"Communication": {"after_insert": "vecto.services.intake.on_communication"},
+	"File": {"after_insert": "vecto.services.intake.on_file"},
 	"Tender": {
 		"on_update": [
 			"vecto.vecto.doctype.tender.tender.hand_over_open_key",

@@ -210,13 +210,31 @@ def process(item: str, force: bool = False) -> None:
 		return
 	_gather_files(doc)
 	text = _text(doc)
-	if force or not doc.fields:
+	if force or not (doc.fields or doc.document_type):  # a person's type, set while the job waited, stays
 		_read(doc, text)
+	if doc.match_doctype and MATCH_TARGET.get(doc.document_type) not in (None, doc.match_doctype):
+		doc.match_doctype = doc.match_name = doc.match_reason = doc.match_decision = None
 	_match(doc, text)
 	_save(doc)
 
 
-def _gather_files(doc) -> None:
+def on_file(file, method=None) -> None:
+	"""File after_insert: a file saved on an email that is an Intake Item goes on the item at once, in the mail job,
+	so the item never waits for its files (people who work Intake can't read the Communication)."""
+	if file.attached_to_doctype != "Communication" or file.is_folder:
+		return
+	name = frappe.db.get_value(DOCTYPE, {"communication": file.attached_to_name})
+	if not name:
+		return
+	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+	if doc.state in CLOSED_STATES:
+		return
+	_gather_files(doc)
+	_save(doc)
+
+
+def _gather_files(doc, copy: bool = True) -> None:
+	"""The email's files on the item. Without `copy` (a preview) the rows only name them; nothing is written."""
 	if not doc.communication:
 		return
 	have = {r.file for r in doc.files}
@@ -231,6 +249,9 @@ def _gather_files(doc) -> None:
 		order_by="creation asc",
 	):
 		if f.file_url in {r.file_url for r in doc.files} or f.name in have:
+			continue
+		if not copy:
+			doc.append("files", {"file": f.name, "file_name": f.file_name, "file_url": f.file_url})
 			continue
 		# The item's own File for the email's file: people who work Intake can't read the Communication, so they
 		# reach the file (and copy it onto a load) through the item.
@@ -408,9 +429,10 @@ def _match_load(doc, text: str):
 		("Tender", "tender_number", _("tender {0} in {1}")),
 		("Quote", "quote_number", _("quote {0} in {1}")),
 	):
+		live = {"status": ["in", ("Pending", "Accepted")]} if dt == "Tender" else {}
 		for r in frappe.get_all(
 			dt,
-			filters={field: ["in", tokens], "load_order": ["is", "set"]},
+			filters={field: ["in", tokens], "load_order": ["is", "set"], **live},
 			fields=[field, "load_order"],
 			limit=20,
 		):
@@ -557,6 +579,13 @@ def edit(
 			return result
 		changes.append(field_change(DOCTYPE, doc.name, "document_type", doc.document_type, document_type))
 		doc.document_type = document_type
+		keep = set(ai_extract.TYPE_FIELDS.get(document_type) or ())
+		for f in read_fields(doc):
+			if f["key"] not in keep:
+				changes.append(
+					field_change(DOCTYPE, doc.name, f"fields.{f['key']}", cstr(f.get("value")) or None, None)
+				)
+		doc.fields = json.dumps([f for f in read_fields(doc) if f["key"] in keep])
 		if doc.match_doctype and MATCH_TARGET.get(document_type) != doc.match_doctype:
 			changes.append(
 				field_change(DOCTYPE, doc.name, "match_name", _title(doc.match_doctype, doc.match_name), None)
@@ -727,6 +756,16 @@ def confirm(
 	doc, result = _start(name, modified, dry_run)
 	if not doc:
 		return result
+	_gather_files(
+		doc, copy=False
+	)  # a file the hook below missed shows in the preview; Confirm refuses it unread
+	if any(
+		r.file and frappe.db.get_value("File", r.file, "attached_to_doctype") != DOCTYPE for r in doc.files
+	):
+		result["errors"] = [
+			_error("FILES_PENDING", _("Its files are still arriving."), _("Wait a moment and open it again."))
+		]
+		return result
 	values = dict(values or {})
 	if not doc.document_type:
 		result["errors"] = [_error("NO_TYPE", _("Pick what this document is first."), field="document_type")]
@@ -846,6 +885,24 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 				"NO_ACCEPTED_TENDER",
 				_("{0} has no accepted tender.").format(_title("Load Order", load)),
 				_("A rate confirmation goes on the tender the carrier accepted."),
+			)
+		]
+		return None
+	named = set(
+		frappe.get_all(
+			"Tender",
+			filters={"load_order": load, "tender_number": ["in", _tokens(doc, _text(doc)) or [""]]},
+			pluck="tender_number",
+		)
+	)
+	if named and tender.tender_number not in named:
+		result["errors"] = [
+			_error(
+				"TENDER_MISMATCH",
+				_("It names tender {0}, but the accepted tender is {1}.").format(
+					", ".join(sorted(named)), tender.tender_number
+				),
+				_("Check with the carrier: this may be an old rate confirmation."),
 			)
 		]
 		return None
