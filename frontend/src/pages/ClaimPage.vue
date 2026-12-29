@@ -225,7 +225,7 @@
 									{{ formatAmount(claim.insurance_limit, claim.insurance_currency) }}
 								</td>
 								<td :class="TD" class="text-meta text-vecto-ink-muted">
-									{{ __("Certificate on file") }}
+									{{ __("From the carrier's record") }}
 								</td>
 							</tr>
 						</tbody>
@@ -369,6 +369,7 @@
 			:open="save.state.step === 'preview'"
 			:title="__('Save {0}', [claim?.claim_number || ''])"
 			:rows="diffRows"
+			:warnings="previewWarnings"
 			:busy="save.state.busy"
 			@back="save.reset()"
 			@confirm="confirmSave"
@@ -719,6 +720,10 @@ function showValue(field: string, value: unknown, side: "from" | "to"): string {
 	}
 	return String(value)
 }
+// The dry run's warnings (above the carrier's insurance) show before Confirm, not after.
+const previewWarnings = computed(
+	() => ((save.value.state.preview as { warnings?: string[] } | null)?.warnings ?? []) as string[],
+)
 const diffRows = computed<DiffRow[]>(() => {
 	const list: PreviewChange[] = save.value.state.preview?.preview?.changes ?? []
 	return list.map((c) => ({

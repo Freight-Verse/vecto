@@ -247,7 +247,6 @@ export type ClaimGroup = { key: string; label: string; field: string; value: (r:
 export const CLAIM_GROUPS: ClaimGroup[] = [
 	{ key: "status", label: __("Status"), field: "status", value: (r) => r.status },
 	{ key: "type", label: __("Type"), field: "claim_type", value: (r) => __(r.claim_type) },
-	{ key: "carrier", label: __("Carrier"), field: "carrier", value: (r) => r.carrier_title || "—" },
 ]
 
 // --- the claim page (boards 84 and 85) ----------------------------------------------------------------------------

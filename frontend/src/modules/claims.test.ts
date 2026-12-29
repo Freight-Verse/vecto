@@ -8,6 +8,8 @@ import { claimChanges, claimDraft, createClaimSave, newLine } from "@/claimEdit"
 import {
 	actionButtons,
 	CLAIM_ACTIONS,
+	CLAIM_GROUPS,
+	CLAIM_SORTS,
 	claimSearchArgs,
 	deadlineRows,
 	editableFields,
@@ -202,6 +204,10 @@ describe("actions and list", () => {
 		expect(CLAIM_ACTIONS.file(c).method).toBe("vecto.api.claim.file")
 		expect(CLAIM_ACTIONS.deny(c).reason).toBe(true)
 		expect(CLAIM_ACTIONS.settle(c).reason).toBeUndefined()
+	})
+	it("groups only by fields the server sorts by", () => {
+		const sortable = new Set(CLAIM_SORTS.map((s) => s.field))
+		for (const g of CLAIM_GROUPS) expect(sortable.has(g.field), g.key).toBe(true)
 	})
 	it("a status filter looks at every claim", () => {
 		expect(claimSearchArgs("open", [])).toEqual({ view: "open" })
