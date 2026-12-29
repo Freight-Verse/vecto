@@ -156,7 +156,24 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	config = model_config(model, check_permission=False)
 	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
-	return model_id, api_base, config
+	return model_id, api_base or _server_endpoint(model_id), config
+
+
+def _server_endpoint(model_id: str) -> str | None:
+	"""The endpoint litellm would take from the server when the Flow Model names none: `litellm.api_base`, then the
+	provider's environment variables (OPENAI_BASE_URL, AZURE_API_BASE…). Vecto then sends it explicitly, so the
+	endpoint shown, agreed to and called is one value."""
+	import os
+
+	import litellm
+
+	if litellm.api_base:
+		return litellm.api_base
+	provider = model_id.split("/", 1)[0].upper()
+	for name in (f"{provider}_BASE_URL", f"{provider}_API_BASE"):
+		if os.environ.get(name):
+			return os.environ[name]
+	return None
 
 
 def complete_json(

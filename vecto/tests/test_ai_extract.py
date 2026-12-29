@@ -589,6 +589,17 @@ class TestAiExtract(FrappeTestCase):
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
 
+	def test_an_endpoint_from_the_server_environment_is_shown_agreed_and_sent(self):
+		with patch.dict("os.environ", {"ANTHROPIC_API_BASE": "https://gateway.example.com/v1"}):
+			frappe.set_user(self.admin)
+			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
+			self.assertEqual(shown["endpoint"], "https://gateway.example.com/v1")
+			frappe.set_user("Administrator")
+			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
+			self.turn_on()
+			_, call, _ = self.read()
+			self.assertEqual(call.call_args.kwargs["api_base"], "https://gateway.example.com/v1")
+
 	def test_desk_and_rest_cannot_turn_reading_on(self):
 		self.turn_on(reads=0)
 		doc = frappe.get_doc("TMS Settings")  # a plain save: nothing showed where documents go

@@ -379,6 +379,40 @@ describe("SettingsVecto", () => {
 		await model.setValue("Claude") // back to the saved model: reading as saved
 		expect(reads.attributes("value")).toBe("true")
 	})
+	it("can't turn reading on for a saved model with no destination to agree to, but can turn it off", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		const settings = (reads: number) => ({
+			modified: "m1",
+			can_edit: true,
+			values: { intake_model: "Restricted", intake_reads_documents: reads },
+			titles: {},
+			keys: {},
+			number_formats: [],
+			intake_model_ready: true,
+			intake_paused: null,
+			ai_models: [],
+		})
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		for (const [reads, disabled] of [
+			[0, true],
+			[1, false],
+		] as const) {
+			vi.mocked(get).mockResolvedValueOnce(settings(reads))
+			const w = mount(Page, {
+				global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+			})
+			await flushPromises()
+			const switchInput = w.find('[data-part="vecto.settings.vecto.ai"]').findAll("input")[1]
+			expect(switchInput.attributes("disabled") !== undefined).toBe(disabled)
+			w.unmount()
+		}
+	})
 })
 
 describe("two sidebars", () => {
