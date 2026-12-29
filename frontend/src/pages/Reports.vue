@@ -616,7 +616,7 @@ const kpis = computed(() => {
 			{
 				label: __("Tender Acceptance"),
 				value: shareText(k.tender_acceptance),
-				note: __("n = {0} answered offers", [k.tender_acceptance.n]),
+				note: __("n = {0} offers answered in the range, by answer date", [k.tender_acceptance.n]),
 			},
 		]
 	}
