@@ -3,10 +3,10 @@ import { formatDate } from "@/list/format"
 import {
 	barWidth,
 	csvFor,
+	moneyOrDash,
 	currentReport,
 	reportKey,
 	laneText,
-	over60,
 	type AgingCustomer,
 	currencyOptions,
 	delayText,
@@ -153,8 +153,8 @@ describe("reports", () => {
 			"61_90": 100.1,
 			over_90: 0.2,
 			total: 110.3,
-		}
-		expect(over60(row as AgingCustomer)).toBe(100.3)
+			over_60: 100.3, // the server's sum, at the currency's precision
+		} satisfies AgingCustomer
 		const aging = {
 			...head,
 			as_of: "2026-12-20 06:00:00",
@@ -166,6 +166,8 @@ describe("reports", () => {
 		const lines = csvFor("aging", aging).csv.split(/\r?\n/)
 		expect(lines[0]).toBe("Customer,Current,1–30,31–60,61+,Total,Currency")
 		expect(lines[1]).toBe("Acme,10,0,0,100.3,110.3,USD")
+		expect(moneyOrDash(0.49, "USD")).toBe("$0.49") // cents show: a balance under a unit isn't $0
+		expect(moneyOrDash(0, "USD")).toBe("—")
 	})
 
 	it("shows and exports only the report for what is picked now", () => {

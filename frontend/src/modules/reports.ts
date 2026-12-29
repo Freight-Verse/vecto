@@ -3,7 +3,7 @@
 // server; nothing here adds money up.
 
 import { toCsv } from "@/list/csv"
-import { formatDate, formatMoney, formatPercent } from "@/list/format"
+import { formatAmount, formatDate, formatPercent } from "@/list/format"
 import { __ } from "@/translate"
 import type { Tone } from "@/list/tones"
 
@@ -89,7 +89,13 @@ export type OnTimeReport = Head & {
 
 export type Bucket = "current" | "1_30" | "31_60" | "61_90" | "over_90"
 export const BUCKETS: Bucket[] = ["current", "1_30", "31_60", "61_90", "over_90"]
-export type AgingCustomer = { customer: string | null; title: string; total: number } & Record<Bucket, number>
+// over_60 is board 99's 61+ column (61 to 90 and over 90), added up by the server at the currency's precision.
+export type AgingCustomer = {
+	customer: string | null
+	title: string
+	total: number
+	over_60: number
+} & Record<Bucket, number>
 export type AgingReport = Head & {
 	as_of: string
 	company: string
@@ -335,7 +341,7 @@ export function csvFor(tab: ReportTab, report: AnyReport): CsvExport {
 			{ label: __("Current"), value: (x) => x.current },
 			{ label: __("1–30"), value: (x) => x["1_30"] },
 			{ label: __("31–60"), value: (x) => x["31_60"] },
-			{ label: __("61+"), value: (x) => over60(x) },
+			{ label: __("61+"), value: (x) => x.over_60 },
 			{ label: __("Total"), value: (x) => x.total },
 			{ label: __("Currency"), value: () => r.currency },
 		],
@@ -357,12 +363,7 @@ export function currentReport<T>(
 	return report && wantedKey !== null && shownKey === wantedKey ? report : null
 }
 
-/** A customer's 61+ column on board 99: 61 to 90 days and over 90 together, at cent precision. */
-export function over60(row: AgingCustomer): number {
-	return Math.round((row["61_90"] + row.over_90) * 100) / 100
-}
-
 /** A money cell: an empty bucket shows a dash, as on board 99. */
 export function moneyOrDash(value: number | null | undefined, currency: string | null): string {
-	return value ? formatMoney(value, currency) : "—"
+	return value ? formatAmount(value, currency) : "—"
 }

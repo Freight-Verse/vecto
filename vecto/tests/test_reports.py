@@ -467,6 +467,8 @@ class TestReports(FrappeTestCase):
 		self.assertEqual(
 			[(c["title"], c["total"]) for c in got["customers"]], [("Acme", 150.0), ("Bolt", 25.0)]
 		)
+		# Board 99's 61+ column, added up here at the currency's precision rather than by the screen.
+		self.assertEqual([c["over_60"] for c in got["customers"]], [0.0, 25.0])
 
 	@patch.object(reports, "company", return_value="_Test Company RP")  # the test site may have none
 	def test_aging_adds_back_what_later_dated_entries_took_off(self, _company):

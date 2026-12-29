@@ -241,7 +241,7 @@
 									{{ shareText(c.check_calls) }}
 								</td>
 								<td class="px-2 py-1.5 text-right tabular-nums">
-									{{ formatMoney(c.cost_per_mile, carriers.currency) }}
+									{{ formatAmount(c.cost_per_mile, carriers.currency) }}
 								</td>
 								<td class="px-2 py-1.5">
 									<ToneBadge
@@ -356,7 +356,7 @@
 								aging.buckets.map((b) => ({
 									label: bucketLabel(b.bucket),
 									value: b.amount,
-									text: formatMoney(b.amount, aging.currency),
+									text: formatAmount(b.amount, aging.currency),
 								}))
 							"
 						/>
@@ -413,12 +413,12 @@
 									</td>
 									<td
 										class="px-2 py-1.5 text-right tabular-nums"
-										:class="over60(c) ? 'text-vecto-danger-ink' : ''"
+										:class="c.over_60 ? 'text-vecto-danger-ink' : ''"
 									>
-										{{ moneyOrDash(over60(c), aging.currency) }}
+										{{ moneyOrDash(c.over_60, aging.currency) }}
 									</td>
 									<td class="px-2 py-1.5 text-right font-medium tabular-nums">
-										{{ formatMoney(c.total, aging.currency) }}
+										{{ formatAmount(c.total, aging.currency) }}
 									</td>
 								</tr>
 							</tbody>
@@ -451,7 +451,7 @@ import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
 import { ApiError, get } from "@/api"
 import { downloadCsv } from "@/list/csv"
-import { formatDate, formatMoney, formatPercent } from "@/list/format"
+import { formatAmount, formatDate, formatMoney, formatPercent } from "@/list/format"
 import {
 	DEFAULT_PERIOD,
 	GRADE_TONE,
@@ -469,7 +469,6 @@ import {
 	isTab,
 	laneText,
 	moneyOrDash,
-	over60,
 	currentReport,
 	reportKey,
 	periodLabel,
@@ -638,7 +637,7 @@ const kpis = computed(() => {
 			{
 				label: __("Average Delay"),
 				value: delayText(o.kpis.average_delay_minutes),
-				note: __("late loads only"),
+				note: __("late stops only"),
 			},
 		]
 	}
@@ -646,12 +645,12 @@ const kpis = computed(() => {
 	return [
 		{
 			label: __("Open Receivables"),
-			value: formatMoney(a.kpis.open, r.currency),
+			value: formatAmount(a.kpis.open, r.currency),
 			note: __("as of today"),
 		},
 		{
 			label: __("Overdue"),
-			value: formatMoney(a.kpis.overdue, r.currency),
+			value: formatAmount(a.kpis.overdue, r.currency),
 			note:
 				a.kpis.overdue_pct === null
 					? __("of open")
@@ -664,7 +663,7 @@ const kpis = computed(() => {
 		},
 		{
 			label: __("Over 60 Days"),
-			value: formatMoney(a.kpis.over_60, r.currency),
+			value: formatAmount(a.kpis.over_60, r.currency),
 			note: __("{0} invoices", [a.kpis.over_60_invoices]),
 		},
 	]
