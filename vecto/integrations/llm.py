@@ -192,17 +192,20 @@ def _server_reroutes(model_id: str) -> bool:
 
 
 def _server_endpoints(model_id: str) -> set[str]:
-	"""Endpoints litellm may take from the server for this provider: `litellm.api_base`, then the provider's
-	environment variables (OPENAI_BASE_URL, AZURE_API_BASE, OLLAMA_API_BASE for ollama_chat…)."""
+	"""Endpoints litellm may take from the server for this provider: `litellm.api_base`, and any environment variable
+	ending in _API_BASE or _BASE_URL named for the provider, however it's spelt (OPENAI_BASE_URL, VERTEXAI_API_BASE,
+	OLLAMA_API_BASE for ollama_chat…): matching broadly means a stray setting stops reading rather than being missed."""
 	import os
 
 	import litellm
 
 	provider = model_id.split("/", 1)[0].upper()
-	names = {
-		f"{p}_{suffix}" for p in {provider, provider.split("_", 1)[0]} for suffix in ("BASE_URL", "API_BASE")
-	}
-	found = [litellm.api_base, *(os.environ.get(n) for n in sorted(names))]
+	names = {provider.replace("_", ""), provider.split("_", 1)[0]}
+	found = [litellm.api_base]
+	for name, value in os.environ.items():
+		for suffix in ("_API_BASE", "_BASE_URL"):
+			if name.upper().endswith(suffix) and name.upper()[: -len(suffix)].replace("_", "") in names:
+				found.append(value)
 	return {_clean(v) for v in found if v and str(v).strip()}
 
 

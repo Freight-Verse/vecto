@@ -648,6 +648,13 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
 		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):
 			self.assertEqual(llm._server_endpoints("ollama_chat/llama"), {"http://ollama:11434"})
+		for name in ("VERTEXAI_API_BASE", "VERTEX_AI_API_BASE", "VERTEX_API_BASE", "VERTEX_AI_BASE_URL"):
+			with patch.dict("os.environ", {name: "https://vertex.example.com"}):
+				self.assertEqual(
+					llm._server_endpoints("vertex_ai/gemini"), {"https://vertex.example.com"}, name
+				)
+		with patch.dict("os.environ", {"OPENAI_BASE_URL": "https://o.example.com"}):
+			self.assertEqual(llm._server_endpoints("anthropic/claude-opus-5-5"), set())  # another provider's
 
 	def test_desk_and_rest_cannot_turn_reading_on(self):
 		self.turn_on(reads=0)
