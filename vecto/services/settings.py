@@ -134,12 +134,15 @@ def ai_models() -> list[dict]:
 	without needing System Manager's access to Frappe's Settings → Models."""
 	# Configuration read on the TMS Admin's behalf (the caller checked TMS Settings read): names and model IDs only,
 	# never a key.
-	return frappe.get_all(
+	from vecto.integrations.llm import model_ready
+
+	rows = frappe.get_all(
 		"Flow Model",
 		filters={"enabled": 1, "embedding": 0},
 		fields=["name", "model_id"],
 		order_by="name asc",
 	)
+	return [r for r in rows if model_ready(r.name)]  # its provider on too, as a save checks
 
 
 def _default(df):

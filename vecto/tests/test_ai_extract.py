@@ -395,12 +395,20 @@ class TestAiExtract(FrappeTestCase):
 	def test_a_flow_provider_turned_off_stops_reading(self):
 		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 0)
 		try:
-			self.assertFalse(ai_extract.status()["model_ready"])
-			with patch("litellm.completion") as call, self.assertRaises(VectoError):
-				ai_extract.extract(POD_EMAIL)
-			call.assert_not_called()
+			for link in ("anthropic", None):  # linked, or found from the model ID as Flow does
+				frappe.db.set_value("Flow Model", MODEL, "provider", link)
+				self.assertFalse(ai_extract.status()["model_ready"], link)
+				with patch("litellm.completion") as call, self.assertRaises(VectoError):
+					ai_extract.extract(POD_EMAIL)
+				call.assert_not_called()
+			frappe.set_user(user_with("TMS Admin"))
+			self.assertNotIn(
+				MODEL, [m["name"] for m in settings.overview()["ai_models"]]
+			)  # not offered either
 		finally:
+			frappe.set_user("Administrator")
 			frappe.db.set_value("Flow Provider", "anthropic", "enabled", 1)
+			frappe.db.set_value("Flow Model", MODEL, "provider", "anthropic")
 
 	def test_extra_params_cannot_replace_the_request(self):
 		extra = {

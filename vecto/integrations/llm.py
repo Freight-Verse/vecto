@@ -63,14 +63,30 @@ class Answer:
 
 
 def model_ready(model: str | None) -> bool:
-	"""Whether a Flow Model can be called: it exists and is on, isn't an embedding model, and its Flow Provider (if it
-	names one) is on. Flow itself skips a provider that is off but still calls the model with its own key."""
+	"""Whether a Flow Model can be called: it exists and is on, isn't an embedding model, and its Flow Provider is
+	on. The provider is the one the model links to, else the one Flow finds from the model ID; Flow itself skips a
+	provider that is off but still calls the model with its own key."""
 	if not model:
 		return False
-	row = frappe.db.get_value("Flow Model", model, ["enabled", "embedding", "provider"], as_dict=True)
+	row = frappe.db.get_value(
+		"Flow Model", model, ["enabled", "embedding", "provider", "model_id"], as_dict=True
+	)
 	if not (row and row.enabled and not row.embedding):
 		return False
-	return not row.provider or bool(frappe.db.get_value("Flow Provider", row.provider, "enabled"))
+	provider = row.provider or _inferred_provider(row.model_id)
+	if provider and frappe.db.exists("Flow Provider", provider):
+		return bool(frappe.db.get_value("Flow Provider", provider, "enabled"))
+	return True
+
+
+def _inferred_provider(model_id: str | None) -> str | None:
+	"""The provider Flow resolves for a model ID with no provider link (frappe.flow.lib.model)."""
+	try:
+		import litellm
+
+		return litellm.get_llm_provider(model_id)[1]
+	except Exception:
+		return (model_id or "").split("/", 1)[0] or None
 
 
 def destination(model: str | None) -> str | None:
