@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { formatDate } from "@/list/format"
 import {
+	watchedDoctypes,
 	barWidth,
 	csvFor,
 	moneyOrDash,
@@ -177,5 +178,14 @@ describe("reports", () => {
 		expect(currentReport({ x: 1 }, a, b)).toBeNull() // the period changed and the new one hasn't come
 		expect(currentReport({ x: 1 }, a, reportKey("aging", { period: "90d", currency: "USD" }))).toBeNull()
 		expect(currentReport({ x: 1 }, a, reportKey("margin", null))).toBeNull() // Custom, dates not set
+	})
+
+	it("refreshes aging on ERPNext invoices and payments, the other reports on loads", () => {
+		expect(watchedDoctypes("aging")).toEqual(
+			expect.arrayContaining(["Sales Invoice", "Payment Entry", "Journal Entry"]),
+		)
+		expect(watchedDoctypes("aging")).not.toContain("Load Order")
+		for (const tab of ["margin", "carriers", "on_time"] as const)
+			expect(watchedDoctypes(tab)).toEqual(["Load Order", "Tender", "Load Event", "Load Exception"])
 	})
 })

@@ -350,6 +350,15 @@ export function csvFor(tab: ReportTab, report: AnyReport): CsvExport {
 }
 
 /** The key of what a report answers: the tab and its arguments. Null while a custom range is incomplete. */
+// What each report reads, so the page refreshes when it changes. Aging and Days to Pay come from ERPNext's
+// invoices, payments and journal entries; the other tabs from loads, tenders, check calls and exceptions.
+const LOAD_DOCTYPES = ["Load Order", "Tender", "Load Event", "Load Exception"]
+const AGING_DOCTYPES = ["Sales Invoice", "Payment Entry", "Journal Entry"]
+
+export function watchedDoctypes(tab: ReportTab): string[] {
+	return tab === "aging" ? AGING_DOCTYPES : LOAD_DOCTYPES
+}
+
 export function reportKey(tab: ReportTab, args: object | null): string | null {
 	return args ? JSON.stringify([tab, args]) : null
 }

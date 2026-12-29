@@ -470,6 +470,7 @@ import {
 	laneText,
 	moneyOrDash,
 	currentReport,
+	watchedDoctypes,
 	reportKey,
 	periodLabel,
 	reportArgs,
@@ -669,10 +670,10 @@ const kpis = computed(() => {
 	]
 })
 
-// Figures move when loads, tenders, check calls or exceptions do; polling covers ERPNext's invoices and payments.
+// Refresh when what the shown report reads changes: loads and tenders, or ERPNext's invoices and payments.
 useLive(
 	() => load(),
-	() => ({ doctypes: ["Load Order", "Tender", "Load Event", "Load Exception"] }),
+	() => ({ doctypes: watchedDoctypes(tab.value) }),
 )
 
 function exportCsv() {
