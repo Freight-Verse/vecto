@@ -479,12 +479,8 @@ def _match_load(doc, text: str):
 	if not found:
 		return None
 	if len(found) > 1:
-		numbers = ", ".join(sorted(n for n, _w in found.values()))
-		return (
-			"Load Order",
-			None,
-			_("It names more than one load: {0}. Pick the right one.").format(numbers),
-		)
+		# The job matches with every record in reach and the reason is stored: no load numbers in it.
+		return ("Load Order", None, _("It names {0} loads. Pick the right one.").format(len(found)))
 	(load, (number, why)) = next(iter(found.items()))
 	return ("Load Order", load, _("Matched {0}: {1}.").format(number, why))
 
@@ -695,11 +691,7 @@ def match(
 			]
 			return result
 		if not frappe.has_permission(doctype, "read", record):
-			result["errors"] = [
-				_error(
-					"NOT_PERMITTED", _("You can't open {0}.").format(_title(doctype, record)), field="record"
-				)
-			]
+			result["errors"] = [_error("NOT_PERMITTED", _("You can't open that record."), field="record")]
 			return result
 		reason = _("Picked by {0}.").format(frappe.utils.get_fullname(frappe.session.user))
 		new = (doctype, record, reason, "Picked")
@@ -990,7 +982,10 @@ def _quote_defaults(doc) -> dict:
 			out["pickup_date"] = str(getdate(date))
 		except Exception:
 			pass
-	weight = re.match(r"\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([A-Za-z]*)", _field(doc, "weight"))
+	# The whole value, with thousands in groups of three: "12,5 kg" or "100 lbs per pallet" is left to the person.
+	weight = re.fullmatch(
+		r"\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*([A-Za-z]+)\s*", _field(doc, "weight")
+	)
 	if weight:
 		unit = {
 			"lb": "Pound",
@@ -999,9 +994,10 @@ def _quote_defaults(doc) -> dict:
 			"pounds": "Pound",
 			"kg": "Kg",
 			"kgs": "Kg",
-		}.get(weight.group(2).lower())
+		}.get(weight.group(3).lower())
 		if unit and frappe.db.exists("UOM", unit):
-			out["weight"], out["weight_uom"] = flt(weight.group(1).replace(",", "")), unit
+			out["weight"] = flt(weight.group(1).replace(",", "") + (weight.group(2) or ""))
+			out["weight_uom"] = unit
 	for key, doctype in (("equipment", "Equipment Type"), ("commodity", "Commodity")):
 		name = _field(doc, key).strip()
 		if name and frappe.db.exists(doctype, name):

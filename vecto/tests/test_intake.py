@@ -235,7 +235,7 @@ class TestIntake(FrappeTestCase):
 		other = self.delivered("_TIN-PO78")
 		two = item(received(f"{load.load_number} and {other.load_number}"))
 		self.assertEqual((two.state, two.match_name), ("New", None))  # reading off, two loads: a person picks
-		self.assertIn("more than one load", two.match_reason)
+		self.assertIn("2 loads", two.match_reason)
 		packet = item(received("Onboarding", "Our MC is 778812", sender="ops@carrier-intake.example.com"))
 		self.assertEqual((packet.match_doctype, packet.match_name), ("Carrier", self.carrier))
 		self.assertIn("ops@carrier-intake.example.com", packet.match_reason)
@@ -804,6 +804,38 @@ class TestIntake(FrappeTestCase):
 		):
 			doc = item(received("Thread", content=noise))
 		self.assertEqual(doc.match_name, load.name)
+
+	def test_an_unclear_weight_is_left_to_the_person(self):
+		name = received("Quote please")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Quote Request", dry_run=False)
+		for value, want in (
+			("42,000 lbs", (42000, "Pound")),
+			("1,250.5 kg", (1250.5, "Kg")),
+			("12,5 kg", None),
+			("100 lbs per pallet", None),
+			("4,20 lbs", None),
+		):
+			intake.edit(name, fields=[{"key": "weight", "value": value}], dry_run=False)
+			got = intake._quote_defaults(item(name))
+			self.assertEqual(
+				(got.get("weight"), got.get("weight_uom")) if want else got.get("weight"), want, value
+			)
+
+	def test_an_unclear_match_and_a_refused_pick_name_no_load(self):
+		first, second = self.delivered("_TIN-A1"), self.delivered("_TIN-A2")
+		doc = item(received(f"POD {first.load_number} {second.load_number}"))
+		self.assertIsNone(doc.match_name)
+		self.assertNotIn(first.load_number, doc.match_reason)
+		frappe.set_user(self.dispatcher)
+		real = frappe.has_permission
+		with patch(
+			"frappe.has_permission",
+			side_effect=lambda dt, *a, **k: False if dt == "Load Order" else real(dt, *a, **k),
+		):
+			got = intake.match(doc.name, record=first.name, doctype="Load Order")
+		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertNotIn(first.load_number, str(got))
 
 	# --- every door and reads -----------------------------------------------------------------------------------
 
