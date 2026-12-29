@@ -177,6 +177,13 @@ class TestClaims(ClaimCase):
 		self.assertIn(c["claim_number"], page)
 		self.assertIn(self.load.load_number, page)
 		self.assertIn(c["claim_number"], frappe.get_print("Claim", c["name"], print_format="Claim"))
+		# A load still on its way shows its delivery as due, not done.
+		frappe.db.set_value("Load Order", self.load.name, "delivery_date", "2027-01-15")
+		moving = frappe.get_all("Load Status", filters={"category": "In Transit"}, pluck="name", limit=1)[0]
+		frappe.db.set_value("Load Order", self.load.name, "status", moving)
+		page = frappe.render_template(html, {"doc": self.doc(c)})
+		self.assertIn("Delivery Due", page)
+		self.assertNotIn(">Delivered<", page)
 
 	def test_who_pays_only_names_a_carrier_when_the_carrier_is_responsible(self):
 		c = self.open()
@@ -343,6 +350,14 @@ class TestFiling(ClaimCase):
 		self.assertEqual(codes(out), ["VALIDATION"])
 		self.assertEqual(claims.category_of(self.doc(c).status), "Collecting Evidence")
 		self.assertIsNone(self.doc(c).filed_on)
+
+	def test_the_carrier_left_out_of_the_email_leaves_the_claim_unfiled(self):
+		c = self.open()
+		self.make.return_value = {"name": "COMM-1", "emails_not_sent_to": "Claims@Carrier.example"}
+		self.assertEqual(codes(self.file(c["name"])), ["VALIDATION"])
+		self.assertIsNone(self.doc(c).filed_on)
+		for two in ("a@carrier.example, b@carrier.example", "a@carrier.example;b@carrier.example"):
+			self.assertEqual(codes(claims.save(c["name"], {"file_to": two}, dry_run=True)), ["VALIDATION"])
 
 	def test_queued_reads_the_email_queue(self):
 		self.queued.stop()
@@ -613,6 +628,11 @@ class TestPermissions(ClaimCase):
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.delete("User Permission", {"user": user})
+
+	def test_malformed_lines_are_invalid_not_a_crash(self):
+		c = self.open()
+		for lines in (["damaged pallet"], "damaged pallet", [{"description": "x", "amount": 1}, 5]):
+			self.assertEqual(codes(claims.save(c["name"], {"lines": lines}, dry_run=True)), ["INVALID"])
 
 	def test_search_orders_by_the_next_deadline_and_finds_by_text(self):
 		late = self.open()

@@ -299,8 +299,8 @@ def validate_claim(doc) -> None:
 		doc.responsible_carrier = doc.carrier
 	if doc.file_to:
 		doc.file_to = cstr(doc.file_to).strip()
-		if not validate_email_address(doc.file_to):
-			frappe.throw(_("File To is not an email address: {0}").format(doc.file_to), ClaimError)
+		if any(c in doc.file_to for c in ",; \n") or validate_email_address(doc.file_to) != doc.file_to:
+			frappe.throw(_("File To is one email address: {0}").format(doc.file_to), ClaimError)
 	for row in doc.get("lines") or []:
 		if row.kind not in KINDS:
 			frappe.throw(_("Row {0}: pick the line's kind.").format(row.idx), ClaimError)
@@ -811,8 +811,21 @@ def _check_values(values: dict, category: str | None) -> list[dict]:
 				field="status",
 			)
 		)
-	for i, row in enumerate(values.get("lines") or [], start=1):
+	lines = values.get("lines")
+	if lines is not None and not isinstance(lines, list | tuple):
+		errors.append(_error("INVALID", _("Lines are a list of rows."), field="lines"))
+		lines = []
+	for i, row in enumerate(lines or [], start=1):
 		row = row or {}
+		if not isinstance(row, dict):
+			errors.append(
+				_error(
+					"INVALID",
+					_("Line {0}: a row has a description, kind and amount.").format(i),
+					field="lines",
+				)
+			)
+			continue
 		if not cstr(row.get("description")).strip():
 			errors.append(_error("INVALID", _("Line {0}: add a description.").format(i), field="lines"))
 		if row.get("kind", "Product") not in KINDS:
@@ -1158,7 +1171,8 @@ def file(
 			attachments=[form, *picked],
 		)
 		comm = out.get("name")
-		if not _queued(comm):
+		skipped = {e.strip().lower() for e in cstr(out.get("emails_not_sent_to")).split(",") if e.strip()}
+		if not _queued(comm) or doc.file_to.lower() in skipped:
 			# Frappe answers with a Communication even when nothing is queued (an unsubscribed address): unfiled.
 			raise ClaimError(
 				_("The email to {0} wasn't queued, so the claim stays unfiled.").format(doc.file_to)
