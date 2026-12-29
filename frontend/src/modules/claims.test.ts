@@ -13,6 +13,7 @@ import {
 	editableFields,
 	lineAmount,
 	lineSource,
+	lineText,
 	responsibleText,
 	stepNote,
 	tiles,
@@ -107,6 +108,12 @@ describe("claim amounts (board 84)", () => {
 		expect(lineAmount(freight, "USD")).toBe("$0.00")
 		expect(lineSource(freight)).toBe("Not claimed")
 		expect(lineSource(product)).toBe("Invoice")
+		// Salvage not claimed comes off nothing, as on the server.
+		expect(lineAmount({ ...salvage, claimed: 0 }, "USD")).toBe("$0.00")
+	})
+	it("lists every stored part of a line in the save preview", () => {
+		const [, , freight] = claim().lines
+		expect(lineText(freight, "USD")).toBe("Freight · Freight · $300.00 · — · not claimed")
 	})
 	it("names who pays: the carrier, or the party", () => {
 		expect(responsibleText(claim())).toBe("Pecos Valley Carriers")

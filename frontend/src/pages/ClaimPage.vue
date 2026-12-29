@@ -401,6 +401,7 @@ import {
 	LINE_KINDS,
 	lineAmount,
 	lineSource,
+	lineText,
 	PARTIES,
 	stepNote,
 	tiles,
@@ -650,7 +651,7 @@ function onActionDone(result: WriteResult) {
 		if (dirty.value || save.value.state.step !== "idle") pending.value = after
 		else apply(after)
 	} else void fetchClaim()
-	if (done === "file") toast.success(__("Emailed to the carrier and filed"))
+	if (done === "file") toast.success(__("Filed: the email to the carrier is queued to go out"))
 	else if (done) toast.success(__("{0}: done", [ACTION_LABELS[done]]))
 }
 
@@ -705,9 +706,7 @@ function showValue(field: string, value: unknown, side: "from" | "to"): string {
 		const preview = save.value.state.preview as { claim?: ClaimDetail } | null
 		const rows = (side === "from" ? claim.value : preview?.claim)?.lines ?? []
 		const cur = claim.value?.currency ?? null
-		return rows.length
-			? rows.map((l) => `${l.description || "—"}: ${lineAmount(l, cur)}`).join("; ")
-			: __("None")
+		return rows.length ? rows.map((l) => lineText(l, cur)).join("; ") : __("None")
 	}
 	if (value === null || value === undefined || value === "") return "—"
 	if (MONEY.has(field)) return formatAmount(Number(value), claim.value?.currency ?? null)

@@ -293,11 +293,18 @@ export function tiles(c: ClaimDetail): Tile[] {
 
 export const claimedLine = (l: Pick<ClaimLine, "claimed">) => !!Number(l.claimed)
 
+/** A line in the save preview: everything a save stores, so a change to any of it shows. */
+export function lineText(l: ClaimLine, currency: string | null): string {
+	const claimed = claimedLine(l) ? __("claimed") : __("not claimed")
+	return `${__(l.kind)} · ${l.description || "—"} · ${formatAmount(Number(l.amount) || 0, currency)} · ${l.source || "—"} · ${claimed}`
+}
+
 /** A line's amount as the Amounts table shows it: salvage negative, a line not claimed in its own words. */
 export function lineAmount(l: ClaimLine, currency: string | null): string {
 	const amount = Number(l.amount) || 0
+	if (!claimedLine(l)) return formatAmount(0, currency) // the server counts only claimed lines
 	if (l.kind === "Salvage") return `−${formatAmount(amount, currency)}`
-	return formatAmount(claimedLine(l) ? amount : 0, currency)
+	return formatAmount(amount, currency)
 }
 export function lineSource(l: ClaimLine): string {
 	if (!claimedLine(l)) return __("Not claimed")
@@ -367,7 +374,7 @@ export const CLAIM_ACTIONS: Record<ClaimAction, (c: ClaimDetail) => ActionSpec> 
 		method: "vecto.api.claim.file",
 		title: __("File {0} With Carrier", [c.claim_number]),
 		subtitle: __(
-			"The claim moves to Filed only after the email is sent. If sending fails, it stays unfiled and you can retry.",
+			"The claim moves to Filed once the email is queued to go out. If it can't be queued, it stays unfiled and you can retry; check the email's delivery on the claim afterwards.",
 		),
 		confirm: __("Confirm and Send"),
 	}),
