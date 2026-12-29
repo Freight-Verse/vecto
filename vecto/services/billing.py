@@ -303,7 +303,8 @@ def needs_pod(status, log_rows, statuses: dict | None = None) -> bool:
 		return True
 	if status.category in REINVOICE_FROM:
 		look = statuses.get if statuses is not None else get_status
-		before = look(status_before_billing(log_rows, statuses)) or {}
+		came_from = status_before_billing(log_rows, statuses, fallback=False)
+		before = (look(came_from) if came_from else None) or {}  # unknown history: the POD is needed
 		return not (before.get("category") == "Cancelled" and before.get("billable_cancellation"))
 	return False
 
@@ -1148,7 +1149,7 @@ def _status_before_billing(load) -> str:
 	return status_before_billing(load.get("status_log") or [])
 
 
-def status_before_billing(log_rows, statuses: dict | None = None) -> str:
+def status_before_billing(log_rows, statuses: dict | None = None, *, fallback: bool = True) -> str | None:
 	"""_status_before_billing from the load's Load Status Log rows (status, timestamp, idx), so a list can read many
 	loads' logs in one query; `statuses` ({name: {category, billable_cancellation}}) saves a lookup per row. Moves
 	between Billing statuses are skipped back to where the load came from."""
@@ -1169,7 +1170,7 @@ def status_before_billing(log_rows, statuses: dict | None = None) -> str:
 		and category(rows[i - 1].status) in ("Delivered", "Cancelled")
 	):
 		return rows[i - 1].status
-	return default_status("Delivered")
+	return default_status("Delivered") if fallback else None  # None: the log doesn't say
 
 
 # --- company ----------------------------------------------------------------------------------------------------------

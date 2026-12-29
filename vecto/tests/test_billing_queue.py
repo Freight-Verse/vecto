@@ -421,6 +421,26 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertIn("NOT_PERMITTED", [e["code"] for e in got["errors"]])
 		self.assertFalse(billing.open_invoices("Sales Invoice", load.name))
 
+	def test_the_billing_tab_offers_it_only_to_someone_who_can_edit_the_load(self):
+		from vecto.services.load_query import _can_bill
+
+		load = self.load("TW", category="Billing")
+		real = frappe.has_permission
+
+		def no_load_write(doctype=None, ptype="read", doc=None, *args, **kwargs):
+			if doctype == "Load Order" and ptype == "write":
+				return False
+			return real(doctype, ptype, doc, *args, **kwargs)
+
+		with patch("frappe.has_permission", side_effect=no_load_write):
+			self.assertFalse(_can_bill(load, "Sales Invoice"))
+
+	def test_an_unknown_history_needs_the_pod_without_a_delivered_default(self):
+		statuses = {"Billing A": frappe._dict(category="Billing", billable_cancellation=0)}
+		log = [frappe._dict(status="Billing A", timestamp="2026-01-01 11:00:00", idx=1)]
+		with patch("vecto.services.billing.default_status", side_effect=AssertionError("not configured")):
+			self.assertTrue(billing.needs_pod(statuses["Billing A"], log, statuses))
+
 	def test_a_load_left_in_billing_still_needs_its_pod(self):
 		load = self.load("RP", category="Billing", pod=False)
 		got = billing.sales_invoice(load.name, dry_run=True)
