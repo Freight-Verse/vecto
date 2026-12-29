@@ -458,6 +458,16 @@ class TestAiExtract(FrappeTestCase):
 		doc.intake_model = other
 		with self.assertRaises(frappe.PermissionError):
 			doc.save()
+		frappe.set_user("Administrator")  # a System Manager picks it, with reading off
+		doc = frappe.get_doc("TMS Settings")
+		doc.intake_model = other
+		doc.save()
+		frappe.set_user(admin)  # the admin can't turn reading on for it
+		doc = frappe.get_doc("TMS Settings")
+		doc.intake_reads_documents = 1
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+		self.assertEqual(cint_single("intake_reads_documents"), 0)
 
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)

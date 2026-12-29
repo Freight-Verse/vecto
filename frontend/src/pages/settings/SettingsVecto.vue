@@ -526,14 +526,6 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
-// Another Intake Model turns reading off until it's turned on again for that model (the server does the same).
-const intakeModelChanged = computed(
-	() => !!data.value && (draft.intake_model ?? null) !== (data.value.values.intake_model ?? null),
-)
-watch(intakeModelChanged, (changed) => {
-	if (changed) draft.intake_reads_documents = 0
-	else if (data.value) draft.intake_reads_documents = data.value.values.intake_reads_documents
-})
 const modelOptions = computed(() =>
 	intakeModelOptions(
 		data.value ? data.value.ai_models : [],
@@ -598,6 +590,14 @@ const draft = reactive<Record<string, string | number | null>>({})
 const keyDraft = reactive<Record<string, string | null>>({})
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
+// Another Intake Model turns reading off until it's turned on again for that model (the server does the same).
+const intakeModelChanged = computed(
+	() => !!data.value && (draft.intake_model ?? null) !== (data.value.values.intake_model ?? null),
+)
+watch(intakeModelChanged, (changed) => {
+	if (changed) draft.intake_reads_documents = 0
+	else if (data.value) draft.intake_reads_documents = data.value.values.intake_reads_documents
+})
 const saving = ref(false)
 
 const low = computed(() => Number(draft.margin_low_below ?? 0))

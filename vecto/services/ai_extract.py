@@ -143,12 +143,13 @@ def validate_settings(doc) -> None:
 	before = doc.get_doc_before_save()
 	was_on = bool(before and cint(before.intake_reads_documents))
 	model_changed = bool(before) and (before.intake_model or None) != (doc.intake_model or None)
+	turning_on = bool(cint(doc.intake_reads_documents)) and not was_on
 	if (
-		model_changed
+		(model_changed or turning_on)
 		and doc.intake_model
 		and not frappe.has_permission("Flow Model", "read", doc.intake_model)
 	):
-		# Picking a model is using it: Flow's roles decide who may (its Flow User role and the model's roles).
+		# Picking a model, or turning reading on for it, is using it: Flow's roles decide who may (its Flow User role and the model's roles).
 		frappe.throw(
 			_("You may not use the Flow Model {0}.").format(doc.intake_model),
 			frappe.PermissionError,

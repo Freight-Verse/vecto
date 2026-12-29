@@ -62,6 +62,7 @@ vi.mock("frappe-ui", async () => {
 		TextInput: input,
 		Switch: input,
 		Select: input,
+		TabButtons: input,
 		Tooltip: pass,
 		Dialog: pass,
 		toast: { success: vi.fn() },
@@ -318,6 +319,46 @@ describe("SettingsBillStatuses", () => {
 		const form = w.find('[data-part="vecto.settings.statuses.form"]')
 		expect(form.text()).toContain("7 freight bills use it, so its category stays")
 		expect(form.find('input[aria-label="Customer Label"]').exists()).toBe(false)
+	})
+})
+
+describe("SettingsVecto", () => {
+	it("mounts, and another Intake Model turns reading off until it's saved", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		vi.mocked(get).mockResolvedValueOnce({
+			modified: "m1",
+			can_edit: true,
+			values: { intake_model: "Claude", intake_reads_documents: 1 },
+			titles: {},
+			keys: {},
+			number_formats: [],
+			ai_models: [
+				{ name: "Claude", model_id: "anthropic/claude-opus-5-5" },
+				{ name: "GPT", model_id: "openai/gpt-x" },
+			],
+		})
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+		})
+		await flushPromises()
+		const card = w.find('[data-part="vecto.settings.vecto.ai"]')
+		expect(card.exists()).toBe(true)
+		const [model, reads] = card.findAll("input")
+		expect(reads.attributes("value")).toBe("true")
+		expect(reads.attributes("disabled")).toBeUndefined()
+		await model.setValue("GPT")
+		expect(reads.attributes("value")).toBe("false")
+		expect(reads.attributes("disabled")).toBeDefined()
+		expect(card.text()).toContain("save it, then turn reading on again")
+		await model.setValue("Claude") // back to the saved model: reading as saved
+		expect(reads.attributes("value")).toBe("true")
 	})
 })
 
