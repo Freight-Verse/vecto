@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dateRange, isComplete, valueLabel } from "./filters"
+import { dateRange, fieldChoices, isComplete, valueLabel, type Condition, type FilterField } from "./filters"
 import { loadSearchArgs } from "@/modules/loads"
 
 describe("filters", () => {
@@ -51,5 +51,17 @@ describe("filters", () => {
 		expect(loadSearchArgs([{ field: "status_category", op: "Is", value: ["Draft"] }])).toEqual({
 			status_category: ["Draft"],
 		})
+	})
+})
+
+describe("fieldChoices", () => {
+	const only: FilterField[] = [
+		{ key: "carrier", label: "Carrier", ops: ["Is"], input: { kind: "text" } },
+		{ key: "notes", label: "Notes", ops: ["Is", "Is Not"], input: { kind: "text" } },
+	]
+	it("offers an Is-only field once; other rows keep theirs", () => {
+		const rows: Condition[] = [{ field: "carrier", op: "Is", value: "a" }]
+		expect(fieldChoices(only, rows, -1).map((f) => f.key)).toEqual(["notes"])
+		expect(fieldChoices(only, rows, 0).map((f) => f.key)).toEqual(["carrier", "notes"])
 	})
 })

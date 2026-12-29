@@ -52,6 +52,12 @@
      "label": "Facilities",
      "icon": "facilities",
      "page": "facilities"
+    },
+    {
+     "id": "vecto.nav.claims",
+     "label": "Claims",
+     "icon": "claims",
+     "page": "claims"
     }
    ]
   },
@@ -489,6 +495,24 @@
    ]
   },
   {
+   "id": "settings-claim-statuses",
+   "slug": "settings-claim-statuses",
+   "title": "Claim Statuses",
+   "legacy_path": "/settings/claim-statuses",
+   "blocks": [
+    {
+     "instance": "c1cf38a0-7bd0-418c-bb3e-02bf7e4ef281",
+     "component": "vecto.settings.claim_statuses",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-fuel",
    "slug": "settings-fuel",
    "title": "Fuel Surcharge",
@@ -551,6 +575,24 @@
     {
      "instance": "7d470f4d-9783-4580-89ec-bfefebf65dff",
      "component": "vecto.tracking.exceptions",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "claims",
+   "slug": "claims",
+   "title": "Claims",
+   "legacy_path": "/claims",
+   "blocks": [
+    {
+     "instance": "777c3a4e-4265-4148-90c2-fda7df937902",
+     "component": "vecto.claims.list",
      "version": "^1.0",
      "layout": {
       "x": 0,

@@ -907,7 +907,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 			self.assertTrue(got["can_create"])  # a Dispatcher opens claims
 			got = self.call("vecto.api.claim.get", name=made["claim_number"])
 			self.assertEqual(got["name"], made["name"])
-			self.assertTrue({"net_claim", "deadlines", "progress", "attachments", "actions"} <= set(got))
+			self.assertTrue(
+				{"net_claim", "deadlines", "rules", "progress", "attachments", "actions"} <= set(got)
+			)
 			self.assertEqual(got["actions"], [])  # and doesn't change them
 			out = self.call("vecto.api.claim.save", values={"load": self.load.name, "lines": lines})
 			self.assertTrue(out["ok"], out["errors"])

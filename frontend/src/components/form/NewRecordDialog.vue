@@ -51,6 +51,14 @@
 							:class="invalid(f.key)"
 							@update:model-value="(v) => (values[f.key] = v || null)"
 						/>
+						<Select
+							v-else-if="f.options"
+							:model-value="values[f.key] ?? ''"
+							:options="f.options.map((o) => ({ label: __(o), value: o }))"
+							:aria-label="f.label"
+							:class="invalid(f.key)"
+							@update:model-value="(v) => (values[f.key] = v ? String(v) : null)"
+						/>
 						<TextInput
 							v-else
 							:model-value="values[f.key] ?? ''"
@@ -78,7 +86,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue"
-import { Button, Dialog, TextInput } from "frappe-ui"
+import { Button, Dialog, Select, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import { ApiError, post } from "@/api"
 import { errorsByField, type FieldError } from "@/loadEdit"
@@ -93,6 +101,8 @@ export type NewRecordField = {
 	type?: "text" | "tel" | "email" | "number" | "date" | "datetime-local"
 	placeholder?: string
 	link?: { doctype: string; titleField: string }
+	options?: readonly string[] // a choice; `initial` picks one when the dialog opens
+	initial?: string
 }
 const props = defineProps<{
 	title: string
@@ -126,7 +136,7 @@ watch(
 	(isOpen) => {
 		if (!isOpen) return
 		pending = null
-		for (const f of fields.value) values[f.key] = null
+		for (const f of fields.value) values[f.key] = f.initial ?? null
 		errors.value = []
 	},
 	{ immediate: true },

@@ -44,3 +44,10 @@ export function dateRange(preset: string, today: Date = new Date()): { from: str
 	if (preset === "Next Week") return { from: iso(plus(monday, 7)), to: iso(plus(monday, 13)) }
 	return null
 }
+
+/** The fields row `row` may pick. A field whose only operator is Is goes once: two Is conditions on it would match
+ * nothing, and a search that keeps one value would show results that don't match the filters shown. */
+export function fieldChoices(fields: FilterField[], conditions: Condition[], row: number): FilterField[] {
+	const taken = new Set(conditions.filter((_, i) => i !== row).map((c) => c.field))
+	return fields.filter((f) => !(taken.has(f.key) && f.ops.length === 1 && f.ops[0] === "Is"))
+}
