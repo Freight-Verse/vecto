@@ -306,6 +306,8 @@ def validate_claim(doc) -> None:
 		if row.payer not in PAYERS:
 			frappe.throw(_("Payment {0}: pick who paid.").format(row.idx), ClaimError)
 	for field in ("acknowledged_on", "decided_on"):
+		if doc.get(field) and getdate(doc.get(field)) > getdate(nowdate()):
+			frappe.throw(_("{0} is today or earlier.").format(_(doc.meta.get_label(field))), ClaimError)
 		if doc.get(field) and doc.filed_on and getdate(doc.get(field)) < getdate(doc.filed_on):
 			frappe.throw(
 				_("{0} is on or after the filing date.").format(_(doc.meta.get_label(field))), ClaimError
@@ -1067,7 +1069,7 @@ def file(
 	before = _snapshot(doc, ("status", "filed_on", "next_deadline"))
 	page = claim_html(doc)
 	# The attachments as they are now: a file replaced or renamed in place changes its hash or name.
-	sent = [f"{a}:{files[a]['file_name']}:{files[a]['content_hash']}" for a in picked]
+	sent = [f"{a}:{files[a]['file_name']}:{files[a]['file_url']}:{files[a]['content_hash']}" for a in picked]
 	token = _token(
 		doc.name, doc.modified, doc.file_to, subject, body, doc.currency, doc.net_claim, page, *sent
 	)

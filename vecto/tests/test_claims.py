@@ -357,6 +357,10 @@ class TestFiling(ClaimCase):
 		frappe.db.set_value("File", photo.name, "content_hash", "another")  # replaced in place
 		out = claims.file(c["name"], attachments=[photo.name], confirm=shown["confirm"], dry_run=False)
 		self.assertEqual(codes(out), ["PREVIEW_CHANGED"])
+		shown = claims.file(c["name"], attachments=[photo.name], dry_run=True)
+		frappe.db.set_value("File", photo.name, "file_url", "https://example.com/other.txt")  # a link moved
+		out = claims.file(c["name"], attachments=[photo.name], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(codes(out), ["PREVIEW_CHANGED"])
 		self.make.assert_not_called()
 
 	def test_file_needs_a_preview_that_still_holds(self):
@@ -397,6 +401,10 @@ class TestFiling(ClaimCase):
 		self.assertTrue(out["ok"], out["errors"])
 		today = getdate(nowdate())
 		self.assertEqual(out["claim"]["next_deadline"], str(add_days(today, 120)))
+		later = add_days(today, 3)
+		self.assertEqual(
+			codes(claims.save(c["name"], {"decided_on": str(later)}, dry_run=True)), ["VALIDATION"]
+		)
 		before = add_days(today, -5)
 		self.assertEqual(
 			codes(claims.save(c["name"], {"decided_on": str(before)}, dry_run=True)), ["VALIDATION"]
