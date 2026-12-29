@@ -186,6 +186,7 @@ class TestSpaces(FrappeTestCase):
 				"billing-queue",
 				"freight-bills",
 				"charges-to-approve",
+				"reports",
 				"settings",
 			],
 		)
@@ -208,6 +209,7 @@ class TestSpaces(FrappeTestCase):
 				"billing-queue",
 				"freight-bills",
 				"charges-to-approve",
+				"reports",
 				"settings",
 			],
 		)
@@ -237,6 +239,7 @@ class TestSpaces(FrappeTestCase):
 				"billing-queue": "no_access",
 				"freight-bills": "no_access",
 				"charges-to-approve": "no_access",
+				"reports": "no_access",
 				"settings": "no_access",
 				"settings-compliance": "no_access",
 				"settings-numbers": "no_access",

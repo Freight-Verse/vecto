@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest"
+import { formatDate } from "@/list/format"
+import {
+	barWidth,
+	csvFor,
+	currencyOptions,
+	delayText,
+	headText,
+	rangeText,
+	reportArgs,
+	seriesLabel,
+	type AgingReport,
+	type CarriersReport,
+	type Head,
+	type MarginReport,
+} from "./reports"
+
+const head: Head = {
+	range: { from: "2026-09-22", to: "2026-12-20", period: "90d", basis: "delivery_date" },
+	currency: "USD",
+	currencies: [
+		{ currency: "USD", count: 11 },
+		{ currency: "CAD", count: 2 },
+	],
+	left_out: { count: 2, currencies: ["CAD"] },
+}
+
+describe("reports", () => {
+	it("sends the range, and nothing while a custom range is incomplete or backwards", () => {
+		expect(reportArgs("90d", null, null, null)).toEqual({ period: "90d" })
+		expect(reportArgs("30d", "2026-01-01", "2026-02-01", "USD")).toEqual({ period: "30d", currency: "USD" })
+		expect(reportArgs("custom", "2026-01-01", null, null)).toBeNull()
+		expect(reportArgs("custom", "2026-02-01", "2026-01-01", null)).toBeNull()
+		expect(reportArgs("custom", "2026-1-1", "2026-02-01", null)).toBeNull()
+		expect(reportArgs("custom", "2026-01-01", "2026-01-01", "CAD")).toEqual({
+			period: "custom",
+			date_from: "2026-01-01",
+			date_to: "2026-01-01",
+			currency: "CAD",
+		})
+	})
+
+	it("states the range, the currency and what was left out", () => {
+		const sep22 = formatDate("2026-09-22").replace(/\s\d{4}$/, "") // the locale's month name
+		const range = `${sep22} – ${formatDate("2026-12-20")}`
+		expect(rangeText("2026-09-22", "2026-12-20")).toBe(range)
+		expect(range).toMatch(/^22 Sep\S* – 20 Dec 2026$/)
+		expect(rangeText("2025-12-01", "2026-01-31")).toBe("1 Dec 2025 – 31 Jan 2026")
+		expect(headText("margin", head as MarginReport)).toBe(
+			`${range} · by delivery date · USD · 2 in CAD left out`,
+		)
+		const aging = {
+			...head,
+			left_out: { count: 0, currencies: [] },
+			as_of: "2026-12-20T06:00:00-06:00",
+			company: "Demo LLC",
+		}
+		expect(headText("aging", aging as unknown as AgingReport)).toBe(
+			`Balances as of 20 Dec 2026, 06:00 from ERPNext · Days to Pay uses ${range} · USD · Demo LLC`,
+		)
+	})
+
+	it("offers the range's currencies, the report's own first when the range has none", () => {
+		expect(currencyOptions(head)).toEqual(["USD", "CAD"])
+		expect(
+			currencyOptions({ ...head, currency: "INR", currencies: [{ currency: "USD", count: 3 }] }),
+		).toEqual(["INR", "USD"])
+		expect(currencyOptions(null)).toEqual([])
+	})
+
+	it("scales bars to the largest value and draws nothing for zero or less", () => {
+		expect(barWidth(50, [100, 50, 0])).toBe(50)
+		expect(barWidth(100, [100, 50])).toBe(100)
+		expect(barWidth(0, [100, 0])).toBe(0)
+		expect(barWidth(-20, [100, -20])).toBe(0)
+		expect(barWidth(5, [0, 0])).toBe(0)
+		expect(barWidth(0.1, [1000, 0.1])).toBe(1) // a sliver stays visible
+	})
+
+	it("writes delays and chart labels the way the boards do", () => {
+		expect(delayText(108)).toBe("1 h 48 min")
+		expect(delayText(35)).toBe("35 min")
+		expect(delayText(120)).toBe("2 h")
+		expect(delayText(null)).toBe("—")
+		expect(seriesLabel("2026-10-12", "week")).toBe("12 Oct")
+		expect(seriesLabel("2026-10-01", "month")).toBe("Oct 2026")
+	})
+
+	it("exports each report's table with plain numbers and its currency", () => {
+		const margin = {
+			...head,
+			kpis: { revenue: 0, margin: 0, margin_pct: null, loads: 0, margin_per_load: null },
+			customers: [
+				{ shipper: "S1", title: "Acme, Inc", loads: 2, revenue: 1000, margin: 200.5, margin_pct: 20.1 },
+			],
+			lanes: [],
+		} as MarginReport
+		const m = csvFor("margin", margin)
+		expect(m.csv.split(/\r?\n/).filter(Boolean)).toEqual([
+			"Customer,Loads,Revenue,Margin,Margin %,Currency",
+			'"Acme, Inc",2,1000,200.5,20.1,USD',
+		])
+		const carriers = {
+			...head,
+			kpis: {
+				carriers_used: 1,
+				on_time_delivery: { pct: 90, n: 10 },
+				tender_acceptance: { pct: null, n: 0 },
+			},
+			min_loads: 5,
+			limits: { excellent: 95, good: 90, watch: 80 },
+			carriers: [
+				{
+					carrier: "C1",
+					title: "Ridgeline",
+					loads: 6,
+					on_time_pickup: { pct: 100, n: 6 },
+					on_time_delivery: { pct: null, n: 0 },
+					tender_acceptance: { pct: 80, n: 5 },
+					check_calls: { pct: 50, n: 6 },
+					cost_per_mile: null,
+					grade: null,
+				},
+			],
+		} as CarriersReport
+		const c = csvFor("carriers", carriers)
+		expect(c.csv.split(/\r?\n/)[1]).toBe("Ridgeline,6,100,,80,50,,USD,—")
+	})
+})

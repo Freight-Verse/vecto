@@ -141,6 +141,21 @@
    ]
   },
   {
+   "id": "vecto.reports",
+   "version": "1.0.0",
+   "title": "Reports",
+   "description": "Margin by customer and lane, carrier scorecards, on-time by week and cause, and receivables aging.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Load Order",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.billing.queue",
    "version": "1.0.0",
    "title": "Billing Queue",
