@@ -519,9 +519,15 @@ class TestPermissions(ClaimCase):
 		frappe.set_user(user_with("Tracking Rep"))
 		with self.assertRaises(frappe.PermissionError):
 			claims.get(c["name"])
-		frappe.set_user(website_user())
+		frappe.set_user("Administrator")
+		web = website_user()
+		frappe.share.add("Claim", c["name"], web, read=1, write=1, flags={"ignore_share_permission": True})
+		frappe.set_user(web)  # shared with them, still not theirs to read or change
 		with self.assertRaises(frappe.PermissionError):
 			claims.search()
+		with self.assertRaises(frappe.PermissionError):
+			claims.get(c["name"])
+		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
 
 	def test_a_claim_shared_for_writing_doesnt_make_a_dispatcher_a_claims_manager(self):
 		c = self.open()

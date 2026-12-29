@@ -404,6 +404,13 @@ def _rows(rows, fields) -> list:
 
 
 # --- reads --------------------------------------------------------------------------------------------------------
+def _system_user() -> bool:
+	"""Claims are for staff: a Website User is refused even when a claim is shared with them (Frappe grants a share's
+	access without a role)."""
+	user = frappe.session.user
+	return user == "Administrator" or frappe.get_cached_value("User", user, "user_type") == "System User"
+
+
 def claim_url(number: str | None) -> str | None:
 	return f"/vecto/claims/{encode(number, safe='')}" if number else None
 
@@ -457,7 +464,7 @@ def search(
 ) -> dict:
 	"""Claims this user may read: {items, total, next_cursor, has_more, can_create}. `view` "open" keeps claims not yet
 	settled or denied; the default order is the next deadline first, then the newest."""
-	if not frappe.has_permission(DOCTYPE, "read"):
+	if not _system_user() or not frappe.has_permission(DOCTYPE, "read"):
 		raise frappe.PermissionError(_("Not permitted to read claims"))
 	filters = {}
 	for field, value in (("status", status), ("carrier", carrier), ("shipper", shipper)):
@@ -572,7 +579,7 @@ def get(ref: str) -> dict:
 	name = resolve(ref)
 	if not name:
 		raise frappe.DoesNotExistError(_("Claim {0} not found").format(ref))
-	if not frappe.has_permission(DOCTYPE, "read", name):
+	if not _system_user() or not frappe.has_permission(DOCTYPE, "read", name):
 		raise frappe.PermissionError(_("Not permitted to read claim {0}").format(ref))
 	return shape(frappe.get_doc(DOCTYPE, name))
 
@@ -724,7 +731,7 @@ def _open(ref: str, result: dict, modified: str | None):
 		return None
 	# The role as well as the record's permission: a claim shared with someone for writing doesn't let them file it,
 	# record money or decide it (brief 0044: Claims Managers work claims).
-	if not (can_manage() and frappe.has_permission(DOCTYPE, "write", name)):
+	if not (_system_user() and can_manage() and frappe.has_permission(DOCTYPE, "write", name)):
 		_refuse(result, "NOT_PERMITTED", _("You can't change this claim."), _("Ask a Claims Manager."))
 		return None
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
@@ -804,7 +811,7 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 				_("{0} is {1}: it no longer changes here.").format(doc.claim_number, doc.status),
 			)
 	else:
-		if not frappe.has_permission(DOCTYPE, "create"):
+		if not _system_user() or not frappe.has_permission(DOCTYPE, "create"):
 			return _refuse(result, "NOT_PERMITTED", _("You can't open claims."))
 		load = values.get("load")
 		load = frappe.db.get_value("Load Order", {"load_number": load}, "name") or load if load else None
