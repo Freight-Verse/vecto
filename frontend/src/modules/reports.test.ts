@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { formatDate } from "@/list/format"
 import {
+	picksFromQuery,
+	refreshGate,
 	watchedDoctypes,
 	barWidth,
 	csvFor,
@@ -187,5 +189,44 @@ describe("reports", () => {
 		expect(watchedDoctypes("aging")).not.toContain("Load Order")
 		for (const tab of ["margin", "carriers", "on_time"] as const)
 			expect(watchedDoctypes(tab)).toEqual(["Load Order", "Tender", "Load Event", "Load Exception"])
+	})
+
+	it("runs one more fetch after a slow report instead of dropping it for each live change", () => {
+		const gate = refreshGate()
+		expect(gate.start("a")).toBe(true)
+		expect(gate.start("a")).toBe(false)
+		expect(gate.start("a")).toBe(false)
+		expect(gate.finish()).toBe(true) // one queued refresh, not two
+		expect(gate.start("a")).toBe(true)
+		expect(gate.finish()).toBe(false)
+		// A different pick always starts its own request.
+		expect(gate.start("a")).toBe(true)
+		expect(gate.start("b")).toBe(true)
+		expect(gate.finish()).toBe(false)
+	})
+
+	it("reads the picks from the URL, with defaults for anything missing or unknown", () => {
+		expect(
+			picksFromQuery({
+				tab: "aging",
+				period: "custom",
+				from: "2026-01-01",
+				to: "2026-02-01",
+				currency: "EUR",
+			}),
+		).toEqual({
+			tab: "aging",
+			period: "custom",
+			from: "2026-01-01",
+			to: "2026-02-01",
+			currency: "EUR",
+		})
+		expect(picksFromQuery({ tab: "nope" })).toEqual({
+			tab: "margin",
+			period: "90d",
+			from: undefined,
+			to: undefined,
+			currency: null,
+		})
 	})
 })

@@ -453,7 +453,6 @@ import { ApiError, get } from "@/api"
 import { downloadCsv } from "@/list/csv"
 import { formatAmount, formatDate, formatMoney, formatPercent } from "@/list/format"
 import {
-	DEFAULT_PERIOD,
 	GRADE_TONE,
 	METHODS,
 	PERIODS,
@@ -465,11 +464,11 @@ import {
 	delayText,
 	gradeLabel,
 	headText,
-	isPeriod,
-	isTab,
 	laneText,
 	moneyOrDash,
 	currentReport,
+	picksFromQuery,
+	refreshGate,
 	watchedDoctypes,
 	reportKey,
 	periodLabel,
@@ -492,13 +491,12 @@ import { __ } from "@/translate"
 const route = useRoute()
 const router = useRouter()
 
-const queryText = (key: string) =>
-	typeof route.query[key] === "string" ? (route.query[key] as string) : null
-const tab = ref<ReportTab>(isTab(route.query.tab) ? route.query.tab : "margin")
-const period = ref<Period>(isPeriod(route.query.period) ? route.query.period : DEFAULT_PERIOD)
-const dateFrom = ref<string | undefined>(queryText("from") ?? undefined)
-const dateTo = ref<string | undefined>(queryText("to") ?? undefined)
-const currency = ref<string | null>(queryText("currency"))
+const picked = picksFromQuery(route.query)
+const tab = ref<ReportTab>(picked.tab)
+const period = ref<Period>(picked.period)
+const dateFrom = ref<string | undefined>(picked.from)
+const dateTo = ref<string | undefined>(picked.to)
+const currency = ref<string | null>(picked.currency)
 const seriesView = ref<"chart" | "table">("chart")
 
 const tabOptions = REPORT_TABS.map((t) => ({ label: tabLabel(t), value: t }))
@@ -515,6 +513,7 @@ const error = ref<ApiError | null>(null)
 const refused = ref(false)
 const loading = ref(false)
 let ticket = 0 // an answer for an older tab, range or currency is dropped
+const gate = refreshGate()
 
 const args = computed(() => reportArgs(period.value, dateFrom.value, dateTo.value, currency.value))
 const wantedKey = computed(() => reportKey(tab.value, args.value))
@@ -545,9 +544,11 @@ function nText(share: Share): string {
 }
 
 async function load() {
+	if (!gate.start(wantedKey.value)) return
 	const mine = ++ticket
 	const wanted = args.value
 	if (!wanted) {
+		gate.finish()
 		loading.value = false
 		return
 	}
@@ -569,9 +570,27 @@ async function load() {
 		if (e instanceof ApiError && e.status === 403) refused.value = true
 		else error.value = e instanceof ApiError ? e : new ApiError([{ code: "ERROR", message: String(e) }])
 	} finally {
-		if (mine === ticket) loading.value = false
+		if (mine === ticket) {
+			loading.value = false
+			if (gate.finish()) load()
+		}
 	}
 }
+
+// Moving to another report's URL while the page is open (a link, Back) shows that report.
+watch(
+	() => route.query,
+	(query) => {
+		const p = picksFromQuery(query)
+		if (p.tab !== tab.value) tab.value = p.tab
+		if (p.period !== period.value) period.value = p.period
+		if (p.period === "custom") {
+			if (p.from !== dateFrom.value) dateFrom.value = p.from
+			if (p.to !== dateTo.value) dateTo.value = p.to
+		}
+		if (p.currency !== currency.value) currency.value = p.currency
+	},
+)
 
 watch(
 	[tab, period, dateFrom, dateTo, currency],

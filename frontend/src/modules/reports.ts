@@ -359,6 +359,44 @@ export function watchedDoctypes(tab: ReportTab): string[] {
 	return tab === "aging" ? AGING_DOCTYPES : LOAD_DOCTYPES
 }
 
+// Live changes can arrive faster than a slow report answers. A refresh for the report already being fetched doesn't
+// start another request (which would drop the one in flight); it runs once after that one answers.
+export function refreshGate() {
+	let inFlight: string | null = null
+	let again = false
+	return {
+		// false: this report is being fetched already, and one more fetch is queued for after it.
+		start(key: string | null): boolean {
+			if (key !== null && key === inFlight) {
+				again = true
+				return false
+			}
+			inFlight = key
+			again = false
+			return true
+		},
+		// Called when the current request is done; true means fetch once more.
+		finish(): boolean {
+			inFlight = null
+			const queued = again
+			again = false
+			return queued
+		},
+	}
+}
+
+// The page's picks as the URL holds them, so a link or Back to another report shows that report.
+export function picksFromQuery(query: Record<string, unknown>) {
+	const text = (key: string) => (typeof query[key] === "string" ? (query[key] as string) : undefined)
+	return {
+		tab: isTab(query.tab) ? query.tab : ("margin" as ReportTab),
+		period: isPeriod(query.period) ? query.period : DEFAULT_PERIOD,
+		from: text("from"),
+		to: text("to"),
+		currency: text("currency") ?? null,
+	}
+}
+
 export function reportKey(tab: ReportTab, args: object | null): string | null {
 	return args ? JSON.stringify([tab, args]) : null
 }
