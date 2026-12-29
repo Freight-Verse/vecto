@@ -280,6 +280,8 @@ def complete_json(
 		"stream": False,
 		# No litellm logging callbacks: they'd see the email and attachments, which Vecto's audit leaves out.
 		"no-log": True,
+		# Nor litellm's response cache, if the server has one: the answer quotes the documents.
+		"cache": {"no-cache": True, "no-store": True},
 	}
 	started = time.monotonic()
 	try:

@@ -660,11 +660,28 @@ class TestAiExtract(FrappeTestCase):
 	def test_litellm_logging_never_sees_documents(self):
 		_, call, _ = self.read()
 		self.assertIs(call.call_args.kwargs["no-log"], True)
+		self.assertEqual(call.call_args.kwargs["cache"], {"no-cache": True, "no-store": True})  # nor a cache
 		with patch("litellm.global_disable_no_log_param", True), patch("litellm.completion") as call:
 			self.assertFalse(ai_extract.status()["ready"])
 			with self.assertRaises(VectoError):
 				ai_extract.extract(POD_EMAIL)
 			call.assert_not_called()
+
+	def test_litellm_cache_never_stores_documents(self):
+		import litellm
+		from litellm.caching.caching import Cache
+
+		real = litellm.completion
+		answer = json.dumps(POD_ANSWER)
+		cache = Cache(type="local")
+		with (
+			patch("litellm.cache", cache),
+			patch("litellm.completion", side_effect=lambda **kw: real(**kw, mock_response=answer)),
+			patch("vecto.mcp.registry.frappe.enqueue"),
+		):
+			out = ai_extract.extract(POD_EMAIL)
+		self.assertEqual(out["document_type"], "POD")
+		self.assertEqual(cache.cache.cache_dict, {})
 
 	def test_a_provider_suffix_reads_its_family_settings(self):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
