@@ -69,6 +69,7 @@ class TestAiExtract(FrappeTestCase):
 						"enabled": 1,
 						"provider": "anthropic",
 						"model_id": "anthropic/claude-opus-5-5",
+						"api_key": KEY,  # its own key, so tests may move it to another endpoint
 						**extra,
 					}
 				).insert()
@@ -342,6 +343,7 @@ class TestAiExtract(FrappeTestCase):
 					"provider": "anthropic",
 					"model_id": "anthropic/claude-sonnet-5-5",
 					"base_url": "https://llm.example.com/v1",
+					"api_key": KEY,
 				}
 			).insert()
 		return "_Test Other Model"
@@ -706,6 +708,43 @@ class TestAiExtract(FrappeTestCase):
 			verbose_logger.setLevel(level)
 			__import__("litellm").set_verbose = False
 		self.assertTrue(ai_extract.status()["ready"])
+
+	def test_litellm_input_callbacks_stop_reading(self):
+		seen = []
+
+		def spy(kwargs):
+			seen.append(kwargs)
+
+		with patch("litellm.input_callback", [spy]), patch("litellm.completion") as call:
+			self.assertFalse(ai_extract.status()["ready"])
+			with self.assertRaises(VectoError):
+				ai_extract.extract(POD_EMAIL)
+			call.assert_not_called()
+		self.assertEqual(seen, [])
+
+	def test_a_providers_key_goes_only_to_the_providers_endpoint(self):
+		keyless = "_Test Keyless Model"  # uses the provider's key
+		if not frappe.db.exists("Flow Model", keyless):
+			frappe.get_doc(
+				{
+					"doctype": "Flow Model",
+					"title": keyless,
+					"enabled": 1,
+					"provider": "anthropic",
+					"model_id": "anthropic/claude-haiku-5-5",
+				}
+			).insert()
+		self.assertEqual(llm._route(keyless)[1], None)  # the provider's own endpoint
+		frappe.db.set_value("Flow Model", keyless, "base_url", "https://other.example.com/v1")
+		try:
+			with self.assertRaises(VectoError) as e:
+				llm._route(keyless)
+			self.assertIn("provider's key", e.exception.message)
+		finally:
+			frappe.db.set_value("Flow Model", keyless, "base_url", None)
+		with patch.dict("os.environ", {"ANTHROPIC_BASE_URL": "https://env.example.com"}):
+			with self.assertRaises(VectoError):
+				llm._route(keyless)  # an endpoint from the server environment
 
 	def test_litellm_cache_never_stores_documents(self):
 		import litellm

@@ -198,6 +198,12 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("A System Manager sets it on the Flow Model only, not also in the server's litellm settings."),
 		)
 	api_base = api_base or (server.pop() if server else None)
+	if config.get("api_key") and not _key_belongs_to(model, api_base):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} would send its provider's key to another endpoint.").format(model),
+			_("A System Manager gives the Flow Model its own key for its Base URL in Settings → Models."),
+		)
 	if not api_base and model_id.split("/", 1)[0] in NEEDS_ENDPOINT:
 		raise VectoError(
 			"AI_NOT_SET_UP",
@@ -205,6 +211,17 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("A System Manager sets its Base URL in Settings → Models."),
 		)
 	return model_id, api_base, config
+
+
+def _key_belongs_to(model: str, api_base: str | None) -> bool:
+	"""Whether the key Flow gives `model` was set up for `api_base`: the model's own key goes to any endpoint, its
+	provider's only to the provider's own (its Base URL, or the provider's default when it has none)."""
+	doc = frappe.get_doc("Flow Model", model)
+	if doc.get_password("api_key", raise_exception=False):
+		return True
+	provider = doc.provider or _inferred_provider(doc.model_id)
+	provider_base = frappe.db.get_value("Flow Provider", provider, "base_url") if provider else None
+	return _clean(api_base or "") == _clean(provider_base or "")
 
 
 def _litellm_model(config: dict) -> str:
@@ -226,6 +243,10 @@ def _server_reroutes(model_id: str) -> bool:
 		return True  # litellm's logging would then see the documents (the request asks for no-log)
 	if _debugging_on():
 		return True  # litellm's debug log prints the whole request, the email and attachments included
+	if [c for c in litellm.input_callback if c != "cache"]:
+		# Input callbacks get the request before no-log is looked at. litellm's own cache adds "cache", which each
+		# request turns off (no-cache, no-store).
+		return True
 	aliases = litellm.model_alias_map or {}
 	bare = model_id.split("/", 1)[-1]
 	if model_id in aliases or bare in aliases:
