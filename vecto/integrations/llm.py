@@ -10,6 +10,7 @@ provider's message, which can quote the request.
 """
 
 import base64
+import json
 import time
 from dataclasses import dataclass, field
 
@@ -80,8 +81,16 @@ def complete_json(
 
 	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
-	config = model_config(model, check_permission=False)
-	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	try:
+		config = model_config(model, check_permission=False)
+		model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	except Exception:
+		# A provider turned off, a missing Grove key: Flow's message names Frappe's screens, not Vecto's codes.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} can't be used: its provider isn't set up.").format(model),
+			_("A System Manager checks the provider in Settings → Models."),
+		) from None
 	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
 	params = {
 		"model": model_id,
@@ -107,7 +116,10 @@ def complete_json(
 	duration_ms = int((time.monotonic() - started) * 1000)
 	usage = getattr(response, "usage", None)
 	raw = (response.choices[0].message.content or "") if response.choices else ""
-	values = frappe.parse_json(raw) if raw.strip().startswith("{") else None
+	try:
+		values = json.loads(raw)
+	except ValueError:
+		values = None  # truncated or not JSON at all
 	if not isinstance(values, dict):
 		raise VectoError(
 			"AI_BAD_ANSWER",

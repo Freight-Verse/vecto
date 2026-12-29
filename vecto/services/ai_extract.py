@@ -170,12 +170,12 @@ def extract(
 			attachments=attachments,
 			schema_name="intake_read",
 		)
-	except VectoError as e:
-		outcome, code = "Error", e.code
+		read = clean(answer.values)
+	except Exception as e:
+		outcome, code = "Error", getattr(e, "code", None) or "AI_FAILED"
 		raise
 	finally:
 		_audit(state["model"], reference, started, outcome, code, answer, len(attachments))
-	read = clean(answer.values)
 	return {**read, "model": state["model"], "truncated": truncated}
 
 
@@ -187,7 +187,8 @@ def clean(values: dict) -> dict:
 		doc_type = "Other"
 	allowed = TYPE_FIELDS[doc_type]
 	fields, seen = [], set()
-	for row in values.get("fields") or ():
+	rows = values.get("fields")
+	for row in rows if isinstance(rows, list) else ():
 		if not isinstance(row, dict):
 			continue
 		key, value, confidence = row.get("key"), row.get("value"), row.get("confidence")

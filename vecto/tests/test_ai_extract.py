@@ -211,6 +211,38 @@ class TestAiExtract(FrappeTestCase):
 			self.read(answer="Sure! Here is the POD: L-00042")
 		self.assertEqual(e.exception.code, "AI_BAD_ANSWER")
 
+	def test_truncated_json_is_a_bad_answer_audited_as_an_error(self):
+		with (
+			patch("litellm.completion", return_value=recorded('{"document_type": "POD", "fields": [')),
+			patch("vecto.mcp.registry.frappe.enqueue") as audit,
+			self.assertRaises(VectoError) as e,
+		):
+			ai_extract.extract(POD_EMAIL)
+		self.assertEqual(e.exception.code, "AI_BAD_ANSWER")
+		row = audit.call_args.kwargs["row"]
+		self.assertEqual((row["status"], row["error_code"]), ("Error", "AI_BAD_ANSWER"))
+
+	def test_fields_that_arent_a_list_are_dropped(self):
+		for fields in (1, "load_number", {"key": "seal"}, None):
+			out, _, audit = self.read(answer={"document_type": "POD", "summary": "s", "fields": fields})
+			self.assertEqual(out["fields"], [])
+			self.assertEqual(audit.call_args.kwargs["row"]["status"], "Success")
+
+	def test_a_flow_provider_that_cant_be_used_is_not_set_up(self):
+		def broken(*args, **kwargs):
+			frappe.throw("Grove is turned off. Turn it on in Settings → Models.")
+
+		with (
+			patch("frappe.flow.lib.model.model_config", side_effect=broken),
+			patch("litellm.completion") as call,
+			patch("vecto.mcp.registry.frappe.enqueue") as audit,
+			self.assertRaises(VectoError) as e,
+		):
+			ai_extract.extract(POD_EMAIL)
+		self.assertEqual(e.exception.code, "AI_NOT_SET_UP")
+		call.assert_not_called()
+		self.assertEqual(audit.call_args.kwargs["row"]["status"], "Error")
+
 	def test_files_it_cannot_read(self):
 		with patch("litellm.completion") as call:
 			for files, code in (
