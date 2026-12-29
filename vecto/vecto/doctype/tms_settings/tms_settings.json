@@ -61,7 +61,8 @@
   "truckstop_api_key",
   "ai_section",
   "intake_model",
-  "intake_reads_documents"
+  "intake_reads_documents",
+  "intake_consent"
  ],
  "fields": [
   {
@@ -435,6 +436,15 @@
    "label": "Intake Reads Documents",
    "default": "0",
    "description": "Off by default. On: Intake sends email text and attachments to the Intake Model's provider to read them. Turn on only if your company allows that provider to see customer documents."
+  },
+  {
+   "fieldname": "intake_consent",
+   "fieldtype": "Data",
+   "label": "Intake Reading Turned On For",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "Set by Vecto when Intake Reads Documents is turned on: the provider and endpoint the admin agreed to send documents to. If the Intake Model's provider or endpoint changes, reading stops until it's turned on again."
   }
  ],
  "permissions": [

@@ -78,7 +78,14 @@ class TestAiExtract(FrappeTestCase):
 		frappe.set_user("Administrator")
 
 	def turn_on(self, model=MODEL, reads=1):
-		frappe.db.set_single_value("TMS Settings", {"intake_model": model, "intake_reads_documents": reads})
+		frappe.db.set_single_value(
+			"TMS Settings",
+			{
+				"intake_model": model,
+				"intake_reads_documents": reads,
+				"intake_consent": llm.destination(model) if reads else None,
+			},
+		)
 
 	def read(self, text=POD_EMAIL, answer=POD_ANSWER, attachments=None, **kwargs):
 		with (
@@ -302,6 +309,86 @@ class TestAiExtract(FrappeTestCase):
 
 		self.assertTrue(frappe.db.exists("Vecto Tool Call", write_audit(row)))
 
+	# --- agreeing where documents go ---------------------------------------------------------------------------
+	def other_model(self):
+		if not frappe.db.exists("Flow Model", "_Test Other Model"):
+			frappe.get_doc(
+				{
+					"doctype": "Flow Model",
+					"title": "_Test Other Model",
+					"enabled": 1,
+					"provider": "anthropic",
+					"model_id": "anthropic/claude-sonnet-5-5",
+					"base_url": "https://llm.example.com/v1",
+				}
+			).insert()
+		return "_Test Other Model"
+
+	def test_turning_reading_on_records_where_documents_go(self):
+		doc = frappe.get_doc("TMS Settings")
+		doc.intake_model, doc.intake_reads_documents = MODEL, 0
+		doc.save()
+		self.assertFalse(frappe.db.get_single_value("TMS Settings", "intake_consent"))
+		doc.intake_reads_documents = 1
+		doc.save()
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", "intake_consent"), "anthropic|")
+		self.assertTrue(ai_extract.status()["ready"])
+
+	def test_another_model_turns_reading_off_through_every_door(self):
+		other = self.other_model()
+		doc = frappe.get_doc("TMS Settings")  # Desk or REST: a plain save
+		doc.intake_model, doc.intake_reads_documents = MODEL, 1
+		doc.save()
+		doc.intake_model = other
+		doc.save()
+		self.assertEqual(cint_single("intake_reads_documents"), 0)
+		self.assertFalse(ai_extract.status()["ready"])
+		self.turn_on()
+		frappe.set_user(user_with("TMS Admin"))  # the Settings screen: the preview says reading goes off
+		got = settings.update({"intake_model": other}, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertIn(
+			("intake_reads_documents", 1, 0),
+			[(c["field"], c["from"], c["to"]) for c in got["preview"]["changes"]],
+		)
+
+	def test_a_provider_or_endpoint_changed_in_frappe_stops_reading(self):
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
+		try:
+			state = ai_extract.status()
+			self.assertFalse(state["ready"])
+			self.assertIn("changed since reading was turned on", state["reason"])
+			with patch("litellm.completion") as call, self.assertRaises(VectoError):
+				ai_extract.extract(POD_EMAIL)
+			call.assert_not_called()
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+		self.assertTrue(ai_extract.status()["ready"])
+
+	def test_a_flow_provider_turned_off_stops_reading(self):
+		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 0)
+		try:
+			self.assertFalse(ai_extract.status()["model_ready"])
+			with patch("litellm.completion") as call, self.assertRaises(VectoError):
+				ai_extract.extract(POD_EMAIL)
+			call.assert_not_called()
+		finally:
+			frappe.db.set_value("Flow Provider", "anthropic", "enabled", 1)
+
+	def test_extra_params_cannot_replace_the_request(self):
+		extra = {"stream": True, "messages": [], "response_format": None, "timeout": 1, "top_k": 3}
+		frappe.db.set_value("Flow Model", MODEL, "extra_params", frappe.as_json(extra))
+		try:
+			_, call, _ = self.read()
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "extra_params", None)
+		kwargs = call.call_args.kwargs
+		self.assertFalse(kwargs["stream"])
+		self.assertEqual(len(kwargs["messages"]), 2)
+		self.assertEqual(kwargs["response_format"]["type"], "json_schema")
+		self.assertEqual(kwargs["timeout"], llm.TIMEOUT_SECONDS)
+		self.assertEqual(kwargs["top_k"], 3)  # other options still reach the model
+
 	# --- the settings --------------------------------------------------------------------------------------------
 	def test_settings_offer_chat_models_only_and_check_the_pick(self):
 		frappe.set_user(user_with("TMS Admin"))
@@ -321,3 +408,7 @@ class TestAiExtract(FrappeTestCase):
 		frappe.set_user(self.dispatcher)
 		refused = settings.update({"intake_reads_documents": 0}, dry_run=True)
 		self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")
+
+
+def cint_single(field: str) -> int:
+	return int(frappe.db.get_single_value("TMS Settings", field) or 0)

@@ -51,7 +51,9 @@ a person's Confirm.
 Changed by decision 8: providers and models are Frappe Flow's, not Vecto DocTypes.
 - **TMS Settings → Vecto AI:** `intake_model` (Link Flow Model: on, not an embedding model) and
   `intake_reads_documents` (Check, off by default: "sends email text and attachments to the model's provider").
-  Intake reads nothing while the model is empty or off, or reading is off.
+  Intake reads nothing while the model or its Flow Provider is off, or reading is off. Turning reading on records the
+  provider and endpoint agreed to (`intake_consent`); another Intake Model turns reading off, and a provider or endpoint
+  changed in Frappe stops it, until a TMS Admin turns it on again. Flow Model Extra Params can't replace the request.
 - **`integrations/llm.py`:** one call to a Flow Model through Flow's `model_config` (its provider's key and base URL)
   and litellm, which Frappe installs: system instructions, a user turn with the text and the files (PDF or image), a
   JSON schema for the answer, a timeout. Errors become Vecto codes without the key or the provider's message. Nothing

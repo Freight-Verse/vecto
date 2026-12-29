@@ -109,6 +109,7 @@ def status() -> dict:
 	model = values.get("intake_model") or None
 	reads = bool(cint(values.get("intake_reads_documents")))
 	ready_model = llm.model_ready(model)
+	agreed = bool(reads and model and values.get("intake_consent") == llm.destination(model))
 	reason = None
 	if not model:
 		reason = _("No Intake Model is set. A TMS Admin picks one in Settings → Vecto Settings → Vecto AI.")
@@ -116,13 +117,35 @@ def status() -> dict:
 		reason = _("The Intake Model {0} is turned off or is an embedding model.").format(model)
 	elif not reads:
 		reason = _("Reading documents is off. A TMS Admin turns on Intake Reads Documents.")
+	elif not agreed:
+		reason = _(
+			"The Intake Model's provider or endpoint changed since reading was turned on. A TMS Admin turns "
+			"Intake Reads Documents on again for it."
+		)
 	return {
-		"ready": bool(model and ready_model and reads),
+		"ready": bool(model and ready_model and agreed),
 		"reads_documents": reads,
 		"model": model,
 		"model_ready": ready_model,
 		"reason": reason,
 	}
+
+
+def validate_settings(doc) -> None:
+	"""TMS Settings, on every save (the Settings screen, Desk, REST): turning reading on records where documents will
+	go; picking another Intake Model turns reading off, to be turned on again for it (decision 4)."""
+	before = doc.get_doc_before_save()
+	was_on = bool(before and cint(before.intake_reads_documents))
+	model_changed = bool(before) and (before.intake_model or None) != (doc.intake_model or None)
+	if not doc.intake_model:
+		doc.intake_reads_documents = 0
+	elif model_changed and was_on and cint(doc.intake_reads_documents):
+		# Still on only because it was on: the new model's provider wasn't agreed to.
+		doc.intake_reads_documents = 0
+	if cint(doc.intake_reads_documents) and (not was_on or model_changed):
+		doc.intake_consent = llm.destination(doc.intake_model)
+	elif not cint(doc.intake_reads_documents):
+		doc.intake_consent = None
 
 
 def extract(

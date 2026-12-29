@@ -51,11 +51,29 @@ class Answer:
 
 
 def model_ready(model: str | None) -> bool:
-	"""Whether a Flow Model can be called: it exists and is on, and isn't an embedding model."""
+	"""Whether a Flow Model can be called: it exists and is on, isn't an embedding model, and its Flow Provider (if it
+	names one) is on. Flow itself skips a provider that is off but still calls the model with its own key."""
 	if not model:
 		return False
-	row = frappe.db.get_value("Flow Model", model, ["enabled", "embedding"], as_dict=True)
-	return bool(row and row.enabled and not row.embedding)
+	row = frappe.db.get_value("Flow Model", model, ["enabled", "embedding", "provider"], as_dict=True)
+	if not (row and row.enabled and not row.embedding):
+		return False
+	return not row.provider or bool(frappe.db.get_value("Flow Provider", row.provider, "enabled"))
+
+
+def destination(model: str | None) -> str | None:
+	"""Where a Flow Model's requests go: its provider and endpoint, "anthropic|" or "custom_openai|https://…". Reading
+	documents is agreed to for one destination (TMS Settings `intake_consent`)."""
+	if not model:
+		return None
+	row = frappe.db.get_value("Flow Model", model, ["provider", "base_url", "model_id"], as_dict=True)
+	if not row:
+		return None
+	provider = row.provider or (row.model_id or "").split("/", 1)[0]
+	base = row.base_url or (
+		frappe.db.get_value("Flow Provider", row.provider, "base_url") if row.provider else None
+	)
+	return f"{provider}|{(base or '').strip().rstrip('/')}"
 
 
 def complete_json(
@@ -93,6 +111,8 @@ def complete_json(
 		) from None
 	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
 	params = {
+		# Extra Params from the Flow Model first, so they can't replace the request, its answer shape or its limits.
+		**(config.get("model_params") or {}),
 		"model": model_id,
 		"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
 		"api_key": config.get("api_key"),
@@ -104,7 +124,7 @@ def complete_json(
 			"type": "json_schema",
 			"json_schema": {"name": schema_name, "schema": schema, "strict": True},
 		},
-		**(config.get("model_params") or {}),
+		"stream": False,
 	}
 	started = time.monotonic()
 	try:

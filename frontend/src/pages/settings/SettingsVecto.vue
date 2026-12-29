@@ -299,7 +299,7 @@
 				<label class="flex items-start gap-2.5">
 					<Switch
 						:model-value="!!draft.intake_reads_documents"
-						:disabled="!data.can_edit"
+						:disabled="!data.can_edit || intakeModelChanged"
 						@update:model-value="(v: boolean) => (draft.intake_reads_documents = v ? 1 : 0)"
 					/>
 					<span>
@@ -308,6 +308,13 @@
 							{{
 								__(
 									"Sends the text and attachments of incoming emails and uploads to the Intake Model's provider, which reads them. A person still confirms everything Intake does. Turn on only if your company allows that provider to see customer documents.",
+								)
+							}}
+						</span>
+						<span v-if="intakeModelChanged" :class="HELP">
+							{{
+								__(
+									"Another model may send documents elsewhere: save it, then turn reading on again.",
 								)
 							}}
 						</span>
@@ -445,7 +452,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue"
+import { computed, onMounted, reactive, ref, watch } from "vue"
 import { Button, Select, Switch, TabButtons, TextInput, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
@@ -519,6 +526,14 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
+// Another Intake Model turns reading off until it's turned on again for that model (the server does the same).
+const intakeModelChanged = computed(
+	() => !!data.value && (draft.intake_model ?? null) !== (data.value.values.intake_model ?? null),
+)
+watch(intakeModelChanged, (changed) => {
+	if (changed) draft.intake_reads_documents = 0
+	else if (data.value) draft.intake_reads_documents = data.value.values.intake_reads_documents
+})
 const modelOptions = computed(() =>
 	intakeModelOptions(data.value?.ai_models ?? [], draft.intake_model ? String(draft.intake_model) : null),
 )

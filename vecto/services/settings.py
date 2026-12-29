@@ -210,6 +210,14 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 	if errors:
 		result["errors"] = errors
 		return result
+	if (
+		"intake_model" in changes
+		and (changes["intake_model"] or None) != (doc.intake_model or None)
+		and cint(doc.intake_reads_documents)
+	):
+		# Another model may send documents somewhere else: reading stops until it's turned on again for it
+		# (ai_extract.validate_settings does the same on every save; here the preview shows it).
+		changes = {**changes, "intake_reads_documents": 0}
 	diff = _apply(doc, changes)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
