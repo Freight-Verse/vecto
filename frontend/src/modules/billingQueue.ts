@@ -157,9 +157,11 @@ export function queueColumns(): Column<QueueRow>[] {
 				r.invoice
 					? `${invoiceLabel(r.invoice_status)} · ${r.invoice}`
 					: r.invoice_cancelled
-						? __("Its customer invoice was cancelled. {0}: invoice it again.", [
-								invoiceLabel(r.invoice_status),
-							])
+						? r.invoice_status === "ready"
+							? __("Its customer invoice was cancelled. Invoice it again.")
+							: __("Its customer invoice was cancelled. {0} before invoicing it again.", [
+									invoiceLabel(r.invoice_status),
+								])
 						: invoiceLabel(r.invoice_status),
 			tone: (r) => (r.invoice_cancelled ? "warning" : INVOICE_TONE[r.invoice_status]),
 		},

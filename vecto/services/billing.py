@@ -253,7 +253,7 @@ def sales_invoice(
 	if (
 		status
 		and status.category in REINVOICE_FROM
-		and not frappe.has_permission("Load Order", "write", load.name)
+		and not frappe.has_permission("Load Order", "write", load)  # the locked document, not a fresh read
 	):
 		# Invoicing from Delivered checks this through the move to Billing; a load already in Billing skips that move.
 		errors.append(
