@@ -19,6 +19,9 @@ from vecto.services.preview import field_change, preview, realtime_mark, rollbac
 from vecto.services.status import default_status, error, get_status
 
 SALES_FROM = ("Delivered",)  # plus a billable cancellation
+# A load whose customer invoice was cancelled stays in Billing when the person who cancelled may not change it; it
+# is invoiced again from there (maintainer decision 2026-12-29), with the same POD and rate checks.
+REINVOICE_FROM = ("Billing",)
 PURCHASE_FROM = ("Delivered", "Billing", "Closed")
 CUSTOMER_SIDE = charges.CUSTOMER_SIDE
 CARRIER_SIDE = charges.CARRIER_SIDE
@@ -238,15 +241,26 @@ def sales_invoice(
 	result = _result(load, dry_run)
 	status = get_status(load.status)
 	errors = []
-	if not status or not (
-		status.category in SALES_FROM or (status.category == "Cancelled" and status.billable_cancellation)
-	):
+	if not may_sales_invoice(status):
 		errors.append(
 			error(
 				"NOT_BILLABLE",
 				_("{0} is {1}: a customer invoice is made once the load is delivered.").format(
 					load.load_number, load.status
 				),
+			)
+		)
+	if (
+		status
+		and status.category in REINVOICE_FROM
+		and not frappe.has_permission("Load Order", "write", load)  # the locked document, not a fresh read
+	):
+		# Invoicing from Delivered checks this through the move to Billing; a load already in Billing skips that move.
+		errors.append(
+			error(
+				"NOT_PERMITTED",
+				_("Not permitted to change {0}.").format(load.load_number),
+				_("Ask someone who can edit loads to invoice it."),
 			)
 		)
 	errors += sales_blockers(load, status)
@@ -261,12 +275,46 @@ def sales_invoice(
 	return _create(load, "sales", result, dry_run, submit=submit, expect=expect)
 
 
+def may_sales_invoice(status) -> bool:
+	"""Whether a load in this status may get its customer invoice: delivered, a billable cancellation, or left in
+	Billing by a cancelled invoice. The Billing tab and the invoice action use this one rule."""
+	return bool(status) and (
+		status.category in (*SALES_FROM, *REINVOICE_FROM)
+		or (status.category == "Cancelled" and bool(status.billable_cancellation))
+	)
+
+
+def _status_log(load) -> list:
+	"""The load's Load Status Log rows; read from the database when the load came from a field query."""
+	rows = load.get("status_log")
+	if rows is None and load.get("name"):
+		rows = frappe.get_all(
+			"Load Status Log",
+			filters={"parenttype": "Load Order", "parent": load.name},
+			fields=["status", "timestamp", "idx"],
+		)
+	return rows or []
+
+
+def needs_pod(status, log_rows, statuses: dict | None = None) -> bool:
+	"""A delivered load needs its POD for the customer invoice; a billable cancellation (no delivery) doesn't. A load
+	left in Billing by a cancelled invoice needs it as the status it had before Billing did."""
+	if status.category in SALES_FROM:
+		return True
+	if status.category in REINVOICE_FROM:
+		look = statuses.get if statuses is not None else get_status
+		came_from = status_before_billing(log_rows, statuses, fallback=False)
+		before = (look(came_from) if came_from else None) or {}  # unknown history: the POD is needed
+		return not (before.get("category") == "Cancelled" and before.get("billable_cancellation"))
+	return False
+
+
 def sales_blockers(load, status=None) -> list[dict]:
 	"""What keeps a load that may be invoiced from its customer invoice (brief 0040, boards 209, 209a, 210b): the
 	POD, then the customer rate. The Billing tab shows the same list, so the screen and the rule agree."""
 	status = status or get_status(load.status)
 	out = []
-	if status and status.category in SALES_FROM and not load.pod_received:
+	if status and not load.pod_received and needs_pod(status, _status_log(load)):
 		# A billable cancellation has no delivery, so it needs no POD.
 		out.append(
 			error(
@@ -516,7 +564,7 @@ def _create(
 		]
 		if created:
 			changes.insert(0, field_change(created[0], None, "created", None, created[1]))
-		if sales and not supplemental:
+		if sales and not supplemental and (get_status(load.status) or {}).get("category") != "Billing":
 			before = load.status
 			moved = move_to_category(load.name, "Billing", source="System")
 			if not moved["ok"]:
@@ -1054,7 +1102,7 @@ def check_sales_invoice_pod(doc, method=None) -> None:
 	if not name or doc.get("vecto_supplemental") or doc.get("is_return"):
 		return
 	load = frappe.db.get_value(
-		"Load Order", name, ["load_number", "status", "pod_received", "total_sell"], as_dict=True
+		"Load Order", name, ["name", "load_number", "status", "pod_received", "total_sell"], as_dict=True
 	)
 	if not load:
 		return
@@ -1078,9 +1126,9 @@ def on_sales_invoice_gone(doc, method=None) -> None:
 	if not status or status.category != "Billing":
 		return
 	previous = _status_before_billing(load)
-	note = _("Customer invoice {0} was cancelled; move {1} back to {2}.").format(
-		doc.name, load.load_number, previous
-	)
+	note = _(
+		"Customer invoice {0} was cancelled. {1} stays in {2} and is back in the Billing Queue to invoice again."
+	).format(doc.name, load.load_number, load.status)
 	if not frappe.has_permission("Load Order", "write", load_name):
 		load.add_comment("Comment", note)
 		return
@@ -1098,14 +1146,31 @@ def on_sales_invoice_gone(doc, method=None) -> None:
 def _status_before_billing(load) -> str:
 	"""The status the load had before Billing (Delivered, or Cancelled for a billable cancellation); the Delivered
 	default when the log doesn't say."""
-	rows = sorted(load.get("status_log") or [], key=lambda r: (str(r.timestamp or ""), r.idx))
-	for i in range(len(rows) - 1, 0, -1):
-		if (get_status(rows[i].status) or {}).get("category") == "Billing":
-			before = rows[i - 1].status
-			if (get_status(before) or {}).get("category") in ("Delivered", "Cancelled"):
-				return before
-			break
-	return default_status("Delivered")
+	return status_before_billing(load.get("status_log") or [])
+
+
+def status_before_billing(log_rows, statuses: dict | None = None, *, fallback: bool = True) -> str | None:
+	"""_status_before_billing from the load's Load Status Log rows (status, timestamp, idx), so a list can read many
+	loads' logs in one query; `statuses` ({name: {category, billable_cancellation}}) saves a lookup per row. Moves
+	between Billing statuses are skipped back to where the load came from."""
+	look = statuses.get if statuses is not None else get_status
+
+	def category(name):
+		return (look(name) or {}).get("category")
+
+	rows = sorted(log_rows, key=lambda r: (str(r.timestamp or ""), r.idx))
+	i = len(rows) - 1
+	while i > 0 and category(rows[i].status) != "Billing":  # the latest move into Billing
+		i -= 1
+	while i > 0 and category(rows[i - 1].status) == "Billing":
+		i -= 1
+	if (
+		i > 0
+		and category(rows[i].status) == "Billing"
+		and category(rows[i - 1].status) in ("Delivered", "Cancelled")
+	):
+		return rows[i - 1].status
+	return default_status("Delivered") if fallback else None  # None: the log doesn't say
 
 
 # --- company ----------------------------------------------------------------------------------------------------------

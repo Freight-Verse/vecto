@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
 	createLine,
 	invoiceLabel,
+	rowInvoiceLabel,
 	pageTotals,
 	queueColumns,
 	queueSearchArgs,
@@ -48,6 +49,8 @@ describe("billing queue", () => {
 	it("calls a submitted invoice Submitted: Vecto doesn't send it", () => {
 		expect(invoiceLabel("submitted")).toBe("Submitted")
 		expect(invoiceLabel("waiting_for_pod")).toBe("Waiting for POD")
+		expect(rowInvoiceLabel({ invoice_status: "ready", invoice_cancelled: true })).toBe("Invoice Cancelled")
+		expect(rowInvoiceLabel({ invoice_status: "ready" })).toBe("Ready to Invoice")
 	})
 
 	it("passes complete filters to the server", () => {

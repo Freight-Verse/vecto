@@ -183,6 +183,7 @@ def after_install():
 	store_setting_defaults()  # before anything saves the whole Single
 	setup_billing()
 	sync_ui()
+	grant_finance_reads()
 	set_default_app()
 	frappe.db.commit()
 
@@ -210,6 +211,26 @@ def store_setting_defaults() -> None:
 	from vecto.services.settings import store_defaults
 
 	store_defaults()
+
+
+FINANCE_READS = ("Sales Invoice", "Payment Entry")  # Receivables Aging and Days to Pay (brief 0043)
+
+
+def grant_finance_reads() -> list[str]:
+	"""TMS Finance may read ERPNext's Sales Invoices and Payment Entries (read only: no create, change, submit or
+	cancel), so the role alone opens Receivables Aging. Once, on install and by a patch: an admin who later removes
+	the rule keeps that choice. Returns the DocTypes given the rule."""
+	done = []
+	for doctype in FINANCE_READS:
+		if not frappe.db.exists("DocType", doctype) or not frappe.db.exists("Role", "TMS Finance"):
+			continue
+		if frappe.db.exists("Custom DocPerm", {"parent": doctype, "role": "TMS Finance", "permlevel": 0}):
+			continue
+		from frappe.permissions import add_permission
+
+		add_permission(doctype, "TMS Finance")
+		done.append(doctype)
+	return done
 
 
 def set_default_app() -> bool:

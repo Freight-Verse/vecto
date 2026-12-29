@@ -53,7 +53,8 @@ def queue(
 ) -> dict:
 	"""The loads in the Billing Queue that this user may read. Returns {items: [{name, load_number, customer,
 	customer_title, carrier, carrier_title, delivered (ISO with the facility's offset), pod_received, customer_rate,
-	carrier_cost, margin, margin_percent, currency, invoice_status, invoice, carrier_bill, purchase_invoice}], total,
+	carrier_cost, margin, margin_percent, currency, invoice_status, invoice, invoice_cancelled, carrier_bill,
+	purchase_invoice}], total,
 	next_cursor, has_more, can_invoice}. With no invoice_status (or to_invoice) only loads with no open customer
 	invoice are listed (brief 0040, Ready to Invoice); all lists every state."""
 	invoice_status = invoice_status or "to_invoice"
@@ -62,7 +63,15 @@ def queue(
 	wanted = {"to_invoice": TO_INVOICE, "all": INVOICE_STATES}.get(invoice_status, (invoice_status,))
 	if not frappe.has_permission("Load Order", "read"):
 		raise frappe.PermissionError(_("Not permitted to read loads"))
-	statuses = frappe.get_all("Load Status", filters={"category": ["in", QUEUE_CATEGORIES]}, pluck="name")
+	category = dict(
+		frappe.get_all(
+			"Load Status",
+			filters={"category": ["in", QUEUE_CATEGORIES]},
+			fields=["name", "category"],
+			as_list=True,
+		)
+	)
+	statuses = list(category)
 	filters = [["Load Order", "status", "in", statuses or [""]]]
 	if customer:
 		filters.append(["Load Order", "shipper", "=", customer])
@@ -89,19 +98,23 @@ def queue(
 			"total_sell",
 			"total_buy",
 			"pod_received",
+			"status",
 		],
 		order_by="load_number asc",
 		limit=0,  # every queued load: the status filter, sort and paging run below, so a cap would hide some
 	)
 	names = [r.name for r in found]
 	sales = _invoices("Sales Invoice", names)
+	reinvoice = [r.name for r in found if category.get(r.status) == "Billing" and r.name not in sales]
+	cancelled = _cancelled_invoices(reinvoice)
+	pod_needed = _pod_needed(reinvoice, category)
 	purchases = _invoices("Purchase Invoice", names)
 	delivered = _delivered(names)
 	titles = _titles(found)
 	rows = []
 	for r in found:
 		invoice = sales.get(r.name)
-		state = _invoice_state(r, invoice)
+		state = _invoice_state(r, invoice, pod_needed.get(r.name, True))
 		if state not in wanted:
 			continue
 		bill = purchases.get(r.name)
@@ -124,6 +137,8 @@ def queue(
 				"currency": r.currency,
 				"invoice_status": state,
 				"invoice": invoice.name if invoice else None,
+				# still in Billing with no open customer invoice: its invoice was cancelled, to invoice again
+				"invoice_cancelled": r.name in cancelled,
 				"carrier_bill": ("submitted" if bill.docstatus == 1 else "draft") if bill else "waiting",
 				"purchase_invoice": bill.name if bill else None,
 			}
@@ -345,14 +360,50 @@ def create_invoices(loads: list[str], *, expected: dict | None = None, dry_run: 
 	return result
 
 
-def _invoice_state(row, invoice) -> str:
+def _invoice_state(row, invoice, pod_needed: bool = True) -> str:
 	if invoice:
 		return "submitted" if invoice.docstatus == 1 else "draft"
 	if flt(row.total_sell) <= 0:
 		return "no_customer_rate"
-	if not row.pod_received:
+	if pod_needed and not row.pod_received:
 		return "waiting_for_pod"
 	return "ready"
+
+
+def _cancelled_invoices(loads: list[str]) -> set:
+	"""Loads in Billing with no open customer invoice that had one cancelled: a load moved to Billing by hand, with
+	no invoice yet, isn't one."""
+	if not loads:
+		return set()
+	return set(
+		frappe.get_all(
+			"Sales Invoice",
+			filters={"vecto_load_order": ["in", loads], "docstatus": 2, "vecto_supplemental": 0},
+			pluck="vecto_load_order",
+		)
+	)
+
+
+def _pod_needed(loads: list[str], category: dict) -> dict:
+	"""For loads in Billing with no open invoice: whether the next invoice needs the POD (billing.needs_pod), from
+	all their status logs in one query."""
+	if not loads:
+		return {}
+	logs: dict[str, list] = {name: [] for name in loads}
+	for row in frappe.get_all(
+		"Load Status Log",
+		filters={"parenttype": "Load Order", "parent": ["in", loads]},
+		fields=["parent", "status", "timestamp", "idx"],
+	):
+		logs[row.parent].append(row)
+	statuses = {
+		s.name: s for s in frappe.get_all("Load Status", fields=["name", "category", "billable_cancellation"])
+	}  # one read for every log row
+	billing_status = next((s for s, c in category.items() if c == "Billing"), None)
+	status = statuses.get(billing_status)
+	return {
+		name: billing.needs_pod(status, rows, statuses) if status else True for name, rows in logs.items()
+	}
 
 
 def _invoices(doctype: str, loads: list[str]) -> dict:
