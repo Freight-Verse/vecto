@@ -537,7 +537,7 @@ def claim_files(name: str) -> list[dict]:
 	rows = frappe.get_all(
 		"File",
 		filters={"attached_to_doctype": DOCTYPE, "attached_to_name": name, "is_folder": 0},
-		fields=["name", "file_name", "file_url", "creation", "file_size"],
+		fields=["name", "file_name", "file_url", "creation", "file_size", "content_hash"],
 		order_by="creation asc, name asc",
 	)
 	images = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic")
@@ -549,6 +549,7 @@ def claim_files(name: str) -> list[dict]:
 			"is_image": cstr(r.file_name).lower().endswith(images),
 			"created": cstr(r.creation),
 			"file_size": cint(r.file_size),
+			"content_hash": r.content_hash,
 		}
 		for r in rows
 	]
@@ -588,7 +589,7 @@ def shape(doc) -> dict:
 	category = info.get("category")
 	files = claim_files(doc.name) if doc.name and not doc.is_new() else []
 	dates = deadlines(doc)
-	insured = frappe.db.get_value("Carrier", doc.carrier, "cargo_insurance_amount") if doc.carrier else None
+	insured = insurance(doc)
 	out = {f: doc.get(f) for f in DETAIL_FIELDS}
 	out["reported_on"] = cstr(doc.reported_on) if doc.reported_on else None
 	out.update(
@@ -629,8 +630,9 @@ def shape(doc) -> dict:
 				for r in doc.get("payments") or []
 			],
 			**{f: flt(doc.get(f), MONEY) for f in AMOUNTS},
-			"insurance_limit": None if insured is None else flt(insured, MONEY),
-			"over_insurance": bool(insured) and flt(doc.net_claim, MONEY) > flt(insured, MONEY),
+			"insurance_limit": insured["limit"],
+			"insurance_currency": insured["currency"],
+			"over_insurance": insured["over"],
 			"filed_on": cstr(doc.filed_on) if doc.filed_on else None,
 			"acknowledged_on": cstr(doc.acknowledged_on) if doc.acknowledged_on else None,
 			"decided_on": cstr(doc.decided_on) if doc.decided_on else None,
@@ -825,9 +827,27 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 	return result
 
 
+def insurance(doc) -> dict:
+	"""The carrier's cargo insurance limit, in the company's currency, for a user who may read the carrier; compared
+	with the net claim only when the claim is in that currency (Vecto never converts)."""
+	if not doc.carrier or not frappe.has_permission("Carrier", "read", doc.carrier):
+		return {"limit": None, "currency": None, "over": False}
+	from vecto.services.rate_sheet import company_currency
+
+	limit = frappe.db.get_value("Carrier", doc.carrier, "cargo_insurance_amount")
+	currency = company_currency()
+	if limit is None:
+		return {"limit": None, "currency": currency, "over": False}
+	same = bool(currency) and currency == doc.currency
+	return {
+		"limit": flt(limit, MONEY),
+		"currency": currency,
+		"over": same and bool(limit) and flt(doc.net_claim, MONEY) > flt(limit, MONEY),
+	}
+
+
 def _warnings(doc) -> list[str]:
-	insured = frappe.db.get_value("Carrier", doc.carrier, "cargo_insurance_amount") if doc.carrier else None
-	if insured and flt(doc.net_claim, MONEY) > flt(insured, MONEY):
+	if insurance(doc)["over"]:
 		return [_("The net claim is above the carrier's cargo insurance limit.")]
 	return []
 
@@ -904,6 +924,11 @@ def _outgoing_account() -> bool:
 		return False
 
 
+def _queued(communication: str | None) -> bool:
+	"""An Email Queue row was made for this Communication: the email will go out."""
+	return bool(communication) and bool(frappe.db.exists("Email Queue", {"communication": communication}))
+
+
 def _print_format_ready() -> bool:
 	return bool(frappe.db.exists("Print Format", {"name": PRINT_FORMAT, "doc_type": DOCTYPE, "disabled": 0}))
 
@@ -915,10 +940,7 @@ def claim_html(doc) -> str:
 	)
 	if not html:
 		frappe.throw(_("The Claim print format is missing or disabled."), ClaimError)
-	load = frappe.db.get_value(
-		"Load Order", doc.load, ["load_number", "delivery_date", "commodity"], as_dict=True
-	)
-	return frappe.render_template(html, {"doc": doc, "load": load or {}})
+	return frappe.render_template(html, {"doc": doc})
 
 
 def _pdf(page: str) -> bytes:
@@ -995,8 +1017,10 @@ def file(
 	body = cstr(message).strip() or default_body
 	before = _snapshot(doc, ("status", "filed_on", "next_deadline"))
 	page = claim_html(doc)
+	# The attachments as they are now: a file replaced or renamed in place changes its hash or name.
+	sent = [f"{a}:{files[a]['file_name']}:{files[a]['content_hash']}" for a in picked]
 	token = _token(
-		doc.name, doc.modified, doc.file_to, subject, body, doc.currency, doc.net_claim, page, *picked
+		doc.name, doc.modified, doc.file_to, subject, body, doc.currency, doc.net_claim, page, *sent
 	)
 	result["confirm"] = token
 	result["email"] = {
@@ -1039,7 +1063,13 @@ def file(
 			send_email=True,
 			attachments=[form.name, *picked],
 		)
-		return {"communication": out.get("name")}
+		comm = out.get("name")
+		if not _queued(comm):
+			# Frappe answers with a Communication even when nothing is queued (an unsubscribed address): unfiled.
+			raise ClaimError(
+				_("The email to {0} wasn't queued, so the claim stays unfiled.").format(doc.file_to)
+			)
+		return {"communication": comm}
 
 	return _act(
 		result,

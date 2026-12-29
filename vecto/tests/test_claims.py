@@ -135,13 +135,48 @@ class TestClaims(ClaimCase):
 		self.assertEqual(sorted(codes(out)), ["INVALID", "INVALID", "INVALID", "UNKNOWN_FIELD"])
 
 	def test_above_the_cargo_insurance_is_a_warning(self):
-		out = claims.save(
-			None,
-			{"load": self.load.name, "lines": [{"kind": "Product", "description": "All", "amount": 150000}]},
-			dry_run=True,
+		big = [{"kind": "Product", "description": "All", "amount": 150000}]
+		with patch("vecto.services.rate_sheet.company_currency", return_value="USD"):
+			out = claims.save(None, {"load": self.load.name, "lines": big}, dry_run=True)
+			self.assertTrue(out["ok"])
+			self.assertEqual(len(out["warnings"]), 1)
+			self.assertEqual(out["claim"]["insurance_currency"], "USD")
+			# A claim in another currency isn't compared: Vecto never converts.
+			self.load = self.make_load(currency="EUR")
+			out = claims.save(None, {"load": self.load.name, "lines": big}, dry_run=True)
+			self.assertEqual(out["warnings"], [])
+			self.assertFalse(out["claim"]["over_insurance"])
+
+	def test_the_insurance_limit_needs_carrier_read(self):
+		c = self.open()
+		user = user_with("Claims Manager")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "Carrier", "for_value": self.other.name}
+		).insert(ignore_permissions=True)
+		try:
+			frappe.set_user(user)
+			got = claims.shape(self.doc(c))
+			self.assertIsNone(got["insurance_limit"])
+			self.assertFalse(got["over_insurance"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.delete("User Permission", {"user": user})
+
+	def test_the_print_format_renders_without_the_service(self):
+		import json
+		import os
+
+		c = self.open()
+		# The shipped template, with only `doc`, as Frappe's Print view renders it.
+		path = os.path.join(
+			os.path.dirname(claims.__file__), "..", "vecto_claims/print_format/claim/claim.json"
 		)
-		self.assertTrue(out["ok"])
-		self.assertEqual(len(out["warnings"]), 1)
+		with open(path) as f:
+			html = json.load(f)["html"]
+		page = frappe.render_template(html, {"doc": self.doc(c)})
+		self.assertIn(c["claim_number"], page)
+		self.assertIn(self.load.load_number, page)
+		self.assertIn(c["claim_number"], frappe.get_print("Claim", c["name"], print_format="Claim"))
 
 	def test_who_pays_only_names_a_carrier_when_the_carrier_is_responsible(self):
 		c = self.open()
@@ -188,6 +223,8 @@ class TestFiling(ClaimCase):
 		self.sent = patch("frappe.core.doctype.communication.email.make", return_value={"name": "COMM-1"})
 		self.make = self.sent.start()
 		patch("vecto.services.claims._pdf", return_value=blank_pdf()).start()  # no PDF renderer in tests
+		self.queued = patch("vecto.services.claims._queued", return_value=True)
+		self.queued.start()
 
 	def tearDown(self):
 		patch.stopall()
@@ -215,7 +252,7 @@ class TestFiling(ClaimCase):
 		photo = self.photo(c)
 		shown = claims.file(c["name"], attachments=[photo.name], dry_run=True)
 		self.assertEqual(shown["email"]["to"], "claims@carrier.example")
-		self.assertEqual(shown["email"]["attachments"], [f"{c['claim_number']}.pdf", "bol.txt"])
+		self.assertEqual(shown["email"]["attachments"], [f"{c['claim_number']}.pdf", photo.file_name])
 		self.make.assert_not_called()
 		self.assertEqual(self.doc(c).filed_on, None)
 		out = claims.file(c["name"], attachments=[photo.name], confirm=shown["confirm"], dry_run=False)
@@ -237,6 +274,29 @@ class TestFiling(ClaimCase):
 		out = self.file(c["name"])
 		self.assertEqual(codes(out), ["VALIDATION"])
 		self.assertEqual(claims.category_of(self.doc(c).status), "Collecting Evidence")
+
+	def test_an_email_that_wasnt_queued_leaves_the_claim_unfiled(self):
+		c = self.open()
+		with patch("vecto.services.claims._queued", return_value=False):
+			out = self.file(c["name"])
+		self.assertEqual(codes(out), ["VALIDATION"])
+		self.assertEqual(claims.category_of(self.doc(c).status), "Collecting Evidence")
+		self.assertIsNone(self.doc(c).filed_on)
+
+	def test_queued_reads_the_email_queue(self):
+		self.queued.stop()
+		self.assertFalse(claims._queued(None))
+		self.assertFalse(claims._queued("no such communication"))
+		self.queued.start()
+
+	def test_a_replaced_attachment_needs_a_new_preview(self):
+		c = self.open()
+		photo = self.photo(c)
+		shown = claims.file(c["name"], attachments=[photo.name], dry_run=True)
+		frappe.db.set_value("File", photo.name, "content_hash", "another")  # replaced in place
+		out = claims.file(c["name"], attachments=[photo.name], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(codes(out), ["PREVIEW_CHANGED"])
+		self.make.assert_not_called()
 
 	def test_file_needs_a_preview_that_still_holds(self):
 		c = self.open()

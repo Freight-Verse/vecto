@@ -76,8 +76,9 @@ def get(name: str) -> dict:
 
 	Use before changing or filing a claim. Amounts are in the load's currency: claimed_amount (product and other
 	lines), salvage_amount (comes off), freight_amount, net_claim = claimed + freight - salvage, paid_amount. Only lines
-	marked claimed count. over_insurance is true when the net claim is above the carrier's cargo insurance. actions
-	lists what you may do now (save, file, record_payment, settle, deny, reopen).
+	marked claimed count. over_insurance is true when the net claim is above the carrier's cargo insurance, compared
+	only when the claim is in the company's currency (never converted). actions lists what you may do now (save,
+	file, record_payment, settle, deny, reopen).
 
 	Args:
 		name: The claim's ID or number (CL-0019).
@@ -88,9 +89,10 @@ def get(name: str) -> dict:
 		responsible_carrier, responsible_carrier_title, why, insurer, policy_number, customer_remedy, file_to, notes,
 		lines: [{name, idx, kind, description, amount, source, claimed}], payments: [{name, idx, paid_on, amount, payer,
 		reference}], claimed_amount, salvage_amount, freight_amount, net_claim, paid_amount, insurance_limit,
-		over_insurance, filed_on, acknowledged_on, decided_on, settled_on, denied_reason, deadlines: {file_by,
-		acknowledge_by, decide_by}, next_deadline, progress: [{step, label, on, done}], attachments: [{name, file_name,
-		file_url, is_image, created, file_size}], modified, can_edit, actions, url}.
+		insurance_currency, over_insurance, filed_on, acknowledged_on, decided_on, settled_on, denied_reason,
+		deadlines: {file_by, acknowledge_by, decide_by}, next_deadline, progress: [{step, label, on, done}],
+		attachments: [{name, file_name, file_url, is_image, created, file_size, content_hash}], modified, can_edit,
+		actions, url}.
 	"""
 	return claims.get(name)
 
