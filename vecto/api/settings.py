@@ -31,7 +31,8 @@ def get() -> dict:
 		on sends email text and attachments to the model's provider)}, titles: {field: account or item name}, keys: {vecto_api_key, dat_api_key,
 		truckstop_api_key, map_api_key: set (bool)}, number_formats: [{document_type (Load Order, Tender, Trip),
 		prefix, digits, suffix, format (e.g. L-#####), next (e.g. L-00178)}], ai_models: [{name, model_id}] (the Flow
-		Models intake_model may be)}.
+		Models this user may pick as intake_model; null for those who can't change settings), intake_model_ready
+		(bool: the saved intake_model is on, whoever may use it)}.
 	"""
 	return settings.overview()
 

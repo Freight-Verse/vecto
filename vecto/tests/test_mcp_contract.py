@@ -588,7 +588,17 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self._as_admin()
 		got = self.call("vecto.api.settings.get")
 		self.assertEqual(
-			set(got), {"modified", "can_edit", "values", "titles", "keys", "number_formats", "ai_models"}
+			set(got),
+			{
+				"modified",
+				"can_edit",
+				"values",
+				"titles",
+				"keys",
+				"number_formats",
+				"ai_models",
+				"intake_model_ready",
+			},
 		)
 		self.assertTrue(all(isinstance(v, bool) for v in got["keys"].values()))  # keys never leave the server
 		now = got["values"]["refresh_interval"]

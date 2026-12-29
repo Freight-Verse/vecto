@@ -144,6 +144,11 @@ def validate_settings(doc) -> None:
 	was_on = bool(before and cint(before.intake_reads_documents))
 	model_changed = bool(before) and (before.intake_model or None) != (doc.intake_model or None)
 	turning_on = bool(cint(doc.intake_reads_documents)) and not was_on
+	if model_changed and doc.intake_model and not llm.model_ready(doc.intake_model):
+		frappe.throw(
+			_("Pick a Flow Model that is on, isn't an embedding model, and whose provider is on."),
+			title=_("Model Not Ready"),
+		)
 	if (
 		(model_changed or turning_on)
 		and doc.intake_model

@@ -334,6 +334,7 @@ describe("SettingsVecto", () => {
 			titles: {},
 			keys: {},
 			number_formats: [],
+			intake_model_ready: true,
 			ai_models: [
 				{ name: "Claude", model_id: "anthropic/claude-opus-5-5" },
 				{ name: "GPT", model_id: "openai/gpt-x" },
@@ -386,5 +387,11 @@ describe("intake model choices", () => {
 	it("shows only the stored model, never Off, to people without the list", () => {
 		expect(intakeModelOptions(null, "Claude")).toEqual([{ label: "Claude", value: "Claude" }])
 		expect(intakeModelOptions(null, null)).toEqual([{ label: "No Model", value: NO_MODEL }])
+	})
+	it("doesn't call a model Off that is on but not this admin's to pick", () => {
+		expect(intakeModelOptions([{ name: "Claude" }], "Restricted", true).at(-1)).toEqual({
+			label: "Restricted",
+			value: "Restricted",
+		})
 	})
 })

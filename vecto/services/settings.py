@@ -126,7 +126,15 @@ def overview() -> dict:
 		"keys": {f: bool(doc.get(f)) for f in KEYS},
 		"number_formats": number_formats(),
 		"ai_models": ai_models() if can_manage() else None,
+		# Whether the saved Intake Model is on, apart from whether this user may pick it: the list leaves out both.
+		"intake_model_ready": _intake_model_ready(values.get("intake_model")),
 	}
+
+
+def _intake_model_ready(model: str | None) -> bool:
+	from vecto.integrations.llm import model_ready
+
+	return model_ready(model)
 
 
 def ai_models() -> list[dict]:

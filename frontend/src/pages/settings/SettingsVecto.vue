@@ -530,6 +530,8 @@ const modelOptions = computed(() =>
 	intakeModelOptions(
 		data.value ? data.value.ai_models : [],
 		draft.intake_model ? String(draft.intake_model) : null,
+		// Readiness is the saved model's; another one picked here comes from the list.
+		!!data.value?.intake_model_ready && draft.intake_model === data.value.values.intake_model,
 	),
 )
 const INVOICE_START = [

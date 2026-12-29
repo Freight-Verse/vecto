@@ -19,6 +19,8 @@ export type VectoSettings = {
 	number_formats: NumberFormat[]
 	/** The Flow Models the Intake Model may be (brief 0046). */
 	ai_models: { name: string; model_id: string }[] | null
+	/** Whether the saved Intake Model is on (whoever may use it). */
+	intake_model_ready: boolean
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
@@ -89,12 +91,13 @@ export function markupOf(margin: number): number | null {
 // Select options can't be empty: "No Model" stands for an unset Intake Model.
 export const NO_MODEL = "__none__"
 
-/** The Intake Model choices: No Model, the Flow Models that are on, and the stored model when it was turned off
- * since, so the screen matches what's saved. Without a list (people who can't change settings get none) only the
- * stored value shows, with no claim about whether it's on. */
+/** The Intake Model choices: No Model, the Flow Models this admin may pick, and the stored model when it isn't one
+ * of them, so the screen matches what's saved: marked Off only when the server says it's off (it may just be a model
+ * this admin may not use). Without a list (people who can't change settings get none) only the stored value shows. */
 export function intakeModelOptions(
 	models: { name: string }[] | null,
 	current: string | null,
+	currentReady = false,
 ): { label: string; value: string }[] {
 	if (models === null)
 		return [current ? { label: current, value: current } : { label: __("No Model"), value: NO_MODEL }]
@@ -103,7 +106,7 @@ export function intakeModelOptions(
 		...models.map((m) => ({ label: m.name, value: m.name })),
 	]
 	if (current && !models.some((m) => m.name === current)) {
-		out.push({ label: __("{0} (Off)", [current]), value: current })
+		out.push({ label: currentReady ? current : __("{0} (Off)", [current]), value: current })
 	}
 	return out
 }

@@ -469,6 +469,22 @@ class TestAiExtract(FrappeTestCase):
 			doc.save()
 		self.assertEqual(cint_single("intake_reads_documents"), 0)
 
+	def test_a_plain_save_refuses_a_model_that_isnt_ready(self):
+		self.turn_on(reads=0)
+		frappe.db.set_value("Flow Model", MODEL, "enabled", 0)
+		try:
+			doc = frappe.get_doc("TMS Settings")
+			doc.intake_model = None
+			doc.save()
+			doc.intake_model = MODEL  # Desk or REST, with reading off
+			with self.assertRaises(frappe.ValidationError):
+				doc.save()
+			self.assertFalse(settings.overview()["intake_model_ready"])
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "enabled", 1)
+		self.turn_on(reads=0)
+		self.assertTrue(settings.overview()["intake_model_ready"])
+
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)
 		frappe.set_user(self.admin)
