@@ -246,6 +246,15 @@ def extract(
 			schema_name="intake_read",
 			agreed=frappe.db.get_single_value("TMS Settings", "intake_consent") or "",
 		)
+		if not _shaped(answer.values):
+			# An endpoint that ignored the answer shape ({} or {"error": …}): not a read, and still billed.
+			error = VectoError(
+				"AI_BAD_ANSWER",
+				_("The AI model's answer couldn't be read."),
+				_("Try again, or pick a model that supports structured answers."),
+			)
+			error.answer = answer
+			raise error
 		read = clean(answer.values)
 	except Exception as e:
 		outcome, code = "Error", getattr(e, "code", None) or "AI_FAILED"
@@ -255,6 +264,11 @@ def extract(
 		if code not in llm.BEFORE_CALL:  # refused before any request: nothing was sent
 			_audit(state["model"], reference, started, outcome, code, answer, len(attachments))
 	return {**read, "model": state["model"], "truncated": truncated}
+
+
+def _shaped(values: dict) -> bool:
+	"""Whether an answer has the shape asked for: a document type in text and a list of fields."""
+	return isinstance(values.get("document_type"), str) and isinstance(values.get("fields"), list)
 
 
 def clean(values: dict) -> dict:

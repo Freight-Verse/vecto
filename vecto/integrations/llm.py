@@ -25,7 +25,9 @@ NO_KEY = "no-key"
 # Raised before any request is made: no call to audit.
 BEFORE_CALL = frozenset({"AI_NOT_SET_UP", "AI_FILE_TYPE"})
 # The litellm routes Intake reads through (brief 0046, decision 2): Anthropic, and OpenAI-compatible endpoints.
-ROUTES = frozenset({"anthropic", "openai"})
+ROUTES = frozenset(
+	{"anthropic", "openai", "custom_openai"}
+)  # custom_openai: Frappe's OpenAI-compatible provider
 GENERATION_OPTIONS = frozenset(
 	{
 		"temperature",
@@ -215,7 +217,8 @@ def _server_endpoints(model_id: str) -> set[str]:
 	import litellm
 
 	provider = model_id.split("/", 1)[0].upper()
-	names = {provider.replace("_", ""), provider.split("_", 1)[0]}
+	# Whole name, first part and last part: CUSTOM_OPENAI also reads OPENAI_*, OLLAMA_CHAT OLLAMA_*.
+	names = {provider.replace("_", ""), provider.split("_", 1)[0], provider.rsplit("_", 1)[-1]}
 	found = [litellm.api_base]
 	for name, value in os.environ.items():
 		for suffix in ("_API_BASE", "_BASE_URL"):

@@ -232,11 +232,23 @@ class TestAiExtract(FrappeTestCase):
 		args = json.loads(row["args"])
 		self.assertEqual((args["input_tokens"], args["output_tokens"]), (1200, 90))  # billed even so
 
-	def test_fields_that_arent_a_list_are_dropped(self):
-		for fields in (1, "load_number", {"key": "seal"}, None):
-			out, _, audit = self.read(answer={"document_type": "POD", "summary": "s", "fields": fields})
-			self.assertEqual(out["fields"], [])
-			self.assertEqual(audit.call_args.kwargs["row"]["status"], "Success")
+	def test_an_answer_without_the_shape_asked_for_is_a_bad_answer(self):
+		for answer in (
+			{},
+			{"error": "unsupported schema"},
+			{"document_type": "POD", "summary": "s", "fields": {"key": "seal"}},
+			{"document_type": 3, "fields": []},
+		):
+			with (
+				patch("litellm.completion", return_value=recorded(answer)),
+				patch("vecto.mcp.registry.frappe.enqueue") as audit,
+				self.assertRaises(VectoError) as e,
+			):
+				ai_extract.extract(POD_EMAIL)
+			self.assertEqual(e.exception.code, "AI_BAD_ANSWER", answer)
+			row = audit.call_args.kwargs["row"]
+			self.assertEqual(row["status"], "Error")
+			self.assertEqual(json.loads(row["args"])["input_tokens"], 1200)  # billed even so
 
 	def test_a_flow_provider_that_cant_be_used_is_not_set_up(self):
 		def broken(*args, **kwargs):
@@ -713,6 +725,36 @@ class TestAiExtract(FrappeTestCase):
 			audit.assert_not_called()
 		finally:
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_an_openai_compatible_flow_provider_works(self):
+		frappe.db.set_value(
+			"Flow Model",
+			MODEL,
+			{
+				"model_id": "custom_openai/llama-x",
+				"provider": None,
+				"base_url": "https://vllm.example.com/v1",
+			},
+		)
+		try:
+			frappe.set_user(self.admin)
+			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
+			self.assertEqual(
+				(shown["provider"], shown["endpoint"]), ("custom_openai", "https://vllm.example.com/v1")
+			)
+			frappe.set_user("Administrator")
+			self.turn_on()
+			_, call, _ = self.read()
+			self.assertEqual(call.call_args.kwargs["model"], "custom_openai/llama-x")
+			self.assertEqual(call.call_args.kwargs["api_base"], "https://vllm.example.com/v1")
+			with patch.dict("os.environ", {"OPENAI_BASE_URL": "https://elsewhere.example.com"}):
+				self.assertFalse(ai_extract.status()["ready"])  # two endpoints in play
+		finally:
+			frappe.db.set_value(
+				"Flow Model",
+				MODEL,
+				{"model_id": "anthropic/claude-opus-5-5", "provider": "anthropic", "base_url": None},
+			)
 
 	def test_a_provider_suffix_reads_its_family_settings(self):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
