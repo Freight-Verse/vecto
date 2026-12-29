@@ -250,6 +250,19 @@ def sales_invoice(
 				),
 			)
 		)
+	if (
+		status
+		and status.category in REINVOICE_FROM
+		and not frappe.has_permission("Load Order", "write", load.name)
+	):
+		# Invoicing from Delivered checks this through the move to Billing; a load already in Billing skips that move.
+		errors.append(
+			error(
+				"NOT_PERMITTED",
+				_("Not permitted to change {0}.").format(load.load_number),
+				_("Ask someone who can edit loads to invoice it."),
+			)
+		)
 	errors += sales_blockers(load, status)
 	if open_invoices("Sales Invoice", load.name):
 		errors.append(

@@ -407,6 +407,20 @@ class TestBillingQueue(FrappeTestCase):
 		self.assertFalse(row["invoice_cancelled"])  # no invoice was ever cancelled
 		self.assertEqual(row["invoice_status"], "ready")
 
+	def test_invoicing_a_load_left_in_billing_still_needs_load_write(self):
+		load = self.load("NW", category="Billing")
+		real = frappe.has_permission
+
+		def no_load_write(doctype=None, ptype="read", doc=None, *args, **kwargs):
+			if doctype == "Load Order" and ptype == "write":
+				return False
+			return real(doctype, ptype, doc, *args, **kwargs)
+
+		with patch("frappe.has_permission", side_effect=no_load_write):
+			got = billing.sales_invoice(load.name, dry_run=False)
+		self.assertIn("NOT_PERMITTED", [e["code"] for e in got["errors"]])
+		self.assertFalse(billing.open_invoices("Sales Invoice", load.name))
+
 	def test_a_load_left_in_billing_still_needs_its_pod(self):
 		load = self.load("RP", category="Billing", pod=False)
 		got = billing.sales_invoice(load.name, dry_run=True)
