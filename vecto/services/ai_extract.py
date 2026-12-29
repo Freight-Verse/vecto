@@ -105,7 +105,11 @@ def status() -> dict:
 	to do when it doesn't (None when ready)."""
 	if not can_use():
 		raise frappe.PermissionError(_("Not permitted to use Intake"))
-	values = frappe.db.get_singles_dict("TMS Settings")
+	return reading_state(frappe.db.get_singles_dict("TMS Settings"))
+
+
+def reading_state(values: dict) -> dict:
+	"""`status` from TMS Settings values the caller has read (the Settings screen shows it too)."""
 	model = values.get("intake_model") or None
 	reads = bool(cint(values.get("intake_reads_documents")))
 	ready_model = llm.model_ready(model)
@@ -125,7 +129,7 @@ def status() -> dict:
 	elif not agreed:
 		reason = _(
 			"The Intake Model's provider or endpoint changed since reading was turned on. A TMS Admin turns "
-			"Intake Reads Documents on again for it."
+			"Intake Reads Documents off, saves, and turns it on again."
 		)
 	return {
 		"ready": bool(model and ready_model and agreed),
@@ -223,6 +227,7 @@ def extract(
 			SCHEMA,
 			attachments=attachments,
 			schema_name="intake_read",
+			agreed=frappe.db.get_single_value("TMS Settings", "intake_consent") or "",
 		)
 		read = clean(answer.values)
 	except Exception as e:

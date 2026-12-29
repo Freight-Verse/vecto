@@ -598,6 +598,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 				"number_formats",
 				"ai_models",
 				"intake_model_ready",
+				"intake_paused",
 			},
 		)
 		self.assertTrue(all(isinstance(v, bool) for v in got["keys"].values()))  # keys never leave the server

@@ -336,7 +336,9 @@ class TestAiExtract(FrappeTestCase):
 		self.assertFalse(frappe.db.get_single_value("TMS Settings", "intake_consent"))
 		doc.intake_reads_documents = 1
 		doc.save()
-		self.assertEqual(frappe.db.get_single_value("TMS Settings", "intake_consent"), "anthropic|")
+		self.assertEqual(
+			frappe.db.get_single_value("TMS Settings", "intake_consent"), llm.fingerprint("anthropic|")
+		)
 		self.assertTrue(ai_extract.status()["ready"])
 
 	def test_another_model_turns_reading_off_through_every_door(self):
@@ -377,7 +379,9 @@ class TestAiExtract(FrappeTestCase):
 			"Flow Model", MODEL, "provider", None
 		)  # Flow finds the provider from the model ID
 		try:
-			self.assertEqual(llm.destination(MODEL), "anthropic|https://proxy.example.com/v1")
+			self.assertEqual(
+				llm.destination(MODEL), llm.fingerprint("anthropic|https://proxy.example.com/v1")
+			)
 			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
 			self.turn_on()
 			self.assertTrue(ai_extract.status()["ready"])
@@ -417,13 +421,16 @@ class TestAiExtract(FrappeTestCase):
 		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
 		try:
 			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
-			for sent in (None, "anthropic|https://elsewhere.example.com/v1"):
+			for sent in (None, llm.fingerprint("anthropic|https://elsewhere.example.com/v1")):
 				doc = frappe.get_doc(
 					"TMS Settings"
 				)  # reading stays on; Desk or REST sends a consent of its own
 				doc.intake_consent = sent
 				doc.save()
-				self.assertEqual(frappe.db.get_single_value("TMS Settings", "intake_consent"), "anthropic|")
+				self.assertEqual(
+					frappe.db.get_single_value("TMS Settings", "intake_consent"),
+					llm.fingerprint("anthropic|"),
+				)
 				self.assertFalse(ai_extract.status()["ready"])
 		finally:
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
@@ -484,6 +491,54 @@ class TestAiExtract(FrappeTestCase):
 			frappe.db.set_value("Flow Model", MODEL, "enabled", 1)
 		self.turn_on(reads=0)
 		self.assertTrue(settings.overview()["intake_model_ready"])
+
+	def test_the_agreement_keeps_no_url(self):
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://user:secret@llm.example.com/v1?key=abc")
+		try:
+			doc = frappe.get_doc("TMS Settings")
+			doc.intake_reads_documents = 0
+			doc.save()
+			doc.intake_reads_documents = 1
+			doc.save()
+			stored = frappe.db.get_single_value("TMS Settings", "intake_consent")
+			self.assertNotIn("secret", stored)
+			self.assertNotIn("llm.example.com", stored)
+			self.assertTrue(ai_extract.status()["ready"])
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_the_request_checks_the_route_it_takes(self):
+		# The endpoint changes after the status check and before the call: the call itself refuses.
+		real = ai_extract.status
+
+		def then_changed():
+			state = real()
+			frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
+			return state
+
+		try:
+			with (
+				patch.object(ai_extract, "status", side_effect=then_changed),
+				patch("litellm.completion") as call,
+				self.assertRaises(VectoError) as e,
+			):
+				ai_extract.extract(POD_EMAIL)
+			self.assertEqual(e.exception.code, "AI_NOT_SET_UP")
+			call.assert_not_called()
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_the_settings_screen_says_reading_is_paused(self):
+		frappe.set_user(self.admin)
+		self.assertIsNone(settings.overview()["intake_paused"])
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
+		try:
+			frappe.set_user(self.admin)
+			self.assertIn("changed since reading was turned on", settings.overview()["intake_paused"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
 
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)

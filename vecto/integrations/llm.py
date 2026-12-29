@@ -10,6 +10,7 @@ provider's message, which can quote the request.
 """
 
 import base64
+import hashlib
 import json
 import time
 from dataclasses import dataclass, field
@@ -93,16 +94,26 @@ def _inferred_provider(model_id: str | None) -> str | None:
 
 
 def destination(model: str | None) -> str | None:
-	"""Where a Flow Model's requests go, as the request itself is routed: "anthropic|" or
-	"openai|https://llm.example.com/v1". Reading documents is agreed to for one destination (TMS Settings
-	`intake_consent`); None when the model can't be routed."""
+	"""A fingerprint of where a Flow Model's requests go, as the request itself is routed (the provider and the
+	endpoint). Reading documents is agreed to for one destination (TMS Settings `intake_consent`); None when the model
+	can't be routed."""
 	if not model:
 		return None
 	try:
 		model_id, api_base, _config = _route(model)
 	except Exception:
 		return None
-	return f"{model_id.split('/', 1)[0]}|{(api_base or '').strip().rstrip('/')}"
+	return _fingerprint(model_id, api_base)
+
+
+def fingerprint(where: str) -> str:
+	"""A one-way fingerprint of "provider|endpoint": an endpoint may carry a key in its user part or query, so the
+	agreement never stores the URL itself."""
+	return hashlib.sha256(where.encode()).hexdigest()
+
+
+def _fingerprint(model_id: str, api_base: str | None) -> str:
+	return fingerprint(f"{model_id.split('/', 1)[0]}|{(api_base or '').strip().rstrip('/')}")
 
 
 def _route(model: str) -> tuple[str, str | None, dict]:
@@ -124,10 +135,12 @@ def complete_json(
 	*,
 	attachments: list[Attachment] | None = None,
 	schema_name: str = "answer",
+	agreed: str | None = None,
 ) -> Answer:
 	"""One request to a Flow Model: `system` instructions, then a user turn with `text` and the attachments; the
 	answer must be a JSON object matching `schema`. The caller checks the user's permission to use the feature;
-	this checks only that the model can be called. Raises VectoError: AI_NOT_SET_UP, AI_FILE_TYPE, AI_TIMEOUT,
+	this checks only that the model can be called and, with `agreed`, that the route the request takes is the one agreed
+	to (resolved once, for both the check and the call). Raises VectoError: AI_NOT_SET_UP, AI_FILE_TYPE, AI_TIMEOUT,
 	AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED, AI_BAD_ANSWER."""
 	if not model_ready(model):
 		raise VectoError(
@@ -144,6 +157,12 @@ def complete_json(
 			_("The AI model {0} can't be used: its provider isn't set up.").format(model),
 			_("A System Manager checks the provider in Settings → Models."),
 		) from None
+	if agreed is not None and _fingerprint(model_id, api_base) != agreed:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s provider or endpoint changed since reading was turned on.").format(model),
+			_("A TMS Admin turns Intake Reads Documents off and on again for it."),
+		)
 	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
 	params = {
 		# Only generation options from the Flow Model's Extra Params: an endpoint, key or fallback model there would

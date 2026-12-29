@@ -128,7 +128,24 @@ def overview() -> dict:
 		"ai_models": ai_models() if can_manage() else None,
 		# Whether the saved Intake Model is on, apart from whether this user may pick it: the list leaves out both.
 		"intake_model_ready": _intake_model_ready(values.get("intake_model")),
+		# Why reading is on but Intake still reads nothing (a provider or endpoint changed since), else None.
+		"intake_paused": _intake_paused(doc),
 	}
+
+
+def _intake_paused(doc) -> str | None:
+	from vecto.services import ai_extract
+
+	if not cint(doc.intake_reads_documents):
+		return None
+	state = ai_extract.reading_state(
+		{
+			"intake_model": doc.intake_model,
+			"intake_reads_documents": doc.intake_reads_documents,
+			"intake_consent": doc.intake_consent,
+		}
+	)
+	return None if state["ready"] else state["reason"]
 
 
 def _intake_model_ready(model: str | None) -> bool:

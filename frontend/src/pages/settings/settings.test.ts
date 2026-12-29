@@ -335,6 +335,7 @@ describe("SettingsVecto", () => {
 			keys: {},
 			number_formats: [],
 			intake_model_ready: true,
+			intake_paused: "The Intake Model's provider or endpoint changed since reading was turned on.",
 			ai_models: [
 				{ name: "Claude", model_id: "anthropic/claude-opus-5-5" },
 				{ name: "GPT", model_id: "openai/gpt-x" },
@@ -354,6 +355,7 @@ describe("SettingsVecto", () => {
 		const [model, reads] = card.findAll("input")
 		expect(reads.attributes("value")).toBe("true")
 		expect(reads.attributes("disabled")).toBeUndefined()
+		expect(card.find('[data-part="vecto.settings.vecto.ai.paused"]').text()).toContain("endpoint changed")
 		await model.setValue("GPT")
 		expect(reads.attributes("value")).toBe("false")
 		expect(reads.attributes("disabled")).toBeDefined()

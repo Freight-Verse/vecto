@@ -32,7 +32,8 @@ def get() -> dict:
 		truckstop_api_key, map_api_key: set (bool)}, number_formats: [{document_type (Load Order, Tender, Trip),
 		prefix, digits, suffix, format (e.g. L-#####), next (e.g. L-00178)}], ai_models: [{name, model_id}] (the Flow
 		Models this user may pick as intake_model; null for those who can't change settings), intake_model_ready
-		(bool: the saved intake_model is on, whoever may use it)}.
+		(bool: the saved intake_model is on, whoever may use it), intake_paused (why reading is on but reads
+		nothing, such as a provider or endpoint changed since; null otherwise)}.
 	"""
 	return settings.overview()
 

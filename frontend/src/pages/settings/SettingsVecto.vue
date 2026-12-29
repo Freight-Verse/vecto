@@ -311,6 +311,14 @@
 								)
 							}}
 						</span>
+						<span
+							v-if="data.intake_paused && !intakeModelChanged"
+							class="mt-1 block text-meta text-vecto-warning-ink"
+							role="status"
+							data-part="vecto.settings.vecto.ai.paused"
+						>
+							{{ data.intake_paused }}
+						</span>
 						<span v-if="intakeModelChanged" :class="HELP">
 							{{
 								__(

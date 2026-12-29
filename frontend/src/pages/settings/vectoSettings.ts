@@ -21,6 +21,8 @@ export type VectoSettings = {
 	ai_models: { name: string; model_id: string }[] | null
 	/** Whether the saved Intake Model is on (whoever may use it). */
 	intake_model_ready: boolean
+	/** Why reading is on but Intake reads nothing (a provider or endpoint changed since), else null. */
+	intake_paused: string | null
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
