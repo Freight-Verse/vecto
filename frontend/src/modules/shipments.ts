@@ -265,6 +265,10 @@ export function windowText(
 	end?: string | null,
 	zone?: string | null,
 ): string {
+	if (!start && end) {
+		// A window that gives only its end: a deadline ("by"), in the facility's own time.
+		return __("By {0}, {1}", [formatDay(end.slice(0, 10)), `${end.slice(11, 16)}${zone ? ` ${zone}` : ""}`])
+	}
 	return formatWindow(start, end, zone)
 }
 

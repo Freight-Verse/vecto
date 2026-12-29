@@ -223,7 +223,8 @@
 						grid="grid-cols-3"
 						:fields="detailFields"
 						:record="record"
-						:editable="editable.has('customer_po')"
+						:editable="editable.size > 0"
+						:editable-keys="editable"
 						:field-errors="fieldErrors"
 					/>
 

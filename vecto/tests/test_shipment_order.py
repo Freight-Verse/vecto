@@ -40,6 +40,8 @@ class ShipmentCase(FrappeTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("shipment_test")
 		clean_rating()
+		# The order's weight unit falls back to this setting; a new site may have none.
+		frappe.db.set_single_value("TMS Settings", "default_weight_uom", "Pound")
 		self.shipper = ensure("Shipper", "_Test Shipper SO", {"shipper_name": "_Test Shipper SO"}).name
 		eq = ensure("Equipment Type", EQUIPMENT, {"equipment_name": EQUIPMENT})
 		frappe.db.set_value("Equipment Type", eq.name, {"max_payload": 44000, "payload_uom": "Pound"})

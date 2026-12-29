@@ -115,6 +115,7 @@ describe("the order page", () => {
 		expect(windowText("2026-12-21 06:00:00", "2026-12-21 14:00:00", "CST")).toMatch(/06:00–14:00 CST$/)
 		expect(windowText("2026-12-21 22:00:00", "2026-12-22 02:00:00")).toMatch(/22:00 – .*02:00$/)
 		expect(windowText(null)).toBe("—")
+		expect(windowText(null, "2026-12-22 12:00:00", "CST")).toMatch(/^By .*, 12:00 CST$/)
 	})
 	it("dates a truck from a window's end when it has no start", () => {
 		const t = truck()

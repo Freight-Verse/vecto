@@ -948,9 +948,9 @@ class TestVectoToolsOverMcp(McpTestCase):
 			{"stop_type": "Pickup", "location": self.load.origin, "window_start": "2026-12-21 06:00:00"},
 			{"stop_type": "Delivery", "location": self.load.destination, "weight": 1000, "pieces": 2},
 		]
-		made = shipment_order.save(None, {"shipper": self.load.shipper, "stops": stops}, dry_run=False)[
-			"order"
-		]
+		made = shipment_order.save(
+			None, {"shipper": self.load.shipper, "weight_uom": "Pound", "stops": stops}, dry_run=False
+		)["order"]
 		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
 		try:
 			got = self.call("vecto.api.shipment_order.search", view="open")
@@ -961,7 +961,8 @@ class TestVectoToolsOverMcp(McpTestCase):
 			self.assertTrue({"stops", "loads", "progress", "activity", "actions", "max_payload"} <= set(got))
 			self.assertIn("split", got["actions"])
 			out = self.call(
-				"vecto.api.shipment_order.save", values={"shipper": self.load.shipper, "stops": stops}
+				"vecto.api.shipment_order.save",
+				values={"shipper": self.load.shipper, "weight_uom": "Pound", "stops": stops},
 			)
 			self.assertTrue(out["ok"], out["errors"])
 			self.assertTrue(out["dry_run"])
