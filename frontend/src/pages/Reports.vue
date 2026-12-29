@@ -472,6 +472,7 @@ import {
 	laneText,
 	moneyOrDash,
 	currentReport,
+	exportFileName,
 	hasMeasured,
 	picksFromQuery,
 	refreshGate,
@@ -705,6 +706,6 @@ function exportCsv() {
 	const r = current.value
 	if (!r || !shown.value) return
 	const { name, csv } = csvFor(shown.value, r)
-	downloadCsv(`${name}-${r.range.from}-${r.range.to}.csv`, csv)
+	downloadCsv(exportFileName(shown.value, r, name), csv)
 }
 </script>

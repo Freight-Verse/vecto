@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { formatDate } from "@/list/format"
 import {
+	exportFileName,
 	hasMeasured,
 	picksFromQuery,
 	refreshGate,
@@ -235,5 +236,13 @@ describe("reports", () => {
 		expect(hasMeasured([])).toBe(false)
 		expect(hasMeasured([{ n: 0 }, { n: 0 }])).toBe(false)
 		expect(hasMeasured([{ n: 0 }, { n: 3 }])).toBe(true)
+	})
+
+	it("names an aging export by its balance date, other exports by their range", () => {
+		const range = { range: { from: "2025-01-01", to: "2025-12-31" } }
+		expect(exportFileName("aging", { ...range, as_of: "2026-12-29 10:15:00" } as never, "aging")).toBe(
+			"aging-as-of-2026-12-29.csv",
+		)
+		expect(exportFileName("margin", range as never, "margin")).toBe("margin-2025-01-01-2025-12-31.csv")
 	})
 })

@@ -402,6 +402,13 @@ export function hasMeasured(series: { n: number }[]): boolean {
 	return series.some((s) => s.n > 0)
 }
 
+// The export's file name: the range for reports over a range; for aging, the day its balances are from, since they
+// are today's balances whatever range is picked.
+export function exportFileName(tab: ReportTab, report: AnyReport, name: string): string {
+	if (tab === "aging") return `${name}-as-of-${(report as AgingReport).as_of.slice(0, 10)}.csv`
+	return `${name}-${report.range.from}-${report.range.to}.csv`
+}
+
 export function reportKey(tab: ReportTab, args: object | null): string | null {
 	return args ? JSON.stringify([tab, args]) : null
 }
