@@ -149,7 +149,9 @@ def _shown_endpoint(api_base: str | None) -> str:
 	if not (api_base or "").strip():
 		return ""
 	parts = urlsplit(api_base.strip())
-	return f"{parts.scheme}://{parts.hostname or ''}{f':{parts.port}' if parts.port else ''}{parts.path.rstrip('/')}"
+	# Only the origin: a gateway may carry a token in its path. "/…" says there is one; the agreement keeps it whole.
+	path = "/…" if parts.path.strip("/") else ""
+	return f"{parts.scheme}://{parts.hostname or ''}{f':{parts.port}' if parts.port else ''}{path}"
 
 
 def fingerprint(where: str) -> str:
@@ -210,7 +212,26 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("The AI model {0} has no endpoint.").format(model),
 			_("A System Manager sets its Base URL in Settings → Models."),
 		)
+	if not api_base and not config.get("api_key") and not _server_key(model_id):
+		# A provider's own endpoint needs a key; only an endpoint of one's own may go without one.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} has no API key.").format(model),
+			_("A System Manager adds the key to its provider in Settings → Models."),
+		)
 	return model_id, api_base, config
+
+
+def _server_key(model_id: str) -> bool:
+	"""Whether the server has its own key for the route (litellm reads these when the request sends none)."""
+	import os
+
+	import litellm
+
+	route = model_id.split("/", 1)[0]
+	names = {"anthropic": ("ANTHROPIC_API_KEY",), "openai": ("OPENAI_API_KEY",)}.get(route, ())
+	held = {"anthropic": litellm.anthropic_key, "openai": litellm.openai_key}.get(route)
+	return bool(litellm.api_key or held or any(os.environ.get(n) for n in names))
 
 
 def _key_belongs_to(model: str, api_base: str | None) -> bool:
@@ -332,7 +353,7 @@ def complete_json(
 		"api_base": api_base,
 		"timeout": TIMEOUT_SECONDS,
 		"max_tokens": MAX_TOKENS,
-		"num_retries": 1,
+		"num_retries": 0,  # one call, one audit row: a retry could send the document twice
 		"response_format": {
 			"type": "json_schema",
 			"json_schema": {"name": schema_name, "schema": schema, "strict": True},

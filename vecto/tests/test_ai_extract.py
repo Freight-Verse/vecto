@@ -601,9 +601,7 @@ class TestAiExtract(FrappeTestCase):
 			self.assertEqual(refused["errors"][0]["code"], "DESTINATION_CHANGED")
 			self.assertEqual(cint_single("intake_reads_documents"), 0)
 			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
-			self.assertEqual(
-				shown["endpoint"], "https://elsewhere.example.com/v1"
-			)  # no user, password or query
+			self.assertEqual(shown["endpoint"], "https://elsewhere.example.com/…")  # only the origin
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
@@ -612,7 +610,7 @@ class TestAiExtract(FrappeTestCase):
 		with patch.dict("os.environ", {"ANTHROPIC_API_BASE": "https://gateway.example.com/v1"}):
 			frappe.set_user(self.admin)
 			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
-			self.assertEqual(shown["endpoint"], "https://gateway.example.com/v1")
+			self.assertEqual(shown["endpoint"], "https://gateway.example.com/…")
 			frappe.set_user("Administrator")
 			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
 			self.turn_on()
@@ -746,6 +744,39 @@ class TestAiExtract(FrappeTestCase):
 			with self.assertRaises(VectoError):
 				llm._route(keyless)  # an endpoint from the server environment
 
+	def test_a_token_in_the_endpoint_path_is_never_shown(self):
+		self.assertEqual(
+			llm._shown_endpoint("https://gw.example.com:8443/t/sk-secret/v1/"),
+			"https://gw.example.com:8443/…",
+		)
+		self.assertEqual(llm._shown_endpoint("https://gw.example.com/"), "https://gw.example.com")
+
+	def test_one_call_never_retries(self):
+		_, call, _ = self.read()
+		self.assertEqual(call.call_args.kwargs["num_retries"], 0)
+
+	def test_a_provider_with_no_key_is_not_ready(self):
+		keyless = "_Test No Key Model"
+		if not frappe.db.exists("Flow Provider", "openai"):
+			frappe.get_doc({"doctype": "Flow Provider", "provider": "openai", "enabled": 1}).insert()
+		if not frappe.db.exists("Flow Model", keyless):
+			frappe.get_doc(
+				{
+					"doctype": "Flow Model",
+					"title": keyless,
+					"enabled": 1,
+					"provider": "openai",
+					"model_id": "openai/gpt-x",
+				}
+			).insert()
+		with patch.dict("os.environ", {}, clear=False) as env:
+			env.pop("OPENAI_API_KEY", None)
+			with self.assertRaises(VectoError) as e:
+				llm._route(keyless)
+			self.assertIn("no API key", e.exception.message)
+			env["OPENAI_API_KEY"] = "server-key"
+			self.assertEqual(llm._route(keyless)[0], "openai/gpt-x")  # the server's own key
+
 	def test_litellm_cache_never_stores_documents(self):
 		import litellm
 		from litellm.caching.caching import Cache
@@ -807,7 +838,7 @@ class TestAiExtract(FrappeTestCase):
 			frappe.set_user(self.admin)
 			shown = next(m for m in settings.overview()["ai_models"] if m["name"] == MODEL)
 			self.assertEqual(
-				(shown["provider"], shown["endpoint"]), ("custom_openai", "https://vllm.example.com/v1")
+				(shown["provider"], shown["endpoint"]), ("custom_openai", "https://vllm.example.com/…")
 			)
 			frappe.set_user("Administrator")
 			self.turn_on()
