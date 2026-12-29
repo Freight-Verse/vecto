@@ -368,6 +368,17 @@ def _check(doc, changes: dict) -> list[dict]:
 					field="intake_model",
 				)
 			)
+	turning_on = cint(changes.get("intake_reads_documents")) and not cint(doc.intake_reads_documents)
+	if not errors and turning_on and not frappe.has_permission("Flow Model", "read", model_after):
+		# The saved model, unchanged: turning reading on uses it, so Flow's roles decide here too.
+		errors.append(
+			_error(
+				"INVALID_VALUE",
+				_("You may not use the Flow Model {0}.").format(model_after),
+				_("A System Manager gives you its role in Settings → Models, or you pick another model."),
+				field="intake_reads_documents",
+			)
+		)
 	return errors
 
 

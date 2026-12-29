@@ -156,6 +156,14 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	config = model_config(model, check_permission=False)
 	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	if _server_reroutes(model_id):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The server's litellm settings can send the AI model {0}'s requests to another model.").format(
+				model
+			),
+			_("A System Manager removes litellm's model aliases and fallbacks on this server."),
+		)
 	server = _server_endpoints(model_id)
 	if len(server) > 1 or (api_base and server and server != {_clean(api_base)}):
 		# litellm gives some providers' server settings precedence over the request's own: with two endpoints in
@@ -166,6 +174,21 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("A System Manager sets it on the Flow Model only, not also in the server's litellm settings."),
 		)
 	return model_id, api_base or (server.pop() if server else None), config
+
+
+def _server_reroutes(model_id: str) -> bool:
+	"""Whether litellm's server-wide settings could send a request for `model_id` to another model: an alias for it,
+	or fallbacks (tried when a call fails)."""
+	import litellm
+
+	aliases = litellm.model_alias_map or {}
+	bare = model_id.split("/", 1)[-1]
+	if model_id in aliases or bare in aliases:
+		return True
+	return any(
+		getattr(litellm, n, None)
+		for n in ("model_fallbacks", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
+	)
 
 
 def _server_endpoints(model_id: str) -> set[str]:

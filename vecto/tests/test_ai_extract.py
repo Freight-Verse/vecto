@@ -622,6 +622,28 @@ class TestAiExtract(FrappeTestCase):
 		finally:
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
 
+	def test_server_aliases_or_fallbacks_stop_reading(self):
+		for name, value in (
+			("model_alias_map", {"anthropic/claude-opus-5-5": "openai/gpt-x"}),
+			("model_alias_map", {"claude-opus-5-5": "openai/gpt-x"}),
+			("model_fallbacks", ["openai/gpt-x"]),
+			("fallbacks", [{"anthropic/claude-opus-5-5": ["openai/gpt-x"]}]),
+		):
+			with patch(f"litellm.{name}", value), patch("litellm.completion") as call:
+				self.assertFalse(ai_extract.status()["ready"], name)
+				with self.assertRaises(VectoError):
+					ai_extract.extract(POD_EMAIL)
+				call.assert_not_called()
+		with patch("litellm.model_alias_map", {"other-model": "x"}):
+			self.assertTrue(ai_extract.status()["ready"])  # an alias for another model doesn't matter
+
+	def test_turning_reading_on_checks_the_right_to_use_the_saved_model(self):
+		self.turn_on(reads=0)
+		frappe.set_user(user_with("TMS Admin"))  # no Flow User: Flow lets them use no model
+		got = settings.update({"intake_reads_documents": 1, "intake_destination": llm.destination(MODEL)})
+		self.assertEqual(got["errors"][0]["field"], "intake_reads_documents")
+		self.assertIn("may not use", got["errors"][0]["message"])
+
 	def test_a_provider_suffix_reads_its_family_settings(self):
 		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
 		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):
