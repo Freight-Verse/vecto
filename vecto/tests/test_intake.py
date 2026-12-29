@@ -17,13 +17,14 @@ from vecto.tests.test_roles import user_with
 from vecto.tests.test_tendering import carrier
 
 
-def _pdf() -> bytes:
+def _pdf(title: str = "") -> bytes:
 	from io import BytesIO
 
 	from pypdf import PdfWriter
 
 	writer, out = PdfWriter(), BytesIO()
 	writer.add_blank_page(width=200, height=200)
+	writer.add_metadata({"/Title": title})  # a file of its own: Frappe stores the same bytes once
 	writer.write(out)
 	return out.getvalue()
 
@@ -69,7 +70,7 @@ def received(
 			{
 				"doctype": "File",
 				"file_name": name,
-				"content": PDF,
+				"content": _pdf(name),
 				"is_private": 1,
 				"attached_to_doctype": "Communication",
 				"attached_to_name": comm.name,
@@ -435,10 +436,12 @@ class TestIntake(FrappeTestCase):
 			"quoted_buy_rate": 1600,
 		}
 		frappe.set_user(self.dispatcher)
-		done = intake.confirm(name, values, dry_run=False)
+		done = intake.confirm(name, {**values, "notes": "Call before pickup"}, dry_run=False)
 		self.assertTrue(done["ok"], done["errors"])
 		quote = frappe.get_doc("Quote", item(name).result_name)
-		self.assertEqual(quote.shipper, customer)
+		self.assertEqual(
+			(quote.shipper, quote.notes), (customer, "Call before pickup")
+		)  # the person's notes stay
 		self.assertTrue(
 			frappe.db.exists("File", {"attached_to_doctype": "Quote", "attached_to_name": quote.name})
 		)
@@ -467,6 +470,55 @@ class TestIntake(FrappeTestCase):
 		self.assertEqual(
 			intake.edit(name, fields=[{"key": "seal", "value": "448120"}])["errors"][0]["code"], "NO_CHANGE"
 		)
+
+	def test_a_number_in_a_file_name_matches(self):
+		load = self.delivered("_TIN-F1")
+		doc = item(received("Scan", files=[f"{load.load_number}.pdf"]))
+		self.assertEqual(doc.match_name, load.name)
+		self.assertIn("a file name", doc.match_reason)
+
+	def test_a_corrected_field_matches_again_and_a_pick_stays(self):
+		first, second = self.delivered("_TIN-C1"), self.delivered("_TIN-C2")
+		name = received(f"POD {first.load_number}")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="POD", dry_run=False)
+		self.assertEqual(item(name).match_decision, "Rules")
+		got = intake.edit(name, fields=[{"key": "load_number", "value": second.load_number}], dry_run=True)
+		self.assertIn("match_name", [c["field"] for c in got["preview"]["changes"]])  # the preview says so
+		self.assertEqual(item(name).match_name, first.name)  # a dry run writes nothing
+		frappe.set_user("Administrator")
+		frappe.db.set_value(
+			intake.DOCTYPE, name, "subject", "POD"
+		)  # only the corrected field names a load now
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, fields=[{"key": "load_number", "value": second.load_number}], dry_run=False)
+		self.assertEqual(item(name).match_name, second.name)
+		intake.match(name, record=first.name, dry_run=False)
+		self.assertEqual(item(name).match_decision, "Picked")
+		intake.edit(name, fields=[{"key": "seal", "value": "1"}], dry_run=False)
+		self.assertEqual(item(name).match_name, first.name)  # a person's pick stays
+
+	def test_pod_rate_confirmation_and_packet_need_files(self):
+		load = self.delivered("_TIN-NF1")
+		name = received(f"RC {load.load_number}")
+		frappe.set_user(self.dispatcher)
+		for kind in ("POD", "Rate Confirmation"):
+			intake.edit(name, document_type=kind, dry_run=False)
+			self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "NO_FILES")
+
+	def test_every_packet_file_needs_a_type(self):
+		dtype = ensure(
+			"Carrier Document Type",
+			"_Test COI Intake",
+			{"document_type_name": "_Test COI Intake", "is_active": 1},
+		)
+		name = received("Packet", sender="ops@carrier-intake.example.com", files=["w9.pdf", "coi.pdf"])
+		frappe.set_user("Administrator")
+		intake.edit(name, document_type="Carrier Packet", dry_run=False)
+		one = item(name).files[0].name
+		got = intake.confirm(name, {"documents": [{"file": one, "document_type": dtype.name}]}, dry_run=True)
+		self.assertEqual(got["errors"][0]["code"], "NO_DOCUMENTS")
+		self.assertIn("coi.pdf", got["errors"][0]["message"])
 
 	# --- every door and reads -----------------------------------------------------------------------------------
 

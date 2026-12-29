@@ -332,17 +332,18 @@ def _match(doc, text: str) -> None:
 	if found:
 		doctype, record, reason = found
 		doc.match_doctype, doc.match_name, doc.match_reason = (doctype if record else None), record, reason
+		doc.match_decision = "Rules"
 	else:
-		doc.match_doctype = doc.match_name = doc.match_reason = None
+		doc.match_doctype = doc.match_name = doc.match_reason = doc.match_decision = None
 	_set_state(doc)
 
 
 def _picked(doc) -> bool:
-	return bool(doc.match_name) and cstr(doc.match_reason).startswith(_("Picked by"))
+	return bool(doc.match_name) and doc.match_decision == "Picked"
 
 
 def _declined(doc) -> bool:
-	return not doc.match_name and cstr(doc.match_reason).startswith(_("Not this record"))
+	return not doc.match_name and doc.match_decision == "Declined"
 
 
 def _set_state(doc) -> None:
@@ -357,7 +358,8 @@ def _set_state(doc) -> None:
 
 
 def _tokens(doc, text: str) -> list[str]:
-	parts = [text] + [cstr(f.get("value")) for f in read_fields(doc)]
+	stems = [cstr(r.file_name).rsplit(".", 1)[0] for r in doc.files]  # LOAD-12345.pdf names LOAD-12345
+	parts = [text, *stems, *(cstr(f.get("value")) for f in read_fields(doc))]
 	seen = dict.fromkeys(t.strip(".-/#") for p in parts for t in TOKEN.findall(p))
 	return [t for t in seen if 3 <= len(t) <= 40][:MAX_TOKENS]
 
@@ -556,8 +558,10 @@ def edit(
 		changes.append(field_change(DOCTYPE, doc.name, "document_type", doc.document_type, document_type))
 		doc.document_type = document_type
 		if doc.match_doctype and MATCH_TARGET.get(document_type) != doc.match_doctype:
-			changes.append(field_change(DOCTYPE, doc.name, "match_name", doc.match_name, None))
-			doc.match_doctype = doc.match_name = doc.match_reason = None
+			changes.append(
+				field_change(DOCTYPE, doc.name, "match_name", _title(doc.match_doctype, doc.match_name), None)
+			)
+			doc.match_doctype = doc.match_name = doc.match_reason = doc.match_decision = None
 	if fields is not None:
 		allowed = set(ai_extract.TYPE_FIELDS.get(doc.document_type) or ())
 		current = {f["key"]: f for f in read_fields(doc)}
@@ -593,9 +597,13 @@ def edit(
 	if not changes:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
+	before = _title(doc.match_doctype, doc.match_name)
+	_match(doc, _text(doc))  # what was corrected may name another record; a person's pick or decline stays
+	after = _title(doc.match_doctype, doc.match_name)
+	if after != before and not any(c["field"] == "match_name" for c in changes):
+		changes.append(field_change(DOCTYPE, doc.name, "match_name", before, after))
 	result["preview"] = preview(changes=changes)
 	if not dry_run:
-		_set_state(doc)
 		_save(doc)
 		result["item"] = view(doc)
 	result["ok"] = True
@@ -642,15 +650,10 @@ def match(
 			]
 			return result
 		reason = _("Picked by {0}.").format(frappe.utils.get_fullname(frappe.session.user))
-		new = (doctype, record, reason)
+		new = (doctype, record, reason, "Picked")
 	else:
-		new = (
-			None,
-			None,
-			_("Not this record: {0}.").format(_title(doc.match_doctype, doc.match_name))
-			if doc.match_name
-			else None,
-		)
+		declined = _title(doc.match_doctype, doc.match_name) if doc.match_name else None
+		new = (None, None, _("Not this record: {0}.").format(declined) if declined else None, "Declined")
 	if (doc.match_doctype, doc.match_name) == new[:2]:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
@@ -666,7 +669,7 @@ def match(
 		]
 	)
 	if not dry_run:
-		doc.match_doctype, doc.match_name, doc.match_reason = new
+		doc.match_doctype, doc.match_name, doc.match_reason, doc.match_decision = new
 		_set_state(doc)
 		_save(doc)
 		result["item"] = view(doc)
@@ -734,6 +737,15 @@ def confirm(
 		]
 		return result
 	target = MATCH_TARGET[doc.document_type]
+	if doc.document_type in ("POD", "Rate Confirmation", "Carrier Packet") and not doc.files:
+		result["errors"] = [
+			_error(
+				"NO_FILES",
+				_("This item has no files to file."),
+				_("Upload the document, or mark it Not Needed."),
+			)
+		]
+		return result
 	if doc.document_type != "Quote Request" and not (doc.match_doctype == target and doc.match_name):
 		result["errors"] = [
 			_error("NO_MATCH", _("Pick the {0} first.").format(_(target).lower()), field="match_name")
@@ -854,6 +866,8 @@ def _file_quote_request(doc, values, dry_run, result):
 
 	if not values.get("shipper") and doc.match_doctype == "Shipper":
 		values["shipper"] = doc.match_name
+	if not cstr(values.get("notes")).strip():
+		values["notes"] = _("From Intake: {0}").format(doc.subject)
 	got = quote.save(None, values, dry_run=dry_run)
 	if got["errors"]:
 		result["errors"] = got["errors"]
@@ -862,9 +876,6 @@ def _file_quote_request(doc, values, dry_run, result):
 	notes = list((got.get("preview") or {}).get("notifications") or [])
 	if not dry_run:
 		_attach(doc, "Quote", made["name"], False)
-		frappe.db.set_value(
-			"Quote", made["name"], "notes", _("From Intake: {0}").format(doc.subject), update_modified=False
-		)
 	notes.append(_files_notice([r.file_name for r in doc.files], _("the new quote")))
 	result["preview"] = preview(
 		changes=list((got.get("preview") or {}).get("changes") or []), notifications=notes
@@ -883,6 +894,19 @@ def _file_carrier_packet(doc, values, dry_run, result):
 	wanted = values.get("documents") or []
 	if not isinstance(wanted, list) or not wanted:
 		result["errors"] = [_error("NO_DOCUMENTS", _("Pick each file's document type."), field="documents")]
+		return None
+	picked = {
+		rows[cstr(w.get("file"))].name for w in wanted if isinstance(w, dict) and cstr(w.get("file")) in rows
+	}
+	left = [r.file_name for r in doc.files if r.name not in picked]
+	if left:
+		result["errors"] = [
+			_error(
+				"NO_DOCUMENTS",
+				_("Pick a document type for each file: {0}.").format(", ".join(left)),
+				field="documents",
+			)
+		]
 		return None
 	types = set(frappe.get_all("Carrier Document Type", filters={"is_active": 1}, pluck="name"))
 	carrier_doc = frappe.get_doc("Carrier", carrier)
@@ -1025,6 +1049,13 @@ def get(name: str) -> dict:
 	return view(frappe.get_doc(DOCTYPE, name), full=True)
 
 
+def _open_count() -> int:
+	rows = frappe.get_list(
+		DOCTYPE, filters={"state": ["in", OPEN_STATES]}, fields=[{"COUNT": "name", "as": "n"}]
+	)
+	return cint(rows[0].get("n")) if rows else 0
+
+
 def search(
 	*,
 	view_name: str = "open",
@@ -1064,9 +1095,7 @@ def search(
 	return {
 		"items": items,
 		"next_cursor": str(start + limit) if len(names) > limit else None,
-		"open_count": len(
-			frappe.get_list(DOCTYPE, filters={"state": ["in", OPEN_STATES]}, pluck="name", limit=1000)
-		),
+		"open_count": _open_count(),
 		"can_work": can_work() and bool(frappe.has_permission(DOCTYPE, "write")),
 		"reading": ai_extract.reading_state(frappe.db.get_singles_dict("TMS Settings"))["ready"],
 	}

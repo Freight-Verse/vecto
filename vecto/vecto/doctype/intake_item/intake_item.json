@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-30 09:00:00.000000",
+ "modified": "2026-12-30 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto",
  "name": "Intake Item",
@@ -37,6 +37,7 @@
   "match_doctype",
   "match_name",
   "match_reason",
+  "match_decision",
   "section_done",
   "done_by",
   "done_at",
@@ -160,6 +161,14 @@
    "fieldtype": "Small Text",
    "label": "Match Reason",
    "read_only": 1
+  },
+  {
+   "fieldname": "match_decision",
+   "fieldtype": "Select",
+   "label": "Match Decision",
+   "options": "\nRules\nPicked\nDeclined",
+   "read_only": 1,
+   "description": "Who decided the match: Vecto's rules, a person's pick, or a person's Not This Record."
   },
   {
    "fieldname": "section_done",
