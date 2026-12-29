@@ -756,17 +756,25 @@ class TestAiExtract(FrappeTestCase):
 				{"model_id": "anthropic/claude-opus-5-5", "provider": "anthropic", "base_url": None},
 			)
 
-	def test_a_provider_suffix_reads_its_family_settings(self):
-		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
-		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):
-			self.assertEqual(llm._server_endpoints("ollama_chat/llama"), {"http://ollama:11434"})
-		for name in ("VERTEXAI_API_BASE", "VERTEX_AI_API_BASE", "VERTEX_API_BASE", "VERTEX_AI_BASE_URL"):
-			with patch.dict("os.environ", {name: "https://vertex.example.com"}):
-				self.assertEqual(
-					llm._server_endpoints("vertex_ai/gemini"), {"https://vertex.example.com"}, name
-				)
-		with patch.dict("os.environ", {"OPENAI_BASE_URL": "https://o.example.com"}):
-			self.assertEqual(llm._server_endpoints("anthropic/claude-opus-5-5"), set())  # another provider's
+	def test_each_route_reads_only_its_own_endpoint_variables(self):
+		self.assertEqual(llm._server_endpoints("custom_openai/llama"), set())
+		with patch.dict(
+			"os.environ", {"OPENAI_BASE_URL": "https://o.example.com", "CUSTOM_BASE_URL": "https://x"}
+		):
+			self.assertEqual(llm._server_endpoints("custom_openai/llama"), {"https://o.example.com"})
+			self.assertEqual(llm._server_endpoints("anthropic/claude-opus-5-5"), set())  # another route's
+		with patch.dict("os.environ", {"ANTHROPIC_BASE_URL": "https://a.example.com"}):
+			self.assertEqual(llm._server_endpoints("anthropic/claude-opus-5-5"), {"https://a.example.com"})
+
+	def test_an_openai_compatible_model_needs_an_endpoint(self):
+		frappe.db.set_value("Flow Model", MODEL, {"model_id": "custom_openai/llama-x", "provider": None})
+		try:
+			self.assertIsNone(llm.describe(MODEL))  # litellm would send it to api.openai.com
+			self.assertFalse(ai_extract.status()["ready"])
+		finally:
+			frappe.db.set_value(
+				"Flow Model", MODEL, {"model_id": "anthropic/claude-opus-5-5", "provider": "anthropic"}
+			)
 
 	def test_desk_and_rest_cannot_turn_reading_on(self):
 		self.turn_on(reads=0)

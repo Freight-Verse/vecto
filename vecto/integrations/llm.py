@@ -25,9 +25,16 @@ NO_KEY = "no-key"
 # Raised before any request is made: no call to audit.
 BEFORE_CALL = frozenset({"AI_NOT_SET_UP", "AI_FILE_TYPE"})
 # The litellm routes Intake reads through (brief 0046, decision 2): Anthropic, and OpenAI-compatible endpoints.
-ROUTES = frozenset(
-	{"anthropic", "openai", "custom_openai"}
-)  # custom_openai: Frappe's OpenAI-compatible provider
+# custom_openai is Frappe's OpenAI-compatible provider.
+ROUTES = frozenset({"anthropic", "openai", "custom_openai"})
+# The environment variables each route reads for its endpoint when the request names none (litellm main.py).
+ENDPOINT_VARIABLES = {
+	"anthropic": ("ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL"),
+	"openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+	"custom_openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+}
+# Routes with no endpoint of their own: litellm would fall back to api.openai.com.
+NEEDS_ENDPOINT = frozenset({"custom_openai"})
 GENERATION_OPTIONS = frozenset(
 	{
 		"temperature",
@@ -188,7 +195,14 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 			_("The AI model {0}'s endpoint is set in more than one place.").format(model),
 			_("A System Manager sets it on the Flow Model only, not also in the server's litellm settings."),
 		)
-	return model_id, api_base or (server.pop() if server else None), config
+	api_base = api_base or (server.pop() if server else None)
+	if not api_base and model_id.split("/", 1)[0] in NEEDS_ENDPOINT:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} has no endpoint.").format(model),
+			_("A System Manager sets its Base URL in Settings → Models."),
+		)
+	return model_id, api_base, config
 
 
 def _server_reroutes(model_id: str) -> bool:
@@ -209,21 +223,14 @@ def _server_reroutes(model_id: str) -> bool:
 
 
 def _server_endpoints(model_id: str) -> set[str]:
-	"""Endpoints litellm may take from the server for this provider: `litellm.api_base`, and any environment variable
-	ending in _API_BASE or _BASE_URL named for the provider, however it's spelt (OPENAI_BASE_URL, VERTEXAI_API_BASE,
-	OLLAMA_API_BASE for ollama_chat…): matching broadly means a stray setting stops reading rather than being missed."""
+	"""Endpoints litellm takes from the server for this route when the request names none: `litellm.api_base`, then
+	the route's own environment variables (ENDPOINT_VARIABLES, as litellm's main.py reads them)."""
 	import os
 
 	import litellm
 
-	provider = model_id.split("/", 1)[0].upper()
-	# Whole name, first part and last part: CUSTOM_OPENAI also reads OPENAI_*, OLLAMA_CHAT OLLAMA_*.
-	names = {provider.replace("_", ""), provider.split("_", 1)[0], provider.rsplit("_", 1)[-1]}
-	found = [litellm.api_base]
-	for name, value in os.environ.items():
-		for suffix in ("_API_BASE", "_BASE_URL"):
-			if name.upper().endswith(suffix) and name.upper()[: -len(suffix)].replace("_", "") in names:
-				found.append(value)
+	names = ENDPOINT_VARIABLES.get(model_id.split("/", 1)[0], ())
+	found = [litellm.api_base, *(os.environ.get(n) for n in names)]
 	return {_clean(v) for v in found if v and str(v).strip()}
 
 
