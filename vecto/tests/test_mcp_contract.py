@@ -940,6 +940,48 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.delete_doc("Claim", made["name"], force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
 
+	def test_shipment_order_tools(self):
+		from vecto.services import shipment_order
+
+		frappe.set_user("Administrator")
+		stops = [
+			{"stop_type": "Pickup", "location": self.load.origin, "window_start": "2026-12-21 06:00:00"},
+			{"stop_type": "Delivery", "location": self.load.destination, "weight": 1000, "pieces": 2},
+		]
+		made = shipment_order.save(None, {"shipper": self.load.shipper, "stops": stops}, dry_run=False)[
+			"order"
+		]
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		try:
+			got = self.call("vecto.api.shipment_order.search", view="open")
+			self.assertEqual(set(got), {"items", "total", "next_cursor", "has_more", "can_create"})
+			self.assertTrue(got["can_create"])  # a Dispatcher creates orders
+			got = self.call("vecto.api.shipment_order.get", name=made["shipment_number"])
+			self.assertEqual(got["name"], made["name"])
+			self.assertTrue({"stops", "loads", "progress", "activity", "actions", "max_payload"} <= set(got))
+			self.assertIn("split", got["actions"])
+			out = self.call(
+				"vecto.api.shipment_order.save", values={"shipper": self.load.shipper, "stops": stops}
+			)
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			self.assertIsNone(out["order"]["name"])
+			out = self.call("vecto.api.shipment_order.split", name=made["name"], mode="per_delivery")
+			self.assertEqual(out["errors"][0]["code"], "NO_EQUIPMENT")
+			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+			self.assertTrue({"plan", "confirm"} <= set(out))
+			out = self.call("vecto.api.shipment_order.cancel", name=made["name"])
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			self.assertEqual(out["order"]["status_category"], "Cancelled")
+			statuses = self.call("vecto.api.shipment_order_status.search")
+			self.assertEqual(set(statuses), {"statuses", "categories", "can_edit"})
+			self.assertFalse(statuses["can_edit"])
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Shipment Order", made["name"], force=True, ignore_permissions=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_freight_bill_tools(self):
 		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)
 		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})

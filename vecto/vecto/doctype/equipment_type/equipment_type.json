@@ -13,7 +13,9 @@
  "field_order": [
   "equipment_name",
   "is_active",
-  "description"
+  "description",
+  "max_payload",
+  "payload_uom"
  ],
  "fields": [
   {
@@ -35,6 +37,18 @@
    "fieldname": "description",
    "fieldtype": "Small Text",
    "label": "Description"
+  },
+  {
+   "fieldname": "max_payload",
+   "fieldtype": "Float",
+   "label": "Max Payload",
+   "description": "The most a truck of this type carries; Shipment Orders fill trucks up to it."
+  },
+  {
+   "fieldname": "payload_uom",
+   "fieldtype": "Link",
+   "label": "Payload UOM",
+   "options": "UOM"
   }
  ],
  "permissions": [
@@ -129,7 +143,7 @@
  "istable": 0,
  "issingle": 0,
  "creation": "2026-12-14 12:00:00.000000",
- "modified": "2026-12-14 19:26:53.074713",
+ "modified": "2026-12-29 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator"
 }

@@ -66,7 +66,13 @@
 					:id="`f-${field.key}`"
 					class="flex h-7 min-w-0 items-center truncate rounded-3 bg-vecto-surface px-2 text-vecto-ink-secondary"
 				>
-					{{ field.value || "—" }}
+					<RouterLink
+						v-if="field.to && field.value"
+						:to="field.to"
+						class="truncate text-vecto-ink hover:underline"
+						>{{ field.value }}</RouterLink
+					>
+					<template v-else>{{ field.value || "—" }}</template>
 				</div>
 				<span v-if="fieldErrors[field.key]" class="text-meta text-vecto-danger-ink">{{
 					fieldErrors[field.key]
@@ -225,6 +231,7 @@
 </template>
 
 <script setup lang="ts">
+import { RouterLink } from "vue-router"
 import { computed } from "vue"
 import { Button, DateTimePicker, Dropdown, Select, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
@@ -294,7 +301,14 @@ type Edit =
 	| { kind: "link"; doctype: string; titleField: string }
 	| { kind: "select"; options: { label: string; value: string }[] }
 	| { kind: "text" | "number" }
-type Field = { key: string; label: string; value: string | null; required?: boolean; edit?: Edit }
+type Field = {
+	key: string
+	label: string
+	value: string | null
+	required?: boolean
+	edit?: Edit
+	to?: { name: string; params: Record<string, string> }
+}
 
 const fields = computed<Field[]>(() => {
 	const l = props.load
@@ -310,6 +324,17 @@ const fields = computed<Field[]>(() => {
 			edit: link("Shipper", "shipper_name"),
 		},
 		{ key: "po_number", label: __("PO Number"), value: l.po_number, edit: text },
+		// A load split from a shipment order links back to it (brief 0045); set only by the split.
+		...(l.shipment_order
+			? [
+					{
+						key: "shipment_order",
+						label: __("Shipment Order"),
+						value: l.shipment_number || null,
+						to: { name: "shipment", params: { orderRef: l.shipment_number || l.shipment_order } },
+					},
+				]
+			: []),
 		{
 			key: "load_type",
 			label: __("Load Type"),

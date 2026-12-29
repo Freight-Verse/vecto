@@ -38,7 +38,7 @@
 							@update:model-value="(v) => emit('check', i, c.key, !!v)"
 						/>
 						<span
-							v-else-if="c.kind === 'static'"
+							v-else-if="c.kind === 'static' || c.fixed?.(row, i)"
 							class="flex h-7 items-center tabular-nums"
 							:class="c.align === 'right' ? 'justify-end' : ''"
 							>{{ c.show?.(row, i) ?? "—" }}</span
@@ -68,6 +68,13 @@
 							v-else-if="c.kind === 'date'"
 							:model-value="String(row[c.key] ?? '')"
 							:placeholder="__('Choose a date')"
+							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
+							@update:model-value="(v: string) => (row[c.key] = v || null)"
+						/>
+						<DateTimePicker
+							v-else-if="c.kind === 'datetime'"
+							:model-value="String(row[c.key] ?? '')"
+							:placeholder="__('Choose a date and time')"
 							:aria-label="__('{0}, row {1}', [c.label, i + 1])"
 							@update:model-value="(v: string) => (row[c.key] = v || null)"
 						/>
@@ -179,7 +186,7 @@
 </template>
 
 <script setup lang="ts">
-import { Button, Checkbox, DatePicker, FileUploader, Select, TextInput } from "frappe-ui"
+import { Button, Checkbox, DatePicker, DateTimePicker, FileUploader, Select, TextInput } from "frappe-ui"
 import LinkValue from "@/components/list/LinkValue.vue"
 import { formatDay } from "@/list/format"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -189,9 +196,10 @@ export type RowColumn = {
 	key: string
 	label: string
 	width: string
-	kind?: "text" | "check" | "link" | "number" | "date" | "file" | "select" | "static"
+	kind?: "text" | "check" | "link" | "number" | "date" | "datetime" | "file" | "select" | "static"
 	options?: readonly string[] // kind "select"
 	show?: (row: Record<string, unknown>, index: number) => string // kind "static": a value worked out elsewhere
+	fixed?: (row: Record<string, unknown>, index: number) => boolean // this row shows `show`, not an input
 	align?: "right"
 	link?: { doctype: string; titleField: string; filters?: Record<string, unknown> }
 	upload?: { doctype: string; docname: string } // where an uploaded file is attached

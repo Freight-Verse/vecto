@@ -187,6 +187,7 @@ def after_install():
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
 	create_default_claim_statuses()
+	create_default_shipment_order_statuses()
 	create_default_load_event_types()
 	create_default_exception_vocabulary()
 	create_default_compliance_regions()
@@ -213,6 +214,7 @@ def after_migrate():
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
 	create_default_claim_statuses()
+	create_default_shipment_order_statuses()
 	create_default_load_event_types()
 	create_default_exception_vocabulary()
 	set_default_weight_uom()
@@ -526,6 +528,31 @@ def create_default_freight_bill_statuses():
 		frappe.get_doc(
 			{"doctype": "Freight Bill Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+DEFAULT_SHIPMENT_ORDER_STATUSES = [
+	{"status_name": "Received", "category": "Received", "sequence": 10, "color": "Gray"},
+	{"status_name": "Planned", "category": "Planned", "sequence": 20, "color": "Blue"},
+	{"status_name": "In Progress", "category": "In Progress", "sequence": 30, "color": "Blue"},
+	{"status_name": "Delivered", "category": "Delivered", "sequence": 40, "color": "Green"},
+	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 50, "color": "Red"},
+]
+
+
+def create_default_shipment_order_statuses():
+	"""One default status per category; a category that already has a status gets none (brief 0045)."""
+	if not frappe.db.exists("DocType", "Shipment Order Status"):
+		return
+	for row in DEFAULT_SHIPMENT_ORDER_STATUSES:
+		if frappe.db.exists("Shipment Order Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Shipment Order Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Shipment Order Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
 
 
 def create_default_claim_statuses():

@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-28 · brief 0041 (Quotes and Rates): parts 1a and 1b merged (#273, #274); parts 2a and 2b merged (#275, #276); part 3a merged (#277); part 3b, the quote actions and Settings → Quote Statuses, in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-29 · brief 0044 (Claims) is done (#285, #286); brief 0045 (Shipments) is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -31,12 +31,14 @@ three fixes, released on 2026-12-19.
     (#279), and so are part 2, the exceptions backend and rules job (#280), and part 3, the Exceptions workbench and
     Settings → Exception Types and Exception Reasons (#281).
 11. Reports (brief 0043) is done (#282, #284).
-12. Claims (brief 0044): part 1, the backend, is merged (#285); part 2, the Claims list, claim page and filing
-    (boards 83–85) and Settings → Claim Statuses, is in review.
+12. Claims (brief 0044) is done (#285, #286).
+13. Shipments (brief 0045, one PR): Shipment Orders with their stops, Split Into Loads (boards 76–78), the order
+    following its loads, Max Payload on Equipment Type and Settings → Shipment Order Statuses, is in review.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #285, #286 | Claims (0044): the Vecto Claims module, deadlines, filing by email, payments; the Claims list and claim page |
 | #259 | Block states (0039): updated, couldn't load, Report Problem, not installed, no access |
 | #258 | Billing screens (0038 part 2): two rates per charge, the Billing tab, Charges to Approve, Charge Codes |
 | #253, #254 | Billing charges part 1 (0038): charge codes, approval, supplemental invoices; the vecto-backend-tool skill |

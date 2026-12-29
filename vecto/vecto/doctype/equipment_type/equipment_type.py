@@ -5,6 +5,9 @@
 
 from frappe.model.document import Document
 
+from vecto.services import shipment_order
+
 
 class EquipmentType(Document):
-	pass
+	def validate(self):
+		shipment_order.check_equipment(self)
