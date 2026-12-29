@@ -622,9 +622,15 @@ const error = ref<ApiError | null>(null)
 const intakeModelChanged = computed(
 	() => !!data.value && (draft.intake_model ?? null) !== (data.value.values.intake_model ?? null),
 )
+// The switch as the admin left it for the saved model, so coming back to that model restores their choice.
+let readsForSaved: string | number | null = null
 watch(intakeModelChanged, (changed) => {
-	if (changed) draft.intake_reads_documents = 0
-	else if (data.value) draft.intake_reads_documents = data.value.values.intake_reads_documents
+	if (changed) {
+		readsForSaved = draft.intake_reads_documents
+		draft.intake_reads_documents = 0
+	} else if (data.value) {
+		draft.intake_reads_documents = readsForSaved ?? data.value.values.intake_reads_documents
+	}
 })
 const saving = ref(false)
 
@@ -666,6 +672,7 @@ async function load() {
 	try {
 		data.value = await get<VectoSettings>(GET_METHOD)
 		Object.assign(draft, data.value.values)
+		readsForSaved = null
 		for (const k of Object.keys(keyDraft)) delete keyDraft[k]
 		error.value = null
 	} catch (e) {

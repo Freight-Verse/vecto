@@ -378,6 +378,11 @@ describe("SettingsVecto", () => {
 		expect(card.text()).toContain("save it, then turn reading on again")
 		await model.setValue("Claude") // back to the saved model: reading as saved
 		expect(reads.attributes("value")).toBe("true")
+		await reads.setValue("") // the admin turns reading off…
+		expect(reads.attributes("value")).toBe("false")
+		await model.setValue("GPT") // …looks at another model and comes back: still off
+		await model.setValue("Claude")
+		expect(reads.attributes("value")).toBe("false")
 	})
 	it("can't turn reading on for a saved model with no destination to agree to, but can turn it off", async () => {
 		document.body.innerHTML = '<div id="page-actions"></div>'
