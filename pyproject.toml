@@ -9,6 +9,8 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # Frappe and ERPNext are installed and managed by bench; see [tool.bench.frappe-dependencies].
+    # Vecto AI calls Flow Models through litellm (brief 0046): Frappe 16.61 pins 1.103.2, newer v16 no longer has it.
+    "litellm>=1.103.2,<2",
 ]
 
 [build-system]
@@ -17,7 +19,7 @@ build-backend = "flit_core.buildapi"
 
 # Supported Frappe range (ADR-0007): bench checks it when the app is installed.
 [tool.bench.frappe-dependencies]
-frappe = ">=16.54.0,<17.0.0"
+frappe = ">=16.61.0,<17.0.0"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]

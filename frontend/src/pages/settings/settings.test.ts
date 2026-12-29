@@ -17,7 +17,17 @@ import {
 	type StatusRow,
 } from "./statuses"
 import { viewMatches } from "./layouts"
-import { bandScale, formatChanges, formatOf, markupOf, newValues, valueChanges } from "./vectoSettings"
+import {
+	bandScale,
+	formatChanges,
+	formatOf,
+	intakeModelOptions,
+	withIntakeDestination,
+	markupOf,
+	NO_MODEL,
+	newValues,
+	valueChanges,
+} from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
@@ -53,6 +63,7 @@ vi.mock("frappe-ui", async () => {
 		TextInput: input,
 		Switch: input,
 		Select: input,
+		TabButtons: input,
 		Tooltip: pass,
 		Dialog: pass,
 		toast: { success: vi.fn() },
@@ -312,6 +323,103 @@ describe("SettingsBillStatuses", () => {
 	})
 })
 
+describe("SettingsVecto", () => {
+	it("mounts, and another Intake Model turns reading off until it's saved", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		vi.mocked(get).mockResolvedValueOnce({
+			modified: "m1",
+			can_edit: true,
+			values: { intake_model: "Claude", intake_reads_documents: 1 },
+			titles: {},
+			keys: {},
+			number_formats: [],
+			intake_model_ready: true,
+			intake_paused: "The Intake Model's provider or endpoint changed since reading was turned on.",
+			ai_models: [
+				{
+					name: "Claude",
+					model_id: "anthropic/claude-opus-5-5",
+					provider: "anthropic",
+					endpoint: "",
+					destination: "d1",
+				},
+				{
+					name: "GPT",
+					model_id: "openai/gpt-x",
+					provider: "openai",
+					endpoint: "https://llm.example.com/v1",
+					destination: "d2",
+				},
+			],
+		})
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+		})
+		await flushPromises()
+		const card = w.find('[data-part="vecto.settings.vecto.ai"]')
+		expect(card.exists()).toBe(true)
+		const [model, reads] = card.findAll("input")
+		expect(reads.attributes("value")).toBe("true")
+		expect(reads.attributes("disabled")).toBeUndefined()
+		expect(card.find('[data-part="vecto.settings.vecto.ai.paused"]').text()).toContain("endpoint changed")
+		const where = () => card.find('[data-part="vecto.settings.vecto.ai.destination"]').text()
+		expect(where()).toBe("Sends documents to anthropic, at its own endpoint.")
+		await model.setValue("GPT")
+		expect(where()).toBe("Sends documents to openai at https://llm.example.com/v1.")
+		expect(reads.attributes("value")).toBe("false")
+		expect(reads.attributes("disabled")).toBeDefined()
+		expect(card.text()).toContain("save it, then turn reading on again")
+		await model.setValue("Claude") // back to the saved model: reading as saved
+		expect(reads.attributes("value")).toBe("true")
+		await reads.setValue("") // the admin turns reading off…
+		expect(reads.attributes("value")).toBe("false")
+		await model.setValue("GPT") // …looks at another model and comes back: still off
+		await model.setValue("Claude")
+		expect(reads.attributes("value")).toBe("false")
+	})
+	it("can't turn reading on for a saved model with no destination to agree to, but can turn it off", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		const settings = (reads: number) => ({
+			modified: "m1",
+			can_edit: true,
+			values: { intake_model: "Restricted", intake_reads_documents: reads },
+			titles: {},
+			keys: {},
+			number_formats: [],
+			intake_model_ready: true,
+			intake_paused: null,
+			ai_models: [],
+		})
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		for (const [reads, disabled] of [
+			[0, true],
+			[1, false],
+		] as const) {
+			vi.mocked(get).mockResolvedValueOnce(settings(reads))
+			const w = mount(Page, {
+				global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+			})
+			await flushPromises()
+			const switchInput = w.find('[data-part="vecto.settings.vecto.ai"]').findAll("input")[1]
+			expect(switchInput.attributes("disabled") !== undefined).toBe(disabled)
+			w.unmount()
+		}
+	})
+})
+
 describe("two sidebars", () => {
 	it("folds the app sidebar under a page sidebar unless the user opens it", async () => {
 		const { railed } = await import("@/secondaryNav")
@@ -319,5 +427,42 @@ describe("two sidebars", () => {
 		expect(railed(false, 1, false)).toBe(true)
 		expect(railed(false, 1, true)).toBe(false)
 		expect(railed(true, 0, false)).toBe(true)
+	})
+})
+
+describe("intake model choices", () => {
+	it("lists No Model and the models that are on", () => {
+		const opts = intakeModelOptions([{ name: "Claude" }, { name: "GPT" }], null)
+		expect(opts.map((o) => o.value)).toEqual([NO_MODEL, "Claude", "GPT"])
+		expect(opts.every((o) => o.value !== "")).toBe(true) // Select can't take an empty value
+	})
+	it("keeps a stored model that was turned off, marked Off", () => {
+		const opts = intakeModelOptions([{ name: "Claude" }], "Old Model")
+		expect(opts.at(-1)).toEqual({ label: "Old Model (Off)", value: "Old Model" })
+		expect(intakeModelOptions([{ name: "Claude" }], "Claude")).toHaveLength(2)
+	})
+	it("shows only the stored model, never Off, to people without the list", () => {
+		expect(intakeModelOptions(null, "Claude")).toEqual([{ label: "Claude", value: "Claude" }])
+		expect(intakeModelOptions(null, null)).toEqual([{ label: "No Model", value: NO_MODEL }])
+	})
+	it("turning reading on carries the destination shown, and only then", () => {
+		const models = [
+			{ name: "GPT", model_id: "openai/x", provider: "openai", endpoint: "", destination: "d2" },
+		]
+		const off = { intake_reads_documents: 0 }
+		expect(withIntakeDestination({ intake_reads_documents: 1 }, off, models, "GPT")).toEqual({
+			intake_reads_documents: 1,
+			intake_destination: "d2",
+		})
+		expect(
+			withIntakeDestination({ intake_reads_documents: 0 }, { intake_reads_documents: 1 }, models, "GPT"),
+		).toEqual({ intake_reads_documents: 0 })
+		expect(withIntakeDestination({ x: 1 }, off, models, "GPT")).toEqual({ x: 1 })
+	})
+	it("doesn't call a model Off that is on but not this admin's to pick", () => {
+		expect(intakeModelOptions([{ name: "Claude" }], "Restricted", true).at(-1)).toEqual({
+			label: "Restricted",
+			value: "Restricted",
+		})
 	})
 })

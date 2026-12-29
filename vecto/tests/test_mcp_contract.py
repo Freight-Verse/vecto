@@ -587,7 +587,20 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def test_settings_tools(self):
 		self._as_admin()
 		got = self.call("vecto.api.settings.get")
-		self.assertEqual(set(got), {"modified", "can_edit", "values", "titles", "keys", "number_formats"})
+		self.assertEqual(
+			set(got),
+			{
+				"modified",
+				"can_edit",
+				"values",
+				"titles",
+				"keys",
+				"number_formats",
+				"ai_models",
+				"intake_model_ready",
+				"intake_paused",
+			},
+		)
 		self.assertTrue(all(isinstance(v, bool) for v in got["keys"].values()))  # keys never leave the server
 		now = got["values"]["refresh_interval"]
 		new = 55 if now != 55 else 65
@@ -605,6 +618,13 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.set_user("Administrator")
 			frappe.db.set_single_value("TMS Settings", "refresh_interval", now)
 			frappe.db.commit()  # nosemgrep: the MCP request committed it
+
+	def test_ai_intake_status_tool(self):
+		got = self.call("vecto.api.ai.intake_status")  # a Dispatcher works Intake
+		self.assertEqual(set(got), {"ready", "reads_documents", "model", "model_ready", "reason"})
+		self.assertIsInstance(got["ready"], bool)
+		if not got["ready"]:
+			self.assertTrue(got["reason"])
 
 	def test_load_status_document_type_and_role_layout_tools(self):
 		self._as_admin()

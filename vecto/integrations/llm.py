@@ -1,0 +1,453 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Calls to an AI model set up in Frappe Flow (brief 0046, DECISION_LOG 2026-12-30).
+
+Providers, keys and models are Frappe's own (Flow Provider, Flow Model, in Settings → Models); this module only sends
+one request through litellm, which Frappe installs, and returns the answer as JSON. It never logs the request or the
+answer: they carry email text and customer documents. Errors come back as `VectoError` codes without the key or the
+provider's message, which can quote the request.
+"""
+
+import base64
+import hashlib
+import json
+import time
+from dataclasses import dataclass, field
+
+import frappe
+from frappe import _
+
+from vecto.exceptions import VectoError
+
+TIMEOUT_SECONDS = 120
+NO_KEY = "no-key"
+# Raised before any request is made: no call to audit.
+BEFORE_CALL = frozenset({"AI_NOT_SET_UP", "AI_FILE_TYPE"})
+# The litellm routes Intake reads through (brief 0046, decision 2): Anthropic, and OpenAI-compatible endpoints.
+# custom_openai is Frappe's OpenAI-compatible provider.
+ROUTES = frozenset({"anthropic", "openai", "custom_openai"})
+# The environment variables each route reads for its endpoint when the request names none (litellm main.py).
+ENDPOINT_VARIABLES = {
+	"anthropic": ("ANTHROPIC_API_BASE", "ANTHROPIC_BASE_URL"),
+	"openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+	"custom_openai": ("OPENAI_BASE_URL", "OPENAI_API_BASE"),
+}
+# Each hosted route's own endpoint, as a Base URL may write it out.
+DEFAULT_ENDPOINTS = {
+	"anthropic": frozenset({"https://api.anthropic.com", "https://api.anthropic.com/v1"}),
+	"openai": frozenset({"https://api.openai.com", "https://api.openai.com/v1"}),
+}
+# Routes with no endpoint of their own: litellm would fall back to api.openai.com.
+NEEDS_ENDPOINT = frozenset({"custom_openai"})
+GENERATION_OPTIONS = frozenset(
+	{
+		"temperature",
+		"top_p",
+		"top_k",
+		"seed",
+		"reasoning_effort",
+		"thinking",
+		"frequency_penalty",
+		"presence_penalty",
+		# OpenRouter's provider preferences, such as {"zdr": true} for zero data retention, which Frappe documents for
+		# Flow Models: they narrow what the agreed endpoint does with the request, they don't send it elsewhere.
+		"provider",
+	}
+)
+MAX_TOKENS = 4096
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+PDF_TYPE = "application/pdf"
+
+# Matched by class name, as Frappe's own adapter does (frappe.studio.ai.llm): litellm's classes move between releases.
+TIMEOUT_ERRORS = frozenset({"Timeout", "TimeoutError", "APITimeoutError", "ReadTimeout"})
+AUTH_ERRORS = frozenset({"AuthenticationError", "PermissionDeniedError"})
+LIMIT_ERRORS = frozenset({"RateLimitError"})
+NOT_FOUND_ERRORS = frozenset({"NotFoundError"})
+
+
+@dataclass
+class Attachment:
+	"""A file sent with the request: its type and bytes."""
+
+	content_type: str
+	data: bytes
+	name: str = ""
+
+
+@dataclass
+class Answer:
+	values: dict
+	model: str
+	input_tokens: int = 0
+	output_tokens: int = 0
+	duration_ms: int = 0
+	extra: dict = field(default_factory=dict)
+
+
+def model_ready(model: str | None) -> bool:
+	"""Whether a Flow Model can be called: it exists and is on, isn't an embedding model, and its Flow Provider is
+	on. The provider is the one the model links to, else the one Flow finds from the model ID; Flow itself skips a
+	provider that is off but still calls the model with its own key."""
+	if not model:
+		return False
+	row = frappe.db.get_value(
+		"Flow Model", model, ["enabled", "embedding", "provider", "model_id"], as_dict=True
+	)
+	if not (row and row.enabled and not row.embedding):
+		return False
+	provider = row.provider or _inferred_provider(row.model_id)
+	if provider and frappe.db.exists("Flow Provider", provider):
+		return bool(frappe.db.get_value("Flow Provider", provider, "enabled"))
+	return True
+
+
+def _inferred_provider(model_id: str | None) -> str | None:
+	"""The provider Flow resolves for a model ID with no provider link (frappe.flow.lib.model)."""
+	try:
+		import litellm
+
+		return litellm.get_llm_provider(model_id)[1]
+	except Exception:
+		return (model_id or "").split("/", 1)[0] or None
+
+
+def destination(model: str | None) -> str | None:
+	"""A fingerprint of where a Flow Model's requests go, as the request itself is routed (the provider and the
+	endpoint). Reading documents is agreed to for one destination (TMS Settings `intake_consent`); None when the model
+	can't be routed."""
+	if not model:
+		return None
+	try:
+		model_id, api_base, _config = _route(model)
+	except Exception:
+		return None
+	return _fingerprint(model_id, api_base)
+
+
+def describe(model: str | None) -> dict | None:
+	"""Where a Flow Model's requests go, for people to see before they agree: {provider, endpoint, destination}.
+	`endpoint` is the host and path without user, password or query (empty: the provider's own); `destination` is the
+	fingerprint the agreement stores. None when the model can't be routed."""
+	if not model:
+		return None
+	try:
+		model_id, api_base, _config = _route(model)
+	except Exception:
+		return None
+	try:
+		endpoint = _shown_endpoint(api_base)
+	except ValueError:
+		return (
+			None  # a malformed endpoint (a port that isn't a number): not a destination anyone can agree to
+		)
+	return {
+		"provider": model_id.split("/", 1)[0],
+		"endpoint": endpoint,
+		"destination": _fingerprint(model_id, api_base),
+	}
+
+
+def _shown_endpoint(api_base: str | None) -> str:
+	from urllib.parse import urlsplit
+
+	if not (api_base or "").strip():
+		return ""
+	parts = urlsplit(api_base.strip())
+	# Only the origin: a gateway may carry a token in its path. "/…" says there is one; the agreement keeps it whole.
+	path = "/…" if parts.path.strip("/") else ""
+	return f"{parts.scheme}://{parts.hostname or ''}{f':{parts.port}' if parts.port else ''}{path}"
+
+
+def fingerprint(where: str) -> str:
+	"""A one-way fingerprint of "provider|endpoint": an endpoint may carry a key in its user part or query, so the
+	agreement never stores the URL itself."""
+	return hashlib.sha256(where.encode()).hexdigest()
+
+
+def _fingerprint(model_id: str, api_base: str | None) -> str:
+	return fingerprint(f"{model_id.split('/', 1)[0]}|{(api_base or '').strip().rstrip('/')}")
+
+
+def _route(model: str) -> tuple[str, str | None, dict]:
+	"""The model ID and endpoint litellm is called with, and Flow's config for the model (its key, Extra Params)."""
+	from frappe.flow.lib.model import model_config
+
+	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
+	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
+	config = model_config(model, check_permission=False)
+	model_id, api_base = _litellm_model(config), config.get("api_base")
+	if model_id.split("/", 1)[0] not in ROUTES:
+		# Decision 2: Anthropic and OpenAI-compatible models. Each litellm route reads its own server settings;
+		# Vecto knows these two's, so it can tell where documents go.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} isn't an Anthropic or OpenAI-compatible model.").format(model),
+			_("A TMS Admin picks an Anthropic or OpenAI-compatible Flow Model for Intake."),
+		)
+	if _server_reroutes(model_id):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_(
+				"The server's litellm settings can send the AI model {0}'s requests elsewhere or log them."
+			).format(model),
+			_(
+				"A System Manager removes litellm's model aliases, fallbacks and debug logging on this server."
+			),
+		)
+	server = _server_endpoints(model_id)
+	if len(server) > 1 or (api_base and server and server != {_clean(api_base)}):
+		# litellm gives some providers' server settings precedence over the request's own: with two endpoints in
+		# play, Vecto can't be sure which one gets the documents.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s endpoint is set in more than one place.").format(model),
+			_("A System Manager sets it on the Flow Model only, not also in the server's litellm settings."),
+		)
+	api_base = api_base or (server.pop() if server else None)
+	if config.get("api_key") and not _key_belongs_to(model, api_base):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} would send its provider's key to another endpoint.").format(model),
+			_("A System Manager gives the Flow Model its own key for its Base URL in Settings → Models."),
+		)
+	if not api_base and model_id.split("/", 1)[0] in NEEDS_ENDPOINT:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} has no endpoint.").format(model),
+			_("A System Manager sets its Base URL in Settings → Models."),
+		)
+	if not api_base and not config.get("api_key") and not _server_key(model_id):
+		# A provider's own endpoint needs a key; only an endpoint of one's own may go without one.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} has no API key.").format(model),
+			_("A System Manager adds the key to its provider in Settings → Models."),
+		)
+	return model_id, api_base, config
+
+
+def _server_key(model_id: str) -> bool:
+	"""Whether the server has its own key for the route (litellm reads these when the request sends none)."""
+	import os
+
+	import litellm
+
+	route = model_id.split("/", 1)[0]
+	names = {"anthropic": ("ANTHROPIC_API_KEY",), "openai": ("OPENAI_API_KEY",)}.get(route, ())
+	held = {"anthropic": litellm.anthropic_key, "openai": litellm.openai_key}.get(route)
+	return bool(litellm.api_key or held or any(os.environ.get(n) for n in names))
+
+
+def _key_belongs_to(model: str, api_base: str | None) -> bool:
+	"""Whether the key Flow gives `model` was set up for `api_base`: the model's own key goes to any endpoint, its
+	provider's only to the provider's own (its Base URL, or the provider's default when it has none)."""
+	doc = frappe.get_doc("Flow Model", model)
+	if doc.get_password("api_key", raise_exception=False):
+		return True
+	provider = doc.provider or _inferred_provider(doc.model_id)
+	provider_base = frappe.db.get_value("Flow Provider", provider, "base_url") if provider else None
+	route = doc.model_id.split("/", 1)[0]
+
+	def where(
+		url: str | None,
+	) -> str:  # the provider's default endpoint, written out or not, is the same place
+		url = _clean(url or "")
+		return "" if url in DEFAULT_ENDPOINTS.get(route, ()) else url
+
+	return where(api_base) == where(provider_base)
+
+
+def _litellm_model(config: dict) -> str:
+	"""The litellm model name for a Flow Model's config. Newer Flow names a provider of one's own by its API
+	(`api`: chat_completions is OpenAI-compatible, anthropic_messages is Anthropic's); 16.61's names it
+	custom_openai. Anything else keeps its prefix, which ROUTES then accepts or refuses (Grove's gateway too)."""
+	name = config["model"].split("/", 1)[-1]
+	return {"chat_completions": f"custom_openai/{name}", "anthropic_messages": f"anthropic/{name}"}.get(
+		config.get("api") or "", config["model"]
+	)
+
+
+def _server_reroutes(model_id: str) -> bool:
+	"""Whether litellm's server-wide settings could send a request for `model_id` to another model: an alias for it,
+	or fallbacks (tried when a call fails)."""
+	import litellm
+
+	if litellm.global_disable_no_log_param:
+		return True  # litellm's logging would then see the documents (the request asks for no-log)
+	if _debugging_on():
+		return True  # litellm's debug log prints the whole request, the email and attachments included
+	if [c for c in litellm.input_callback if c != "cache"]:
+		# Input callbacks get the request before no-log is looked at. litellm's own cache adds "cache", which each
+		# request turns off (no-cache, no-store).
+		return True
+	aliases = litellm.model_alias_map or {}
+	bare = model_id.split("/", 1)[-1]
+	if model_id in aliases or bare in aliases:
+		return True
+	return any(
+		getattr(litellm, n, None)
+		for n in ("model_fallbacks", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
+	)
+
+
+def _debugging_on() -> bool:
+	"""Whether litellm's debug logging is on (`set_verbose`, or its logger at DEBUG): no-log doesn't stop it."""
+	import logging
+
+	import litellm
+	from litellm._logging import verbose_logger
+
+	return bool(litellm.set_verbose) or verbose_logger.isEnabledFor(logging.DEBUG)
+
+
+def _server_endpoints(model_id: str) -> set[str]:
+	"""Endpoints litellm takes from the server for this route when the request names none: `litellm.api_base`, then
+	the route's own environment variables (ENDPOINT_VARIABLES, as litellm's main.py reads them)."""
+	import os
+
+	import litellm
+
+	names = ENDPOINT_VARIABLES.get(model_id.split("/", 1)[0], ())
+	found = [litellm.api_base, *(os.environ.get(n) for n in names)]
+	return {_clean(v) for v in found if v and str(v).strip()}
+
+
+def _clean(url: str) -> str:
+	return str(url).strip().rstrip("/")
+
+
+def complete_json(
+	model: str,
+	system: str,
+	text: str,
+	schema: dict,
+	*,
+	attachments: list[Attachment] | None = None,
+	schema_name: str = "answer",
+	agreed: str | None = None,
+) -> Answer:
+	"""One request to a Flow Model: `system` instructions, then a user turn with `text` and the attachments; the
+	answer must be a JSON object matching `schema`. The caller checks the user's permission to use the feature;
+	this checks only that the model can be called and, with `agreed`, that the route the request takes is the one agreed
+	to (resolved once, for both the check and the call). Raises VectoError: AI_NOT_SET_UP, AI_FILE_TYPE, AI_TIMEOUT,
+	AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED, AI_BAD_ANSWER."""
+	if not model_ready(model):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} isn't available.").format(model or "''"),
+			_("A System Manager turns it on in Settings → Models, or a TMS Admin picks another one."),
+		)
+	try:
+		model_id, api_base, config = _route(model)
+	except Exception:
+		# A provider turned off, a missing Grove key: Flow's message names Frappe's screens, not Vecto's codes.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} can't be used: its provider isn't set up.").format(model),
+			_("A System Manager checks the provider in Settings → Models."),
+		) from None
+	if agreed is not None and _fingerprint(model_id, api_base) != agreed:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s provider or endpoint changed since reading was turned on.").format(model),
+			_("A TMS Admin turns Intake Reads Documents off and on again for it."),
+		)
+	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
+	params = {
+		# Only generation options from the Flow Model's Extra Params: an endpoint, key or fallback model there would
+		# send documents somewhere reading wasn't agreed to, and request fields would change what's asked.
+		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
+		"model": model_id,
+		"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+		# A custom endpoint with no key of its own gets a placeholder: without one litellm would send the server's
+		# own provider key (OPENAI_API_KEY…) to it.
+		"api_key": config.get("api_key") or (NO_KEY if api_base else None),
+		"api_base": api_base,
+		"timeout": TIMEOUT_SECONDS,
+		"max_tokens": MAX_TOKENS,
+		"num_retries": 0,  # one call, one audit row: a retry could send the document twice
+		"response_format": {
+			"type": "json_schema",
+			"json_schema": {"name": schema_name, "schema": schema, "strict": True},
+		},
+		"stream": False,
+		# No litellm logging callbacks: they'd see the email and attachments, which Vecto's audit leaves out.
+		"no-log": True,
+		# Nor litellm's response cache, if the server has one: the answer quotes the documents.
+		"cache": {"no-cache": True, "no-store": True},
+	}
+	started = time.monotonic()
+	try:
+		import litellm
+
+		response = litellm.completion(**{k: v for k, v in params.items() if v is not None})
+	except Exception as e:
+		raise _error_for(e) from None
+	duration_ms = int((time.monotonic() - started) * 1000)
+	usage = getattr(response, "usage", None)
+	raw = (response.choices[0].message.content or "") if response.choices else ""
+	try:
+		values = json.loads(raw)
+	except ValueError:
+		values = None  # truncated or not JSON at all
+	answer = Answer(
+		values=values if isinstance(values, dict) else {},
+		model=model,
+		input_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+		output_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+		duration_ms=duration_ms,
+	)
+	if not isinstance(values, dict):
+		error = VectoError(
+			"AI_BAD_ANSWER",
+			_("The AI model's answer couldn't be read."),
+			_("Try again, or pick a model that supports structured answers."),
+		)
+		error.answer = answer  # the call was made, and may be billed: the audit keeps its token counts
+		raise error
+	return answer
+
+
+def check_attachment(attachment: Attachment) -> None:
+	"""Raises AI_FILE_TYPE for a file the model can't read (before any call is made)."""
+	if attachment.content_type != PDF_TYPE and attachment.content_type not in IMAGE_TYPES:
+		raise VectoError(
+			"AI_FILE_TYPE",
+			_("{0} can't be read by the AI model.").format(attachment.name or attachment.content_type),
+			_("PDFs and images (PNG, JPEG, GIF, WebP) are read; other files are filed by hand."),
+		)
+
+
+def _part(attachment: Attachment) -> dict:
+	check_attachment(attachment)
+	data = base64.b64encode(attachment.data).decode("ascii")
+	if attachment.content_type == PDF_TYPE:
+		return {"type": "file", "file": {"file_data": f"data:{PDF_TYPE};base64,{data}"}}
+	return {"type": "image_url", "image_url": {"url": f"data:{attachment.content_type};base64,{data}"}}
+
+
+def _error_for(e: Exception) -> VectoError:
+	"""A VectoError for a failed call. The provider's own message is left out: it can quote the request."""
+	names = {cls.__name__ for cls in type(e).__mro__}
+	if names & TIMEOUT_ERRORS:
+		return VectoError("AI_TIMEOUT", _("The AI model didn't answer in time."), _("Try again later."))
+	if names & AUTH_ERRORS:
+		return VectoError(
+			"AI_AUTH",
+			_("The AI provider refused the key."),
+			_("A System Manager checks the provider's key in Settings → Models."),
+		)
+	if names & LIMIT_ERRORS:
+		return VectoError(
+			"AI_RATE_LIMIT",
+			_("The AI provider is busy or the usage limit was reached."),
+			_("Try again later."),
+		)
+	if names & NOT_FOUND_ERRORS:
+		return VectoError(
+			"AI_MODEL_NOT_FOUND",
+			_("The AI provider doesn't know this model."),
+			_("A System Manager checks the Model ID in Settings → Models."),
+		)
+	return VectoError("AI_FAILED", _("The AI model couldn't be reached."), _("Try again later."))

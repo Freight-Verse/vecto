@@ -71,6 +71,7 @@ SECTIONS = {
 		"scorecard_watch_from",
 	),
 	"claims": ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days"),
+	"ai": ("intake_model", "intake_reads_documents"),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
@@ -124,7 +125,56 @@ def overview() -> dict:
 		"titles": _link_titles(doc),
 		"keys": {f: bool(doc.get(f)) for f in KEYS},
 		"number_formats": number_formats(),
+		"ai_models": ai_models() if can_manage() else None,
+		# Whether the saved Intake Model is on, apart from whether this user may pick it: the list leaves out both.
+		"intake_model_ready": _intake_model_ready(values.get("intake_model")),
+		# Why reading is on but Intake still reads nothing (a provider or endpoint changed since), else None.
+		"intake_paused": _intake_paused(doc),
 	}
+
+
+def _intake_paused(doc) -> str | None:
+	from vecto.services import ai_extract
+
+	if not cint(doc.intake_reads_documents):
+		return None
+	state = ai_extract.reading_state(
+		{
+			"intake_model": doc.intake_model,
+			"intake_reads_documents": doc.intake_reads_documents,
+			"intake_consent": doc.intake_consent,
+		}
+	)
+	return None if state["ready"] else state["reason"]
+
+
+def _intake_model_ready(model: str | None) -> bool:
+	from vecto.integrations.llm import model_ready
+
+	return model_ready(model)
+
+
+def ai_models() -> list[dict]:
+	"""The Flow Models an Intake Model may be: on, not for embeddings, their provider on, and ones the admin may use
+	under Flow's own rules (its Flow User role and each model's roles): {name, model_id, provider, endpoint,
+	destination}, where documents would go (see llm.describe). `overview` sends the list only to those who may change
+	settings (None to others)."""
+	from vecto.integrations.llm import describe, model_ready
+
+	if not frappe.has_permission("Flow Model", "read"):
+		return []  # no Flow User role: Flow lets them use no model
+	rows = frappe.get_list(
+		"Flow Model",
+		filters={"enabled": 1, "embedding": 0},
+		fields=["name", "model_id"],
+		order_by="name asc",
+	)
+	out = []
+	for row in rows:
+		where = describe(row.name) if model_ready(row.name) else None  # its provider on too, as a save checks
+		if where:
+			out.append({**row, **where})
+	return out
 
 
 def _default(df):
@@ -189,19 +239,57 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 			)
 		]
 		return result
-	changes = changes or {}
+	changes = dict(changes or {})
+	# Where documents would go, as the screen showed it (llm.describe): turning reading on agrees to exactly that.
+	shown_destination = changes.pop("intake_destination", None)
 	_fill_defaults(doc)
 	errors = _check(doc, changes)
 	if errors:
 		result["errors"] = errors
 		return result
+	if (
+		"intake_model" in changes
+		and (changes["intake_model"] or None) != (doc.intake_model or None)
+		and cint(doc.intake_reads_documents)
+	):
+		# Another model may send documents somewhere else: reading stops until it's turned on again for it
+		# (ai_extract.validate_settings does the same on every save; here the preview shows it).
+		changes = {**changes, "intake_reads_documents": 0}
+	notifications = []
+	if cint(changes.get("intake_reads_documents")) and not cint(doc.intake_reads_documents):
+		from vecto.integrations.llm import describe
+
+		model_after = changes["intake_model"] if "intake_model" in changes else doc.intake_model
+		where = describe(model_after)
+		if not where or shown_destination != where["destination"]:
+			result["errors"] = [
+				_error(
+					"DESTINATION_CHANGED",
+					_("Where the Intake Model sends documents isn't what you were shown."),
+					_(
+						"Reload Settings, check the provider and endpoint, and turn reading on again. Tools send "
+						"intake_destination from the model's entry in ai_models."
+					),
+					field="intake_reads_documents",
+				)
+			]
+			return result
+		notifications.append(
+			_("Email text and attachments will be sent to {0} ({1}).").format(
+				where["provider"], where["endpoint"] or _("its own endpoint")
+			)
+		)
 	diff = _apply(doc, changes)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
-	result["preview"] = preview(changes=diff)
+	result["preview"] = preview(changes=diff, notifications=notifications)
 	mark = realtime_mark()
 	frappe.db.savepoint("settings_update")
+	if shown_destination:
+		doc.flags.intake_destination = (
+			shown_destination  # validate_settings records it only if it still holds
+		)
 	try:
 		doc.save()  # write permission and the role rule were checked above
 	except frappe.ValidationError as e:
@@ -258,6 +346,39 @@ def _check(doc, changes: dict) -> list[dict]:
 		)
 	if not errors:
 		errors += _check_grades(changes, doc)
+	model_after = changes["intake_model"] if "intake_model" in changes else doc.intake_model
+	if not errors and cint(changes.get("intake_reads_documents")) and not model_after:
+		errors.append(
+			_error(
+				"INVALID_VALUE",
+				_("Pick an Intake Model before turning on Intake Reads Documents."),
+				field="intake_reads_documents",
+			)
+		)
+	if not errors and changes.get("intake_model"):
+		from vecto.integrations.llm import model_ready
+
+		if not model_ready(changes["intake_model"]) or not frappe.has_permission(
+			"Flow Model", "read", changes["intake_model"]
+		):
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_("Pick a Flow Model that is on, isn't an embedding model, and that you may use."),
+					field="intake_model",
+				)
+			)
+	turning_on = cint(changes.get("intake_reads_documents")) and not cint(doc.intake_reads_documents)
+	if not errors and turning_on and not frappe.has_permission("Flow Model", "read", model_after):
+		# The saved model, unchanged: turning reading on uses it, so Flow's roles decide here too.
+		errors.append(
+			_error(
+				"INVALID_VALUE",
+				_("You may not use the Flow Model {0}.").format(model_after),
+				_("A System Manager gives you its role in Settings → Models, or you pick another model."),
+				field="intake_reads_documents",
+			)
+		)
 	return errors
 
 

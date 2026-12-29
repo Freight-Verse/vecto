@@ -274,6 +274,73 @@
 				</p>
 			</section>
 
+			<section :class="CARD" aria-labelledby="vs-ai" data-part="vecto.settings.vecto.ai">
+				<h2 id="vs-ai" :class="H2">{{ __("Vecto AI") }}</h2>
+				<label class="flex flex-col gap-1">
+					<span :class="LBL">{{ __("Intake Model") }}</span>
+					<Select
+						:model-value="String(draft.intake_model ?? NO_MODEL)"
+						:options="modelOptions"
+						:disabled="!data.can_edit"
+						@update:model-value="
+							(v) => (draft.intake_model = !v || v === NO_MODEL ? null : String(v))
+						"
+					/>
+					<span
+						v-if="destinationText"
+						:class="HELP"
+						data-part="vecto.settings.vecto.ai.destination"
+					>
+						{{ destinationText }}
+					</span>
+					<span v-if="data.ai_models" :class="HELP">
+						{{
+							data.ai_models.length
+								? __("Models and provider keys are set up in Frappe's Settings → Models.")
+								: __(
+										"No model you may use is set up. A System Manager adds one in Frappe's Settings → Models and gives you the Flow User role.",
+									)
+						}}
+					</span>
+				</label>
+				<label class="flex items-start gap-2.5">
+					<Switch
+						:model-value="!!draft.intake_reads_documents"
+						:disabled="
+							!data.can_edit ||
+							intakeModelChanged ||
+							(!draft.intake_reads_documents && !destinationText)
+						"
+						@update:model-value="(v: boolean) => (draft.intake_reads_documents = v ? 1 : 0)"
+					/>
+					<span>
+						<span class="font-medium">{{ __("Intake Reads Documents") }}</span>
+						<span :class="HELP">
+							{{
+								__(
+									"Sends the text and attachments of incoming emails and uploads to the Intake Model's provider, which reads them. A person still confirms everything Intake does. Turn on only if your company allows that provider to see customer documents.",
+								)
+							}}
+						</span>
+						<span
+							v-if="data.intake_paused && !intakeModelChanged"
+							class="mt-1 block text-meta text-vecto-warning-ink"
+							role="status"
+							data-part="vecto.settings.vecto.ai.paused"
+						>
+							{{ data.intake_paused }}
+						</span>
+						<span v-if="intakeModelChanged" :class="HELP">
+							{{
+								__(
+									"Another model may send documents elsewhere: save it, then turn reading on again.",
+								)
+							}}
+						</span>
+					</span>
+				</label>
+			</section>
+
 			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
 				<h2 id="vs-ops" :class="H2">{{ __("Operations") }}</h2>
 				<div class="grid grid-cols-2 gap-3">
@@ -404,7 +471,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue"
+import { computed, onMounted, reactive, ref, watch } from "vue"
 import { Button, Select, Switch, TabButtons, TextInput, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import LinkValue from "@/components/list/LinkValue.vue"
@@ -420,6 +487,10 @@ import { useUnsaved } from "@/unsaved"
 import {
 	bandScale,
 	GET_METHOD,
+	intakeDestinationText,
+	intakeModelOptions,
+	withIntakeDestination,
+	NO_MODEL,
 	markupOf,
 	UPDATE_METHOD,
 	valueChanges,
@@ -476,6 +547,19 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
+const destinationText = computed(() =>
+	data.value
+		? intakeDestinationText(data.value.ai_models, draft.intake_model ? String(draft.intake_model) : null)
+		: null,
+)
+const modelOptions = computed(() =>
+	intakeModelOptions(
+		data.value ? data.value.ai_models : [],
+		draft.intake_model ? String(draft.intake_model) : null,
+		// Readiness is the saved model's; another one picked here comes from the list.
+		!!data.value?.intake_model_ready && draft.intake_model === data.value.values.intake_model,
+	),
+)
 const INVOICE_START = [
 	{ label: __("Save as Draft"), value: "Save as Draft" },
 	{ label: __("Submit"), value: "Submit" },
@@ -522,6 +606,8 @@ const LABELS: Record<string, string> = {
 	claim_file_within_months: __("Claims: File Within (Months)"),
 	claim_acknowledge_within_days: __("Claims: Carrier Acknowledges Within (Days)"),
 	claim_decide_within_days: __("Claims: Carrier Decides Within (Days)"),
+	intake_model: __("Intake Model"),
+	intake_reads_documents: __("Intake Reads Documents"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }
@@ -532,6 +618,20 @@ const draft = reactive<Record<string, string | number | null>>({})
 const keyDraft = reactive<Record<string, string | null>>({})
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
+// Another Intake Model turns reading off until it's turned on again for that model (the server does the same).
+const intakeModelChanged = computed(
+	() => !!data.value && (draft.intake_model ?? null) !== (data.value.values.intake_model ?? null),
+)
+// The switch as the admin left it for the saved model, so coming back to that model restores their choice.
+let readsForSaved: string | number | null = null
+watch(intakeModelChanged, (changed) => {
+	if (changed) {
+		readsForSaved = draft.intake_reads_documents
+		draft.intake_reads_documents = 0
+	} else if (data.value) {
+		draft.intake_reads_documents = readsForSaved ?? data.value.values.intake_reads_documents
+	}
+})
 const saving = ref(false)
 
 const low = computed(() => Number(draft.margin_low_below ?? 0))
@@ -556,7 +656,12 @@ const changes = computed(() => {
 		if (value === null) out[field] = ""
 		else if (value.trim()) out[field] = value.trim()
 	}
-	return out
+	return withIntakeDestination(
+		out,
+		data.value.values,
+		data.value.ai_models,
+		draft.intake_model ? String(draft.intake_model) : null,
+	)
 })
 
 // Brief 0039 (board 213a): "Vecto was updated" says a reload would discard these.
@@ -567,6 +672,7 @@ async function load() {
 	try {
 		data.value = await get<VectoSettings>(GET_METHOD)
 		Object.assign(draft, data.value.values)
+		readsForSaved = null
 		for (const k of Object.keys(keyDraft)) delete keyDraft[k]
 		error.value = null
 	} catch (e) {

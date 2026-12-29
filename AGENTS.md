@@ -24,7 +24,7 @@ add what that tool needs.
   Never open a feature PR against `main`.
 
 ## 2. What we are building
-- Frappe app name: `vecto`. Depends on `frappe` and `erpnext`. Target: **Frappe/ERPNext v16** only, minimum **16.54.0** (no v15 support).
+- Frappe app name: `vecto`. Depends on `frappe` and `erpnext`. Target: **Frappe/ERPNext v16** only, minimum **16.61.0** (no v15 support).
 - Reuse ERPNext masters; do not duplicate them: Customer, Supplier, Address, Contact, Item, UOM,
   Currency, Sales Invoice, Purchase Invoice, Payment Entry, Company, Cost Center.
 - Every business capability is exposed through **one service function** and then adapted to

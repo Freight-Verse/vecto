@@ -9,7 +9,7 @@
   <p>
     <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
     <a href="https://github.com/Freight-Verse/vecto/actions/workflows/ci.yml?query=branch%3Adevelop"><img alt="CI" src="https://github.com/Freight-Verse/vecto/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
-    <img alt="Frappe v16" src="https://img.shields.io/badge/Frappe-v16.54%2B-0089FF.svg">
+    <img alt="Frappe v16" src="https://img.shields.io/badge/Frappe-v16.61%2B-0089FF.svg">
     <img alt="ERPNext v16" src="https://img.shields.io/badge/ERPNext-v16-0089FF.svg">
     <img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-3776AB.svg">
     <img alt="Status: early development" src="https://img.shields.io/badge/status-early%20development-orange.svg">
@@ -95,7 +95,7 @@ and carrier portals. Every feature's status is in [`docs/FEATURE_REGISTRY.md`](d
 ## Install
 
 **Requirements:** a [Frappe bench](https://github.com/frappe/bench) on
-**Frappe v16.54+** with **ERPNext v16**, Python 3.14, Node 24, MariaDB.
+**Frappe v16.61+** with **ERPNext v16**, Python 3.14, Node 24, MariaDB.
 
 ```bash
 cd ~/frappe-bench

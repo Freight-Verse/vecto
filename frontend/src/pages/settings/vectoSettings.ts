@@ -1,3 +1,5 @@
+import { __ } from "@/translate"
+
 // Settings · Vecto Settings and Number Formats (brief 0037): `vecto.api.settings.get` and the changes a save sends.
 
 export type NumberFormat = {
@@ -15,6 +17,20 @@ export type VectoSettings = {
 	titles: Record<string, string>
 	keys: Record<string, boolean>
 	number_formats: NumberFormat[]
+	/** The Flow Models the Intake Model may be (brief 0046). */
+	ai_models: IntakeModel[] | null
+	/** Whether the saved Intake Model is on (whoever may use it). */
+	intake_model_ready: boolean
+	/** Why reading is on but Intake reads nothing (a provider or endpoint changed since), else null. */
+	intake_paused: string | null
+}
+/** A Flow Model the Intake Model may be, and where it sends documents (endpoint empty: the provider's own). */
+export type IntakeModel = {
+	name: string
+	model_id: string
+	provider: string
+	endpoint: string
+	destination: string
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
@@ -80,4 +96,49 @@ export function bandScale(low: number, good: number): { max: number; ticks: numb
 export function markupOf(margin: number): number | null {
 	if (!Number.isFinite(margin) || margin >= 100) return null
 	return Math.round((margin / (100 - margin)) * 1000) / 10
+}
+
+// Select options can't be empty: "No Model" stands for an unset Intake Model.
+export const NO_MODEL = "__none__"
+
+/** The Intake Model choices: No Model, the Flow Models this admin may pick, and the stored model when it isn't one
+ * of them, so the screen matches what's saved: marked Off only when the server says it's off (it may just be a model
+ * this admin may not use). Without a list (people who can't change settings get none) only the stored value shows. */
+export function intakeModelOptions(
+	models: { name: string }[] | null,
+	current: string | null,
+	currentReady = false,
+): { label: string; value: string }[] {
+	if (models === null)
+		return [current ? { label: current, value: current } : { label: __("No Model"), value: NO_MODEL }]
+	const out = [
+		{ label: __("No Model"), value: NO_MODEL },
+		...models.map((m) => ({ label: m.name, value: m.name })),
+	]
+	if (current && !models.some((m) => m.name === current)) {
+		out.push({ label: currentReady ? current : __("{0} (Off)", [current]), value: current })
+	}
+	return out
+}
+
+/** Where the picked model sends documents, in words, or null when it isn't in the list. */
+export function intakeDestinationText(models: IntakeModel[] | null, model: string | null): string | null {
+	const m = models?.find((x) => x.name === model)
+	if (!m) return null
+	return m.endpoint
+		? __("Sends documents to {0} at {1}.", [m.provider, m.endpoint])
+		: __("Sends documents to {0}, at its own endpoint.", [m.provider])
+}
+
+/** Turning reading on agrees to where the picked model sends documents, as shown: the save carries it, and the
+ * server refuses it if that changed since. */
+export function withIntakeDestination(
+	out: Record<string, unknown>,
+	stored: Record<string, string | number | null>,
+	models: IntakeModel[] | null,
+	model: string | null,
+): Record<string, unknown> {
+	if (Number(out.intake_reads_documents) !== 1 || Number(stored.intake_reads_documents)) return out
+	const m = models?.find((x) => x.name === model)
+	return m ? { ...out, intake_destination: m.destination } : out
 }

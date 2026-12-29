@@ -17,7 +17,7 @@ propose a change, set up a development environment, and get a pull request merge
   coding agents. Read it before your first PR.
 - Be respectful. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 - **Security problems are never reported in public issues.** Follow [`SECURITY.md`](SECURITY.md).
-- Vecto targets **Frappe and ERPNext v16 only** (Frappe ≥ 16.54). Changes for v15 are not accepted.
+- Vecto targets **Frappe and ERPNext v16 only** (Frappe ≥ 16.61). Changes for v15 are not accepted.
 
 ## Ways to contribute
 

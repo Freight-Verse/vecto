@@ -5,7 +5,7 @@
 
 from frappe.model.document import Document
 
-from vecto.services import claims, margin, reports
+from vecto.services import ai_extract, claims, margin, reports
 
 
 class TMSSettings(Document):
@@ -13,6 +13,7 @@ class TMSSettings(Document):
 		margin.validate_limits(self)
 		reports.validate_settings(self)
 		claims.validate_settings(self)
+		ai_extract.validate_settings(self)
 
 	def on_update(self):
 		claims.on_settings_update(self)
