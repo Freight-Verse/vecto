@@ -277,7 +277,7 @@
 								:aria-label="__('Show As')"
 							/>
 						</div>
-						<p v-if="!onTime.series.length" class="text-meta text-vecto-ink-muted">
+						<p v-if="!hasMeasured(onTime.series)" class="text-meta text-vecto-ink-muted">
 							{{ __("No deliveries with an arrival time in this range.") }}
 						</p>
 						<div v-else-if="seriesView === 'chart'" class="h-56">
@@ -467,6 +467,7 @@ import {
 	laneText,
 	moneyOrDash,
 	currentReport,
+	hasMeasured,
 	picksFromQuery,
 	refreshGate,
 	watchedDoctypes,

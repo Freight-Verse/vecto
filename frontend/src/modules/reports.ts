@@ -397,6 +397,11 @@ export function picksFromQuery(query: Record<string, unknown>) {
 	}
 }
 
+// Whether any period has a measured delivery; a period with deliveries but no arrival times has n = 0. 0% counts.
+export function hasMeasured(series: { n: number }[]): boolean {
+	return series.some((s) => s.n > 0)
+}
+
 export function reportKey(tab: ReportTab, args: object | null): string | null {
 	return args ? JSON.stringify([tab, args]) : null
 }

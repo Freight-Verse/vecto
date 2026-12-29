@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { formatDate } from "@/list/format"
 import {
+	hasMeasured,
 	picksFromQuery,
 	refreshGate,
 	watchedDoctypes,
@@ -228,5 +229,11 @@ describe("reports", () => {
 			to: undefined,
 			currency: null,
 		})
+	})
+
+	it("shows the on-time chart only when some period has a measured delivery, 0% included", () => {
+		expect(hasMeasured([])).toBe(false)
+		expect(hasMeasured([{ n: 0 }, { n: 0 }])).toBe(false)
+		expect(hasMeasured([{ n: 0 }, { n: 3 }])).toBe(true)
 	})
 })
