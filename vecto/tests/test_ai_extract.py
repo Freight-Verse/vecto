@@ -334,6 +334,7 @@ class TestAiExtract(FrappeTestCase):
 		doc.intake_model, doc.intake_reads_documents = MODEL, 0
 		doc.save()
 		self.assertFalse(frappe.db.get_single_value("TMS Settings", "intake_consent"))
+		doc.flags.intake_destination = llm.destination(MODEL)  # as Vecto Settings sends it
 		doc.intake_reads_documents = 1
 		doc.save()
 		self.assertEqual(
@@ -400,6 +401,7 @@ class TestAiExtract(FrappeTestCase):
 			doc.save()
 		self.assertEqual(cint_single("intake_reads_documents"), 0)
 		doc.reload()
+		doc.flags.intake_destination = llm.destination(MODEL)  # as Vecto Settings sends it
 		doc.intake_reads_documents = 1  # fixed in Frappe: turning it on now records the agreement
 		doc.save()
 		self.assertTrue(ai_extract.status()["ready"])
@@ -411,6 +413,7 @@ class TestAiExtract(FrappeTestCase):
 			doc = frappe.get_doc("TMS Settings")
 			doc.intake_reads_documents = 0
 			doc.save()
+			doc.flags.intake_destination = llm.destination(MODEL)  # as Vecto Settings sends it
 			doc.intake_reads_documents = 1
 			doc.save()
 			self.assertTrue(ai_extract.status()["ready"])
@@ -498,6 +501,7 @@ class TestAiExtract(FrappeTestCase):
 			doc = frappe.get_doc("TMS Settings")
 			doc.intake_reads_documents = 0
 			doc.save()
+			doc.flags.intake_destination = llm.destination(MODEL)  # as Vecto Settings sends it
 			doc.intake_reads_documents = 1
 			doc.save()
 			stored = frappe.db.get_single_value("TMS Settings", "intake_consent")
@@ -581,6 +585,24 @@ class TestAiExtract(FrappeTestCase):
 			self.assertEqual(
 				shown["endpoint"], "https://elsewhere.example.com/v1"
 			)  # no user, password or query
+		finally:
+			frappe.set_user("Administrator")
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_desk_and_rest_cannot_turn_reading_on(self):
+		self.turn_on(reads=0)
+		doc = frappe.get_doc("TMS Settings")  # a plain save: nothing showed where documents go
+		doc.intake_reads_documents = 1
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		self.assertEqual(cint_single("intake_reads_documents"), 0)
+
+	def test_a_malformed_endpoint_drops_only_that_model(self):
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://example.com:invalid/v1")
+		try:
+			frappe.set_user(self.admin)
+			got = settings.overview()  # the page still loads
+			self.assertNotIn(MODEL, [m["name"] for m in got["ai_models"]])
 		finally:
 			frappe.set_user("Administrator")
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)

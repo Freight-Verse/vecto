@@ -176,7 +176,13 @@ def validate_settings(doc) -> None:
 	else:
 		where = llm.destination(doc.intake_model) if llm.model_ready(doc.intake_model) else None
 		shown = doc.flags.get("intake_destination")
-		if where and shown and shown != where:
+		if not shown:
+			# Only Vecto Settings (settings.update) shows where documents go before reading is turned on.
+			frappe.throw(
+				_("Turn Intake Reads Documents on in Vecto Settings, which shows where documents will go."),
+				title=_("Use Vecto Settings"),
+			)
+		if where and shown != where:
 			# The Settings screen showed another destination; it changed between the preview and this save.
 			frappe.throw(
 				_(

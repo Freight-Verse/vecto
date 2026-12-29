@@ -116,9 +116,15 @@ def describe(model: str | None) -> dict | None:
 		model_id, api_base, _config = _route(model)
 	except Exception:
 		return None
+	try:
+		endpoint = _shown_endpoint(api_base)
+	except ValueError:
+		return (
+			None  # a malformed endpoint (a port that isn't a number): not a destination anyone can agree to
+		)
 	return {
 		"provider": model_id.split("/", 1)[0],
-		"endpoint": _shown_endpoint(api_base),
+		"endpoint": endpoint,
 		"destination": _fingerprint(model_id, api_base),
 	}
 
