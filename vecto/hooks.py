@@ -42,6 +42,7 @@ fixtures = [
 					"Account Manager",
 					"Tracking Rep",
 					"Vecto Agent",
+					"Claims Manager",
 				],
 			]
 		],

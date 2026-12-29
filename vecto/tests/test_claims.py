@@ -1,0 +1,414 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Claims (brief 0044): amounts, deadlines, the rules before and after filing, filing by email, payments, the
+decision, every door and permissions."""
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, getdate, nowdate
+
+from vecto.services import claim_status, claims
+from vecto.services.status import default_status as load_status
+from vecto.tests.test_load_lifecycle import make_load
+from vecto.tests.test_quote import blank_pdf
+from vecto.tests.test_roles import user_with
+from vecto.tests.test_spa_page import website_user
+
+LINES = [
+	{
+		"kind": "Product",
+		"description": "4 pallets x 180 cases",
+		"amount": 4816.80,
+		"source": "Invoice INV-55120",
+	},
+	{
+		"kind": "Salvage",
+		"description": "Salvage of refused pallets",
+		"amount": 600,
+		"source": "Salvage quote",
+	},
+	{"kind": "Freight", "description": "Freight on the damaged part", "amount": 120, "claimed": 0},
+]
+
+
+def codes(result: dict) -> list[str]:
+	return [e["code"] for e in result["errors"]]
+
+
+class ClaimCase(FrappeTestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("claims_test")
+		self.carrier = frappe.get_doc(
+			{
+				"doctype": "Carrier",
+				"carrier_name": "_Test Carrier CL",
+				"status": "Active",
+				"email": "claims@carrier.example",
+				"cargo_insurance_amount": 100000,
+			}
+		).insert(ignore_permissions=True)
+		self.load = self.make_load()
+		self.other = frappe.get_doc(
+			{"doctype": "Carrier", "carrier_name": "_Test Carrier CL 2", "status": "Active"}
+		).insert(ignore_permissions=True)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback(save_point="claims_test")
+		for role in ("Claims Manager", "Dispatcher", "TMS Finance", "Tracking Rep"):
+			frappe.clear_cache(user=user_with(role))
+
+	def make_load(self, category="Delivered", delivered="2026-03-31", currency="USD"):
+		doc = make_load()
+		frappe.db.set_value(
+			"Load Order",
+			doc.name,
+			{
+				"status": load_status(category),
+				"assigned_carrier": self.carrier.name,
+				"delivery_date": delivered,
+				"currency": currency,
+			},
+		)
+		return frappe.get_doc("Load Order", doc.name)
+
+	def open(self, lines=LINES, **values):
+		out = claims.save(
+			None, {"load": self.load.name, "claim_type": "Damage", "lines": lines, **values}, dry_run=False
+		)
+		self.assertTrue(out["ok"], out["errors"])
+		return out["claim"]
+
+	def doc(self, claim):
+		return frappe.get_doc("Claim", claim["name"])
+
+
+class TestClaims(ClaimCase):
+	def test_opening_takes_the_load_and_works_out_the_amounts(self):
+		c = self.open()
+		self.assertRegex(c["claim_number"], r"^CL-\d{4}$")
+		self.assertEqual(c["status_category"], "Collecting Evidence")
+		self.assertEqual(
+			(c["carrier"], c["shipper"], c["currency"]), (self.carrier.name, self.load.shipper, "USD")
+		)
+		self.assertEqual((c["responsible_party"], c["responsible_carrier"]), ("Carrier", self.carrier.name))
+		self.assertEqual(c["file_to"], "claims@carrier.example")
+		# Freight isn't claimed here; salvage comes off.
+		self.assertEqual(
+			(c["claimed_amount"], c["salvage_amount"], c["freight_amount"], c["net_claim"]),
+			(4816.8, 600, 0, 4216.8),
+		)
+		self.assertEqual(c["insurance_limit"], 100000)
+		self.assertFalse(c["over_insurance"])
+		self.assertEqual(c["deadlines"]["file_by"], "2026-12-31")  # 9 months after delivery, at a month end
+		self.assertEqual(c["next_deadline"], "2026-12-31")
+		self.assertEqual(c["actions"], ["save", "file"])
+
+	def test_a_dry_run_writes_nothing(self):
+		before = frappe.db.count("Claim")
+		out = claims.save(None, {"load": self.load.name, "lines": LINES}, dry_run=True)
+		self.assertTrue(out["ok"])
+		self.assertIsNone(out["claim"]["claim_number"])
+		self.assertEqual(frappe.db.count("Claim"), before)
+
+	def test_a_claim_needs_cargo_that_moved(self):
+		self.load = self.make_load("Covered")
+		out = claims.save(None, {"load": self.load.name}, dry_run=True)
+		self.assertEqual(codes(out), ["VALIDATION"])
+		self.assertEqual(codes(claims.save(None, {"load": "nope"}, dry_run=True)), ["NOT_FOUND"])
+
+	def test_bad_values_are_refused_by_field(self):
+		out = claims.save(
+			None,
+			{
+				"load": self.load.name,
+				"claim_type": "Theft",
+				"lines": [{"description": "", "amount": -1}],
+				"x": 1,
+			},
+			dry_run=True,
+		)
+		self.assertEqual(sorted(codes(out)), ["INVALID", "INVALID", "INVALID", "UNKNOWN_FIELD"])
+
+	def test_above_the_cargo_insurance_is_a_warning(self):
+		out = claims.save(
+			None,
+			{"load": self.load.name, "lines": [{"kind": "Product", "description": "All", "amount": 150000}]},
+			dry_run=True,
+		)
+		self.assertTrue(out["ok"])
+		self.assertEqual(len(out["warnings"]), 1)
+
+	def test_who_pays_only_names_a_carrier_when_the_carrier_is_responsible(self):
+		c = self.open()
+		out = claims.save(
+			c["name"], {"responsible_party": "Shipper", "why": "Shipper load and count"}, dry_run=False
+		)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertIsNone(out["claim"]["responsible_carrier"])
+
+	def test_record_changed_and_no_change(self):
+		c = self.open()
+		self.assertEqual(
+			codes(claims.save(c["name"], {"notes": "x"}, modified="2020-01-01 00:00:00", dry_run=True)),
+			["RECORD_CHANGED"],
+		)
+		self.assertEqual(codes(claims.save(c["name"], {"claim_type": "Damage"}, dry_run=True)), ["NO_CHANGE"])
+
+	def test_deadlines_follow_the_settings_and_the_delivery_date(self):
+		c = self.open()
+		frappe.db.set_single_value("TMS Settings", "claim_file_within_months", 9)
+		settings = frappe.get_single("TMS Settings")
+		settings.claim_file_within_months = 6
+		settings.save(ignore_permissions=True)
+		self.assertEqual(str(self.doc(c).next_deadline), "2026-09-30")
+		# A Delivered load's dates are locked in Vecto; the hook runs on whichever save changes it.
+		frappe.db.set_value("Load Order", self.load.name, "delivery_date", "2026-04-10")
+		self.assertEqual(claims.refresh_deadlines(self.load.name), 1)
+		self.assertEqual(str(self.doc(c).next_deadline), "2026-10-10")
+
+	def test_the_status_moves_only_between_the_before_filing_statuses_on_save(self):
+		c = self.open()
+		review = claims.default_status("Under Review")
+		self.assertTrue(claims.save(c["name"], {"status": review}, dry_run=False)["ok"])
+		self.assertEqual(
+			codes(claims.save(c["name"], {"status": claims.default_status("Settled")}, dry_run=True)),
+			["INVALID"],
+		)
+
+
+class TestFiling(ClaimCase):
+	def setUp(self):
+		super().setUp()
+		patch("vecto.services.claims._outgoing_account", return_value=True).start()
+		self.sent = patch("frappe.core.doctype.communication.email.make", return_value={"name": "COMM-1"})
+		self.make = self.sent.start()
+		patch("vecto.services.claims._pdf", return_value=blank_pdf()).start()  # no PDF renderer in tests
+
+	def tearDown(self):
+		patch.stopall()
+		super().tearDown()
+
+	def file(self, name, **kw):
+		shown = claims.file(name, dry_run=True, **kw)
+		self.assertTrue(shown["ok"], shown["errors"])
+		return claims.file(name, confirm=shown["confirm"], dry_run=False, **kw)
+
+	def photo(self, claim, name="bol.txt"):
+		return frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": name,
+				"attached_to_doctype": "Claim",
+				"attached_to_name": claim["name"],
+				"content": b"BOL 448120",
+				"is_private": 1,
+			}
+		).insert(ignore_permissions=True)
+
+	def test_file_emails_the_form_and_attachments_and_only_then_files(self):
+		c = self.open()
+		photo = self.photo(c)
+		shown = claims.file(c["name"], attachments=[photo.name], dry_run=True)
+		self.assertEqual(shown["email"]["to"], "claims@carrier.example")
+		self.assertEqual(shown["email"]["attachments"], [f"{c['claim_number']}.pdf", "bol.txt"])
+		self.make.assert_not_called()
+		self.assertEqual(self.doc(c).filed_on, None)
+		out = claims.file(c["name"], attachments=[photo.name], confirm=shown["confirm"], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.make.assert_called_once()
+		self.assertEqual(self.make.call_args.kwargs["recipients"], "claims@carrier.example")
+		self.assertEqual(len(self.make.call_args.kwargs["attachments"]), 2)
+		claim = out["claim"]
+		self.assertEqual(claim["status_category"], "Filed")
+		today = getdate(nowdate())
+		self.assertEqual(claim["deadlines"]["acknowledge_by"], str(add_days(today, 30)))
+		self.assertEqual(claim["next_deadline"], str(add_days(today, 30)))
+		self.assertEqual(claim["actions"], ["save", "record_payment", "settle", "deny"])
+		self.assertEqual([p["done"] for p in claim["progress"]], [True, True, True, False, False])
+
+	def test_a_failed_send_leaves_the_claim_unfiled(self):
+		c = self.open()
+		self.make.side_effect = frappe.ValidationError("SMTP down")
+		out = self.file(c["name"])
+		self.assertEqual(codes(out), ["VALIDATION"])
+		self.assertEqual(claims.category_of(self.doc(c).status), "Collecting Evidence")
+
+	def test_file_needs_a_preview_that_still_holds(self):
+		c = self.open()
+		shown = claims.file(c["name"], dry_run=True)
+		claims.save(c["name"], {"lines": LINES[:1]}, dry_run=False)
+		out = claims.file(c["name"], confirm=shown["confirm"], dry_run=False)
+		self.assertEqual(codes(out), ["PREVIEW_CHANGED"])
+		self.make.assert_not_called()
+
+	def test_file_refusals(self):
+		c = self.open(lines=[])
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NO_AMOUNT"])
+		c = self.open(file_to="")
+		frappe.db.set_value("Claim", c["name"], "file_to", None)
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NO_RECIPIENT"])
+		c = self.open()
+		self.assertEqual(
+			codes(claims.file(c["name"], attachments=["nope"], dry_run=True)), ["BAD_ATTACHMENT"]
+		)
+		with patch("vecto.services.claims._outgoing_account", return_value=False):
+			self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NO_EMAIL_ACCOUNT"])
+		self.assertTrue(self.file(c["name"])["ok"])
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_FILEABLE"])
+
+	def test_after_filing_lines_and_details_stay_and_dates_change(self):
+		c = self.open()
+		self.file(c["name"])
+		self.assertEqual(codes(claims.save(c["name"], {"lines": []}, dry_run=True)), ["NOT_EDITABLE"])
+		self.assertEqual(codes(claims.save(c["name"], {"why": "x"}, dry_run=True)), ["NOT_EDITABLE"])
+		out = claims.save(c["name"], {"acknowledged_on": nowdate()}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		today = getdate(nowdate())
+		self.assertEqual(out["claim"]["next_deadline"], str(add_days(today, 120)))
+		before = add_days(today, -5)
+		self.assertEqual(
+			codes(claims.save(c["name"], {"decided_on": str(before)}, dry_run=True)), ["VALIDATION"]
+		)
+
+	def test_payments_settle_deny_and_reopen(self):
+		c = self.open()
+		self.assertEqual(codes(claims.record_payment(c["name"], amount=10, dry_run=True)), ["NOT_FILED"])
+		self.file(c["name"])
+		self.assertEqual(codes(claims.record_payment(c["name"], amount=0, dry_run=True)), ["INVALID"])
+		self.assertEqual(
+			codes(
+				claims.record_payment(c["name"], amount=5, paid_on=str(add_days(nowdate(), 1)), dry_run=True)
+			),
+			["INVALID"],
+		)
+		out = claims.record_payment(c["name"], amount=4000, reference="CHK 1", dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(out["claim"]["paid_amount"], 4000)
+		over = claims.record_payment(c["name"], amount=500, payer="Insurer", dry_run=True)
+		self.assertEqual(len(over["warnings"]), 1)
+		settled = claims.settle(c["name"], dry_run=False)
+		self.assertTrue(settled["ok"])
+		self.assertEqual(len(settled["warnings"]), 1)  # paid less than the net claim
+		self.assertEqual(settled["claim"]["status_category"], "Settled")
+		self.assertIsNone(settled["claim"]["next_deadline"])
+		self.assertEqual(settled["claim"]["actions"], [])
+
+		d = self.open()
+		self.file(d["name"])
+		self.assertEqual(codes(claims.deny(d["name"], reason=" ", dry_run=True)), ["NO_REASON"])
+		denied = claims.deny(d["name"], reason="Shipper load and count", dry_run=False)
+		self.assertEqual(denied["claim"]["status_category"], "Denied")
+		self.assertEqual(denied["claim"]["actions"], ["reopen"])
+		self.assertEqual(codes(claims.reopen(c["name"], dry_run=True)), ["NOT_DENIED"])
+		back = claims.reopen(d["name"], dry_run=False)
+		self.assertEqual(back["claim"]["status_category"], "Under Review")
+		self.assertIsNone(back["claim"]["filed_on"])
+		self.assertEqual(back["claim"]["next_deadline"], "2026-12-31")
+
+
+class TestEveryDoor(ClaimCase):
+	def test_a_plain_save_keeps_service_owned_fields(self):
+		c = self.open()
+		doc = self.doc(c)
+		doc.what_happened = "Edited in Desk"
+		doc.save()
+		doc.reload()
+		doc.filed_on = "2026-05-01 10:00:00"
+		with self.assertRaises(claims.ClaimError):
+			doc.save()
+		doc.reload()
+		doc.status = claims.default_status("Filed")
+		with self.assertRaises(claims.ClaimError):
+			doc.save()
+		doc.reload()
+		doc.append("payments", {"paid_on": nowdate(), "amount": 10, "payer": "Carrier"})
+		with self.assertRaises(claims.ClaimError):
+			doc.save()
+
+	def test_a_plain_save_after_filing_refuses_lines(self):
+		c = self.open()
+		frappe.db.set_value("Claim", c["name"], "status", claims.default_status("Filed"))
+		doc = self.doc(c)
+		doc.lines[0].amount = 1
+		with self.assertRaises(claims.ClaimError):
+			doc.save()
+		doc.reload()
+		doc.acknowledged_on = nowdate()
+		doc.save()  # the carrier's dates may change after filing
+
+	def test_a_plain_insert_starts_before_filing_with_the_loads_values(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": "Claim",
+				"load": self.load.name,
+				"claim_type": "Loss",
+				"carrier": self.other.name,
+				"filed_on": "2026-05-01 10:00:00",
+				"payments": [{"paid_on": nowdate(), "amount": 10, "payer": "Carrier"}],
+				"lines": [{"kind": "Product", "description": "All", "amount": 100}],
+			}
+		).insert()
+		self.assertEqual(claims.category_of(doc.status), "Collecting Evidence")
+		self.assertEqual(doc.carrier, self.carrier.name)
+		self.assertIsNone(doc.filed_on)
+		self.assertEqual(doc.payments, [])
+		self.assertEqual(doc.net_claim, 100)
+		with self.assertRaises(claims.ClaimError):
+			frappe.get_doc(
+				{"doctype": "Claim", "load": self.load.name, "status": claims.default_status("Filed")}
+			).insert()
+
+
+class TestPermissions(ClaimCase):
+	def test_who_may_do_what(self):
+		c = self.open()
+		frappe.set_user(user_with("Dispatcher"))  # opens and reads, doesn't change or file
+		self.assertTrue(claims.save(None, {"load": self.load.name}, dry_run=True)["ok"])
+		self.assertEqual(claims.get(c["name"])["actions"], [])
+		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
+		self.assertEqual(codes(claims.file(c["name"], dry_run=True)), ["NOT_PERMITTED"])
+		frappe.set_user(user_with("TMS Finance"))  # reads only
+		self.assertEqual(claims.get(c["name"])["claim_number"], c["claim_number"])
+		self.assertEqual(codes(claims.save(None, {"load": self.load.name}, dry_run=True)), ["NOT_PERMITTED"])
+		frappe.set_user(user_with("Claims Manager"))
+		self.assertEqual(claims.get(c["name"])["actions"], ["save", "file"])
+		frappe.set_user(user_with("Tracking Rep"))
+		with self.assertRaises(frappe.PermissionError):
+			claims.get(c["name"])
+		frappe.set_user(website_user())
+		with self.assertRaises(frappe.PermissionError):
+			claims.search()
+
+	def test_search_orders_by_the_next_deadline_and_finds_by_text(self):
+		late = self.open()
+		self.load = self.make_load(delivered="2026-01-15")
+		soon = self.open()
+		got = claims.search(view="open")
+		names = [i["name"] for i in got["items"]]
+		self.assertLess(names.index(soon["name"]), names.index(late["name"]))
+		found = claims.search(query=late["claim_number"])
+		self.assertEqual([i["name"] for i in found["items"]], [late["name"]])
+		self.assertEqual(found["items"][0]["carrier_title"], "_Test Carrier CL")
+
+
+class TestClaimStatuses(ClaimCase):
+	def test_statuses_list_counts_claims(self):
+		self.open()
+		got = claim_status.statuses()
+		self.assertEqual(got["categories"], list(claims.CATEGORIES))
+		first = next(s for s in got["statuses"] if s["category"] == "Collecting Evidence")
+		self.assertGreaterEqual(first["claims"], 1)
+		self.assertTrue(first["in_use"])
+
+	def test_a_status_in_use_keeps_its_category(self):
+		c = self.open()
+		status = frappe.get_doc("Claim Status", self.doc(c).status)
+		status.category = "Settled"
+		status.is_default_for_category = 0
+		with self.assertRaises(frappe.ValidationError):
+			status.save()

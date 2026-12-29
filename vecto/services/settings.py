@@ -70,6 +70,7 @@ SECTIONS = {
 		"scorecard_good_from",
 		"scorecard_watch_from",
 	),
+	"claims": ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days"),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
@@ -91,6 +92,9 @@ RANGES = {
 	"scorecard_excellent_from": (0, 100),
 	"scorecard_good_from": (0, 100),
 	"scorecard_watch_from": (0, 100),
+	"claim_file_within_months": (1, 120),
+	"claim_acknowledge_within_days": (1, 365),
+	"claim_decide_within_days": (1, 730),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}
