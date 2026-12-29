@@ -125,6 +125,7 @@
 							:docname="claim.name"
 							:private="true"
 							@success="onUploaded"
+							@failure="onUploadFailed"
 						>
 							<template #default="{ openFileSelector, uploading, progress }">
 								<Button
@@ -264,14 +265,14 @@
 				</section>
 
 				<RecordFieldsSection
-					v-if="editable.has('acknowledged_on')"
+					v-if="claim.filed_on || claim.acknowledged_on || claim.decided_on"
 					id="vecto.claims.claim.carrier_answers"
 					v-model:draft="detailDraft"
 					:title="__('Carrier Answers')"
 					grid="grid-cols-2"
 					:fields="answerFields"
 					:record="record"
-					:editable="true"
+					:editable="editable.has('acknowledged_on')"
 					:field-errors="fieldErrors"
 				/>
 			</div>
@@ -514,6 +515,10 @@ async function onLive() {
 			claim.value.progress = fresh.progress
 			claim.value.deadlines = fresh.deadlines
 			claim.value.rules = fresh.rules
+			// Worked out from the carrier: its insurance can change without the claim changing.
+			claim.value.insurance_limit = fresh.insurance_limit
+			claim.value.insurance_currency = fresh.insurance_currency
+			claim.value.over_insurance = fresh.over_insurance
 			return
 		}
 		if (dirty.value || save.value.state.step !== "idle") pending.value = fresh
@@ -626,6 +631,12 @@ const fieldErrors = computed(() => errorsByField(save.value.state.errors))
 const errorList = computed(() => save.value.state.errors.map((e) => e.message))
 
 // A photo or document went up: show it (progress moves to Evidence Collected) without touching your edits.
+function onUploadFailed(e: unknown) {
+	const message = e instanceof Error ? e.message : typeof e === "string" ? e : ""
+	toast.error(
+		message ? __("The file wasn't uploaded: {0}", [message]) : __("The file wasn't uploaded. Try again."),
+	)
+}
 async function onUploaded() {
 	toast.success(__("Uploaded"))
 	await onLive()
