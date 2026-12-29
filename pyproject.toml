@@ -17,7 +17,7 @@ build-backend = "flit_core.buildapi"
 
 # Supported Frappe range (ADR-0007): bench checks it when the app is installed.
 [tool.bench.frappe-dependencies]
-frappe = ">=16.54.0,<17.0.0"
+frappe = ">=16.61.0,<17.0.0"
 
 # These dependencies are only installed when developer mode is enabled
 [tool.bench.dev-dependencies]

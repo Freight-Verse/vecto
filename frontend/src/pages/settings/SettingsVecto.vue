@@ -274,6 +274,47 @@
 				</p>
 			</section>
 
+			<section :class="CARD" aria-labelledby="vs-ai" data-part="vecto.settings.vecto.ai">
+				<h2 id="vs-ai" :class="H2">{{ __("Vecto AI") }}</h2>
+				<label class="flex flex-col gap-1">
+					<span :class="LBL">{{ __("Intake Model") }}</span>
+					<Select
+						:model-value="String(draft.intake_model ?? NO_MODEL)"
+						:options="modelOptions"
+						:disabled="!data.can_edit"
+						@update:model-value="
+							(v) => (draft.intake_model = !v || v === NO_MODEL ? null : String(v))
+						"
+					/>
+					<span :class="HELP">
+						{{
+							data.ai_models.length
+								? __("Models and provider keys are set up in Frappe's Settings → Models.")
+								: __(
+										"No model is set up yet. A System Manager adds one in Frappe's Settings → Models.",
+									)
+						}}
+					</span>
+				</label>
+				<label class="flex items-start gap-2.5">
+					<Switch
+						:model-value="!!draft.intake_reads_documents"
+						:disabled="!data.can_edit"
+						@update:model-value="(v: boolean) => (draft.intake_reads_documents = v ? 1 : 0)"
+					/>
+					<span>
+						<span class="font-medium">{{ __("Intake Reads Documents") }}</span>
+						<span :class="HELP">
+							{{
+								__(
+									"Sends the text and attachments of incoming emails and uploads to the Intake Model's provider, which reads them. A person still confirms everything Intake does. Turn on only if your company allows that provider to see customer documents.",
+								)
+							}}
+						</span>
+					</span>
+				</label>
+			</section>
+
 			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
 				<h2 id="vs-ops" :class="H2">{{ __("Operations") }}</h2>
 				<div class="grid grid-cols-2 gap-3">
@@ -420,6 +461,8 @@ import { useUnsaved } from "@/unsaved"
 import {
 	bandScale,
 	GET_METHOD,
+	intakeModelOptions,
+	NO_MODEL,
 	markupOf,
 	UPDATE_METHOD,
 	valueChanges,
@@ -476,6 +519,9 @@ const KEYS = [
 	{ field: "truckstop_api_key", label: __("Truckstop API Key") },
 	{ field: "map_api_key", label: __("Map API Key") },
 ]
+const modelOptions = computed(() =>
+	intakeModelOptions(data.value?.ai_models ?? [], draft.intake_model ? String(draft.intake_model) : null),
+)
 const INVOICE_START = [
 	{ label: __("Save as Draft"), value: "Save as Draft" },
 	{ label: __("Submit"), value: "Submit" },
@@ -522,6 +568,8 @@ const LABELS: Record<string, string> = {
 	claim_file_within_months: __("Claims: File Within (Months)"),
 	claim_acknowledge_within_days: __("Claims: Carrier Acknowledges Within (Days)"),
 	claim_decide_within_days: __("Claims: Carrier Decides Within (Days)"),
+	intake_model: __("Intake Model"),
+	intake_reads_documents: __("Intake Reads Documents"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }

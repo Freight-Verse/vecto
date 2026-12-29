@@ -16,7 +16,8 @@ from vecto.services import settings
 def get() -> dict:
 	"""READ: Vecto's company-wide settings: default company and currency, accounts and invoice line Items, fuel
 	surcharge update, automation, margin band limits, Home thresholds, refresh interval, default weight unit, map
-	style, which API keys are set, and the document number formats with the next number of each.
+	style, which API keys are set, the document number formats with the next number of each, and Vecto AI's Intake
+	Model with whether it reads documents.
 
 	Use to answer "what's our default currency?", "what margin counts as Low?" or "what will the next load number
 	be?". API keys are never returned: only whether each is set.
@@ -26,9 +27,11 @@ def get() -> dict:
 		default_carrier_cost_account, linehaul_item, fsc_item, accessorial_item, fsc_update_frequency (Daily, Weekly,
 		Manual), auto_invoice_on_delivery, idempotency_retention_hours, margin_low_below, margin_good_from,
 		credit_warning_percent, attention_pickup_hours, attention_uninvoiced_days, refresh_interval,
-		default_weight_uom, map_style_url}, titles: {field: account or item name}, keys: {vecto_api_key, dat_api_key,
+		default_weight_uom, map_style_url, intake_model (a Frappe Flow Model, or null), intake_reads_documents (bool:
+		on sends email text and attachments to the model's provider)}, titles: {field: account or item name}, keys: {vecto_api_key, dat_api_key,
 		truckstop_api_key, map_api_key: set (bool)}, number_formats: [{document_type (Load Order, Tender, Trip),
-		prefix, digits, suffix, format (e.g. L-#####), next (e.g. L-00178)}]}.
+		prefix, digits, suffix, format (e.g. L-#####), next (e.g. L-00178)}], ai_models: [{name, model_id}] (the Flow
+		Models intake_model may be)}.
 	"""
 	return settings.overview()
 

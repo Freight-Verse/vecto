@@ -17,7 +17,16 @@ import {
 	type StatusRow,
 } from "./statuses"
 import { viewMatches } from "./layouts"
-import { bandScale, formatChanges, formatOf, markupOf, newValues, valueChanges } from "./vectoSettings"
+import {
+	bandScale,
+	formatChanges,
+	formatOf,
+	intakeModelOptions,
+	markupOf,
+	NO_MODEL,
+	newValues,
+	valueChanges,
+} from "./vectoSettings"
 
 vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
@@ -319,5 +328,18 @@ describe("two sidebars", () => {
 		expect(railed(false, 1, false)).toBe(true)
 		expect(railed(false, 1, true)).toBe(false)
 		expect(railed(true, 0, false)).toBe(true)
+	})
+})
+
+describe("intake model choices", () => {
+	it("lists No Model and the models that are on", () => {
+		const opts = intakeModelOptions([{ name: "Claude" }, { name: "GPT" }], null)
+		expect(opts.map((o) => o.value)).toEqual([NO_MODEL, "Claude", "GPT"])
+		expect(opts.every((o) => o.value !== "")).toBe(true) // Select can't take an empty value
+	})
+	it("keeps a stored model that was turned off, marked Off", () => {
+		const opts = intakeModelOptions([{ name: "Claude" }], "Old Model")
+		expect(opts.at(-1)).toEqual({ label: "Old Model (Off)", value: "Old Model" })
+		expect(intakeModelOptions([{ name: "Claude" }], "Claude")).toHaveLength(2)
 	})
 })

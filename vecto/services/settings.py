@@ -71,6 +71,7 @@ SECTIONS = {
 		"scorecard_watch_from",
 	),
 	"claims": ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days"),
+	"ai": ("intake_model", "intake_reads_documents"),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only
@@ -124,7 +125,21 @@ def overview() -> dict:
 		"titles": _link_titles(doc),
 		"keys": {f: bool(doc.get(f)) for f in KEYS},
 		"number_formats": number_formats(),
+		"ai_models": ai_models(),
 	}
+
+
+def ai_models() -> list[dict]:
+	"""The Flow Models an Intake Model may be: on and not for embeddings, {name, model_id}. A TMS Admin picks one
+	without needing System Manager's access to Frappe's Settings → Models."""
+	# Configuration read on the TMS Admin's behalf (the caller checked TMS Settings read): names and model IDs only,
+	# never a key.
+	return frappe.get_all(
+		"Flow Model",
+		filters={"enabled": 1, "embedding": 0},
+		fields=["name", "model_id"],
+		order_by="name asc",
+	)
 
 
 def _default(df):
@@ -258,6 +273,17 @@ def _check(doc, changes: dict) -> list[dict]:
 		)
 	if not errors:
 		errors += _check_grades(changes, doc)
+	if not errors and changes.get("intake_model"):
+		from vecto.integrations.llm import model_ready
+
+		if not model_ready(changes["intake_model"]):
+			errors.append(
+				_error(
+					"INVALID_VALUE",
+					_("Pick a Flow Model that is on and isn't an embedding model."),
+					field="intake_model",
+				)
+			)
 	return errors
 
 

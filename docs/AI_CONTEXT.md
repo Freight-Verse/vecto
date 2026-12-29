@@ -20,7 +20,7 @@ one service function, exposed the same way to Desk, REST and AI agents over Frap
 - Sustainable development: no overengineering (see [`AGENTS.md`](../AGENTS.md) §8).
 
 ## Stack
-Frappe Framework and ERPNext **v16** (minimum Frappe 16.54), Python 3.14, MariaDB (10.6+ supported; CI uses
+Frappe Framework and ERPNext **v16** (minimum Frappe 16.61), Python 3.14, MariaDB (10.6+ supported; CI uses
 11.8), Redis, Node 24. SPA: Vue 3 + TypeScript + Frappe UI (ADR-0004); shell exists in `frontend/` (PRs #111–112 per handover).
 CI on GitHub Actions: Lint, Server tests, Frontend, Attribution (all required on `develop` and `main`).
 

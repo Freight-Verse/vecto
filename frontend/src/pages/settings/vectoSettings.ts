@@ -1,3 +1,5 @@
+import { __ } from "@/translate"
+
 // Settings · Vecto Settings and Number Formats (brief 0037): `vecto.api.settings.get` and the changes a save sends.
 
 export type NumberFormat = {
@@ -15,6 +17,8 @@ export type VectoSettings = {
 	titles: Record<string, string>
 	keys: Record<string, boolean>
 	number_formats: NumberFormat[]
+	/** The Flow Models the Intake Model may be (brief 0046). */
+	ai_models: { name: string; model_id: string }[]
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
@@ -80,4 +84,23 @@ export function bandScale(low: number, good: number): { max: number; ticks: numb
 export function markupOf(margin: number): number | null {
 	if (!Number.isFinite(margin) || margin >= 100) return null
 	return Math.round((margin / (100 - margin)) * 1000) / 10
+}
+
+// Select options can't be empty: "No Model" stands for an unset Intake Model.
+export const NO_MODEL = "__none__"
+
+/** The Intake Model choices: No Model, the Flow Models that are on, and the stored model when it was turned off
+ * since, so the screen matches what's saved. */
+export function intakeModelOptions(
+	models: { name: string }[],
+	current: string | null,
+): { label: string; value: string }[] {
+	const out = [
+		{ label: __("No Model"), value: NO_MODEL },
+		...models.map((m) => ({ label: m.name, value: m.name })),
+	]
+	if (current && !models.some((m) => m.name === current)) {
+		out.push({ label: __("{0} (Off)", [current]), value: current })
+	}
+	return out
 }

@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Vecto AI reads documents (Intake, part 1): Settings → Vecto Settings → Vecto AI picks the Intake Model, one of the
+  models set up in Frappe's own Settings → Models (Anthropic, OpenAI, any OpenAI-compatible endpoint and others), and
+  turns on Intake Reads Documents, which is off by default. Vecto then reads an email and its PDFs or images into a
+  document type and fields, each with a confidence and the words it came from; a person confirms anything it does.
+  Every model call is in the tool-call audit, without the email or documents. New tool `vecto_ai_intake_status`.
+- Vecto now needs Frappe 16.61.0 or later (it uses Frappe Flow's AI models).
 - Operations → Shipments: customer orders with one pickup and several deliveries (weight, pallets and a reference
   each), above Loads in the sidebar. Split Into Loads shows the plan first: one truck per delivery, or Fill Trucks to
   the equipment's Max Payload in stop order, never splitting a delivery; each truck priced from the customer's rate

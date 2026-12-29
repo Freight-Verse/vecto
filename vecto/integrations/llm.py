@@ -1,0 +1,162 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Calls to an AI model set up in Frappe Flow (brief 0046, DECISION_LOG 2026-12-30).
+
+Providers, keys and models are Frappe's own (Flow Provider, Flow Model, in Settings → Models); this module only sends
+one request through litellm, which Frappe installs, and returns the answer as JSON. It never logs the request or the
+answer: they carry email text and customer documents. Errors come back as `VectoError` codes without the key or the
+provider's message, which can quote the request.
+"""
+
+import base64
+import time
+from dataclasses import dataclass, field
+
+import frappe
+from frappe import _
+
+from vecto.exceptions import VectoError
+
+TIMEOUT_SECONDS = 120
+MAX_TOKENS = 4096
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+PDF_TYPE = "application/pdf"
+
+# Matched by class name, as Frappe's own adapter does (frappe.studio.ai.llm): litellm's classes move between releases.
+TIMEOUT_ERRORS = frozenset({"Timeout", "TimeoutError", "APITimeoutError", "ReadTimeout"})
+AUTH_ERRORS = frozenset({"AuthenticationError", "PermissionDeniedError"})
+LIMIT_ERRORS = frozenset({"RateLimitError"})
+NOT_FOUND_ERRORS = frozenset({"NotFoundError"})
+
+
+@dataclass
+class Attachment:
+	"""A file sent with the request: its type and bytes."""
+
+	content_type: str
+	data: bytes
+	name: str = ""
+
+
+@dataclass
+class Answer:
+	values: dict
+	model: str
+	input_tokens: int = 0
+	output_tokens: int = 0
+	duration_ms: int = 0
+	extra: dict = field(default_factory=dict)
+
+
+def model_ready(model: str | None) -> bool:
+	"""Whether a Flow Model can be called: it exists and is on, and isn't an embedding model."""
+	if not model:
+		return False
+	row = frappe.db.get_value("Flow Model", model, ["enabled", "embedding"], as_dict=True)
+	return bool(row and row.enabled and not row.embedding)
+
+
+def complete_json(
+	model: str,
+	system: str,
+	text: str,
+	schema: dict,
+	*,
+	attachments: list[Attachment] | None = None,
+	schema_name: str = "answer",
+) -> Answer:
+	"""One request to a Flow Model: `system` instructions, then a user turn with `text` and the attachments; the
+	answer must be a JSON object matching `schema`. The caller checks the user's permission to use the feature;
+	this checks only that the model can be called. Raises VectoError: AI_NOT_SET_UP, AI_FILE_TYPE, AI_TIMEOUT,
+	AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED, AI_BAD_ANSWER."""
+	if not model_ready(model):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} isn't available.").format(model or "''"),
+			_("A System Manager turns it on in Settings → Models, or a TMS Admin picks another one."),
+		)
+	from frappe.flow.lib.model import litellm_route, model_config
+
+	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
+	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
+	config = model_config(model, check_permission=False)
+	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
+	params = {
+		"model": model_id,
+		"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+		"api_key": config.get("api_key"),
+		"api_base": api_base,
+		"timeout": TIMEOUT_SECONDS,
+		"max_tokens": MAX_TOKENS,
+		"num_retries": 1,
+		"response_format": {
+			"type": "json_schema",
+			"json_schema": {"name": schema_name, "schema": schema, "strict": True},
+		},
+		**(config.get("model_params") or {}),
+	}
+	started = time.monotonic()
+	try:
+		import litellm
+
+		response = litellm.completion(**{k: v for k, v in params.items() if v is not None})
+	except Exception as e:
+		raise _error_for(e) from None
+	duration_ms = int((time.monotonic() - started) * 1000)
+	usage = getattr(response, "usage", None)
+	raw = (response.choices[0].message.content or "") if response.choices else ""
+	values = frappe.parse_json(raw) if raw.strip().startswith("{") else None
+	if not isinstance(values, dict):
+		raise VectoError(
+			"AI_BAD_ANSWER",
+			_("The AI model's answer couldn't be read."),
+			_("Try again, or pick a model that supports structured answers."),
+		)
+	return Answer(
+		values=values,
+		model=model,
+		input_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
+		output_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
+		duration_ms=duration_ms,
+	)
+
+
+def _part(attachment: Attachment) -> dict:
+	data = base64.b64encode(attachment.data).decode("ascii")
+	if attachment.content_type == PDF_TYPE:
+		return {"type": "file", "file": {"file_data": f"data:{PDF_TYPE};base64,{data}"}}
+	if attachment.content_type in IMAGE_TYPES:
+		return {"type": "image_url", "image_url": {"url": f"data:{attachment.content_type};base64,{data}"}}
+	raise VectoError(
+		"AI_FILE_TYPE",
+		_("{0} can't be read by the AI model.").format(attachment.name or attachment.content_type),
+		_("PDFs and images (PNG, JPEG, GIF, WebP) are read; other files are filed by hand."),
+	)
+
+
+def _error_for(e: Exception) -> VectoError:
+	"""A VectoError for a failed call. The provider's own message is left out: it can quote the request."""
+	names = {cls.__name__ for cls in type(e).__mro__}
+	if names & TIMEOUT_ERRORS:
+		return VectoError("AI_TIMEOUT", _("The AI model didn't answer in time."), _("Try again later."))
+	if names & AUTH_ERRORS:
+		return VectoError(
+			"AI_AUTH",
+			_("The AI provider refused the key."),
+			_("A System Manager checks the provider's key in Settings → Models."),
+		)
+	if names & LIMIT_ERRORS:
+		return VectoError(
+			"AI_RATE_LIMIT",
+			_("The AI provider is busy or the usage limit was reached."),
+			_("Try again later."),
+		)
+	if names & NOT_FOUND_ERRORS:
+		return VectoError(
+			"AI_MODEL_NOT_FOUND",
+			_("The AI provider doesn't know this model."),
+			_("A System Manager checks the Model ID in Settings → Models."),
+		)
+	return VectoError("AI_FAILED", _("The AI model couldn't be reached."), _("Try again later."))
