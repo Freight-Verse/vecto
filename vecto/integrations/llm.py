@@ -181,10 +181,12 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 	if _server_reroutes(model_id):
 		raise VectoError(
 			"AI_NOT_SET_UP",
-			_("The server's litellm settings can send the AI model {0}'s requests to another model.").format(
-				model
+			_(
+				"The server's litellm settings can send the AI model {0}'s requests elsewhere or log them."
+			).format(model),
+			_(
+				"A System Manager removes litellm's model aliases, fallbacks and debug logging on this server."
 			),
-			_("A System Manager removes litellm's model aliases and fallbacks on this server."),
 		)
 	server = _server_endpoints(model_id)
 	if len(server) > 1 or (api_base and server and server != {_clean(api_base)}):
@@ -222,6 +224,8 @@ def _server_reroutes(model_id: str) -> bool:
 
 	if litellm.global_disable_no_log_param:
 		return True  # litellm's logging would then see the documents (the request asks for no-log)
+	if _debugging_on():
+		return True  # litellm's debug log prints the whole request, the email and attachments included
 	aliases = litellm.model_alias_map or {}
 	bare = model_id.split("/", 1)[-1]
 	if model_id in aliases or bare in aliases:
@@ -230,6 +234,16 @@ def _server_reroutes(model_id: str) -> bool:
 		getattr(litellm, n, None)
 		for n in ("model_fallbacks", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks")
 	)
+
+
+def _debugging_on() -> bool:
+	"""Whether litellm's debug logging is on (`set_verbose`, or its logger at DEBUG): no-log doesn't stop it."""
+	import logging
+
+	import litellm
+	from litellm._logging import verbose_logger
+
+	return bool(litellm.set_verbose) or verbose_logger.isEnabledFor(logging.DEBUG)
 
 
 def _server_endpoints(model_id: str) -> set[str]:

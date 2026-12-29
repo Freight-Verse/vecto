@@ -683,6 +683,30 @@ class TestAiExtract(FrappeTestCase):
 				ai_extract.extract(POD_EMAIL)
 			call.assert_not_called()
 
+	def test_litellm_debug_logging_stops_reading(self):
+		import logging
+
+		from litellm._logging import verbose_logger
+
+		level = verbose_logger.level
+		try:
+			for turn_on in (
+				lambda: verbose_logger.setLevel(logging.DEBUG),
+				lambda: setattr(__import__("litellm"), "set_verbose", True),
+			):
+				turn_on()
+				with patch("litellm.completion") as call:
+					self.assertFalse(ai_extract.status()["ready"])
+					with self.assertRaises(VectoError):
+						ai_extract.extract(POD_EMAIL)
+					call.assert_not_called()
+				verbose_logger.setLevel(level)
+				__import__("litellm").set_verbose = False
+		finally:
+			verbose_logger.setLevel(level)
+			__import__("litellm").set_verbose = False
+		self.assertTrue(ai_extract.status()["ready"])
+
 	def test_litellm_cache_never_stores_documents(self):
 		import litellm
 		from litellm.caching.caching import Cache
