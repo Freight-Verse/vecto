@@ -109,12 +109,17 @@ def status() -> dict:
 	model = values.get("intake_model") or None
 	reads = bool(cint(values.get("intake_reads_documents")))
 	ready_model = llm.model_ready(model)
-	agreed = bool(reads and model and values.get("intake_consent") == llm.destination(model))
+	where = llm.destination(model) if ready_model else None
+	agreed = bool(reads and where and values.get("intake_consent") == where)
 	reason = None
 	if not model:
 		reason = _("No Intake Model is set. A TMS Admin picks one in Settings → Vecto Settings → Vecto AI.")
 	elif not ready_model:
 		reason = _("The Intake Model {0} is turned off or is an embedding model.").format(model)
+	elif not where:
+		reason = _(
+			"The Intake Model's provider isn't set up. A System Manager checks it in Settings → Models."
+		)
 	elif not reads:
 		reason = _("Reading documents is off. A TMS Admin turns on Intake Reads Documents.")
 	elif not agreed:

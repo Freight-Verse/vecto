@@ -20,6 +20,18 @@ from frappe import _
 from vecto.exceptions import VectoError
 
 TIMEOUT_SECONDS = 120
+GENERATION_OPTIONS = frozenset(
+	{
+		"temperature",
+		"top_p",
+		"top_k",
+		"seed",
+		"reasoning_effort",
+		"thinking",
+		"frequency_penalty",
+		"presence_penalty",
+	}
+)
 MAX_TOKENS = 4096
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 PDF_TYPE = "application/pdf"
@@ -62,18 +74,27 @@ def model_ready(model: str | None) -> bool:
 
 
 def destination(model: str | None) -> str | None:
-	"""Where a Flow Model's requests go: its provider and endpoint, "anthropic|" or "custom_openai|https://…". Reading
-	documents is agreed to for one destination (TMS Settings `intake_consent`)."""
+	"""Where a Flow Model's requests go, as the request itself is routed: "anthropic|" or
+	"openai|https://llm.example.com/v1". Reading documents is agreed to for one destination (TMS Settings
+	`intake_consent`); None when the model can't be routed."""
 	if not model:
 		return None
-	row = frappe.db.get_value("Flow Model", model, ["provider", "base_url", "model_id"], as_dict=True)
-	if not row:
+	try:
+		model_id, api_base, _config = _route(model)
+	except Exception:
 		return None
-	provider = row.provider or (row.model_id or "").split("/", 1)[0]
-	base = row.base_url or (
-		frappe.db.get_value("Flow Provider", row.provider, "base_url") if row.provider else None
-	)
-	return f"{provider}|{(base or '').strip().rstrip('/')}"
+	return f"{model_id.split('/', 1)[0]}|{(api_base or '').strip().rstrip('/')}"
+
+
+def _route(model: str) -> tuple[str, str | None, dict]:
+	"""The model ID and endpoint litellm is called with, and Flow's config for the model (its key, Extra Params)."""
+	from frappe.flow.lib.model import litellm_route, model_config
+
+	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
+	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
+	config = model_config(model, check_permission=False)
+	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+	return model_id, api_base, config
 
 
 def complete_json(
@@ -95,13 +116,8 @@ def complete_json(
 			_("The AI model {0} isn't available.").format(model or "''"),
 			_("A System Manager turns it on in Settings → Models, or a TMS Admin picks another one."),
 		)
-	from frappe.flow.lib.model import litellm_route, model_config
-
-	# The model is the company's, chosen in TMS Settings by a TMS Admin: the caller has already checked that the
-	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	try:
-		config = model_config(model, check_permission=False)
-		model_id, api_base = litellm_route(config["model"], config.get("api_base"))
+		model_id, api_base, config = _route(model)
 	except Exception:
 		# A provider turned off, a missing Grove key: Flow's message names Frappe's screens, not Vecto's codes.
 		raise VectoError(
@@ -111,8 +127,9 @@ def complete_json(
 		) from None
 	content = [{"type": "text", "text": text}, *(_part(a) for a in attachments or ())]
 	params = {
-		# Extra Params from the Flow Model first, so they can't replace the request, its answer shape or its limits.
-		**(config.get("model_params") or {}),
+		# Only generation options from the Flow Model's Extra Params: an endpoint, key or fallback model there would
+		# send documents somewhere reading wasn't agreed to, and request fields would change what's asked.
+		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
 		"model": model_id,
 		"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
 		"api_key": config.get("api_key"),

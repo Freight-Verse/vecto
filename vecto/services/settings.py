@@ -281,6 +281,15 @@ def _check(doc, changes: dict) -> list[dict]:
 		)
 	if not errors:
 		errors += _check_grades(changes, doc)
+	model_after = changes["intake_model"] if "intake_model" in changes else doc.intake_model
+	if not errors and cint(changes.get("intake_reads_documents")) and not model_after:
+		errors.append(
+			_error(
+				"INVALID_VALUE",
+				_("Pick an Intake Model before turning on Intake Reads Documents."),
+				field="intake_reads_documents",
+			)
+		)
 	if not errors and changes.get("intake_model"):
 		from vecto.integrations.llm import model_ready
 

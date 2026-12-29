@@ -299,7 +299,7 @@
 				<label class="flex items-start gap-2.5">
 					<Switch
 						:model-value="!!draft.intake_reads_documents"
-						:disabled="!data.can_edit || intakeModelChanged"
+						:disabled="!data.can_edit || intakeModelChanged || !draft.intake_model"
 						@update:model-value="(v: boolean) => (draft.intake_reads_documents = v ? 1 : 0)"
 					/>
 					<span>

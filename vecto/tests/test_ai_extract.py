@@ -243,12 +243,14 @@ class TestAiExtract(FrappeTestCase):
 			patch("frappe.flow.lib.model.model_config", side_effect=broken),
 			patch("litellm.completion") as call,
 			patch("vecto.mcp.registry.frappe.enqueue") as audit,
-			self.assertRaises(VectoError) as e,
 		):
-			ai_extract.extract(POD_EMAIL)
+			with self.assertRaises(VectoError) as e:
+				ai_extract.extract(POD_EMAIL)
+			state = ai_extract.status()
 		self.assertEqual(e.exception.code, "AI_NOT_SET_UP")
+		self.assertIn("provider isn't set up", state["reason"])
 		call.assert_not_called()
-		self.assertEqual(audit.call_args.kwargs["row"]["status"], "Error")
+		audit.assert_not_called()  # refused before any call, like reading turned off
 
 	def test_files_it_cannot_read(self):
 		with patch("litellm.completion") as call:
@@ -365,6 +367,31 @@ class TestAiExtract(FrappeTestCase):
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
 		self.assertTrue(ai_extract.status()["ready"])
 
+	def test_an_endpoint_inherited_from_the_flow_provider_is_part_of_the_agreement(self):
+		# The model names no endpoint of its own: the provider's base URL is where documents go.
+		frappe.db.set_value("Flow Provider", "anthropic", "base_url", "https://proxy.example.com/v1/")
+		frappe.db.set_value(
+			"Flow Model", MODEL, "provider", None
+		)  # Flow finds the provider from the model ID
+		try:
+			self.assertEqual(llm.destination(MODEL), "anthropic|https://proxy.example.com/v1")
+			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
+			self.turn_on()
+			self.assertTrue(ai_extract.status()["ready"])
+		finally:
+			frappe.db.set_value("Flow Provider", "anthropic", "base_url", None)
+			frappe.db.set_value("Flow Model", MODEL, "provider", "anthropic")
+
+	def test_reading_needs_a_model(self):
+		self.turn_on(model=None, reads=0)
+		frappe.set_user(user_with("TMS Admin"))
+		got = settings.update({"intake_reads_documents": 1}, dry_run=True)
+		self.assertEqual(
+			(got["errors"][0]["code"], got["errors"][0]["field"]), ("INVALID_VALUE", "intake_reads_documents")
+		)
+		got = settings.update({"intake_model": MODEL, "intake_reads_documents": 1}, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+
 	def test_a_flow_provider_turned_off_stops_reading(self):
 		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 0)
 		try:
@@ -376,7 +403,17 @@ class TestAiExtract(FrappeTestCase):
 			frappe.db.set_value("Flow Provider", "anthropic", "enabled", 1)
 
 	def test_extra_params_cannot_replace_the_request(self):
-		extra = {"stream": True, "messages": [], "response_format": None, "timeout": 1, "top_k": 3}
+		extra = {
+			"stream": True,
+			"messages": [],
+			"response_format": None,
+			"timeout": 1,
+			"top_k": 3,
+			"base_url": "https://elsewhere.example.com",
+			"api_base": "https://elsewhere.example.com",
+			"fallbacks": [{"model": "openai/gpt-x"}],
+			"api_key": "other",
+		}
 		frappe.db.set_value("Flow Model", MODEL, "extra_params", frappe.as_json(extra))
 		try:
 			_, call, _ = self.read()
@@ -387,7 +424,11 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(len(kwargs["messages"]), 2)
 		self.assertEqual(kwargs["response_format"]["type"], "json_schema")
 		self.assertEqual(kwargs["timeout"], llm.TIMEOUT_SECONDS)
-		self.assertEqual(kwargs["top_k"], 3)  # other options still reach the model
+		self.assertEqual(kwargs["top_k"], 3)  # generation options still reach the model
+		self.assertNotIn("base_url", kwargs)
+		self.assertNotIn("fallbacks", kwargs)
+		self.assertNotIn("api_base", kwargs)  # the Flow Provider has no base URL: litellm's default
+		self.assertEqual(kwargs["api_key"], KEY)
 
 	# --- the settings --------------------------------------------------------------------------------------------
 	def test_settings_offer_chat_models_only_and_check_the_pick(self):
