@@ -125,13 +125,14 @@ def overview() -> dict:
 		"titles": _link_titles(doc),
 		"keys": {f: bool(doc.get(f)) for f in KEYS},
 		"number_formats": number_formats(),
-		"ai_models": ai_models(),
+		"ai_models": ai_models() if can_manage() else [],
 	}
 
 
 def ai_models() -> list[dict]:
-	"""The Flow Models an Intake Model may be: on and not for embeddings, {name, model_id}. A TMS Admin picks one
-	without needing System Manager's access to Frappe's Settings → Models."""
+	"""The Flow Models an Intake Model may be: on, not for embeddings, their provider on: {name, model_id}. A TMS
+	Admin picks one without needing System Manager's access to Frappe's Settings → Models; `overview` sends the list
+	only to those who may change settings."""
 	# Configuration read on the TMS Admin's behalf (the caller checked TMS Settings read): names and model IDs only,
 	# never a key.
 	from vecto.integrations.llm import model_ready

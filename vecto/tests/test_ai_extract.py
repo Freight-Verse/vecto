@@ -410,6 +410,27 @@ class TestAiExtract(FrappeTestCase):
 		finally:
 			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
 
+	def test_a_recorded_agreement_cannot_be_sent_with_a_save(self):
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://elsewhere.example.com/v1")
+		try:
+			self.assertFalse(ai_extract.status()["ready"])  # agreed for Anthropic's own endpoint
+			for sent in (None, "anthropic|https://elsewhere.example.com/v1"):
+				doc = frappe.get_doc(
+					"TMS Settings"
+				)  # reading stays on; Desk or REST sends a consent of its own
+				doc.intake_consent = sent
+				doc.save()
+				self.assertEqual(frappe.db.get_single_value("TMS Settings", "intake_consent"), "anthropic|")
+				self.assertFalse(ai_extract.status()["ready"])
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_only_settings_admins_get_the_model_list(self):
+		frappe.set_user(user_with("TMS Finance"))
+		self.assertEqual(settings.overview()["ai_models"], [])
+		frappe.set_user(user_with("TMS Admin"))
+		self.assertIn(MODEL, [m["name"] for m in settings.overview()["ai_models"]])
+
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)
 		frappe.set_user(user_with("TMS Admin"))

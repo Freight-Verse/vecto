@@ -138,16 +138,21 @@ def status() -> dict:
 
 def validate_settings(doc) -> None:
 	"""TMS Settings, on every save (the Settings screen, Desk, REST): turning reading on records where documents will
-	go; picking another Intake Model turns reading off, to be turned on again for it (decision 4)."""
+	go; picking another Intake Model turns reading off, to be turned on again for it (decision 4). The recorded
+	destination is Vecto's alone: a value sent with the save is ignored."""
 	before = doc.get_doc_before_save()
 	was_on = bool(before and cint(before.intake_reads_documents))
 	model_changed = bool(before) and (before.intake_model or None) != (doc.intake_model or None)
-	if not doc.intake_model:
+	if not doc.intake_model or (model_changed and was_on):
+		# No model, or another one: its destination wasn't agreed to.
 		doc.intake_reads_documents = 0
-	elif model_changed and was_on and cint(doc.intake_reads_documents):
-		# Still on only because it was on: the new model's provider wasn't agreed to.
-		doc.intake_reads_documents = 0
-	if cint(doc.intake_reads_documents) and (not was_on or model_changed or not doc.intake_consent):
+	if not cint(doc.intake_reads_documents):
+		doc.intake_consent = None
+	elif was_on:
+		doc.intake_consent = (
+			before.intake_consent
+		)  # still on for the same model: the agreement stays as it was
+	else:
 		where = llm.destination(doc.intake_model) if llm.model_ready(doc.intake_model) else None
 		if not where:
 			frappe.throw(
@@ -155,8 +160,6 @@ def validate_settings(doc) -> None:
 				title=_("Provider Not Set Up"),
 			)
 		doc.intake_consent = where
-	elif not cint(doc.intake_reads_documents):
-		doc.intake_consent = None
 
 
 def extract(
