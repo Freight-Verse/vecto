@@ -233,6 +233,8 @@ def extract(
 	truncated = len(text) > MAX_TEXT_CHARS
 	body = text[:MAX_TEXT_CHARS]
 	started = now_datetime()
+	for attachment in attachments:
+		llm.check_attachment(attachment)  # refused before any call, so the audit counts only calls made
 	outcome, code, answer = "Success", None, None
 	try:
 		answer = llm.complete_json(

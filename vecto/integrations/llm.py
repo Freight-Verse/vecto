@@ -156,24 +156,35 @@ def _route(model: str) -> tuple[str, str | None, dict]:
 	# user may use the feature, so the user's own read permission on Flow Model isn't asked for here.
 	config = model_config(model, check_permission=False)
 	model_id, api_base = litellm_route(config["model"], config.get("api_base"))
-	return model_id, api_base or _server_endpoint(model_id), config
+	server = _server_endpoints(model_id)
+	if len(server) > 1 or (api_base and server and server != {_clean(api_base)}):
+		# litellm gives some providers' server settings precedence over the request's own: with two endpoints in
+		# play, Vecto can't be sure which one gets the documents.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s endpoint is set in more than one place.").format(model),
+			_("A System Manager sets it on the Flow Model only, not also in the server's litellm settings."),
+		)
+	return model_id, api_base or (server.pop() if server else None), config
 
 
-def _server_endpoint(model_id: str) -> str | None:
-	"""The endpoint litellm would take from the server when the Flow Model names none: `litellm.api_base`, then the
-	provider's environment variables (OPENAI_BASE_URL, AZURE_API_BASE…). Vecto then sends it explicitly, so the
-	endpoint shown, agreed to and called is one value."""
+def _server_endpoints(model_id: str) -> set[str]:
+	"""Endpoints litellm may take from the server for this provider: `litellm.api_base`, then the provider's
+	environment variables (OPENAI_BASE_URL, AZURE_API_BASE, OLLAMA_API_BASE for ollama_chat…)."""
 	import os
 
 	import litellm
 
-	if litellm.api_base:
-		return litellm.api_base
 	provider = model_id.split("/", 1)[0].upper()
-	for name in (f"{provider}_BASE_URL", f"{provider}_API_BASE"):
-		if os.environ.get(name):
-			return os.environ[name]
-	return None
+	names = {
+		f"{p}_{suffix}" for p in {provider, provider.split("_", 1)[0]} for suffix in ("BASE_URL", "API_BASE")
+	}
+	found = [litellm.api_base, *(os.environ.get(n) for n in sorted(names))]
+	return {_clean(v) for v in found if v and str(v).strip()}
+
+
+def _clean(url: str) -> str:
+	return str(url).strip().rstrip("/")
 
 
 def complete_json(
@@ -262,17 +273,22 @@ def complete_json(
 	return answer
 
 
+def check_attachment(attachment: Attachment) -> None:
+	"""Raises AI_FILE_TYPE for a file the model can't read (before any call is made)."""
+	if attachment.content_type != PDF_TYPE and attachment.content_type not in IMAGE_TYPES:
+		raise VectoError(
+			"AI_FILE_TYPE",
+			_("{0} can't be read by the AI model.").format(attachment.name or attachment.content_type),
+			_("PDFs and images (PNG, JPEG, GIF, WebP) are read; other files are filed by hand."),
+		)
+
+
 def _part(attachment: Attachment) -> dict:
+	check_attachment(attachment)
 	data = base64.b64encode(attachment.data).decode("ascii")
 	if attachment.content_type == PDF_TYPE:
 		return {"type": "file", "file": {"file_data": f"data:{PDF_TYPE};base64,{data}"}}
-	if attachment.content_type in IMAGE_TYPES:
-		return {"type": "image_url", "image_url": {"url": f"data:{attachment.content_type};base64,{data}"}}
-	raise VectoError(
-		"AI_FILE_TYPE",
-		_("{0} can't be read by the AI model.").format(attachment.name or attachment.content_type),
-		_("PDFs and images (PNG, JPEG, GIF, WebP) are read; other files are filed by hand."),
-	)
+	return {"type": "image_url", "image_url": {"url": f"data:{attachment.content_type};base64,{data}"}}
 
 
 def _error_for(e: Exception) -> VectoError:

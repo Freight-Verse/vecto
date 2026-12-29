@@ -265,9 +265,10 @@ class TestAiExtract(FrappeTestCase):
 					"AI_FILE_TOO_LARGE",
 				),
 			):
-				with self.assertRaises(VectoError) as e, patch("vecto.mcp.registry.frappe.enqueue"):
+				with self.assertRaises(VectoError) as e, patch("vecto.mcp.registry.frappe.enqueue") as audit:
 					ai_extract.extract(POD_EMAIL, files)
 				self.assertEqual(e.exception.code, code)
+				audit.assert_not_called()  # no call was made, so none is audited
 			call.assert_not_called()
 
 	def test_provider_errors_never_carry_the_key_or_the_providers_message(self):
@@ -599,6 +600,32 @@ class TestAiExtract(FrappeTestCase):
 			self.turn_on()
 			_, call, _ = self.read()
 			self.assertEqual(call.call_args.kwargs["api_base"], "https://gateway.example.com/v1")
+
+	def test_two_endpoints_in_play_stop_reading(self):
+		frappe.db.set_value("Flow Model", MODEL, "base_url", "https://model.example.com/v1")
+		try:
+			self.turn_on()
+			self.assertTrue(ai_extract.status()["ready"])
+			for env in (
+				{"ANTHROPIC_BASE_URL": "https://server.example.com"},
+				{"ANTHROPIC_API_BASE": "https://a", "ANTHROPIC_BASE_URL": "https://b"},
+			):
+				with patch.dict("os.environ", env), patch("litellm.completion") as call:
+					self.assertFalse(ai_extract.status()["ready"])
+					with self.assertRaises(VectoError):
+						ai_extract.extract(POD_EMAIL)
+					call.assert_not_called()
+			with patch("litellm.api_base", "https://global.example.com"):
+				self.assertFalse(ai_extract.status()["ready"])
+			with patch.dict("os.environ", {"ANTHROPIC_BASE_URL": "https://model.example.com/v1/"}):
+				self.assertTrue(ai_extract.status()["ready"])  # the same endpoint twice is one endpoint
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
+	def test_a_provider_suffix_reads_its_family_settings(self):
+		self.assertEqual(llm._server_endpoints("ollama_chat/llama"), set())
+		with patch.dict("os.environ", {"OLLAMA_API_BASE": "http://ollama:11434"}):
+			self.assertEqual(llm._server_endpoints("ollama_chat/llama"), {"http://ollama:11434"})
 
 	def test_desk_and_rest_cannot_turn_reading_on(self):
 		self.turn_on(reads=0)
