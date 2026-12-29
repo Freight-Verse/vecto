@@ -176,7 +176,9 @@ class TestClaims(ClaimCase):
 		page = frappe.render_template(html, {"doc": self.doc(c)})
 		self.assertIn(c["claim_number"], page)
 		self.assertIn(self.load.load_number, page)
-		self.assertIn(c["claim_number"], frappe.get_print("Claim", c["name"], print_format="Claim"))
+		# The format migrate stored renders too (frappe.get_print needs built assets, which CI doesn't have).
+		stored = frappe.db.get_value("Print Format", "Claim", "html")
+		self.assertIn(c["claim_number"], frappe.render_template(stored, {"doc": self.doc(c)}))
 		# A load still on its way shows its delivery as due, not done.
 		frappe.db.set_value("Load Order", self.load.name, "delivery_date", "2027-01-15")
 		moving = frappe.get_all("Load Status", filters={"category": "In Transit"}, pluck="name", limit=1)[0]
