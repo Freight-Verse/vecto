@@ -40,6 +40,7 @@ MATCH_TARGET = {
 	"Carrier Packet": "Carrier",
 }
 MATCHABLE = ("Load Order", "Shipper", "Carrier")
+REFERENCE_KEYS = ("load_number",)
 MAX_UPLOAD_FILES = 20
 MAX_TOKENS = 300
 MAX_BODY_CHARS = ai_extract.MAX_TEXT_CHARS
@@ -107,12 +108,13 @@ def _address(sender: str | None) -> str:
 	return parseaddr(cstr(sender))[1].lower()
 
 
-def _enqueue(item: str, force: bool = False) -> None:
+def _enqueue(item: str, force: bool = False, expected: str | None = None) -> None:
 	frappe.enqueue(
 		"vecto.services.intake.process",
 		queue="default",
 		item=item,
 		force=force,
+		expected=expected,
 		enqueue_after_commit=True,
 	)
 
@@ -202,12 +204,14 @@ def _read_notice(files: int) -> list[str]:
 # --- reading and matching --------------------------------------------------------------------------------------------
 
 
-def process(item: str, force: bool = False) -> None:
+def process(item: str, force: bool = False, expected: str | None = None) -> None:
 	"""The job: collect the email's files, read the item (when reading is on and it wasn't read yet, or `force`) and
 	match it. Runs as the user who added the item, or the mail job's user."""
 	doc = frappe.get_doc(DOCTYPE, item, for_update=True)
 	if doc.state in CLOSED_STATES:
 		return
+	if expected and get_datetime(expected) != get_datetime(doc.modified):
+		return  # a person changed it after asking for Read Again: their edit stays
 	_gather_files(doc)
 	text = _text(doc)
 	if force or not (doc.fields or doc.document_type):  # a person's type, set while the job waited, stays
@@ -380,7 +384,9 @@ def _set_state(doc) -> None:
 
 def _tokens(doc, text: str) -> list[str]:
 	stems = [cstr(r.file_name).rsplit(".", 1)[0] for r in doc.files]  # LOAD-12345.pdf names LOAD-12345
-	parts = [text, *stems, *(cstr(f.get("value")) for f in read_fields(doc))]
+	# Only read fields that are references: a piece count, an amount or an MC number names no load.
+	refs = [cstr(f.get("value")) for f in read_fields(doc) if f["key"] in REFERENCE_KEYS]
+	parts = [text, *stems, *refs]
 	seen = dict.fromkeys(t.strip(".-/#") for p in parts for t in TOKEN.findall(p))
 	return [t for t in seen if 3 <= len(t) <= 40][:MAX_TOKENS]
 
@@ -653,7 +659,7 @@ def match(
 	if not doc:
 		return result
 	if record:
-		doctype = doctype or MATCH_TARGET.get(doc.document_type)
+		doctype = doctype or MATCH_TARGET.get(doc.document_type) or doc.match_doctype
 		wanted = MATCH_TARGET.get(doc.document_type)
 		if doctype not in MATCHABLE or (wanted and doctype != wanted):
 			result["errors"] = [
@@ -683,7 +689,8 @@ def match(
 	else:
 		declined = _title(doc.match_doctype, doc.match_name) if doc.match_name else None
 		new = (None, None, _("Not this record: {0}.").format(declined) if declined else None, "Declined")
-	if (doc.match_doctype, doc.match_name) == new[:2]:
+	same = (doc.match_doctype, doc.match_name) == new[:2]
+	if same and (not new[1] or doc.match_decision == "Picked"):  # picking Vecto's own match pins it
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
 	result["preview"] = preview(
@@ -734,7 +741,7 @@ def read_again(name: str, *, modified: str | None = None, dry_run: bool = True) 
 		return result
 	result["preview"] = preview(changes=[], notifications=_read_notice(len(doc.files)))
 	if not dry_run:
-		_enqueue(doc.name, force=True)
+		_enqueue(doc.name, force=True, expected=cstr(doc.modified))
 	result["ok"] = True
 	return result
 
@@ -891,7 +898,7 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 	named = set(
 		frappe.get_all(
 			"Tender",
-			filters={"load_order": load, "tender_number": ["in", _tokens(doc, _text(doc)) or [""]]},
+			filters={"tender_number": ["in", _tokens(doc, _text(doc)) or [""]]},  # on any load
 			pluck="tender_number",
 		)
 	)
@@ -1056,6 +1063,16 @@ def _url(doctype: str | None, name: str | None) -> str | None:
 	)
 
 
+def _match_view(doc) -> dict:
+	"""The match, unless the reader can't open the record: the mail job matched it with every record in reach."""
+	if doc.match_name and not frappe.has_permission(doc.match_doctype, "read", doc.match_name):
+		return {
+			"match": {"doctype": doc.match_doctype, "name": None, "title": None, "url": None},
+			"match_reason": _("Matched a record you can't open."),
+		}
+	return {"match": _ref(doc.match_doctype, doc.match_name), "match_reason": doc.match_reason}
+
+
 def _ref(doctype, name) -> dict | None:
 	return (
 		{"doctype": doctype, "name": name, "title": _title(doctype, name), "url": _url(doctype, name)}
@@ -1074,8 +1091,7 @@ def view(doc, *, full: bool = False) -> dict:
 		"from_address": doc.from_address,
 		"received_at": cstr(doc.received_at) or None,
 		"file_count": len(doc.files),
-		"match": _ref(doc.match_doctype, doc.match_name),
-		"match_reason": doc.match_reason,
+		**_match_view(doc),
 		"result": _ref(doc.result_doctype, doc.result_name),
 		"modified": cstr(doc.modified),
 	}

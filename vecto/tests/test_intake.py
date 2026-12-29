@@ -589,6 +589,97 @@ class TestIntake(FrappeTestCase):
 		intake.match(name, record=load.name, dry_run=False)
 		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
 
+	def test_a_match_the_reader_cant_open_is_hidden(self):
+		load = self.delivered("_TIN-H1")
+		name = received(f"POD {load.load_number}")
+		frappe.set_user(self.tracking)
+		self.assertEqual(intake.get(name)["match"]["title"], load.load_number)  # Tracking Reps read loads
+		with patch("frappe.has_permission", side_effect=lambda dt, *a, **k: dt != "Load Order"):
+			got = intake.get(name)
+		self.assertIsNone(got["match"]["title"])
+		self.assertNotIn(load.load_number, got["match_reason"])
+
+	def test_a_rate_confirmation_naming_another_loads_tender_is_refused(self):
+		from vecto.services import tendering
+
+		other = make_load(po_number="_TIN-RC3", sell_rate=2000)
+		mine = make_load(po_number="_TIN-RC4", sell_rate=2000)
+		frappe.set_user("Administrator")
+		named = tendering.create_tender(other.name, self.carrier, 1700, dry_run=False)["tender"]
+		number = frappe.db.get_value("Tender", named, "tender_number")
+		tendering.respond(
+			tendering.create_tender(mine.name, self.carrier, 1700, dry_run=False)["tender"],
+			"accept",
+			dry_run=False,
+		)
+		name = received(f"Signed RC {number}", files=["rc-other.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=mine.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
+	def test_a_queued_read_again_keeps_a_later_edit(self):
+		name = received("Paperwork")
+		frappe.set_user(self.dispatcher)
+		with (
+			patch(
+				"vecto.services.ai_extract.reading_state",
+				return_value={"ready": True, "model": "m", "reason": None},
+			),
+			patch("vecto.services.intake.llm.describe", return_value={"provider": "anthropic"}),
+			patch("vecto.services.intake._enqueue") as queued,
+		):
+			self.assertTrue(intake.read_again(name, dry_run=False)["ok"])
+		expected = queued.call_args.kwargs["expected"]
+		intake.edit(name, document_type="Other", dry_run=False)  # after asking, before the job runs
+		frappe.set_user("Administrator")
+		with (
+			patch(
+				"vecto.services.ai_extract.reading_state",
+				return_value={"ready": True, "model": "m", "reason": None},
+			),
+			patch("vecto.services.ai_extract.extract") as read,
+		):
+			intake.process(name, force=True, expected=expected)
+		read.assert_not_called()
+		self.assertEqual(item(name).document_type, "Other")
+
+	def test_only_reference_fields_name_a_load(self):
+		load = self.delivered("_TIN-77")
+		with (
+			patch(
+				"vecto.services.ai_extract.reading_state",
+				return_value={"ready": True, "model": "m", "reason": None},
+			),
+			patch(
+				"vecto.services.ai_extract.extract",
+				return_value={
+					"document_type": "POD",
+					"summary": "",
+					"fields": [
+						{
+							"key": "pieces",
+							"label": "Pieces",
+							"value": "_TIN-77",
+							"confidence": "High",
+							"source": "",
+						}
+					],
+				},
+			),
+		):
+			doc = item(received("Delivery"))
+		self.assertIsNone(doc.match_name, load.name)
+
+	def test_picking_vectos_match_pins_it(self):
+		load = self.delivered("_TIN-PIN")
+		name = received(f"POD {load.load_number}")
+		frappe.set_user(self.dispatcher)
+		got = intake.match(name, record=load.name, dry_run=False)
+		self.assertTrue(got["ok"], got["errors"])
+		self.assertEqual(item(name).match_decision, "Picked")
+		self.assertEqual(intake.match(name, record=load.name)["errors"][0]["code"], "NO_CHANGE")
+
 	# --- every door and reads -----------------------------------------------------------------------------------
 
 	def test_a_plain_save_is_refused(self):
