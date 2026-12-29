@@ -84,6 +84,9 @@ has_permission = {
 }
 
 doc_events = {
+	# Frappe grants a share's access without a role and after permission hooks: a claim is never shared with a Website
+	# User or with everyone (brief 0044).
+	"DocShare": {"validate": "vecto.services.claims.check_share"},
 	"Tender": {
 		"on_update": [
 			"vecto.vecto.doctype.tender.tender.hand_over_open_key",

@@ -521,13 +521,25 @@ class TestPermissions(ClaimCase):
 			claims.get(c["name"])
 		frappe.set_user("Administrator")
 		web = website_user()
-		frappe.share.add("Claim", c["name"], web, read=1, write=1, flags={"ignore_share_permission": True})
-		frappe.set_user(web)  # shared with them, still not theirs to read or change
+		# A share would give Frappe's own reads to them without a role: claims aren't shared with Website Users.
+		with self.assertRaises(claims.ClaimError):
+			frappe.share.add("Claim", c["name"], web, read=1, flags={"ignore_share_permission": True})
+		with self.assertRaises(claims.ClaimError):
+			frappe.share.add("Claim", c["name"], everyone=1, read=1, flags={"ignore_share_permission": True})
+		frappe.share.add(
+			"Claim", c["name"], user_with("Dispatcher"), read=1, flags={"ignore_share_permission": True}
+		)
+		frappe.set_user(web)
 		with self.assertRaises(frappe.PermissionError):
 			claims.search()
 		with self.assertRaises(frappe.PermissionError):
 			claims.get(c["name"])
 		self.assertEqual(codes(claims.save(c["name"], {"notes": "x"}, dry_run=True)), ["NOT_PERMITTED"])
+		with patch(
+			"vecto.services.claims.frappe.has_permission", return_value=True
+		):  # as if shared some other way
+			with self.assertRaises(frappe.PermissionError):
+				claims.get(c["name"])
 
 	def test_a_claim_shared_for_writing_doesnt_make_a_dispatcher_a_claims_manager(self):
 		c = self.open()
@@ -609,6 +621,9 @@ class TestPermissions(ClaimCase):
 		got = claims.search(view="open")
 		names = [i["name"] for i in got["items"]]
 		self.assertLess(names.index(soon["name"]), names.index(late["name"]))
+		listed = {i["name"] for i in claims.search(category="Collecting Evidence")["items"]}
+		self.assertLessEqual({late["name"], soon["name"]}, listed)
+		self.assertEqual(claims.search(category="Filed")["items"], [])
 		found = claims.search(query=late["claim_number"])
 		self.assertEqual([i["name"] for i in found["items"]], [late["name"]])
 		self.assertEqual(found["items"][0]["carrier_title"], "_Test Carrier CL")

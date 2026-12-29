@@ -96,10 +96,18 @@ def _locked_category(status: str | None) -> str | None:
 	"""The status's category as committed now, under a shared lock until this save ends (ClaimStatus.in_use)."""
 	if not status:
 		return None
+	row = _locked_status(status)
+	return row[0] if row else None
+
+
+def _locked_status(status: str | None):
+	"""(category, is_active) as committed now, under a shared lock until this save ends."""
+	if not status:
+		return None
 	rows = frappe.db.sql(
-		"select category from `tabClaim Status` where name = %s lock in share mode", (status,)
+		"select category, is_active from `tabClaim Status` where name = %s lock in share mode", (status,)
 	)
-	return rows[0][0] if rows else None
+	return rows[0] if rows else None
 
 
 def default_status(category: str) -> str:
@@ -256,12 +264,11 @@ def validate_claim(doc) -> None:
 	"""Claim validate: the rules hold for every save, also from Desk, REST and the generic tools."""
 	before = None if doc.is_new() else doc.get_doc_before_save()
 	doc.status = doc.status or default_status("Collecting Evidence")
-	category = _locked_category(doc.status)
-	if not category:
+	locked = _locked_status(doc.status)  # category and active as committed now, read under the lock
+	if not locked:
 		frappe.throw(_("Claim Status {0} not found.").format(doc.status), ClaimError)
-	if (doc.is_new() or doc.has_value_changed("status")) and not frappe.db.get_value(
-		STATUS, doc.status, "is_active"
-	):
+	category, active = locked
+	if (doc.is_new() or doc.has_value_changed("status")) and not active:
 		frappe.throw(_("{0} is turned off in Settings → Claim Statuses.").format(doc.status), ClaimError)
 	if doc.flags.vecto_category and category != doc.flags.vecto_category:
 		frappe.throw(
@@ -404,11 +411,28 @@ def _rows(rows, fields) -> list:
 
 
 # --- reads --------------------------------------------------------------------------------------------------------
-def _system_user() -> bool:
+def is_staff(user: str | None = None) -> bool:
 	"""Claims are for staff: a Website User is refused even when a claim is shared with them (Frappe grants a share's
-	access without a role)."""
-	user = frappe.session.user
+	access without a role, so `check_share` keeps claims from being shared with them)."""
+	user = user or frappe.session.user
 	return user == "Administrator" or frappe.get_cached_value("User", user, "user_type") == "System User"
+
+
+def _system_user() -> bool:
+	return is_staff()
+
+
+def check_share(doc, method=None) -> None:
+	"""DocShare validate: a claim is shared only with staff, never with everyone. Frappe applies a share after the
+	role and permission hooks, so this is where a Website User is kept out of Frappe's own reads of a claim."""
+	if doc.share_doctype != DOCTYPE:
+		return
+	if cint(doc.everyone):
+		frappe.throw(
+			_("A claim isn't shared with everyone: share it with the people who work it."), ClaimError
+		)
+	if doc.user and not is_staff(doc.user):
+		frappe.throw(_("A claim is shared only with staff (System Users)."), ClaimError)
 
 
 def claim_url(number: str | None) -> str | None:
@@ -454,6 +478,7 @@ def search(
 	*,
 	query: str | None = None,
 	status: str | None = None,
+	category: str | None = None,
 	carrier: str | None = None,
 	shipper: str | None = None,
 	load: str | None = None,
@@ -467,6 +492,10 @@ def search(
 	if not _system_user() or not frappe.has_permission(DOCTYPE, "read"):
 		raise frappe.PermissionError(_("Not permitted to read claims"))
 	filters = {}
+	if category:
+		if category not in CATEGORIES:
+			raise frappe.ValidationError(_("Unknown claim status category {0}").format(category))
+		filters["status"] = ["in", statuses_in([category]) or [""]]
 	for field, value in (("status", status), ("carrier", carrier), ("shipper", shipper)):
 		if value:
 			filters[field] = value
@@ -476,7 +505,11 @@ def search(
 		keep = statuses_in(LIVE)
 		if status:
 			keep = [status] if status in keep else []
+		if category:
+			keep = [k for k in keep if k in statuses_in([category])]
 		filters["status"] = ["in", keep or [""]]
+	elif status and category:
+		filters["status"] = ["in", [status] if status in statuses_in([category]) else [""]]
 	or_filters = None
 	text = cstr(query).strip()
 	if text:

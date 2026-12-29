@@ -24,6 +24,7 @@ def _json(value):
 def search(
 	query: str | None = None,
 	status: str | None = None,
+	category: Literal["Collecting Evidence", "Under Review", "Filed", "Settled", "Denied"] | None = None,
 	carrier: str | None = None,
 	shipper: str | None = None,
 	load: str | None = None,
@@ -42,6 +43,7 @@ def search(
 	Args:
 		query: Part of a claim number, load number, carrier or customer name.
 		status: Only claims with this Claim Status.
+		category: Only claims whose status is in this fixed category, whatever the site calls it.
 		carrier: Only claims against this carrier (Carrier ID).
 		shipper: Only this customer's claims (Shipper ID).
 		load: Only claims on this load (Load Order ID or load number).
@@ -59,6 +61,7 @@ def search(
 	return claims.search(
 		query=query,
 		status=status,
+		category=category,
 		carrier=carrier,
 		shipper=shipper,
 		load=load,
