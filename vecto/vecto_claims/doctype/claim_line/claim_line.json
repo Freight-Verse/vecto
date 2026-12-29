@@ -1,0 +1,72 @@
+{
+ "actions": [],
+ "creation": "2026-12-29 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "description",
+  "amount",
+  "source",
+  "claimed"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Product\nSalvage\nFreight\nOther",
+   "default": "Product",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Data",
+   "label": "Description",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 4
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount",
+   "options": "currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Salvage is entered as a positive amount and comes off the claim."
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Data",
+   "label": "Source",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Where the amount comes from, for example the commercial invoice."
+  },
+  {
+   "fieldname": "claimed",
+   "fieldtype": "Check",
+   "label": "Claimed",
+   "default": "1",
+   "in_list_view": 1,
+   "columns": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Claims",
+ "name": "Claim Line",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 1,
+ "editable_grid": 1,
+ "track_changes": 0,
+ "permissions": []
+}

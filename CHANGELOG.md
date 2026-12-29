@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Claims, backend: cargo claims (damage, shortage, loss) on a load In Transit or later, with what happened, lines
+  (product, salvage, freight), who pays (the load's carrier by default), insurer and the amounts in the load's
+  currency. File emails the claim form PDF and picked attachments to the carrier, then marks it Filed; payments,
+  Settle, Deny and Reopen follow. Deadlines come from Settings → Claims (file within 9 months of delivery, the carrier
+  acknowledges within 30 and decides within 120 days of filing). Claim statuses are configurable. New Claims Manager
+  role. New tools `vecto_claim_*` and `vecto_claim_status_*`.
 - Finance → Reports: Margin, Carrier Scorecards, On-Time and Receivables Aging tabs for 30 days, 90 days, this year
   or a custom range and one currency, with KPI tiles, ranked bars, a weekly on-time chart with a table view, and CSV
   export.

@@ -240,6 +240,40 @@
 				</p>
 			</section>
 
+			<section :class="CARD" aria-labelledby="vs-claims" data-part="vecto.settings.vecto.claims">
+				<h2 id="vs-claims" :class="H2">{{ __("Claims") }}</h2>
+				<div class="grid grid-cols-3 gap-3">
+					<NumberRow
+						v-model="draft.claim_file_within_months"
+						:label="__('File Within')"
+						:unit="__('months')"
+						:help="__('From delivery')"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.claim_acknowledge_within_days"
+						:label="__('Carrier Acknowledges Within')"
+						:unit="__('days')"
+						:help="__('From filing')"
+						:disabled="!data.can_edit"
+					/>
+					<NumberRow
+						v-model="draft.claim_decide_within_days"
+						:label="__('Carrier Decides Within')"
+						:unit="__('days')"
+						:help="__('From filing')"
+						:disabled="!data.can_edit"
+					/>
+				</div>
+				<p :class="HELP">
+					{{
+						__(
+							"Each claim shows these deadlines, and the Claims list sorts by the next one. The defaults follow the US carrier claim rules; check with your counsel for your contracts.",
+						)
+					}}
+				</p>
+			</section>
+
 			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
 				<h2 id="vs-ops" :class="H2">{{ __("Operations") }}</h2>
 				<div class="grid grid-cols-2 gap-3">
@@ -485,6 +519,9 @@ const LABELS: Record<string, string> = {
 	scorecard_excellent_from: __("Scorecard Excellent From (%)"),
 	scorecard_good_from: __("Scorecard Good From (%)"),
 	scorecard_watch_from: __("Scorecard Watch From (%)"),
+	claim_file_within_months: __("Claims: File Within (Months)"),
+	claim_acknowledge_within_days: __("Claims: Carrier Acknowledges Within (Days)"),
+	claim_decide_within_days: __("Claims: Carrier Decides Within (Days)"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }

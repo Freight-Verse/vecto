@@ -30,8 +30,9 @@ three fixes, released on 2026-12-19.
 10. Tracking and Exceptions (brief 0042): part 1, tracking (check calls, ETA and the load's Tracking tab), is merged
     (#279), and so are part 2, the exceptions backend and rules job (#280), and part 3, the Exceptions workbench and
     Settings → Exception Types and Exception Reasons (#281).
-11. Reports (brief 0043): part 1 (#282, the report service and tools) is merged; part 2, the Reports page
-    (boards 96–99), is in review. Brief 0043 is done once it merges.
+11. Reports (brief 0043) is done (#282, #284).
+12. Claims (brief 0044): part 1, the backend (Vecto Claims module, Claims Manager role, settings, tools), is in
+    review; part 2, the Claims list, claim page and filing preview (boards 83–85), follows once it merges.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from vecto.services import charges, guards
+from vecto.services import charges, claims, guards
 from vecto.services.load import (
 	append_status_log,
 	apply_lane_from_stops,
@@ -59,6 +59,7 @@ class LoadOrder(Document):
 
 	def on_update(self):
 		charges.sync_approved(self)
+		claims.on_load_update(self)  # a new delivery date moves its claims' filing deadline
 
 	def guard_status(self):
 		"""New loads start in the Draft category; later changes must come from the lifecycle service."""

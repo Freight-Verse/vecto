@@ -36,6 +36,10 @@
   "column_break_reports",
   "scorecard_good_from",
   "scorecard_watch_from",
+  "claims_section",
+  "claim_file_within_months",
+  "claim_acknowledge_within_days",
+  "claim_decide_within_days",
   "refresh_section",
   "refresh_interval",
   "billing_section",
@@ -251,6 +255,35 @@
    "description": "Watch from this percent; below it is Poor."
   },
   {
+   "fieldname": "claims_section",
+   "fieldtype": "Section Break",
+   "label": "Claims"
+  },
+  {
+   "fieldname": "claim_file_within_months",
+   "fieldtype": "Int",
+   "label": "Claims: File Within (Months)",
+   "default": "9",
+   "non_negative": 1,
+   "description": "A claim is filed with the carrier within this many months of delivery."
+  },
+  {
+   "fieldname": "claim_acknowledge_within_days",
+   "fieldtype": "Int",
+   "label": "Claims: Carrier Acknowledges Within (Days)",
+   "default": "30",
+   "non_negative": 1,
+   "description": "The carrier acknowledges a filed claim within this many days."
+  },
+  {
+   "fieldname": "claim_decide_within_days",
+   "fieldtype": "Int",
+   "label": "Claims: Carrier Decides Within (Days)",
+   "default": "120",
+   "non_negative": 1,
+   "description": "The carrier pays or declines a filed claim within this many days."
+  },
+  {
    "fieldname": "refresh_section",
    "fieldtype": "Section Break",
    "label": "Screen Updates"
@@ -435,7 +468,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-28 18:00:00.000000",
+ "modified": "2026-12-29 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

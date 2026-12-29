@@ -1,0 +1,402 @@
+{
+ "actions": [],
+ "creation": "2026-12-29 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "claim_number",
+  "status",
+  "claim_type",
+  "column_break_head",
+  "load",
+  "carrier",
+  "shipper",
+  "currency",
+  "happened_section",
+  "what_happened",
+  "reported_by",
+  "reported_on",
+  "who_pays_section",
+  "responsible_party",
+  "responsible_carrier",
+  "why",
+  "column_break_pays",
+  "insurer",
+  "policy_number",
+  "customer_remedy",
+  "file_to",
+  "lines_section",
+  "lines",
+  "claimed_amount",
+  "salvage_amount",
+  "column_break_amounts",
+  "freight_amount",
+  "net_claim",
+  "paid_amount",
+  "progress_section",
+  "filed_on",
+  "acknowledged_on",
+  "decided_on",
+  "column_break_progress",
+  "settled_on",
+  "denied_reason",
+  "next_deadline",
+  "has_deadline",
+  "payments_section",
+  "payments",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "claim_number",
+   "fieldtype": "Data",
+   "label": "Claim Number",
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Link",
+   "label": "Status",
+   "options": "Claim Status",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "claim_type",
+   "fieldtype": "Select",
+   "label": "Claim Type",
+   "options": "Damage\nShortage\nLoss",
+   "default": "Damage",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_head",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "load",
+   "fieldtype": "Link",
+   "label": "Load",
+   "options": "Load Order",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "carrier",
+   "fieldtype": "Link",
+   "label": "Carrier",
+   "options": "Carrier",
+   "in_standard_filter": 1,
+   "description": "From the load.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
+   "in_standard_filter": 1,
+   "description": "From the load.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "description": "The load's currency.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "happened_section",
+   "fieldtype": "Section Break",
+   "label": "What Happened"
+  },
+  {
+   "fieldname": "what_happened",
+   "fieldtype": "Small Text",
+   "label": "What Happened"
+  },
+  {
+   "fieldname": "reported_by",
+   "fieldtype": "Data",
+   "label": "Reported By",
+   "description": "For example: the consignee on the POD."
+  },
+  {
+   "fieldname": "reported_on",
+   "fieldtype": "Datetime",
+   "label": "Reported On"
+  },
+  {
+   "fieldname": "who_pays_section",
+   "fieldtype": "Section Break",
+   "label": "Who Pays"
+  },
+  {
+   "fieldname": "responsible_party",
+   "fieldtype": "Select",
+   "label": "Responsible Party",
+   "options": "Carrier\nShipper\nConsignee\nBroker\nOther",
+   "default": "Carrier"
+  },
+  {
+   "fieldname": "responsible_carrier",
+   "fieldtype": "Link",
+   "label": "Responsible Carrier",
+   "options": "Carrier",
+   "depends_on": "eval:doc.responsible_party=='Carrier'",
+   "description": "Starts as the load's carrier."
+  },
+  {
+   "fieldname": "why",
+   "fieldtype": "Small Text",
+   "label": "Why"
+  },
+  {
+   "fieldname": "column_break_pays",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "insurer",
+   "fieldtype": "Data",
+   "label": "Insurer"
+  },
+  {
+   "fieldname": "policy_number",
+   "fieldtype": "Data",
+   "label": "Policy Number"
+  },
+  {
+   "fieldname": "customer_remedy",
+   "fieldtype": "Data",
+   "label": "Customer Remedy",
+   "description": "For example: credit memo after recovery."
+  },
+  {
+   "fieldname": "file_to",
+   "fieldtype": "Data",
+   "label": "File To",
+   "options": "Email",
+   "description": "The carrier's claims email. Starts as the carrier's email."
+  },
+  {
+   "fieldname": "lines_section",
+   "fieldtype": "Section Break",
+   "label": "Amounts"
+  },
+  {
+   "fieldname": "lines",
+   "fieldtype": "Table",
+   "label": "Lines",
+   "options": "Claim Line"
+  },
+  {
+   "fieldname": "claimed_amount",
+   "fieldtype": "Currency",
+   "label": "Claimed",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "salvage_amount",
+   "fieldtype": "Currency",
+   "label": "Salvage",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_amounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "freight_amount",
+   "fieldtype": "Currency",
+   "label": "Freight",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "net_claim",
+   "fieldtype": "Currency",
+   "label": "Proposed Net Claim",
+   "options": "currency",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "paid_amount",
+   "fieldtype": "Currency",
+   "label": "Paid So Far",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "progress_section",
+   "fieldtype": "Section Break",
+   "label": "Filing and Deadlines"
+  },
+  {
+   "fieldname": "filed_on",
+   "fieldtype": "Datetime",
+   "label": "Filed On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledged_on",
+   "fieldtype": "Date",
+   "label": "Carrier Acknowledged On",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "decided_on",
+   "fieldtype": "Date",
+   "label": "Carrier Decided On",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_progress",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "settled_on",
+   "fieldtype": "Date",
+   "label": "Settled On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "denied_reason",
+   "fieldtype": "Small Text",
+   "label": "Denied Reason",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_deadline",
+   "fieldtype": "Date",
+   "label": "Next Deadline",
+   "in_list_view": 1,
+   "no_copy": 1,
+   "description": "Worked out from the delivery date, the filing date and Settings → Claims.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "has_deadline",
+   "fieldtype": "Check",
+   "label": "Has Deadline",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Sorts claims with a deadline first."
+  },
+  {
+   "fieldname": "payments_section",
+   "fieldtype": "Section Break",
+   "label": "Payments"
+  },
+  {
+   "fieldname": "payments",
+   "fieldtype": "Table",
+   "label": "Payments",
+   "options": "Claim Payment",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto Claims",
+ "name": "Claim",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "",
+ "naming_rule": "By script",
+ "title_field": "claim_number",
+ "track_changes": 1,
+ "allow_import": 0,
+ "search_fields": "load,carrier,shipper",
+ "show_title_field_in_link": 1,
+ "description": "A cargo claim (OS&D) on a load: what happened, the amounts, who pays, filing with the carrier and payments (brief 0044).",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Claims Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "create": 1
+  },
+  {
+   "role": "TMS Finance",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ]
+}

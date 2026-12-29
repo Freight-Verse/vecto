@@ -892,6 +892,52 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.delete_doc("Quote", made["name"], force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
 
+	def test_claim_tools(self):
+		from vecto.services import claims
+		from vecto.services.status import default_status
+
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Load Order", self.load.name, "status", default_status("Delivered"))
+		lines = [{"kind": "Product", "description": "2 pallets", "amount": 900}]
+		made = claims.save(None, {"load": self.load.name, "lines": lines}, dry_run=False)["claim"]
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		try:
+			got = self.call("vecto.api.claim.search", view="open")
+			self.assertEqual(set(got), {"items", "total", "next_cursor", "has_more", "can_create"})
+			self.assertTrue(got["can_create"])  # a Dispatcher opens claims
+			got = self.call("vecto.api.claim.get", name=made["claim_number"])
+			self.assertEqual(got["name"], made["name"])
+			self.assertTrue({"net_claim", "deadlines", "progress", "attachments", "actions"} <= set(got))
+			self.assertEqual(got["actions"], [])  # and doesn't change them
+			out = self.call("vecto.api.claim.save", values={"load": self.load.name, "lines": lines})
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			self.assertIsNone(out["claim"]["name"])
+			for method, args in (
+				("vecto.api.claim.save", {"name": made["name"], "values": {"notes": "x"}}),
+				("vecto.api.claim.file", {"name": made["name"]}),
+				("vecto.api.claim.record_payment", {"name": made["name"], "amount": 10}),
+				("vecto.api.claim.settle", {"name": made["name"]}),
+				("vecto.api.claim.deny", {"name": made["name"], "reason": "x"}),
+				("vecto.api.claim.reopen", {"name": made["name"]}),
+			):
+				out = self.call(method, **args)
+				self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED", method)
+				self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+			statuses = self.call("vecto.api.claim_status.search")
+			self.assertEqual(set(statuses), {"statuses", "categories", "can_edit"})
+			self.assertFalse(statuses["can_edit"])
+			out = self.call(
+				"vecto.api.claim_status.save",
+				values={"color": "Gray"},
+				status=statuses["statuses"][0]["name"],
+			)
+			self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED")
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc("Claim", made["name"], force=True, ignore_permissions=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_freight_bill_tools(self):
 		found = self.call("vecto.api.freight_bill.search", view="all", limit=5)
 		self.assertEqual(set(found), {"items", "total", "next_cursor", "has_more", "can_create"})

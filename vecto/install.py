@@ -21,6 +21,7 @@ TMS_ROLES = [
 	"Account Manager",
 	"Tracking Rep",
 	"Vecto Agent",
+	"Claims Manager",  # brief 0044: works claims
 ]
 
 # Defaults per category (ADR-0006). Users rename, add and hide statuses freely; these names are used only
@@ -62,6 +63,18 @@ DEFAULT_FREIGHT_BILL_STATUSES = [
 	{"status_name": "Approved", "category": "Approved", "sequence": 30, "color": "Green"},
 	{"status_name": "Posted", "category": "Posted", "sequence": 40, "color": "Gray"},
 	{"status_name": "Cancelled", "category": "Cancelled", "sequence": 50, "color": "Red"},
+]
+DEFAULT_CLAIM_STATUSES = [
+	{
+		"status_name": "Collecting Evidence",
+		"category": "Collecting Evidence",
+		"sequence": 10,
+		"color": "Gray",
+	},
+	{"status_name": "Under Review", "category": "Under Review", "sequence": 20, "color": "Yellow"},
+	{"status_name": "Filed With Carrier", "category": "Filed", "sequence": 30, "color": "Blue"},
+	{"status_name": "Settled", "category": "Settled", "sequence": 40, "color": "Green"},
+	{"status_name": "Denied", "category": "Denied", "sequence": 50, "color": "Red"},
 ]
 DEFAULT_QUOTE_STATUSES = [
 	{"status_name": "Draft", "category": "Draft", "sequence": 10, "color": "Gray"},
@@ -173,6 +186,7 @@ def after_install():
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
+	create_default_claim_statuses()
 	create_default_load_event_types()
 	create_default_exception_vocabulary()
 	create_default_compliance_regions()
@@ -198,6 +212,7 @@ def after_migrate():
 	create_default_appointment_statuses()
 	create_default_freight_bill_statuses()
 	create_default_quote_statuses()
+	create_default_claim_statuses()
 	create_default_load_event_types()
 	create_default_exception_vocabulary()
 	set_default_weight_uom()
@@ -511,6 +526,22 @@ def create_default_freight_bill_statuses():
 		frappe.get_doc(
 			{"doctype": "Freight Bill Status", **row, "is_default_for_category": 1, "is_active": 1}
 		).insert(ignore_permissions=True)  # install/migrate hook, runs as Administrator
+
+
+def create_default_claim_statuses():
+	"""One default status per category; a category that already has a status gets none (brief 0044)."""
+	if not frappe.db.exists("DocType", "Claim Status"):
+		return
+	for row in DEFAULT_CLAIM_STATUSES:
+		if frappe.db.exists("Claim Status", {"category": row["category"]}):
+			continue
+		if frappe.db.exists("Claim Status", row["status_name"]):
+			continue
+		frappe.get_doc(
+			{"doctype": "Claim Status", **row, "is_default_for_category": 1, "is_active": 1}
+		).insert(
+			ignore_permissions=True  # install/migrate hook, runs as Administrator
+		)
 
 
 def create_default_quote_statuses():
