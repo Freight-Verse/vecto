@@ -561,7 +561,6 @@ async function onLive() {
 			}
 			claim.value.status = fresh.status
 			claim.value.status_color = fresh.status_color
-			if (renamed) loadStatuses()
 			// Worked out from the carrier: its insurance can change without the claim changing.
 			claim.value.insurance_limit = fresh.insurance_limit
 			claim.value.insurance_currency = fresh.insurance_currency
@@ -575,6 +574,8 @@ async function onLive() {
 	}
 }
 useLive(onLive, () => (claim.value ? { doc: { doctype: "Claim", name: claim.value.name } } : null))
+// Statuses added, turned off or renamed in Settings: the picker follows, whichever claim they belong to.
+useLive(loadStatuses, () => ({ doctypes: ["Claim Status"] }))
 
 /** Show `fresh`. With `keepEdits`, your unsaved changes go on top of it (Load Latest), where the latest still has the
  * value you started from; a field someone else changed too keeps theirs. */

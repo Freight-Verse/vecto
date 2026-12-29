@@ -55,7 +55,12 @@
 								<Select
 									:model-value="c.field"
 									:aria-label="__('Field')"
-									:options="fields.map((f) => ({ label: f.label, value: f.key }))"
+									:options="
+										fieldChoices(fields, draft, i).map((f) => ({
+											label: f.label,
+											value: f.key,
+										}))
+									"
 									@update:model-value="(v) => setField(i, String(v))"
 								/>
 								<Select
@@ -119,6 +124,7 @@
 									variant="ghost"
 									icon-left="lucide-plus"
 									:label="__('Add Condition')"
+									:disabled="!fieldChoices(fields, draft, -1).length"
 									@click="addCondition"
 								/>
 							</div>
@@ -178,6 +184,7 @@ import LinkValue from "@/components/list/LinkValue.vue"
 import VIcon from "@/components/VIcon.vue"
 import {
 	emptyValue,
+	fieldChoices,
 	isComplete,
 	valueLabel,
 	type Condition,
@@ -246,7 +253,9 @@ watch(open, (isOpen) => {
 
 function addCondition() {
 	const used = new Set(draft.value.map((c) => c.field))
-	const field = props.fields.find((f) => !used.has(f.key)) ?? props.fields[0]
+	const free = fieldChoices(props.fields, draft.value, -1)
+	const field = free.find((f) => !used.has(f.key)) ?? free[0]
+	if (!field) return // every field is taken once
 	draft.value.push({ field: field.key, op: field.ops[0], value: emptyValue(field) })
 }
 
