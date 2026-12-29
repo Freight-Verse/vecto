@@ -30,8 +30,8 @@ three fixes, released on 2026-12-19.
 10. Tracking and Exceptions (brief 0042): part 1, tracking (check calls, ETA and the load's Tracking tab), is merged
     (#279), and so are part 2, the exceptions backend and rules job (#280), and part 3, the Exceptions workbench and
     Settings → Exception Types and Exception Reasons (#281).
-11. Reports (brief 0043): part 1, the report service and read tools, is in review; part 2, the Reports page
-    (boards 96–99), follows.
+11. Reports (brief 0043): part 1 (#282, the report service and tools) is merged; part 2, the Reports page
+    (boards 96–99), is in review. Brief 0043 is done once it merges.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

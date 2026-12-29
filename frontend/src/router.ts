@@ -15,6 +15,7 @@ export default createRouter({
 		{ path: "/dispatch", name: "dispatch", component: SpacePage, props: { legacyPath: "/dispatch" } },
 		// Sales: Quotes (brief 0041 part 3a) and Rate Sheets (part 1b).
 		{ path: "/quotes", name: "quotes", component: SpacePage, props: { legacyPath: "/quotes" } },
+		{ path: "/reports", name: "reports", component: SpacePage, props: { legacyPath: "/reports" } },
 		// Operations: loads at risk (brief 0042 part 3).
 		{ path: "/exceptions", name: "exceptions", component: SpacePage, props: { legacyPath: "/exceptions" } },
 		{

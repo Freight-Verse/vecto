@@ -6,6 +6,9 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Finance → Reports: Margin, Carrier Scorecards, On-Time and Receivables Aging tabs for 30 days, 90 days, this year
+  or a custom range and one currency, with KPI tiles, ranked bars, a weekly on-time chart with a table view, and CSV
+  export.
 - Reports, backend: margin by customer and lane, carrier scorecards with a grade, on-time performance by week and
   cause, and receivables aging from ERPNext, for a date range and one currency, as read tools for the chat and MCP.
   Settings → Vecto Settings has a new Reports section: On-Time Grace and the three scorecard limits.

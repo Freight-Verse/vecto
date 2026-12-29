@@ -92,6 +92,19 @@
      "label": "Charges to Approve",
      "icon": "chargesToApprove",
      "page": "charges-to-approve"
+    },
+    {
+     "id": "vecto.nav.reports",
+     "label": "Reports",
+     "icon": "reports",
+     "page": "reports",
+     "roles": [
+      "TMS Finance",
+      "TMS Admin",
+      "System Manager",
+      "Account Manager",
+      "Dispatcher"
+     ]
     }
    ]
   },
@@ -250,6 +263,24 @@
     {
      "instance": "1ed788ba-b76c-4825-af95-d67e90eabbc9",
      "component": "vecto.billing.queue",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "reports",
+   "slug": "reports",
+   "title": "Reports",
+   "legacy_path": "/reports",
+   "blocks": [
+    {
+     "instance": "413507d3-6915-4a1d-965f-6ef26680ffb7",
+     "component": "vecto.reports",
      "version": "^1.0",
      "layout": {
       "x": 0,

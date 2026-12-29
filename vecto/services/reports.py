@@ -672,6 +672,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 	for row in customers.values():
 		row.update({b: flt(row[b], p) for b in BUCKETS})
 		row["total"] = flt(sum(row[b] for b in BUCKETS), p)
+		row["over_60"] = flt(row["61_90"] + row["over_90"], p)  # board 99's 61+ column
 		rows.append(row)
 	rows.sort(key=lambda r: (-r["total"], r["title"] or ""))
 	top, rest = rows[:TOP], rows[TOP:]
@@ -682,6 +683,7 @@ def aging(period: str | None = None, date_from=None, date_to=None, currency: str
 			**{b: flt(sum(r[b] for r in rest), p) for b in BUCKETS},
 		}
 		others["total"] = flt(sum(others[b] for b in BUCKETS), p)
+		others["over_60"] = flt(others["61_90"] + others["over_90"], p)
 		top.append(others)
 	open_total = flt(sum(totals.values()), p)
 	overdue = flt(open_total - totals["current"], p)

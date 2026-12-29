@@ -16,6 +16,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.charge.pending": () => import("@/pages/ChargesToApprove.vue"),
 	"vecto.billing.queue": () => import("@/pages/BillingQueue.vue"),
 	"vecto.billing.freight_bills": () => import("@/pages/FreightBills.vue"),
+	"vecto.reports": () => import("@/pages/Reports.vue"),
 	"vecto.rating.quotes": () => import("@/pages/Quotes.vue"),
 	"vecto.rating.rate_sheets": () => import("@/pages/RateSheets.vue"),
 	"vecto.settings.compliance": () => import("@/pages/SettingsCompliance.vue"),
