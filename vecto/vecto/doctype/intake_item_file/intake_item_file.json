@@ -6,7 +6,7 @@
  "istable": 1,
  "editable_grid": 0,
  "links": [],
- "modified": "2026-12-30 09:00:00.000000",
+ "modified": "2026-12-30 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto",
  "name": "Intake Item File",
@@ -37,7 +37,7 @@
   },
   {
    "fieldname": "file_url",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "label": "File URL",
    "read_only": 1
   }

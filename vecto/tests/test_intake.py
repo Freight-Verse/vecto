@@ -83,7 +83,7 @@ def received(
 
 
 def staged(name="scan.pdf", user=None):
-	doc = frappe.get_doc({"doctype": "File", "file_name": name, "content": PDF, "is_private": 1})
+	doc = frappe.get_doc({"doctype": "File", "file_name": name, "content": _pdf(name), "is_private": 1})
 	if user:
 		frappe.set_user(user)
 	doc.insert()
@@ -679,6 +679,76 @@ class TestIntake(FrappeTestCase):
 		self.assertTrue(got["ok"], got["errors"])
 		self.assertEqual(item(name).match_decision, "Picked")
 		self.assertEqual(intake.match(name, record=load.name)["errors"][0]["code"], "NO_CHANGE")
+
+	def test_a_result_the_reader_cant_open_is_hidden(self):
+		load = self.delivered("_TIN-H2")
+		name = self.pod_item(load)
+		self.assertTrue(intake.confirm(name, dry_run=False)["ok"])
+		with patch("frappe.has_permission", side_effect=lambda dt, *a, **k: dt != "Load Order"):
+			got = intake.get(name)
+		self.assertIsNone(got["result"]["title"])
+
+	def test_a_file_claimed_by_another_item_is_refused(self):
+		load = self.delivered("_TIN-U1")
+		mine = staged(f"{load.load_number}.pdf", self.dispatcher)
+		frappe.set_user(self.dispatcher)
+		first = intake.upload([mine], dry_run=False)["item"]["name"]
+		frappe.set_user("Administrator")
+		other = frappe.get_doc(
+			{"doctype": intake.DOCTYPE, "source": "Upload", "subject": "other", "state": "New"}
+		)
+		other.flags.vecto_intake = True
+		other.insert(ignore_permissions=True)
+		frappe.db.set_value("File", mine, "attached_to_name", other.name)  # as a racing upload would
+		frappe.set_user(self.dispatcher)
+		intake.edit(first, document_type="POD", dry_run=False)
+		self.assertEqual(intake.confirm(first, dry_run=True)["errors"][0]["code"], "FILE_ELSEWHERE")
+
+	def test_a_quote_takes_the_fields_the_person_kept(self):
+		from vecto.tests.test_quote import fsc, place
+		from vecto.tests.test_rating import clean_rating, equipment, shipper
+
+		clean_rating()
+		fsc()
+		equipment()
+		customer = shipper("_Test Shipper Intake Q2")
+		name = received("Quote please")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Quote Request", dry_run=False)
+		pickup = add_days(today(), 4)
+		intake.edit(
+			name,
+			fields=[
+				{"key": "pickup_date", "value": pickup},
+				{"key": "weight", "value": "42,000 lbs"},
+				{"key": "equipment", "value": "Dry Van"},
+			],
+			dry_run=False,
+		)
+		values = {
+			"shipper": customer,
+			"origin": place("_IN Dallas", "Dallas", "TX", "75247"),
+			"destination": place("_IN Atlanta", "Atlanta", "GA", "30308"),
+			"load_type": "FTL",
+			"currency": "USD",
+			"quoted_sell_rate": 2000,
+			"quoted_buy_rate": 1600,
+		}
+		done = intake.confirm(name, values, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		quote = frappe.get_doc("Quote", item(name).result_name)
+		self.assertEqual(
+			(str(quote.pickup_date), quote.weight, quote.weight_uom, quote.equipment_type),
+			(pickup, 42000, "Pound", "Dry Van"),
+		)
+
+	def test_a_long_file_name_fits(self):
+		long = "a" * 130 + ".pdf"  # /private/files/ makes the url 149 characters
+		mine = staged(long, self.dispatcher)
+		frappe.set_user(self.dispatcher)
+		done = intake.upload([mine], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertTrue(item(done["item"]["name"]).files[0].file_url.endswith(long))
 
 	# --- every door and reads -----------------------------------------------------------------------------------
 

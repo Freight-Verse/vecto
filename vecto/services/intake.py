@@ -139,10 +139,22 @@ def upload(files: list[str], subject: str | None = None, *, dry_run: bool = True
 			)
 		]
 		return result
-	rows = frappe.get_all(
-		"File",
-		filters={"name": ["in", names]},
-		fields=["name", "file_name", "file_url", "owner", "is_private", "attached_to_doctype", "is_folder"],
+	file = frappe.qb.DocType("File")
+	rows = (  # locked by primary key, in one order: two uploads of one file can't both claim it
+		frappe.qb.from_(file)
+		.select(
+			file.name,
+			file.file_name,
+			file.file_url,
+			file.owner,
+			file.is_private,
+			file.attached_to_doctype,
+			file.is_folder,
+		)
+		.where(file.name.isin(sorted(names)))
+		.orderby(file.name)
+		.for_update()
+		.run(as_dict=True)
 	)
 	staged = {
 		r.name: r
@@ -766,9 +778,21 @@ def confirm(
 	_gather_files(
 		doc, copy=False
 	)  # a file the hook below missed shows in the preview; Confirm refuses it unread
-	if any(
-		r.file and frappe.db.get_value("File", r.file, "attached_to_doctype") != DOCTYPE for r in doc.files
-	):
+	held = [
+		tuple(frappe.db.get_value("File", r.file, ["attached_to_doctype", "attached_to_name"]) or ())
+		for r in doc.files
+		if r.file
+	]
+	if any(h and h[0] == DOCTYPE and h[1] != doc.name for h in held):
+		result["errors"] = [
+			_error(
+				"FILE_ELSEWHERE",
+				_("One of its files went to another Intake item."),
+				_("Upload it again here."),
+			)
+		]
+		return result
+	if any(h != (DOCTYPE, doc.name) for h in held):
 		result["errors"] = [
 			_error("FILES_PENDING", _("Its files are still arriving."), _("Wait a moment and open it again."))
 		]
@@ -928,6 +952,7 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 def _file_quote_request(doc, values, dry_run, result):
 	from vecto.services import quote
 
+	values = {**_quote_defaults(doc), **values}  # what the person kept; their own values win
 	if not values.get("shipper") and doc.match_doctype == "Shipper":
 		values["shipper"] = doc.match_name
 	if not cstr(values.get("notes")).strip():
@@ -946,6 +971,37 @@ def _file_quote_request(doc, values, dry_run, result):
 	)
 	result["quote"] = made
 	return ("Quote", made.get("name"))
+
+
+def _quote_defaults(doc) -> dict:
+	"""The quote fields a quote request's read (or corrected) fields fill plainly: a date, a weight with its unit, an
+	equipment type or commodity named exactly. Places and anything unclear are left for the person to pick."""
+	from frappe.utils import flt, getdate
+
+	out = {}
+	date = _field(doc, "pickup_date").strip()
+	if date:
+		try:
+			out["pickup_date"] = str(getdate(date))
+		except Exception:
+			pass
+	weight = re.match(r"\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([A-Za-z]*)", _field(doc, "weight"))
+	if weight:
+		unit = {
+			"lb": "Pound",
+			"lbs": "Pound",
+			"pound": "Pound",
+			"pounds": "Pound",
+			"kg": "Kg",
+			"kgs": "Kg",
+		}.get(weight.group(2).lower())
+		if unit and frappe.db.exists("UOM", unit):
+			out["weight"], out["weight_uom"] = flt(weight.group(1).replace(",", "")), unit
+	for key, doctype in (("equipment", "Equipment Type"), ("commodity", "Commodity")):
+		name = _field(doc, key).strip()
+		if name and frappe.db.exists(doctype, name):
+			out["equipment_type" if key == "equipment" else "commodity"] = name
+	return out
 
 
 def _file_carrier_packet(doc, values, dry_run, result):
@@ -1073,6 +1129,12 @@ def _match_view(doc) -> dict:
 	return {"match": _ref(doc.match_doctype, doc.match_name), "match_reason": doc.match_reason}
 
 
+def _readable_ref(doctype, name) -> dict | None:
+	if name and not frappe.has_permission(doctype, "read", name):
+		return {"doctype": doctype, "name": None, "title": None, "url": None}
+	return _ref(doctype, name)
+
+
 def _ref(doctype, name) -> dict | None:
 	return (
 		{"doctype": doctype, "name": name, "title": _title(doctype, name), "url": _url(doctype, name)}
@@ -1092,7 +1154,7 @@ def view(doc, *, full: bool = False) -> dict:
 		"received_at": cstr(doc.received_at) or None,
 		"file_count": len(doc.files),
 		**_match_view(doc),
-		"result": _ref(doc.result_doctype, doc.result_name),
+		"result": _readable_ref(doc.result_doctype, doc.result_name),
 		"modified": cstr(doc.modified),
 	}
 	if full:
