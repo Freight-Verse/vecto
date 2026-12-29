@@ -176,19 +176,22 @@ def complete_json(
 		values = json.loads(raw)
 	except ValueError:
 		values = None  # truncated or not JSON at all
-	if not isinstance(values, dict):
-		raise VectoError(
-			"AI_BAD_ANSWER",
-			_("The AI model's answer couldn't be read."),
-			_("Try again, or pick a model that supports structured answers."),
-		)
-	return Answer(
-		values=values,
+	answer = Answer(
+		values=values if isinstance(values, dict) else {},
 		model=model,
 		input_tokens=int(getattr(usage, "prompt_tokens", 0) or 0),
 		output_tokens=int(getattr(usage, "completion_tokens", 0) or 0),
 		duration_ms=duration_ms,
 	)
+	if not isinstance(values, dict):
+		error = VectoError(
+			"AI_BAD_ANSWER",
+			_("The AI model's answer couldn't be read."),
+			_("Try again, or pick a model that supports structured answers."),
+		)
+		error.answer = answer  # the call was made, and may be billed: the audit keeps its token counts
+		raise error
+	return answer
 
 
 def _part(attachment: Attachment) -> dict:

@@ -143,6 +143,17 @@ def validate_settings(doc) -> None:
 	before = doc.get_doc_before_save()
 	was_on = bool(before and cint(before.intake_reads_documents))
 	model_changed = bool(before) and (before.intake_model or None) != (doc.intake_model or None)
+	if (
+		model_changed
+		and doc.intake_model
+		and not frappe.has_permission("Flow Model", "read", doc.intake_model)
+	):
+		# Picking a model is using it: Flow's roles decide who may (its Flow User role and the model's roles).
+		frappe.throw(
+			_("You may not use the Flow Model {0}.").format(doc.intake_model),
+			frappe.PermissionError,
+			title=_("Model Not Permitted"),
+		)
 	if not doc.intake_model or (model_changed and was_on):
 		# No model, or another one: its destination wasn't agreed to.
 		doc.intake_reads_documents = 0
@@ -210,6 +221,7 @@ def extract(
 		read = clean(answer.values)
 	except Exception as e:
 		outcome, code = "Error", getattr(e, "code", None) or "AI_FAILED"
+		answer = answer or getattr(e, "answer", None)  # an unreadable answer still has its token counts
 		raise
 	finally:
 		_audit(state["model"], reference, started, outcome, code, answer, len(attachments))

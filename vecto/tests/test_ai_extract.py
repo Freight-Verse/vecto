@@ -69,6 +69,7 @@ class TestAiExtract(FrappeTestCase):
 					}
 				).insert()
 		cls.dispatcher = user_with("Dispatcher")
+		cls.admin = intake_admin()
 
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -228,6 +229,8 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(e.exception.code, "AI_BAD_ANSWER")
 		row = audit.call_args.kwargs["row"]
 		self.assertEqual((row["status"], row["error_code"]), ("Error", "AI_BAD_ANSWER"))
+		args = json.loads(row["args"])
+		self.assertEqual((args["input_tokens"], args["output_tokens"]), (1200, 90))  # billed even so
 
 	def test_fields_that_arent_a_list_are_dropped(self):
 		for fields in (1, "load_number", {"key": "seal"}, None):
@@ -346,7 +349,7 @@ class TestAiExtract(FrappeTestCase):
 		self.assertEqual(cint_single("intake_reads_documents"), 0)
 		self.assertFalse(ai_extract.status()["ready"])
 		self.turn_on()
-		frappe.set_user(user_with("TMS Admin"))  # the Settings screen: the preview says reading goes off
+		frappe.set_user(self.admin)  # the Settings screen: the preview says reading goes off
 		got = settings.update({"intake_model": other}, dry_run=True)
 		self.assertTrue(got["ok"], got["errors"])
 		self.assertIn(
@@ -427,13 +430,38 @@ class TestAiExtract(FrappeTestCase):
 
 	def test_only_settings_admins_get_the_model_list(self):
 		frappe.set_user(user_with("TMS Finance"))
-		self.assertEqual(settings.overview()["ai_models"], [])
-		frappe.set_user(user_with("TMS Admin"))
+		self.assertIsNone(settings.overview()["ai_models"])
+		frappe.set_user(self.admin)
 		self.assertIn(MODEL, [m["name"] for m in settings.overview()["ai_models"]])
+		frappe.set_user(user_with("TMS Admin"))  # no Flow User role: Flow lets them use no model
+		self.assertEqual(settings.overview()["ai_models"], [])
+		refused = settings.update({"intake_model": MODEL}, dry_run=True)
+		self.assertEqual(refused["errors"][0]["field"], "intake_model")
+
+	def test_an_admin_picks_only_models_flow_lets_them_use(self):
+		admin = self.admin
+		other = self.other_model()
+		model = frappe.get_doc("Flow Model", other)
+		model.set("roles", [{"role": "System Manager"}])  # only System Managers may use it
+		model.save()
+		self.addCleanup(lambda: frappe.db.delete("Has Role", {"parent": other, "parenttype": "Flow Model"}))
+		self.turn_on(reads=0)
+		frappe.set_user(admin)
+		names = [m["name"] for m in settings.overview()["ai_models"]]
+		self.assertIn(MODEL, names)
+		self.assertNotIn(other, names)
+		refused = settings.update({"intake_model": other}, dry_run=True)
+		self.assertEqual(refused["errors"][0]["field"], "intake_model")
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc("TMS Settings")  # Desk or REST, as the admin
+		frappe.set_user(admin)
+		doc.intake_model = other
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
 
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)
-		frappe.set_user(user_with("TMS Admin"))
+		frappe.set_user(self.admin)
 		got = settings.update({"intake_reads_documents": 1}, dry_run=True)
 		self.assertEqual(
 			(got["errors"][0]["code"], got["errors"][0]["field"]), ("INVALID_VALUE", "intake_reads_documents")
@@ -450,7 +478,7 @@ class TestAiExtract(FrappeTestCase):
 				with patch("litellm.completion") as call, self.assertRaises(VectoError):
 					ai_extract.extract(POD_EMAIL)
 				call.assert_not_called()
-			frappe.set_user(user_with("TMS Admin"))
+			frappe.set_user(self.admin)
 			self.assertNotIn(
 				MODEL, [m["name"] for m in settings.overview()["ai_models"]]
 			)  # not offered either
@@ -491,7 +519,7 @@ class TestAiExtract(FrappeTestCase):
 
 	# --- the settings --------------------------------------------------------------------------------------------
 	def test_settings_offer_chat_models_only_and_check_the_pick(self):
-		frappe.set_user(user_with("TMS Admin"))
+		frappe.set_user(self.admin)
 		got = settings.overview()
 		names = [m["name"] for m in got["ai_models"]]
 		self.assertIn(MODEL, names)
@@ -512,3 +540,19 @@ class TestAiExtract(FrappeTestCase):
 
 def cint_single(field: str) -> int:
 	return int(frappe.db.get_single_value("TMS Settings", field) or 0)
+
+
+def intake_admin() -> str:
+	"""A TMS Admin with Flow User: Flow lets them use its models (frappe.flow.permissions)."""
+	email = "_test_intake_admin@example.com"
+	if not frappe.db.exists("User", email):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": "Intake Admin",
+				"send_welcome_email": 0,
+				"roles": [{"role": "TMS Admin"}, {"role": "Flow User"}],
+			}
+		).insert(ignore_permissions=True)
+	return email

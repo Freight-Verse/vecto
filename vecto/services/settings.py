@@ -125,19 +125,19 @@ def overview() -> dict:
 		"titles": _link_titles(doc),
 		"keys": {f: bool(doc.get(f)) for f in KEYS},
 		"number_formats": number_formats(),
-		"ai_models": ai_models() if can_manage() else [],
+		"ai_models": ai_models() if can_manage() else None,
 	}
 
 
 def ai_models() -> list[dict]:
-	"""The Flow Models an Intake Model may be: on, not for embeddings, their provider on: {name, model_id}. A TMS
-	Admin picks one without needing System Manager's access to Frappe's Settings → Models; `overview` sends the list
-	only to those who may change settings."""
-	# Configuration read on the TMS Admin's behalf (the caller checked TMS Settings read): names and model IDs only,
-	# never a key.
+	"""The Flow Models an Intake Model may be: on, not for embeddings, their provider on, and ones the admin may use
+	under Flow's own rules (its Flow User role and each model's roles): {name, model_id}. `overview` sends the list only
+	to those who may change settings (None to others)."""
 	from vecto.integrations.llm import model_ready
 
-	rows = frappe.get_all(
+	if not frappe.has_permission("Flow Model", "read"):
+		return []  # no Flow User role: Flow lets them use no model
+	rows = frappe.get_list(
 		"Flow Model",
 		filters={"enabled": 1, "embedding": 0},
 		fields=["name", "model_id"],
@@ -297,11 +297,13 @@ def _check(doc, changes: dict) -> list[dict]:
 	if not errors and changes.get("intake_model"):
 		from vecto.integrations.llm import model_ready
 
-		if not model_ready(changes["intake_model"]):
+		if not model_ready(changes["intake_model"]) or not frappe.has_permission(
+			"Flow Model", "read", changes["intake_model"]
+		):
 			errors.append(
 				_error(
 					"INVALID_VALUE",
-					_("Pick a Flow Model that is on and isn't an embedding model."),
+					_("Pick a Flow Model that is on, isn't an embedding model, and that you may use."),
 					field="intake_model",
 				)
 			)

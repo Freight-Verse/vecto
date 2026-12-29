@@ -286,12 +286,12 @@
 							(v) => (draft.intake_model = !v || v === NO_MODEL ? null : String(v))
 						"
 					/>
-					<span :class="HELP">
+					<span v-if="data.ai_models" :class="HELP">
 						{{
 							data.ai_models.length
 								? __("Models and provider keys are set up in Frappe's Settings → Models.")
 								: __(
-										"No model is set up yet. A System Manager adds one in Frappe's Settings → Models.",
+										"No model you may use is set up. A System Manager adds one in Frappe's Settings → Models and gives you the Flow User role.",
 									)
 						}}
 					</span>
@@ -535,7 +535,10 @@ watch(intakeModelChanged, (changed) => {
 	else if (data.value) draft.intake_reads_documents = data.value.values.intake_reads_documents
 })
 const modelOptions = computed(() =>
-	intakeModelOptions(data.value?.ai_models ?? [], draft.intake_model ? String(draft.intake_model) : null),
+	intakeModelOptions(
+		data.value ? data.value.ai_models : [],
+		draft.intake_model ? String(draft.intake_model) : null,
+	),
 )
 const INVOICE_START = [
 	{ label: __("Save as Draft"), value: "Save as Draft" },

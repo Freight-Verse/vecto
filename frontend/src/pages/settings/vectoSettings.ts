@@ -18,7 +18,7 @@ export type VectoSettings = {
 	keys: Record<string, boolean>
 	number_formats: NumberFormat[]
 	/** The Flow Models the Intake Model may be (brief 0046). */
-	ai_models: { name: string; model_id: string }[]
+	ai_models: { name: string; model_id: string }[] | null
 }
 export type FormatDraft = { document_type: string; prefix: string; digits: string; suffix: string }
 
@@ -90,11 +90,14 @@ export function markupOf(margin: number): number | null {
 export const NO_MODEL = "__none__"
 
 /** The Intake Model choices: No Model, the Flow Models that are on, and the stored model when it was turned off
- * since, so the screen matches what's saved. */
+ * since, so the screen matches what's saved. Without a list (people who can't change settings get none) only the
+ * stored value shows, with no claim about whether it's on. */
 export function intakeModelOptions(
-	models: { name: string }[],
+	models: { name: string }[] | null,
 	current: string | null,
 ): { label: string; value: string }[] {
+	if (models === null)
+		return [current ? { label: current, value: current } : { label: __("No Model"), value: NO_MODEL }]
 	const out = [
 		{ label: __("No Model"), value: NO_MODEL },
 		...models.map((m) => ({ label: m.name, value: m.name })),

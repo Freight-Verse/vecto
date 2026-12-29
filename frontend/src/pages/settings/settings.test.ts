@@ -342,4 +342,8 @@ describe("intake model choices", () => {
 		expect(opts.at(-1)).toEqual({ label: "Old Model (Off)", value: "Old Model" })
 		expect(intakeModelOptions([{ name: "Claude" }], "Claude")).toHaveLength(2)
 	})
+	it("shows only the stored model, never Off, to people without the list", () => {
+		expect(intakeModelOptions(null, "Claude")).toEqual([{ label: "Claude", value: "Claude" }])
+		expect(intakeModelOptions(null, null)).toEqual([{ label: "No Model", value: NO_MODEL }])
+	})
 })
