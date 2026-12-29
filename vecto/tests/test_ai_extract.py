@@ -382,6 +382,34 @@ class TestAiExtract(FrappeTestCase):
 			frappe.db.set_value("Flow Provider", "anthropic", "base_url", None)
 			frappe.db.set_value("Flow Model", MODEL, "provider", "anthropic")
 
+	def test_reading_cannot_be_turned_on_for_a_model_that_cant_be_routed(self):
+		self.turn_on(reads=0)
+		doc = frappe.get_doc("TMS Settings")
+		doc.intake_reads_documents = 1
+		with (
+			patch("vecto.integrations.llm.destination", return_value=None),
+			self.assertRaises(frappe.ValidationError),
+		):
+			doc.save()
+		self.assertEqual(cint_single("intake_reads_documents"), 0)
+		doc.reload()
+		doc.intake_reads_documents = 1  # fixed in Frappe: turning it on now records the agreement
+		doc.save()
+		self.assertTrue(ai_extract.status()["ready"])
+
+	def test_a_long_endpoint_fits_the_agreement(self):
+		url = "https://" + "a" * 110 + ".example.com/v1"  # 133 characters: Flow takes up to 140
+		frappe.db.set_value("Flow Model", MODEL, "base_url", url)
+		try:
+			doc = frappe.get_doc("TMS Settings")
+			doc.intake_reads_documents = 0
+			doc.save()
+			doc.intake_reads_documents = 1
+			doc.save()
+			self.assertTrue(ai_extract.status()["ready"])
+		finally:
+			frappe.db.set_value("Flow Model", MODEL, "base_url", None)
+
 	def test_reading_needs_a_model(self):
 		self.turn_on(model=None, reads=0)
 		frappe.set_user(user_with("TMS Admin"))
@@ -421,6 +449,7 @@ class TestAiExtract(FrappeTestCase):
 			"api_base": "https://elsewhere.example.com",
 			"fallbacks": [{"model": "openai/gpt-x"}],
 			"api_key": "other",
+			"provider": {"zdr": True},
 		}
 		frappe.db.set_value("Flow Model", MODEL, "extra_params", frappe.as_json(extra))
 		try:
@@ -437,6 +466,7 @@ class TestAiExtract(FrappeTestCase):
 		self.assertNotIn("fallbacks", kwargs)
 		self.assertNotIn("api_base", kwargs)  # the Flow Provider has no base URL: litellm's default
 		self.assertEqual(kwargs["api_key"], KEY)
+		self.assertEqual(kwargs["provider"], {"zdr": True})  # a data-retention restriction is kept
 
 	# --- the settings --------------------------------------------------------------------------------------------
 	def test_settings_offer_chat_models_only_and_check_the_pick(self):

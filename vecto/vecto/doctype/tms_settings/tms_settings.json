@@ -439,7 +439,7 @@
   },
   {
    "fieldname": "intake_consent",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "label": "Intake Reading Turned On For",
    "read_only": 1,
    "hidden": 1,

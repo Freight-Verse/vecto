@@ -30,6 +30,9 @@ GENERATION_OPTIONS = frozenset(
 		"thinking",
 		"frequency_penalty",
 		"presence_penalty",
+		# OpenRouter's provider preferences, such as {"zdr": true} for zero data retention, which Frappe documents for
+		# Flow Models: they narrow what the agreed endpoint does with the request, they don't send it elsewhere.
+		"provider",
 	}
 )
 MAX_TOKENS = 4096

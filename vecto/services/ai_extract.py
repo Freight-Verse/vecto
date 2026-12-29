@@ -147,8 +147,14 @@ def validate_settings(doc) -> None:
 	elif model_changed and was_on and cint(doc.intake_reads_documents):
 		# Still on only because it was on: the new model's provider wasn't agreed to.
 		doc.intake_reads_documents = 0
-	if cint(doc.intake_reads_documents) and (not was_on or model_changed):
-		doc.intake_consent = llm.destination(doc.intake_model)
+	if cint(doc.intake_reads_documents) and (not was_on or model_changed or not doc.intake_consent):
+		where = llm.destination(doc.intake_model) if llm.model_ready(doc.intake_model) else None
+		if not where:
+			frappe.throw(
+				_("Intake Reads Documents can't be turned on: the Intake Model's provider isn't set up."),
+				title=_("Provider Not Set Up"),
+			)
+		doc.intake_consent = where
 	elif not cint(doc.intake_reads_documents):
 		doc.intake_consent = None
 
