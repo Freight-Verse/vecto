@@ -16,7 +16,7 @@
 					:aria-label="__('Refresh')"
 					:tooltip="__('Refresh')"
 					:loading="loading"
-					@click="load()"
+					@click="refreshNow"
 				>
 					<template #icon><VIcon name="refresh" :stroke-width="1.8" /></template>
 				</Button>
@@ -204,6 +204,7 @@
 						:options="DOCUMENT_TYPES.map((t) => ({ label: typeLabel(t), value: t }))"
 						:placeholder="__('Pick a type')"
 						:aria-label="__('Document Type')"
+						:disabled="editing"
 						@update:model-value="(t) => t && changeType(t as DocumentType)"
 					/>
 				</label>
@@ -268,14 +269,14 @@
 						{{ target ? __("No match yet: pick the record it goes on.") : __("Nothing to match.") }}
 					</p>
 					<button
-						v-if="canWork && target && detail.match?.name && !picking"
+						v-if="canWork && target && detail.match?.name && !picking && !editing"
 						type="button"
 						class="mt-1 text-meta text-vecto-ink-secondary underline"
 						@click="picking = true"
 					>
 						{{ changeLabel(detail.document_type) }}
 					</button>
-					<div v-if="canWork && target && (picking || !detail.match?.name)" class="mt-2 flex items-center gap-2">
+					<div v-if="canWork && target && !editing && (picking || !detail.match?.name)" class="mt-2 flex items-center gap-2">
 						<LinkValue
 							class="flex-1"
 							:label="targetLabel(detail.document_type)"
@@ -689,6 +690,15 @@ watch(view, () => {
 	load()
 })
 
+// Refresh, asked for: a record picked but not matched is put back, so the latest version shows (after "Someone
+// changed this item"). An open edit stays; Cancel discards it.
+function refreshNow() {
+	picking.value = false
+	pick.value = detail.value?.match?.name ?? ""
+	pickTitle.value = detail.value?.match?.title ?? ""
+	load()
+}
+
 function startEdit() {
 	if (!detail.value) return
 	draft.value = draftFrom(detail.value)
@@ -753,8 +763,7 @@ function onDone(result: WriteResult) {
 	const made = (result.item as { name?: string } | undefined)?.name
 	if (done === "upload" && made) {
 		uploaded.value = null
-		selected.value = made
-		loadDetail(made, true)
+		select(made) // a new item starts clean: no places, files or pick from the one before
 	} else if (selected.value) loadDetail(selected.value, true)
 	load()
 }

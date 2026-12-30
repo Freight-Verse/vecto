@@ -324,6 +324,22 @@ describe("Intake page", () => {
 		expect(live.busy?.()).toBe(true)
 	})
 
+	it("while editing, the record can't be changed; Refresh puts back a record picked but not matched", async () => {
+		const one = item()
+		serve([one], { i1: detailOf(one) })
+		const w = await mountPage()
+		await flushPromises()
+		await w.findAll('[data-part="vecto.intake.match"] button').find((b) => b.text() === "Change Load")!.trigger("click")
+		w.findComponent({ name: "LinkValue" }).vm.$emit("update:modelValue", "lo9", "L-00099")
+		await flushPromises()
+		expect(live.busy?.()).toBe(true)
+		await w.find('button[aria-label="Refresh"]').trigger("click")
+		await flushPromises()
+		expect(live.busy?.()).toBe(false)
+		await w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Edit")!.trigger("click")
+		expect(w.findAll('[data-part="vecto.intake.match"] button').some((b) => b.text() === "Change Load")).toBe(false)
+	})
+
 	it("a live refresh waits while an edit is open, even before a change", async () => {
 		const one = item()
 		serve([one], { i1: detailOf(one) })
