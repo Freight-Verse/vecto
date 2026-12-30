@@ -364,7 +364,7 @@ const marked = computed(() => {
 	const f = m?.parsed.find((p) => p.key === picked.value)
 	// Nothing picked: a failed check's segment is marked (board 93).
 	const ref = f ? f.ref : m ? failedRef(m.checks) : null
-	return new Set(linesFor(ref, lines.value, { st: m?.st_control, value: f?.value }))
+	return new Set(linesFor(ref, lines.value, { gs: m?.gs_control, st: m?.st_control, value: f?.value }))
 })
 function pick(f: ParsedField) {
 	picked.value = picked.value === f.key ? null : f.key

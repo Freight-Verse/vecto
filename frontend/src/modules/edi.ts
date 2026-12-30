@@ -272,7 +272,7 @@ const ENVELOPE = new Set(["ISA", "GS", "GE", "IEA"])
 export function linesFor(
 	ref: string | null,
 	lines: string[],
-	opts: { st?: string | null; value?: unknown } = {},
+	opts: { st?: string | null; gs?: string | null; value?: unknown } = {},
 ): number[] {
 	if (!ref || ref === "—") return []
 	// The ISA's fourth character is the element separator; "*" is only the usual one.
@@ -281,8 +281,17 @@ export function linesFor(
 	const tagOf = (line: string) => parts(line)[0].trim()
 	let lo = 0
 	let hi = lines.length - 1
+	// The message's functional group first (GS06): groups can reuse ST numbers.
+	if (opts.gs) {
+		const gs = lines.findIndex((l) => tagOf(l) === "GS" && parts(l)[6] === opts.gs)
+		if (gs >= 0) {
+			const ge = lines.findIndex((l, n) => n > gs && tagOf(l) === "GE")
+			lo = gs
+			hi = ge >= 0 ? ge : hi
+		}
+	}
 	if (opts.st) {
-		const st = lines.findIndex((l) => tagOf(l) === "ST" && parts(l)[2] === opts.st)
+		const st = lines.findIndex((l, n) => n >= lo && n <= hi && tagOf(l) === "ST" && parts(l)[2] === opts.st)
 		if (st >= 0) {
 			const se = lines.findIndex((l, n) => n > st && tagOf(l) === "SE")
 			lo = st
@@ -291,12 +300,18 @@ export function linesFor(
 	}
 	const inSet = (n: number) => n >= lo && n <= hi
 	let from = lo
+	let to = hi
+	let stopAt = -1
 	const stop = ref.match(/S5\s+(\S+)/)
 	if (stop) {
 		const at = lines.findIndex((l, n) => inSet(n) && tagOf(l) === "S5" && parts(l)[1] === stop[1])
 		if (at < 0) return []
-		from = at
 		if (/^S5\s/.test(ref.trim())) return [at]
+		// Only this stop's segments: up to the next S5 (or the end of the set).
+		const next = lines.findIndex((l, n) => n > at && inSet(n) && tagOf(l) === "S5")
+		from = at
+		to = next >= 0 ? next - 1 : hi
+		stopAt = at
 	}
 	const tags = ref
 		.replace(/S5\s+\S+/, "")
@@ -309,10 +324,13 @@ export function linesFor(
 	const want = opts.value === null || opts.value === undefined ? "" : String(opts.value).trim()
 	const out: number[] = []
 	for (const tag of tags) {
-		const ok = (l: string, n: number) => tagOf(l) === tag && (ENVELOPE.has(tag) || (n >= from && inSet(n)))
+		const ok = (l: string, n: number) =>
+			tagOf(l) === tag && (ENVELOPE.has(tag) || (n >= from && n <= to && inSet(n)))
 		const holds = want ? lines.findIndex((l, n) => ok(l, n) && parts(l).some((e) => e.trim() === want)) : -1
 		const i = holds >= 0 ? holds : lines.findIndex(ok)
+		// A segment the stop lacks (a missing N4): its S5, never the next stop's.
 		if (i >= 0) out.push(i)
+		else if (stopAt >= 0) out.push(stopAt)
 	}
 	return [...new Set(out)]
 }

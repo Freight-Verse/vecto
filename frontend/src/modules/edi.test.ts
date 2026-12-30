@@ -71,6 +71,21 @@ describe("linesFor", () => {
 		expect(at("S5 1")).toEqual(["S5*1*LD*1000*L*1*PL~"])
 		expect(at("ISA06")[0].startsWith("ISA*")).toBe(true)
 	})
+	it("finds the set within the message's own functional group", () => {
+		// A second group reuses ST 0001.
+		const two = RAW.replace(
+			"IEA*1*",
+			"GS*SM*NORTHGATEFDS*YOURCOLOG*20261214*0813*4472*X*004010~ST*204*0001~B2**YCLG**SO-0299**PP~SE*3*0001~GE*1*4472~IEA*2*",
+		)
+		const lines = segments(two)
+		const [i] = linesFor("B2", lines, { gs: "4472", st: "0001" })
+		expect(lines[i]).toBe("B2**YCLG**SO-0299**PP~")
+	})
+	it("marks a stop's S5 when the stop lacks the segment", () => {
+		const lines = segments(RAW.replace("N4*CHICAGO*IL*60609~", ""))
+		const [i] = linesFor("N4 at S5 1", lines)
+		expect(lines[i]).toMatch(/^S5\*1\*/)
+	})
 	it("prefers the line that holds the field's value", () => {
 		const refs = segments(RAW.replace("B2A*00~", "B2A*00~L11*BOL-1*BM~L11*NG-77120*PO~"))
 		const [i] = linesFor("L11", refs, { value: "NG-77120" })
