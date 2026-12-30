@@ -488,6 +488,74 @@ class TestChat(FrappeTestCase):
 		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
 		self.assertNotEqual(card["args"]["idempotency_key"], "model-key")
 
+	def test_stop_is_read_past_the_workers_local_cache(self):
+		message = self.ask()["message"]
+		with patch("vecto.services.chat.frappe.cache.get_value", return_value=None) as read:
+			self.answer(message, says("Fine."))
+		stops = [c for c in read.call_args_list if str(c.args[0]).startswith("vecto_chat_stop:")]
+		self.assertTrue(stops)
+		self.assertTrue(all(c.kwargs.get("use_local_cache") is False for c in stops))
+
+	def test_the_audit_shows_a_chats_id_not_its_title(self):
+		name = self.ask("My secret question")["conversation"]
+		from vecto.services import tool_audit
+
+		self.assertEqual(tool_audit.record_title("Vecto AI Conversation", name), name)
+
+	def test_a_secret_never_goes_into_a_card(self):
+		message = self.ask()["message"]
+		doc = self.answer(
+			message,
+			uses(
+				("vecto_testchat_tender", {"number": "L-1", "changes": {"vecto_api_key": "sk-typed-in-chat"}})
+			),
+			says("I can't do that here."),
+		)
+		self.assertNotIn("sk-typed-in-chat", doc.parts)
+		steps = [p for p in json.loads(doc.parts) if p["type"] == "step"]
+		self.assertEqual(steps[0]["code"], "SECRET_NOT_ALLOWED")
+		self.assertNotIn("sk-typed-in-chat", json.dumps([d for e, d, u in self.events]))
+
+	def test_a_chat_search_is_withheld_from_the_audit(self):
+		self.assertIn("query", registry.get_spec("vecto_chat_conversations").private)
+
+	def test_the_audit_entry_shows_the_question_to_the_chats_person_only(self):
+		from vecto.services import tool_audit
+
+		result = self.ask("Which loads are late?", user=self.dispatcher, model=ROLE_MODEL)
+		frappe.set_user("Administrator")
+		name = registry.write_audit(
+			{
+				"tool": "vecto_testchat_lookup",
+				"source": "chat",
+				"user": self.dispatcher,
+				"status": "Success",
+				"args": "{}",
+				"conversation": result["conversation"],
+				"chat_message": result["message"],
+			}
+		)
+		frappe.set_user(self.dispatcher)
+		context = tool_audit.get(name)["conversation"]
+		self.assertEqual(
+			(context["name"], context["question"]), (result["conversation"], "Which loads are late?")
+		)
+		frappe.set_user(user_with("TMS Admin"))
+		self.assertIsNone(tool_audit.get(name)["conversation"])
+
+	def test_an_answer_whose_job_never_finished_frees_the_chat(self):
+		result = self.ask()
+		frappe.db.set_value(
+			"Vecto AI Message",
+			result["message"],
+			"creation",
+			frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-(chat.ABANDONED_AFTER + 5)),
+			update_modified=False,
+		)
+		again = chat.send("Still there?", conversation=result["conversation"], dry_run=True)
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertEqual(frappe.db.get_value("Vecto AI Message", result["message"], "status"), "failed")
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")

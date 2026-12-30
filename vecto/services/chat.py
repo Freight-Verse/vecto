@@ -19,7 +19,7 @@ import uuid
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, now_datetime
+from frappe.utils import cint, cstr, now_datetime, time_diff_in_seconds
 
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
@@ -32,6 +32,8 @@ HISTORY = 20  # earlier messages sent with a new question
 RESULT_CHARS = 6000  # a tool result as the model sees it
 TITLE_CHARS = 60
 STOP_KEY = "vecto_chat_stop:{}"
+JOB_TIMEOUT = 900
+ABANDONED_AFTER = JOB_TIMEOUT + 120  # seconds after the question: its job has surely ended
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
@@ -378,9 +380,24 @@ def _result(dry_run: bool) -> dict:
 
 
 def _streaming(conversation: str) -> str | None:
-	return frappe.db.get_value(
-		"Vecto AI Message", {"conversation": conversation, "status": "streaming"}, "name"
+	"""The answer still being written in a chat. One whose job never finished (the worker was killed, or the job was
+	never queued) is marked failed after the job's own time limit, so the chat can be used again."""
+	row = frappe.db.get_value(
+		"Vecto AI Message",
+		{"conversation": conversation, "status": "streaming"},
+		["name", "creation"],
+		as_dict=True,
 	)
+	if not row:
+		return None
+	if time_diff_in_seconds(now_datetime(), row.creation) <= ABANDONED_AFTER:
+		return row.name
+	doc = frappe.get_doc("Vecto AI Message", row.name)
+	parts = _json(doc.parts, [])
+	parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
+	doc.update({"status": "failed", "error_code": "FAILED", "parts": json.dumps(parts)})
+	_save(doc)
+	return None
 
 
 # --- asking ------------------------------------------------------------------------------------------------------
@@ -457,7 +474,7 @@ def send(
 	frappe.enqueue(
 		"vecto.services.chat.run",
 		queue="long",
-		timeout=900,
+		timeout=JOB_TIMEOUT,
 		message=answer.name,
 		enqueue_after_commit=True,
 	)
@@ -593,7 +610,8 @@ class Answer:
 		)
 
 	def _stopped(self) -> bool:
-		return bool(frappe.cache.get_value(STOP_KEY.format(self.doc.name)))
+		# Not the worker's local cache: it would keep the first "not stopped" it read for the whole answer.
+		return bool(frappe.cache.get_value(STOP_KEY.format(self.doc.name), use_local_cache=False))
 
 	def write(self) -> None:
 		now = state(self.doc.person)
@@ -732,6 +750,12 @@ class Answer:
 			return {"error": f"No tool named {call.name}. Use load_tools with names from the catalog."}, False
 		if call.name not in self.loaded:
 			self.loaded.append(call.name)
+		if _carries_secret(args):
+			# A key the person typed must not go through the model, a preview card or realtime (AGENTS.md §4).
+			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": "SECRET_NOT_ALLOWED"})
+			return {
+				"error": "SECRET_NOT_ALLOWED: keys and passwords are set in Vecto Settings, never in chat."
+			}, False
 		write = not spec.read_only
 		if write:
 			if "dry_run" not in spec.signature.parameters:
@@ -822,6 +846,22 @@ class Answer:
 		_save(self.conversation)
 		_commit()
 		self._publish("done", status=status, error_code=code, parts=self.parts)
+
+
+def _carries_secret(value) -> bool:
+	"""Whether arguments name a key, password or token anywhere (the audit's own SECRET_KEY rule)."""
+	from vecto.mcp.registry import SECRET_KEY
+
+	if isinstance(value, str) and value[:1] in ("{", "["):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			return False
+	if isinstance(value, dict):
+		return any(SECRET_KEY.search(str(k)) or _carries_secret(v) for k, v in value.items())
+	if isinstance(value, list):
+		return any(_carries_secret(v) for v in value)
+	return False
 
 
 def _estimated_tokens(turn) -> int:

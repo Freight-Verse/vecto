@@ -13,7 +13,7 @@ from vecto.mcp.registry import vecto_tool
 from vecto.services import chat
 
 # A chat's text is the person's own: the audit keeps only that the call was made.
-PRIVATE = ("text", "page_context", "title", "messages", "content", "parts")
+PRIVATE = ("text", "query", "page_context", "title", "messages", "content", "parts")
 
 
 @frappe.whitelist(methods=["GET"])

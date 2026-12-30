@@ -19,6 +19,7 @@ from vecto.services.numbering import next_number
 DOCTYPE = "Vecto Tool Call"
 MODES = ("Read", "Preview", "Confirmed", "Denied", "Error", "Cancelled")
 DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
+PRIVATE_RECORDS = {"Vecto AI Conversation", "Vecto AI Message"}
 CHAIN_LIMIT = 20  # a chain is a preview, a confirm and its replays; past this, the entry itself is added
 VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error", "log_reads": None}
 # Reads of the log itself: still recorded (who looked at whose calls stays auditable), shown only in the Log Reads
@@ -144,7 +145,10 @@ def resolve_record(doctype: str, value) -> str | None:
 
 
 def record_title(doctype: str, name: str) -> str:
-	"""What people read for the record: its number, else its title field, else its ID."""
+	"""What people read for the record: its number, else its title field, else its ID. A Vecto AI chat's title is
+	the person's own words: the log shows only its ID (brief 0049)."""
+	if doctype in PRIVATE_RECORDS:
+		return cstr(name)[:140]
 	field = NUMBER_FIELDS.get(doctype) or frappe.get_meta(doctype).title_field
 	title = frappe.db.get_value(doctype, name, field) if field else None
 	return cstr(title or name)[:140]
@@ -318,8 +322,33 @@ def get(ref: str) -> dict:
 		changes_omitted=omitted,
 		chain=shape_rows(chain),
 		chain_total=chain_total,
+		conversation=_conversation_context(doc),
 	)
 	return out
+
+
+def _conversation_context(doc) -> dict | None:
+	"""The chat a Vecto AI call came from and the question that led to it, for the chat's own person only
+	(brief 0049): {name, title, question}. None for anyone else, and for calls from elsewhere."""
+	if not doc.get("conversation"):
+		return None
+	convo = frappe.db.get_value(
+		"Vecto AI Conversation", doc.conversation, ["name", "title", "person"], as_dict=True
+	)
+	if not convo or convo.person != frappe.session.user:
+		return None
+	answer = (
+		frappe.db.get_value("Vecto AI Message", doc.get("chat_message"), "creation")
+		if doc.get("chat_message")
+		else None
+	)
+	filters = {"conversation": convo.name, "role": "user"}
+	if answer:
+		filters["creation"] = ("<=", answer)
+	question = frappe.get_all(
+		"Vecto AI Message", filters=filters, fields=["content"], order_by="creation desc", limit_page_length=1
+	)
+	return {"name": convo.name, "title": convo.title, "question": question[0].content if question else None}
 
 
 def shape_rows(rows: list) -> list[dict]:
