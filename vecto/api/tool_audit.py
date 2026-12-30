@@ -18,7 +18,7 @@ PRIVATE = ("args", "result", "changes")
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True, private=PRIVATE)
 def search(
-	view: Literal["all", "changes", "denied", "errors"] = "all",
+	view: Literal["all", "changes", "denied", "errors", "log_reads"] = "all",
 	query: str | None = None,
 	tool: str | None = None,
 	user: str | None = None,
@@ -37,7 +37,9 @@ def search(
 	(use that record's tool).
 
 	Args:
-		view: all; changes (Confirmed writes); denied (refused for permission); errors (any other failure).
+		view: all; changes (Confirmed writes); denied (refused for permission); errors (any other failure);
+			log_reads (searches and entries of this log itself, which the other views leave out unless `tool`
+			names one).
 		query: Text in the audit number, tool name, record number or user.
 		tool: Only this tool's calls (chat name, e.g. vecto_load_transition).
 		user: Only this user's calls (user ID).

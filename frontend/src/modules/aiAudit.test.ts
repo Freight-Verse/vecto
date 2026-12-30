@@ -14,6 +14,7 @@ import {
 	modeTone,
 	outcomeText,
 	parseView,
+	viewLabel,
 	recordPath,
 	recordText,
 	sourceLabel,
@@ -47,6 +48,8 @@ describe("list", () => {
 		expect(parseView(undefined)).toBe("all")
 		expect(parseView("nope")).toBe("all")
 		expect(parseView("denied")).toBe("denied")
+		expect(parseView("log_reads")).toBe("log_reads")
+		expect(viewLabel("log_reads")).toBe("Log Reads")
 	})
 
 	it("sends the view and complete filters only, the tool trimmed", () => {

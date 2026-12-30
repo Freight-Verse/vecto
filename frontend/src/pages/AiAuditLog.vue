@@ -170,7 +170,9 @@
 									? __(
 											'Each call to a Vecto tool shows here: from these screens, the in-app chat, MCP clients and the API.',
 										)
-									: __('No calls in {0}. The rest are in All Calls.', [viewLabel(view)])
+									: view === 'log_reads'
+										? __('Nobody has searched this log or opened an entry yet.')
+										: __('No calls in {0}. The rest are in All Calls.', [viewLabel(view)])
 						"
 					>
 						<Button

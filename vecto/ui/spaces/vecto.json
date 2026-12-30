@@ -140,7 +140,17 @@
      "id": "vecto.nav.ai_audit_log",
      "label": "AI Audit Log",
      "icon": "auditLog",
-     "page": "ai-audit-log"
+     "page": "ai-audit-log",
+     "roles": [
+      "TMS Admin",
+      "Dispatcher",
+      "Carrier Manager",
+      "TMS Finance",
+      "Account Manager",
+      "Tracking Rep",
+      "Claims Manager",
+      "System Manager"
+     ]
     },
     {
      "id": "vecto.nav.settings",

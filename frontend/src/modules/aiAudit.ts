@@ -180,14 +180,16 @@ export function auditColumns(): Column<AuditRow>[] {
 	]
 }
 
-export type AuditView = "all" | "changes" | "denied" | "errors"
-export const AUDIT_VIEWS: AuditView[] = ["all", "changes", "denied", "errors"]
+// Log Reads: searches and entries of this log itself, which the other views leave out (the server decides).
+export type AuditView = "all" | "changes" | "denied" | "errors" | "log_reads"
+export const AUDIT_VIEWS: AuditView[] = ["all", "changes", "denied", "errors", "log_reads"]
 export function viewLabel(view: AuditView): string {
 	return {
 		all: __("All Calls"),
 		changes: __("Changes"),
 		denied: __("Denied"),
 		errors: __("Errors"),
+		log_reads: __("Log Reads"),
 	}[view]
 }
 export function parseView(value: unknown): AuditView {

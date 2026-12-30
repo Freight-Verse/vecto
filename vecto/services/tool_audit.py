@@ -20,7 +20,10 @@ DOCTYPE = "Vecto Tool Call"
 MODES = ("Read", "Preview", "Confirmed", "Denied", "Error")
 DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
 CHAIN_LIMIT = 20  # a chain is a preview, a confirm and its replays; past this, the entry itself is added
-VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error"}
+VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error", "log_reads": None}
+# Reads of the log itself: still recorded (who looked at whose calls stays auditable), shown only in the Log Reads
+# view or when asked for by tool, so they don't fill the other views.
+LOG_READS = ("vecto_tool_audit_search", "vecto_tool_audit_get")
 # The field people read as a record's number; other DocTypes show their title field.
 NUMBER_FIELDS = {
 	"Load Order": "load_number",
@@ -166,7 +169,8 @@ def search(
 	limit: int = 30,
 ) -> dict:
 	"""Calls this user may read, newest first: {items, total, next_cursor, has_more}. Views: all, changes
-	(Confirmed), denied, errors."""
+	(Confirmed), denied, errors, log_reads (the log's own reads, which the other views leave out unless `tool` names
+	one)."""
 	if not can_read():
 		raise frappe.PermissionError(_("You can't read the AI Audit Log."))
 	if view not in VIEWS:
@@ -179,8 +183,12 @@ def search(
 			raise frappe.ValidationError(_("Unknown mode {0}").format(mode))
 		# Within the view: another view's mode finds nothing there.
 		filters["mode"] = mode if not VIEWS[view] or VIEWS[view] == mode else ""
-	if tool:
+	if view == "log_reads":
+		filters["tool"] = ("in", ([tool] if tool in LOG_READS else [""]) if tool else list(LOG_READS))
+	elif tool:
 		filters["tool"] = tool
+	else:
+		filters["tool"] = ("not in", list(LOG_READS))
 	if user:
 		filters["user"] = user
 	if source:
