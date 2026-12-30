@@ -545,16 +545,51 @@ class TestChat(FrappeTestCase):
 
 	def test_an_answer_whose_job_never_finished_frees_the_chat(self):
 		result = self.ask()
-		frappe.db.set_value(
-			"Vecto AI Message",
-			result["message"],
-			"creation",
-			frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-(chat.ABANDONED_AFTER + 5)),
-			update_modified=False,
-		)
-		again = chat.send("Still there?", conversation=result["conversation"], dry_run=True)
-		self.assertTrue(again["ok"], again["errors"])
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-(chat.ENQUEUE_GRACE + 5))
+		frappe.db.set_value("Vecto AI Message", result["message"], "modified", old, update_modified=False)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+			busy = chat.send("Still there?", conversation=result["conversation"], dry_run=True)
+		self.assertEqual(
+			busy["errors"][0]["code"], "BUSY"
+		)  # its job is still queued or running, however late
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False) as asked:
+			again = chat.send("Still there?", conversation=result["conversation"], dry_run=True)
+			self.assertTrue(again["ok"], again["errors"])
+			self.assertEqual(
+				frappe.db.get_value("Vecto AI Message", result["message"], "status"), "streaming"
+			)
+			self.ask("Still there?", conversation=result["conversation"])
+		self.assertEqual(asked.call_args.args[0], f"vecto_chat_answer|{result['message']}")
 		self.assertEqual(frappe.db.get_value("Vecto AI Message", result["message"], "status"), "failed")
+
+	def test_the_answer_is_queued_under_its_own_job_id(self):
+		with patch("vecto.services.chat.frappe.enqueue") as job:
+			result = chat.send("Hi", dry_run=False)
+		self.assertEqual(job.call_args.kwargs["job_id"], f"vecto_chat_answer|{result['message']}")
+
+	def test_text_and_steps_are_saved_before_the_next_step(self):
+		message = self.ask()["message"]
+		seen = {}
+
+		def second():
+			doc = frappe.get_doc("Vecto AI Message", message)
+			seen.update(status=doc.status, content=doc.content, parts=json.loads(doc.parts or "[]"))
+			yield from says("Done.")
+
+		first = [chunk("Checking. "), *uses(("vecto_testchat_lookup", {"number": "L-1"}))]
+		self.answer(message, first, second())
+		self.assertEqual((seen["status"], seen["content"]), ("streaming", "Checking. "))
+		self.assertIn("step", [p["type"] for p in seen["parts"]])
+
+	def test_a_stream_that_fails_keeps_the_text_already_shown(self):
+		message = self.ask()["message"]
+
+		def broken():
+			yield chunk("The load is ")
+			raise type("Timeout", (Exception,), {})("provider timed out")
+
+		doc = self.answer(message, broken())
+		self.assertEqual((doc.status, doc.content), ("failed", "The load is "))
 
 
 def refuse(number: str):

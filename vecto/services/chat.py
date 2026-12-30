@@ -33,7 +33,7 @@ RESULT_CHARS = 6000  # a tool result as the model sees it
 TITLE_CHARS = 60
 STOP_KEY = "vecto_chat_stop:{}"
 JOB_TIMEOUT = 900
-ABANDONED_AFTER = JOB_TIMEOUT + 120  # seconds after the question: its job has surely ended
+ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job state is trusted
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
@@ -358,7 +358,7 @@ def delete(name: str, *, dry_run: bool = True) -> dict:
 			_("{0} messages are deleted. The tools it used stay in the AI Audit Log.").format(count)
 		],
 	)
-	if _streaming(doc.name):
+	if _streaming(doc.name, recover=not dry_run):
 		result["errors"] = [
 			_error("BUSY", _("Vecto AI is still answering in this chat."), _("Stop it first."))
 		]
@@ -379,25 +379,42 @@ def _result(dry_run: bool) -> dict:
 	return {"ok": False, "dry_run": bool(dry_run), "replayed": False, "preview": None, "errors": []}
 
 
-def _streaming(conversation: str) -> str | None:
-	"""The answer still being written in a chat. One whose job never finished (the worker was killed, or the job was
-	never queued) is marked failed after the job's own time limit, so the chat can be used again."""
+def _streaming(conversation: str, *, recover: bool = False) -> str | None:
+	"""The answer still being written in a chat. One whose job is no longer queued or running (the worker was killed,
+	or it was never queued) is abandoned: it doesn't block the chat, and with `recover` (a commit, never a dry run) it
+	is marked failed."""
 	row = frappe.db.get_value(
 		"Vecto AI Message",
 		{"conversation": conversation, "status": "streaming"},
-		["name", "creation"],
+		["name", "modified"],
 		as_dict=True,
 	)
-	if not row:
-		return None
-	if time_diff_in_seconds(now_datetime(), row.creation) <= ABANDONED_AFTER:
-		return row.name
-	doc = frappe.get_doc("Vecto AI Message", row.name)
-	parts = _json(doc.parts, [])
-	parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
-	doc.update({"status": "failed", "error_code": "FAILED", "parts": json.dumps(parts)})
-	_save(doc)
+	if not row or not _abandoned(row):
+		return row.name if row else None
+	if recover:
+		doc = frappe.get_doc("Vecto AI Message", row.name)
+		parts = _json(doc.parts, [])
+		parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
+		doc.update({"status": "failed", "error_code": "FAILED", "parts": json.dumps(parts)})
+		_save(doc)
 	return None
+
+
+def _abandoned(row) -> bool:
+	"""Whether an answer's job has ended without finishing it. Its own job state, not the time since it was asked: a
+	busy queue may start it late. A short grace covers the moment between the commit and the job being queued."""
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	if time_diff_in_seconds(now_datetime(), row.modified) <= ENQUEUE_GRACE:
+		return False
+	try:
+		return not is_job_enqueued(_job_id(row.name))
+	except Exception:
+		return False  # the queue can't be asked: don't free a chat that may still be answering
+
+
+def _job_id(message: str) -> str:
+	return f"vecto_chat_answer|{message}"
 
 
 # --- asking ------------------------------------------------------------------------------------------------------
@@ -441,7 +458,7 @@ def send(
 		except VectoError as e:
 			result["errors"] = [_error(e.code, e.message, field="conversation")]
 			return result
-		if _streaming(doc.name):
+		if _streaming(doc.name, recover=not dry_run):
 			result["errors"] = [_error("BUSY", _("Vecto AI is still answering."), _("Wait, or press Stop."))]
 			return result
 	result["preview"] = preview(
@@ -476,6 +493,7 @@ def send(
 		queue="long",
 		timeout=JOB_TIMEOUT,
 		message=answer.name,
+		job_id=_job_id(answer.name),
 		enqueue_after_commit=True,
 	)
 	result.update(ok=True, conversation=doc.name, message=answer.name)
@@ -648,8 +666,6 @@ class Answer:
 			self.input_tokens += turn.input_tokens
 			# A provider that sends no usage still counts against the cap: about four characters a token.
 			self.output_tokens += turn.output_tokens or _estimated_tokens(turn)
-			if turn.text:
-				self._add_text(turn.text)
 			if turn.stopped or self._stopped():
 				return self.finish("stopped")
 			if turn.finish_reason == "length":
@@ -683,7 +699,7 @@ class Answer:
 						return self.finish("failed", "TOO_MANY_STEPS")
 				outcome, ended = self._run_tool(call)
 				messages.append(self._tool_message(call, outcome))
-			_commit()  # the steps so far survive a reload or a failure later
+			self._save_progress()  # the text and steps so far survive a reload or a failure later
 			if ended:
 				return self.finish("done")  # a preview card ends the answer: the person decides
 			if self._stopped():
@@ -719,6 +735,7 @@ class Answer:
 		return out
 
 	def _on_text(self, piece: str) -> None:
+		self._add_text(piece)  # kept as it arrives: a stream that fails later keeps what the person saw
 		self._publish("text", delta=piece)
 
 	def _add_text(self, text: str) -> None:
@@ -820,6 +837,12 @@ class Answer:
 		if len(text) > RESULT_CHARS:
 			text = text[:RESULT_CHARS] + '…"(cut)"'
 		return {"role": "tool", "tool_call_id": call.id, "content": text}
+
+	def _save_progress(self) -> None:
+		doc = frappe.get_doc("Vecto AI Message", self.doc.name)
+		doc.update({"content": self.text, "parts": json.dumps(self.parts), "tool_calls": self.steps})
+		_save(doc)
+		_commit()
 
 	def fail(self, code: str, message: str | None = None) -> None:
 		self._add_part({"type": "problem", "code": code, "message": cstr(message)})
