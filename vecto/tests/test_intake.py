@@ -762,6 +762,28 @@ class TestIntake(FrappeTestCase):
 		):
 			self.assertFalse(intake.has_permission(doc, "read", self.dispatcher))
 
+	def test_lists_hide_an_item_whose_match_the_user_cant_open(self):
+		hidden = self.delivered("_TIN-UP1")
+		other = self.delivered("_TIN-UP2")
+		name = received(f"POD {hidden.load_number}")
+		seen = received(f"POD {other.load_number}")
+		perm = frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": self.dispatcher,
+				"allow": "Load Order",
+				"for_value": other.name,
+			}
+		).insert(ignore_permissions=True)  # test setup: an admin restricts the dispatcher to one load
+		self.addCleanup(lambda: frappe.delete_doc("User Permission", perm.name, ignore_permissions=True))
+		frappe.set_user(self.dispatcher)
+		listed = frappe.get_list("Intake Item", pluck="name", limit=0)
+		self.assertNotIn(name, listed)
+		self.assertIn(seen, listed)
+		found = [i["name"] for i in intake.search(view_name="all", limit=50)["items"]]
+		self.assertNotIn(name, found)
+		self.assertIn(seen, found)
+
 	def test_previews_dont_name_a_record_the_user_cant_open(self):
 		load = self.delivered("_TIN-D2")
 		name = received(f"POD {load.load_number}")

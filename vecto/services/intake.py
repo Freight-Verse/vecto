@@ -1130,6 +1130,35 @@ def has_permission(doc, ptype=None, user=None) -> bool:
 	return True
 
 
+# The records an item can name: its match (MATCHABLE) and what Confirm filed (the _file_* functions).
+LINKED = {"match": MATCHABLE, "result": ("Load Order", "Tender", "Quote", "Carrier")}
+
+
+def get_permission_query_conditions(user: str | None = None) -> str:
+	"""Intake Item list condition: the same rule as has_permission, for lists (Desk, REST, search). An item shows only
+	when the user can read its match and its result, each by that record type's own list query, so User Permissions
+	and other apps' conditions apply as they do on the record itself."""
+	from frappe.query_builder.terms import EscapedValueWrapper
+
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return ""
+	table = f"`tab{DOCTYPE}`"
+	parts = []
+	for field, doctypes in LINKED.items():
+		kind, name = f"{table}.`{field}_doctype`", f"{table}.`{field}_name`"
+		allowed = [f"coalesce({kind}, '') = ''", f"coalesce({name}, '') = ''"]
+		for doctype in doctypes:
+			try:
+				readable = frappe.get_list(doctype, fields=["name"], user=user, order_by=None, run=False)
+			except frappe.PermissionError:
+				continue  # no read at all: items naming this type stay hidden
+			sql = readable.get_sql(param_wrapper=EscapedValueWrapper())
+			allowed.append(f"({kind} = {frappe.db.escape(doctype)} and {name} in ({sql}))")
+		parts.append("(" + " or ".join(allowed) + ")")
+	return " and ".join(parts)
+
+
 def _title(doctype: str | None, name: str | None) -> str | None:
 	if not (doctype and name):
 		return None

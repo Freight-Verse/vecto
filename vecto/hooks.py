@@ -73,6 +73,7 @@ vecto_ui_spaces = ["ui/spaces/vecto.json"]
 
 # Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
 permission_query_conditions = {
+	"Intake Item": "vecto.services.intake.get_permission_query_conditions",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.get_permission_query_conditions",
 }
