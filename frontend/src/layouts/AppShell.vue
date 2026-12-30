@@ -52,7 +52,7 @@
 				:crumbs="crumbs"
 				:sidebar-collapsed="collapsed"
 				:sidebar-locked="sidebarLocked"
-				:assistant-open="chatVisible"
+				:assistant-open="chatVisible || onAiPage"
 				:assistant-locked="assistantLocked"
 				:locked-by="layout.lockedBy || __('Your')"
 				@toggle-sidebar="toggleNav"
@@ -152,7 +152,16 @@ const menuLeft = computed(() => (collapsed.value ? RAIL_WIDTH : SIDEBAR_WIDTH) +
 // opened and closed, so they never cover the content for good.
 const sidebarLocked = computed(() => !narrow.value && layout.locked("nav.collapsed"))
 const assistantLocked = computed(() => !narrow.value && layout.locked("chat.open"))
-const chatVisible = computed(() => layout.chat.open && !(narrow.value && chatDismissed.value))
+// A page holding the Vecto AI block is the chat itself: the panel stays hidden there, at its own URL or a Space URL
+// (its saved open state is kept). Which page holds it is configuration.
+const onAiPage = computed(() => {
+	const slug = route.name === "space-page" ? route.params.pageSlug : undefined
+	const page = space.page(typeof slug === "string" ? { slug } : { legacyPath: route.path })
+	return !!page?.blocks.some((b) => b.component === "vecto.ai.page")
+})
+const chatVisible = computed(
+	() => !onAiPage.value && layout.chat.open && !(narrow.value && chatDismissed.value),
+)
 
 const crumbs = computed<Crumb[]>(() => {
 	const item = navFor(route.path, navItems(space.space))
@@ -207,6 +216,7 @@ function closeNavOnNarrow() {
 }
 
 function toggleChat() {
+	if (onAiPage.value) return // the page is the chat
 	if (!layout.locked("chat.open")) {
 		chatDismissed.value = false
 		layout.set("chat.open", !chatVisible.value)

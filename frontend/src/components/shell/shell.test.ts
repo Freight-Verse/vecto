@@ -92,6 +92,7 @@ function makeRouter(path = "/") {
 			{ path: "/loads", name: "loads", component: page },
 			{ path: "/loads/:loadRef", name: "load", component: page },
 			{ path: "/customers", name: "customers", component: page },
+			{ path: "/ai", name: "ai", component: page },
 			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 		],
 	})
@@ -273,8 +274,8 @@ describe("AppShell keyboard", () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 0 }) }))
 	})
 
-	async function shell() {
-		const router = makeRouter("/loads")
+	async function shell(path = "/loads") {
+		const router = makeRouter(path)
 		await router.isReady()
 		useSession().boot = {
 			user: "d@example.com",
@@ -298,6 +299,36 @@ describe("AppShell keyboard", () => {
 		expect(w.find("#chat").exists()).toBe(false)
 		w.unmount()
 	})
+
+	it.each(["/ai", "/s/vecto/p/ai"])(
+		"on the Vecto AI page (%s) the panel and its header button stay hidden, and ⌘J does nothing",
+		async (path) => {
+			useSpace().space = {
+				id: "vecto",
+				navigation: [],
+				pages: [
+					{
+						id: "ai",
+						slug: "ai",
+						title: "Vecto AI",
+						legacy_path: "/ai",
+						blocks: [{ instance: "x", component: "vecto.ai.page", layout: { x: 0, y: 0, w: 12 } }],
+					},
+				],
+			} as never
+			const w = await shell(path)
+			const layout = useLayout()
+			layout.$patch({ chat: { open: true, fullScreen: false, width: 384 } })
+			await flushPromises()
+			expect(w.find("#chat").exists()).toBe(false)
+			expect(w.find('header [aria-keyshortcuts="Meta+J"]').exists()).toBe(false)
+			press("j", { metaKey: true })
+			await flushPromises()
+			expect(w.find("#chat").exists()).toBe(false)
+			expect(layout.chat.open).toBe(true) // the saved choice is kept for the other pages
+			w.unmount()
+		},
+	)
 
 	it("Esc closes the profile menu before a panel, and never a role-locked panel", async () => {
 		const w = await shell()

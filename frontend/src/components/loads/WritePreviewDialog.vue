@@ -117,7 +117,9 @@ const props = defineProps<{
 	pin?: (preview: WriteResult) => Record<string, unknown>
 	// How preview changes read: labels per field, and a formatter for values (titles, money).
 	label: (field: string, change: PreviewChange) => string // the change too, to name the record
-	show: (field: string, value: unknown) => string
+	// `side`: which column the value is for, for a preview that leaves a value out (a chat's title stays out of the
+	// audit log, so the Vecto AI page shows it from what's on screen).
+	show: (field: string, value: unknown, side?: "from" | "to") => string
 	// Error codes the `notice` slot shows itself, so they aren't repeated in the error box.
 	handles?: string[]
 }>()
@@ -153,8 +155,8 @@ watch(
 const rows = computed(() =>
 	(flow.value.state.preview?.preview?.changes ?? []).map((c) => ({
 		label: props.label(c.field, c),
-		from: props.show(c.field, c.from),
-		to: props.show(c.field, c.to),
+		from: props.show(c.field, c.from, "from"),
+		to: props.show(c.field, c.to, "to"),
 	})),
 )
 

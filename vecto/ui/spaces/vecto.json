@@ -18,6 +18,22 @@
      "icon": "intake",
      "page": "intake",
      "count": "intake"
+    },
+    {
+     "id": "vecto.nav.ai",
+     "label": "Vecto AI",
+     "icon": "ai",
+     "page": "ai",
+     "roles": [
+      "TMS Admin",
+      "Dispatcher",
+      "Carrier Manager",
+      "TMS Finance",
+      "Account Manager",
+      "Tracking Rep",
+      "Claims Manager",
+      "System Manager"
+     ]
     }
    ]
   },
@@ -628,6 +644,24 @@
     {
      "instance": "7d470f4d-9783-4580-89ec-bfefebf65dff",
      "component": "vecto.tracking.exceptions",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "ai",
+   "slug": "ai",
+   "title": "Vecto AI",
+   "legacy_path": "/ai",
+   "blocks": [
+    {
+     "instance": "0b9a6d2e-5c1f-4e8a-9d37-6f2e81c4a0b5",
+     "component": "vecto.ai.page",
      "version": "^1.0",
      "layout": {
       "x": 0,

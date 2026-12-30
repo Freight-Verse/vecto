@@ -352,3 +352,64 @@ export function changesByRecord(changes: PreviewPart["preview"]["changes"]) {
 	}
 	return groups
 }
+
+/** A person's chats by day for the Vecto AI page (board 21): Today, Yesterday, then Earlier; newest first within. */
+export function chatGroups(
+	rows: ConversationRow[],
+	now: Date = new Date(),
+	zone?: string | null,
+): { label: string; rows: ConversationRow[] }[] {
+	const groups: { label: string; rows: ConversationRow[] }[] = []
+	for (const row of rows) {
+		const day = recentDay(row.last_message_at, now, zone)
+		const label = day === __("Today") || day === __("Yesterday") ? day : __("Earlier")
+		const last = groups[groups.length - 1]
+		if (last?.label === label) last.rows.push(row)
+		else groups.push({ label, rows: [row] })
+	}
+	return groups
+}
+
+export type ToolUse = "confirm" | "read" | "failed"
+
+/** The tools a chat used, in the order first used: Confirm for one that proposed a change, Read for one that ran and
+ * answered, Failed for one whose every call was refused (a refused call doesn't say whether it reads or writes). */
+export function toolsUsed(messages: ChatMessage[]): { tool: string; use: ToolUse }[] {
+	const seen = new Map<string, ToolUse>()
+	for (const m of messages)
+		for (const p of m.parts) {
+			if (p.type === "preview") seen.set(p.tool, "confirm")
+			else if (p.type === "step" && seen.get(p.tool) !== "confirm")
+				seen.set(p.tool, p.ok || seen.get(p.tool) === "read" ? "read" : "failed")
+		}
+	return [...seen].map(([tool, use]) => ({ tool, use }))
+}
+
+/** Now as the server writes times ("YYYY-MM-DD HH:MM:SS" in the site's zone), for a row updated here. */
+export function siteStamp(
+	now: Date = new Date(),
+	zone: string | null = (typeof window !== "undefined" && window.vecto_boot?.time_zone) || null,
+): string {
+	const parts = (z?: string) =>
+		Object.fromEntries(
+			new Intl.DateTimeFormat("en-CA", {
+				timeZone: z,
+				year: "numeric",
+				month: "2-digit",
+				day: "2-digit",
+				hour: "2-digit",
+				minute: "2-digit",
+				second: "2-digit",
+				hourCycle: "h23",
+			})
+				.formatToParts(now)
+				.map((p) => [p.type, p.value]),
+		)
+	let p: Record<string, string>
+	try {
+		p = parts(zone ?? undefined)
+	} catch {
+		p = parts()
+	}
+	return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`
+}
