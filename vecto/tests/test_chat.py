@@ -339,6 +339,33 @@ class TestChat(FrappeTestCase):
 		again = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertEqual(again["errors"][0]["code"], "NO_CHANGE")
 
+	def test_a_committed_card_whose_outcome_was_never_recorded_reads_as_confirmed(self):
+		result = self.ask()
+		message = result["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		read = lambda: chat.conversation(result["conversation"])["messages"][-1]["parts"][index]  # noqa: E731
+		self.assertIsNone(read()["outcome"])
+		# The card's button committed it (the audit has the Confirmed call), but settle_preview never ran.
+		registry.write_audit(
+			{
+				"tool": card["tool"],
+				"method": card["method"],
+				"source": "chat",
+				"user": frappe.db.get_value("Vecto AI Conversation", result["conversation"], "person"),
+				"status": "Success",
+				"mode": "Confirmed",
+				"dry_run": 0,
+				"args": "{}",
+				"idempotency_key": card["args"]["idempotency_key"],
+			}
+		)
+		self.assertEqual(read()["outcome"], "confirmed")
+		cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual(cancel["errors"][0]["code"], "NO_CHANGE")  # never recorded as cancelled
+		saved = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts"))[index]
+		self.assertEqual(saved["outcome"], "confirmed")
+
 	def test_too_many_steps_stops_with_what_was_said(self):
 		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
 		message = self.ask()["message"]

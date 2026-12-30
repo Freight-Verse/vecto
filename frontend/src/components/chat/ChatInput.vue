@@ -93,6 +93,7 @@ function submit() {
 
 /** The parent clears the box once the question is on its way, and fills it to edit a suggestion. */
 defineExpose({
+	text: () => text.value,
 	clear: () => (text.value = ""),
 	fill: (value: string) => {
 		text.value = value

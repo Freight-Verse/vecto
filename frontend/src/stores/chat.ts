@@ -20,12 +20,15 @@ import { __ } from "@/translate"
 
 const key = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
 const POLL_MS = 4000
+// With realtime live, the open chat is still read now and then: an answer whose job died sends no "done".
+const LIVE_CHECK_EVERY = 8 // polls, about 30 s
 
 /** Where a preview card stands in this tab: busy, or the error its last try met. */
 export type CardState = { busy: boolean; error: string | null; uncertain: boolean }
 
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let polls = 0
 
 /** A read taken just before the realtime stream finished an answer must not put it back to streaming. */
 export function keepFinished(local: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
@@ -46,7 +49,8 @@ export const useChat = defineStore("chat", {
 		sending: false,
 		sendError: null as string | null,
 		// A question whose send got no clear answer keeps its key, so asking it again can't ask twice.
-		pending: null as { text: string; key: string } | null,
+		// A question whose answer was lost: its key and exactly what was sent, so a retry is the same request.
+		pending: null as { text: string; key: string; body: Record<string, unknown> } | null,
 		cards: {} as Record<string, CardState>,
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
 		early: [] as ChatEvent[],
@@ -147,8 +151,10 @@ export const useChat = defineStore("chat", {
 				const convo = await get<Conversation>("vecto.api.chat.conversation", {
 					name: this.conversation.name,
 				})
-				if (mine === opened && convo.name === this.conversation?.name)
-					this.show({ ...convo, messages: keepFinished(this.messages, convo.messages) })
+				if (mine !== opened || convo.name !== this.conversation?.name) return
+				const wasAnswering = this.answering
+				this.show({ ...convo, messages: keepFinished(this.messages, convo.messages) })
+				if (wasAnswering && !this.answering) this.answered() // finished without a realtime "done"
 			} catch {
 				// The next poll or the realtime stream tries again.
 			}
@@ -164,9 +170,11 @@ export const useChat = defineStore("chat", {
 		/** Without a realtime connection, the open chat is read again until its answer ends. */
 		watchAnswer() {
 			if (pollTimer) return
+			polls = 0
 			pollTimer = setInterval(() => {
 				if (!this.answering) return this.stopPolling()
-				if (realtimeStatus.value !== "live") void this.reload()
+				polls++
+				if (realtimeStatus.value !== "live" || polls % LIVE_CHECK_EVERY === 0) void this.reload()
 			}, POLL_MS)
 		},
 		stopPolling() {
@@ -177,24 +185,26 @@ export const useChat = defineStore("chat", {
 			const question = text.trim()
 			// While a chat opens, the question would go to the chat shown before it.
 			if (!question || this.sending || this.loading || this.answering || !this.status?.ready) return false
-			const idempotency_key = this.pending?.text === question ? this.pending.key : key()
-			this.pending = { text: question, key: idempotency_key }
+			const body =
+				this.pending?.text === question
+					? this.pending.body
+					: {
+							text: question,
+							conversation: this.conversation?.name ?? null,
+							model: this.chosenModel,
+							page_context: pageContext,
+							dry_run: false,
+							idempotency_key: key(),
+						}
+			this.pending = { text: question, key: String(body.idempotency_key), body }
 			this.sending = true
 			this.sendError = null
 			this.early = []
 			const mine = opened
-			const conversation = this.conversation?.name ?? null
 			try {
 				const result = await post<WriteResult & { conversation: string; message: string }>(
 					"vecto.api.chat.send",
-					{
-						text: question,
-						conversation,
-						model: this.chosenModel,
-						page_context: pageContext,
-						dry_run: false,
-						idempotency_key,
-					},
+					body,
 				)
 				this.pending = null
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent

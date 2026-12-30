@@ -167,7 +167,9 @@ async function ask(question: string) {
 		route?.params ?? {},
 		record ?? pageLabel.value,
 	)
-	if (await chat.send(question, context)) composer.value?.clear()
+	// Clear only the question sent: a draft typed while it was on its way stays.
+	if ((await chat.send(question, context)) && composer.value?.text().trim() === question.trim())
+		composer.value?.clear()
 }
 
 function openSettings() {

@@ -236,3 +236,51 @@ describe("review fixes", () => {
 		expect(chat.loading).toBe(false)
 	})
 })
+
+describe("review fixes, round 2", () => {
+	const streaming = {
+		name: "a1",
+		role: "assistant" as const,
+		status: "streaming" as const,
+		content: "",
+		parts: [],
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	}
+
+	it("a retry after a lost answer sends exactly the first request, even after moving page or model", async () => {
+		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await chat.send("Where is L-00042?", { route: "loads" })
+		chat.model = "m2"
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a1" })
+		api.get.mockResolvedValue({ items: [] })
+		await chat.send("Where is L-00042?", { route: "carriers" })
+		expect(api.post.mock.calls[1][1]).toEqual(api.post.mock.calls[0][1])
+	})
+
+	it("checks a live chat now and then, and a finish found that way refreshes tokens and Recent", async () => {
+		vi.useFakeTimers()
+		try {
+			chat.stopPolling() // a timer an earlier test started is module state
+			chat.show(convo("c1", { messages: [streaming] }))
+			api.get.mockImplementation(async (method: string) =>
+				method === "vecto.api.chat.conversation"
+					? convo("c1", { messages: [{ ...streaming, status: "failed", error_code: "FAILED" }] })
+					: method === "vecto.api.chat.status"
+						? { ...READY, tokens_today: 900 }
+						: { items: [] },
+			)
+			await vi.advanceTimersByTimeAsync(4000 * 7)
+			expect(api.get).not.toHaveBeenCalled() // realtime is live: no read every 4 s
+			await vi.advanceTimersByTimeAsync(4000)
+			await vi.runOnlyPendingTimersAsync()
+			expect(chat.messages[0].status).toBe("failed")
+			expect(api.get).toHaveBeenCalledWith("vecto.api.chat.status")
+			expect(chat.status?.tokens_today).toBe(900)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+})

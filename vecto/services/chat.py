@@ -327,6 +327,7 @@ def conversation(name: str) -> dict:
 			parts = _json(m.parts, [])
 			parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
 			m.update({"status": "failed", "error_code": "FAILED", "parts": parts})
+	_mark_committed(messages, doc.person)
 	return {
 		"name": doc.name,
 		"title": doc.title,
@@ -334,6 +335,35 @@ def conversation(name: str) -> dict:
 		"page_context": _json(doc.page_context, {}),
 		"messages": [_shaped(m) for m in messages],
 	}
+
+
+def _committed_keys(keys, person: str) -> set:
+	"""Which of these preview keys the chat's person committed: the AI Audit Log holds their Confirmed call with each."""
+	keys = [k for k in keys if k]
+	if not keys:
+		return set()
+	# get_all: the chat's owner is checked by the caller (its own chat), and only that person's calls are counted.
+	return set(
+		frappe.get_all(
+			"Vecto Tool Call",
+			filters={"user": person, "mode": "Confirmed", "idempotency_key": ("in", keys)},
+			pluck="idempotency_key",
+			limit_page_length=0,
+		)
+	)
+
+
+def _mark_committed(messages, person: str) -> None:
+	"""A card whose change was committed but whose outcome wasn't recorded (the record failed after the write) reads as
+	confirmed, so it is never offered again or cancelled. A read writes nothing."""
+	cards = []
+	for m in messages:
+		m.parts = _json(m.parts, [])
+		cards += [p for p in m.parts if p.get("type") == "preview" and not p.get("outcome")]
+	done = _committed_keys(((p.get("args") or {}).get("idempotency_key") for p in cards), person)
+	for p in cards:
+		if (p.get("args") or {}).get("idempotency_key") in done:
+			p["outcome"] = "confirmed"
 
 
 def _shaped(m) -> dict:
@@ -616,6 +646,13 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 	if not card or card.get("type") != "preview":
 		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
 		return result
+	if not card.get("outcome") and _committed_keys(
+		[(card.get("args") or {}).get("idempotency_key")], doc.person
+	):
+		card["outcome"] = "confirmed"  # its change was committed; only the record of it was missing
+		if not dry_run:
+			doc.parts = json.dumps(parts)
+			_save(doc)
 	if card.get("outcome"):
 		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
 		return result

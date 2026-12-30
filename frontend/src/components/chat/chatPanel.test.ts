@@ -195,6 +195,22 @@ describe("the welcome", () => {
 	})
 })
 
+describe("the composer", () => {
+	it("keeps a draft typed while the question was on its way", async () => {
+		const { w } = await panel(READY)
+		let answer!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answer = r)))
+		const box = w.find("textarea")
+		await box.setValue("Which loads are late?")
+		await box.trigger("keydown", { key: "Enter" })
+		await box.setValue("And which carriers?")
+		answer({ ok: true, conversation: "c1", message: "a1" })
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("And which carriers?")
+		w.unmount()
+	})
+})
+
 describe("a chat", () => {
 	const chatWith = (over: Partial<Conversation["messages"][number]> = {}): Conversation => ({
 		name: "c1",
