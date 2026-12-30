@@ -1,0 +1,82 @@
+{
+ "doctype": "DocType",
+ "module": "Vecto AI",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 0,
+ "in_create": 1,
+ "engine": "InnoDB",
+ "istable": 0,
+ "issingle": 0,
+ "links": [],
+ "states": [],
+ "creation": "2026-12-30 20:00:00.000000",
+ "modified": "2026-12-30 20:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Desk User",
+   "read": 1
+  }
+ ],
+ "name": "Vecto AI Conversation",
+ "title_field": "title",
+ "sort_field": "last_message_at",
+ "sort_order": "DESC",
+ "search_fields": "title",
+ "description": "A Vecto AI chat (brief 0049). Readable only by the person who started it; saved only by the chat service.",
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "person",
+   "fieldtype": "Link",
+   "label": "Person",
+   "options": "User",
+   "read_only": 1,
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Link",
+   "label": "Model",
+   "options": "Flow Model",
+   "read_only": 1
+  },
+  {
+   "fieldname": "page_context",
+   "fieldtype": "JSON",
+   "label": "Page Context",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_message_at",
+   "fieldtype": "Datetime",
+   "label": "Last Message At",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "archived",
+   "fieldtype": "Check",
+   "label": "Archived",
+   "read_only": 1,
+   "default": "0"
+  }
+ ],
+ "field_order": [
+  "title",
+  "person",
+  "model",
+  "page_context",
+  "last_message_at",
+  "archived"
+ ]
+}

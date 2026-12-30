@@ -599,6 +599,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 				"ai_models",
 				"intake_model_ready",
 				"intake_paused",
+				"chat_destinations",
 			},
 		)
 		self.assertTrue(all(isinstance(v, bool) for v in got["keys"].values()))  # keys never leave the server
@@ -998,6 +999,24 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.set_user("Administrator")
 			frappe.delete_doc("Claim", made["name"], force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
+
+	def test_chat_tools(self):
+		"""Vecto AI chat's own tools (brief 0049): the status, an empty list, a dry run, and the error shape."""
+		self._as_admin()
+		now = self.call("vecto.api.chat.status")
+		self.assertLessEqual(
+			{"ready", "reason", "models", "default", "can_manage", "max_tool_calls", "max_tokens"}, set(now)
+		)
+		listed = self.call("vecto.api.chat.conversations", limit=5)
+		self.assertEqual(set(listed), {"items", "next_cursor", "has_more"})
+		sent = self.call("vecto.api.chat.send", text="", dry_run=True)
+		self.assertEqual(
+			set(sent), {"ok", "dry_run", "replayed", "conversation", "message", "preview", "errors"}
+		)
+		self.assertEqual(set(sent["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(sent["errors"][0]["code"], "INVALID_VALUE")
+		gone = self.call("vecto.api.chat.rename", name="no-such-chat", title="x", dry_run=True)
+		self.assertEqual(gone["errors"][0]["code"], "NOT_FOUND")
 
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.

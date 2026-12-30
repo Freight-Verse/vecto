@@ -58,7 +58,9 @@ def update(
 			prefix, digits (1-10), suffix}] (a prefix or suffix is required; {YYYY}, {YY} and {MM} become the date).
 			Turning intake_reads_documents on also needs intake_destination: the `destination` of the Intake Model's
 			entry in ai_models, after showing the user its provider and endpoint; if it changed since, nothing is
-			written and DESTINATION_CHANGED is returned.
+			written and DESTINATION_CHANGED is returned. Turning chat_sends_data on needs chat_destinations: every
+			`destination` in settings.get's chat_destinations, after showing the user each provider, endpoint and its
+			models; if they changed since, DESTINATION_CHANGED.
 		modified: The `modified` value from vecto.api.settings.get. If the settings changed since, nothing is written and
 			SETTINGS_CHANGED is returned.
 		dry_run: Preview only; nothing is written. Defaults to true.

@@ -249,6 +249,8 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 		status, error_code = "Error", e.code
 		if spec.read_only:
 			summary = e.message
+			if frappe.flags.get("vecto_tool_source") == "chat":
+				raise  # Vecto AI's loop reads the code (brief 0049); REST and MCP get a plain validation error
 			raise frappe.ValidationError(_error_text(e)) from None
 		summary = {"ok": False, "errors": [e.as_dict()]}
 		return summary
@@ -273,6 +275,12 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"args": redact(bound, private=spec.private),
 				"result_summary": _summarise(_masked_result(summary, spec.private)),
 				**_captured(spec, bound, summary),
+				# Calls a Vecto AI answer made (brief 0049): its chat and answer, for the entry's Conversation Context.
+				**{
+					k: v
+					for k, v in (frappe.flags.get("vecto_chat") or {}).items()
+					if k in ("conversation", "chat_message")
+				},
 			}
 		)
 
@@ -497,7 +505,7 @@ def redact(values: dict, private: tuple[str, ...] = ()) -> str:
 	values = _withhold(values, private) if private else values
 
 	def mask(value):
-		if isinstance(value, str) and value[:1] in ("{", "["):
+		if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
 			# A dict or list sent as a JSON string (REST form data, some MCP clients): mask inside it too
 			try:
 				parsed = json.loads(value)

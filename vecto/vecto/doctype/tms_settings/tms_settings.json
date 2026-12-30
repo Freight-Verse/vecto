@@ -63,6 +63,11 @@
   "intake_model",
   "intake_reads_documents",
   "intake_consent",
+  "chat_model",
+  "chat_sends_data",
+  "chat_consent",
+  "chat_max_tool_calls",
+  "chat_max_tokens",
   "edi_section",
   "edi_isa_qualifier",
   "edi_isa_id",
@@ -434,7 +439,7 @@
    "fieldtype": "Link",
    "label": "Intake Model",
    "options": "Flow Model",
-   "description": "A Flow Model from Frappe's Settings → Models, used to read incoming emails and documents (brief 0046). Empty: Intake reads nothing; people file each item by hand."
+   "description": "A Flow Model from Frappe's Settings \u2192 Models, used to read incoming emails and documents (brief 0046). Empty: Intake reads nothing; people file each item by hand."
   },
   {
    "fieldname": "intake_reads_documents",
@@ -451,6 +456,43 @@
    "hidden": 1,
    "no_copy": 1,
    "description": "Set by Vecto when Intake Reads Documents is turned on: the provider and endpoint the admin agreed to send documents to. If the Intake Model's provider or endpoint changes, reading stops until it's turned on again."
+  },
+  {
+   "fieldname": "chat_model",
+   "fieldtype": "Link",
+   "label": "Chat Model",
+   "options": "Flow Model",
+   "description": "The Flow Model Vecto AI chat uses unless a person picks another one they may use (brief 0049). Empty: chat is off."
+  },
+  {
+   "fieldname": "chat_sends_data",
+   "fieldtype": "Check",
+   "label": "Chat Sends Data to the Provider",
+   "default": "0",
+   "description": "Off by default. On: Vecto AI sends chat messages, the page a person is on and the results of the tools it uses (within their permissions) to the chat models' providers. Turn on only if your company allows those providers to see that data."
+  },
+  {
+   "fieldname": "chat_consent",
+   "fieldtype": "Small Text",
+   "label": "Chat Turned On For",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "Set by Vecto when Chat Sends Data is turned on: the providers and endpoints the admin agreed to send chats to. A model whose provider or endpoint isn't among them can't be used until chat is turned on again."
+  },
+  {
+   "fieldname": "chat_max_tool_calls",
+   "fieldtype": "Int",
+   "label": "Max Tool Calls per Answer",
+   "default": "10",
+   "description": "How many tools Vecto AI may use for one answer."
+  },
+  {
+   "fieldname": "chat_max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens per Answer",
+   "default": "8000",
+   "description": "The longest answer Vecto AI may write, in tokens."
   },
   {
    "fieldname": "edi_section",
@@ -544,7 +586,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-30 12:00:00.000000",
+ "modified": "2026-12-30 20:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",
