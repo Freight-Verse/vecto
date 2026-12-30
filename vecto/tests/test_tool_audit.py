@@ -364,6 +364,79 @@ class TestToolAudit(FrappeTestCase):
 		self.assertEqual(entry["chain_total"], tool_audit.CHAIN_LIMIT + 2)
 		self.assertEqual([c["name"] for c in entry["chain"]], [*names[: tool_audit.CHAIN_LIMIT], names[-1]])
 
+	def test_a_create_keeps_the_new_record(self):
+		from vecto.api import load as load_api
+		from vecto.tests.test_load_lifecycle import ensure
+
+		shipper = ensure("Shipper", "_Test Shipper LC", {"shipper_name": "_Test Shipper LC"}).name
+		origin = ensure(
+			"TMS Location",
+			"_Test Origin LC",
+			{"location_name": "_Test Origin LC", "location_type": "Warehouse"},
+		).name
+		dest = ensure(
+			"TMS Location", "_Test Dest LC", {"location_name": "_Test Dest LC", "location_type": "Customer"}
+		).name
+		args = {"shipper": shipper, "origin": origin, "destination": dest, "po_number": "_TAUD-NEW"}
+		with CapturedAudit() as audit:
+			load_api.create(**args, dry_run=True)
+			created = load_api.create(**args, dry_run=False, idempotency_key=frappe.generate_hash())
+		self.assertTrue(created["ok"], created.get("errors"))
+		preview_row, commit_row = (
+			frappe.get_doc("Vecto Tool Call", registry.write_audit(r)) for r in audit.rows
+		)
+		self.assertIsNone(preview_row.record_name)  # a preview has nothing created yet
+		self.assertEqual(
+			(commit_row.mode, commit_row.record_doctype, commit_row.record_name, commit_row.record_title),
+			("Confirmed", "Load Order", created["load"], created["load_number"]),
+		)
+
+	def test_other_reads_keep_their_record(self):
+		from vecto.api import carrier as carrier_api
+		from vecto.tests.test_tendering import carrier
+
+		name = carrier("_Test Carrier AUD")
+		with CapturedAudit() as audit:
+			carrier_api.get(carrier_id=name)
+		entry = frappe.get_doc("Vecto Tool Call", registry.write_audit(audit.rows[-1]))
+		self.assertEqual((entry.record_doctype, entry.record_name), ("Carrier", name))
+
+	def test_a_preview_keeps_a_key_sent_as_a_header(self):
+		def write(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+			"""WRITE: test."""
+			return {"ok": True, "dry_run": dry_run, "preview": None, "errors": []}
+
+		tool = self._tool(write)
+		key = frappe.generate_hash()
+		frappe.local.request = SimpleNamespace(path="/api/method/x")
+		try:
+			with (
+				patch.object(
+					registry.frappe,
+					"get_request_header",
+					side_effect=lambda k, d=None: key if k == "Idempotency-Key" else d,
+				),
+				CapturedAudit() as audit,
+			):
+				tool(dry_run=True)
+				tool(dry_run=False)
+		finally:
+			del frappe.local.request
+		self.assertEqual([r["idempotency_key"] for r in audit.rows], [key, key])
+
+	def test_too_many_changes_keep_whole_ones_and_say_how_many_were_left_out(self):
+		changes = [field_change("Load Order", self.load, f"f{i}", "a", 'x"\\' * 200) for i in range(40)]
+		text = registry._changes_text(changes, ())
+		self.assertLessEqual(len(text.encode()), registry.MAX_ARGS_BYTES)
+		stored = json.loads(text)
+		self.assertEqual(stored[:-1], changes[: len(stored) - 1])  # whole changes, in order
+		self.assertEqual(stored[-1], {"omitted": 40 - (len(stored) - 1)})
+		entry = row(tool=self.tool, changes=text)
+		got = tool_audit.get(entry)
+		self.assertEqual(
+			(len(got["changes"]), got["changes_omitted"]), (len(stored) - 1, 40 - (len(stored) - 1))
+		)
+
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")
 

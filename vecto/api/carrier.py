@@ -68,7 +68,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Carrier", "carrier_id"))
 def get(carrier_id: str) -> dict:
 	"""READ: one carrier with compliance, equipment, documents, the last 90 days and recent loads.
 

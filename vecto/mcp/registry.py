@@ -257,7 +257,8 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"status": status,
 				"error_code": error_code,
 				"dry_run": 1 if "dry_run" in bound and sbool(bound["dry_run"]) else 0,
-				"idempotency_key": bound.get("idempotency_key"),
+				# A preview sent with the key as a header keeps it too, so its confirm can be linked to it (brief 0048).
+				"idempotency_key": _audit_key(spec, bound),
 				"replayed": 1 if isinstance(summary, dict) and summary.get("replayed") else 0,
 				"duration_ms": int((time.monotonic() - started) * 1000),
 				"args": redact(bound, private=spec.private),
@@ -292,8 +293,11 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 		elif isinstance(result, str):
 			out["error_message"] = result[:500] or None
 		first = next((c for c in changes if c.get("doctype") and c.get("name")), None)
+		created = _created(changes, result) if not first else None
 		if first:
 			out["record_doctype"], out["record_name"] = first["doctype"], cstr(first["name"])
+		elif created:
+			out["record_doctype"], out["record_name"] = created
 		else:
 			doctype, arg = spec.record or next(
 				((dt, a) for a, dt in _record_args().items() if a in bound), (None, None)
@@ -306,6 +310,20 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 	except Exception:
 		frappe.logger("vecto").error(f"Vecto Tool Call details not read: {spec.name}", exc_info=True)
 		return {}
+
+
+def _created(changes: list, result) -> tuple[str, str] | None:
+	"""A confirmed create: its preview names the DocType but not the record (it had none yet); the result carries the
+	new record's ID under the tool's own key (`load`, `tender`…), so take the value that is a record of that type."""
+	if not (isinstance(result, dict) and result.get("ok") and not result.get("dry_run")):
+		return None
+	doctype = next((c["doctype"] for c in changes if c.get("doctype") and not c.get("name")), None)
+	if not doctype:
+		return None
+	for value in result.values():
+		if isinstance(value, str) and 0 < len(value) <= 140 and frappe.db.exists(doctype, value):
+			return doctype, value
+	return None
 
 
 def _record_args() -> dict:
@@ -326,11 +344,20 @@ def _masked_result(result, private: tuple[str, ...]):
 
 
 def _changes_text(changes: list, private: tuple[str, ...]) -> str:
-	"""The preview's changes as JSON: a secret field's values masked, private fields withheld, at most 10 KB."""
-	text = json.dumps(_masked_changes(changes, private), default=str)
-	if len(text.encode()) > MAX_ARGS_BYTES:
-		text = json.dumps([{"truncated": text.encode()[: MAX_ARGS_BYTES - 64].decode(errors="ignore")}])
-	return text
+	"""The preview's changes as JSON: a secret field's values masked, private fields withheld, at most 10 KB. Past
+	that, whole changes are kept in order while they fit, then `{"omitted": n}` says how many were left out."""
+	masked = _masked_changes(changes, private)
+	text = json.dumps(masked, default=str)
+	if len(text.encode()) <= MAX_ARGS_BYTES:
+		return text
+	kept, size = [], 64  # room for the brackets and the omitted marker
+	for c in masked:
+		part = len(json.dumps(c, default=str).encode()) + 2
+		if size + part > MAX_ARGS_BYTES:
+			break
+		kept.append(c)
+		size += part
+	return json.dumps([*kept, {"omitted": len(masked) - len(kept)}], default=str)
 
 
 def _masked_changes(changes: list, private: tuple[str, ...]) -> list:
@@ -412,6 +439,13 @@ def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
 	payload = {k: v for k, v in bound.items() if k not in ("dry_run", "idempotency_key")}
 	call_args = dict(bound)
 	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args))
+
+
+def _audit_key(spec: ToolSpec, bound: dict) -> str | None:
+	"""The key the audit shows: the argument, else the Idempotency-Key header. For previews too: only commits replay."""
+	if spec.read_only:
+		return None
+	return cstr(bound.get("idempotency_key") or _header_key() or "").strip()[:140] or None
 
 
 def _header_key() -> str | None:

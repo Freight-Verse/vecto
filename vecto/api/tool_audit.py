@@ -86,8 +86,8 @@ def get(ref: str) -> dict:
 		ref: The entry's audit number (A-02318) or ID.
 
 	Returns:
-		The search row's fields plus {args, result, changes: [{doctype, name, field, from, to}], chain: [rows],
-		chain_total}.
+		The search row's fields plus {args, result, changes: [{doctype, name, field, from, to}], changes_omitted
+		(how many changes didn't fit the audit's 10 KB), chain: [rows], chain_total}.
 		Raises not found for an unknown ref and a permission error for someone else's entry.
 	"""
 	return tool_audit.get(ref)

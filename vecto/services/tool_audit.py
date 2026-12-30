@@ -35,8 +35,15 @@ NUMBER_FIELDS = {
 	"EDI Message": "message_number",
 	DOCTYPE: "audit_number",
 }
-# Arguments that name one record when a tool doesn't declare its own (`@vecto_tool(record=…)`).
-RECORD_ARGS = {"load": "Load Order"}
+# Arguments that name one record when a tool doesn't declare its own (`@vecto_tool(record=…)`). Only names that mean
+# one DocType wherever they appear; a tool whose argument is just `name` declares its record.
+RECORD_ARGS = {
+	"load": "Load Order",
+	"customer_id": "Shipper",
+	"carrier_id": "Carrier",
+	"facility_id": "TMS Location",
+	"exception": "Load Exception",
+}
 ROW_FIELDS = (
 	"name",
 	"audit_number",
@@ -292,10 +299,15 @@ def get(ref: str) -> dict:
 		if doc.name not in {c.name for c in chain}:  # a long run of retries: the entry itself still shows
 			chain.append(doc.as_dict())
 	out = shape_rows([doc.as_dict()])[0]
+	changes = _json(doc.changes) or []
+	omitted = 0
+	if isinstance(changes, list) and changes and isinstance(changes[-1], dict) and "omitted" in changes[-1]:
+		omitted = cint(changes.pop()["omitted"])
 	out.update(
 		args=_json(doc.args),
 		result=_json(doc.result_summary),
-		changes=_json(doc.changes) or [],
+		changes=changes,
+		changes_omitted=omitted,
 		chain=shape_rows(chain),
 		chain_total=chain_total,
 	)

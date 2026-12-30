@@ -66,7 +66,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Shipper", "customer_id"))
 def get(customer_id: str) -> dict:
 	"""READ: one customer with contacts, shipping addresses, credit, the last 90 days and recent loads.
 

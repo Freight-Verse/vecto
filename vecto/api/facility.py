@@ -61,7 +61,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("TMS Location", "facility_id"))
 def get(facility_id: str) -> dict:
 	"""READ: one facility with its hours, appointment rules, dock notes, contacts, holidays and the last 90 days.
 

@@ -50,7 +50,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Intake Item", "name"))
 def get(name: str) -> dict:
 	"""READ: one Intake item: the email text, its files, what Vecto AI read and the match.
 
