@@ -311,9 +311,18 @@ const RECORD_PATHS: Record<string, string> = {
 	"Rate Sheet": "/rate-sheets/",
 	"Vecto Tool Call": "/ai-audit-log/",
 }
+// These screens take the record's ID, not its number.
+const RECORD_PATHS_BY_ID: Record<string, string> = {
+	Carrier: "/carriers/",
+	Shipper: "/customers/",
+	"TMS Location": "/facilities/",
+}
 export function recordPath(record: AuditRecord | null): string | null {
-	const base = record?.doctype ? RECORD_PATHS[record.doctype] : undefined
-	return base && record?.title ? `${base}${encodeURIComponent(record.title)}` : null
+	if (!record?.doctype) return null
+	const byId = RECORD_PATHS_BY_ID[record.doctype]
+	if (byId) return record.name ? `${byId}${encodeURIComponent(record.name)}` : null
+	const base = RECORD_PATHS[record.doctype]
+	return base && record.title ? `${base}${encodeURIComponent(record.title)}` : null
 }
 
 /** "Load L-00042 · from the confirmed call". */

@@ -167,3 +167,13 @@ describe("Export Log", () => {
 		expect(capped.capped).toBe(true)
 	})
 })
+
+describe("recordPath for masters", () => {
+	it("links carriers, customers and facilities by their ID", () => {
+		const id = "01a2c6c9-c3f0-7d2a-9b51-6f0e8a4c2d17"
+		expect(recordPath({ doctype: "Carrier", name: id, title: "Swift Haul" })).toBe(`/carriers/${id}`)
+		expect(recordPath({ doctype: "Shipper", name: id, title: "Acme" })).toBe(`/customers/${id}`)
+		expect(recordPath({ doctype: "TMS Location", name: id, title: "Dock 4" })).toBe(`/facilities/${id}`)
+		expect(recordPath({ doctype: "Carrier", name: null, title: "Swift Haul" })).toBeNull()
+	})
+})
