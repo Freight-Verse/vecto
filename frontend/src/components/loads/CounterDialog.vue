@@ -34,7 +34,9 @@
 					<TabButtons v-model="side" :options="SIDES" :aria-label="__('Who Countered')" />
 				</div>
 				<label class="flex flex-col gap-0.75">
-					<span class="text-meta text-vecto-ink-muted">{{ __("New Expiry") }}</span>
+					<span class="text-meta text-vecto-ink-muted">
+						{{ zoneLabel ? __("New Expiry ({0})", [zoneLabel]) : __("New Expiry") }}
+					</span>
 					<DateTimePicker
 						:model-value="expiry"
 						:placeholder="keepExpiry"
@@ -77,6 +79,7 @@ import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-u
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
 import { formatAmount, formatWallStamp } from "@/list/format"
+import { siteZoneLabel } from "@/siteTime"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -87,6 +90,8 @@ type CounterResult = {
 	warnings?: { code: string; message: string }[]
 }
 
+// The picker takes the site's wall clock; when the browser is elsewhere, the label names the site's zone.
+const zoneLabel = siteZoneLabel()
 const props = defineProps<{ tender: LoadTender; currency: string | null }>()
 const emit = defineEmits<{ done: [] }>()
 const open = defineModel<boolean>("open", { default: false })

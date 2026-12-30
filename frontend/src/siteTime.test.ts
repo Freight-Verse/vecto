@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest"
-import { parseServerTime } from "./siteTime"
+import { parseServerTime, siteZoneLabel } from "./siteTime"
 
 describe("parseServerTime", () => {
 	it("reads an offset-free server time in the site's zone", () => {
@@ -56,7 +56,14 @@ describe("stamps on a Chicago site", () => {
 		const at = new Date("2026-12-30T16:14:00Z") // 10:14 in Chicago
 		const browser = `${at.getHours().toString().padStart(2, "0")}:${at.getMinutes().toString().padStart(2, "0")}`
 		expect(formatStamp("2026-12-30 10:14:00")).toContain(browser)
-		expect(formatWallStamp("2026-12-30 14:00:00")).toBe("30 Dec 2026, 14:00")
+		const label = siteZoneLabel(at)
+		// Shown as written, with the site's zone named when the browser is in another one.
+		expect(formatWallStamp("2026-12-30 14:00:00")).toBe(
+			label ? `30 Dec 2026, 14:00 ${label}` : "30 Dec 2026, 14:00",
+		)
+		expect(siteZoneLabel(at, "America/Chicago")).toBe(
+			Intl.DateTimeFormat().resolvedOptions().timeZone === "America/Chicago" ? "" : "CST",
+		)
 		window.vecto_boot = undefined
 	})
 })

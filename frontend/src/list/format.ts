@@ -1,4 +1,4 @@
-import { parseServerTime } from "@/siteTime"
+import { parseServerTime, siteZoneLabel } from "@/siteTime"
 // Cell formatting for lists (brief 0012), matching the canvas: "$2,300", "Mon 14 Dec", "38,000 lb".
 import { __ } from "@/translate"
 
@@ -128,7 +128,9 @@ export function formatStamp(value: string | null | undefined): string {
 /** A time typed in a picker, shown as written: "14 Dec 2026, 14:00". The picker and the server both use the site's
  * wall clock, so it isn't moved to the browser's zone. */
 export function formatWallStamp(value: string | null | undefined): string {
-	return stamp(value ? parseServerTime(value, null) : null)
+	const date = value ? parseServerTime(value, null) : null
+	const zone = date ? siteZoneLabel(parseServerTime(value) ?? date) : ""
+	return zone ? `${stamp(date)} ${zone}` : stamp(date)
 }
 
 function stamp(date: Date | null): string {
