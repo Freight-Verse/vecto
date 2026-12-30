@@ -325,6 +325,10 @@ export const useChat = defineStore("chat", {
 				// The page it was asked on, as the server saved it (none from the Vecto AI page).
 				this.conversation = { name: conversation, title: question, model, page_context: sentFrom ?? {} }
 				this.messages = []
+			} else if (sentFrom) {
+				// A follow-up from another page: the server moved the chat's page to it ({} for a page with no
+				// record); from the Vecto AI page (no page sent) it keeps the one it had.
+				this.conversation.page_context = sentFrom
 			}
 			if (!this.messages.some((m) => m.name === message)) {
 				this.messages.push(

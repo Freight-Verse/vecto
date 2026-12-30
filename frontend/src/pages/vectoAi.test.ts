@@ -193,7 +193,7 @@ async function mountPage(rows = ROWS, status = READY) {
 			const items = rows.filter((r) => r.title.toLowerCase().includes(q))
 			return { items, next_cursor: null, has_more: false }
 		}
-		if (method === "vecto.api.chat.conversation") return CHAT
+		if (method === "vecto.api.chat.conversation") return structuredClone(CHAT) // a fresh copy per read, as the server sends
 		throw new Error(`unexpected ${method}`)
 	})
 	const router = makeRouter()
@@ -540,6 +540,56 @@ describe("the Vecto AI page", () => {
 		})
 		await flushPromises()
 		expect(w.find('[data-part="vecto.ai.working_on.page"]').text()).toContain("L-00042")
+		w.unmount()
+	})
+
+	it("Working On follows a follow-up asked on another page (Codex)", async () => {
+		const { w } = await mountPage()
+		await useChat().open("c1")
+		await flushPromises()
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a2" })
+		await useChat().send("And this one?", {
+			route: "load",
+			label: "L-00077",
+			doctype: "Load Order",
+			record: "L-00077",
+		})
+		await flushPromises()
+		expect(w.find('[data-part="vecto.ai.working_on.page"]').text()).toContain("L-00077")
+		w.unmount()
+	})
+
+	it("doesn't carry a draft into another chat (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.find("textarea").setValue("Half a question")
+		await w.findAll('[data-part="vecto.ai.chat"]')[1].find("button").trigger("click")
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		w.unmount()
+	})
+
+	it("keeps a rename made while a new chat's title was being read (Codex)", async () => {
+		const { w } = await mountPage()
+		let titled: (v: unknown) => void = () => {}
+		const before = { items: [{ name: "new1", title: "Anything late?", last_message_at: today, model: "m1" }] }
+		const base = api.get.getMockImplementation()!
+		api.get.mockImplementation((method: string, args: Record<string, unknown> = {}) =>
+			method === "vecto.api.chat.conversations" && args.limit === 1
+				? new Promise((res) => (titled = res))
+				: base(method, args),
+		)
+		api.post.mockResolvedValue({ ok: true, conversation: "new1", message: "a1" })
+		await w.find("textarea").setValue("Anything late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		await w.findAll('[data-menu="Rename"]')[0].trigger("click")
+		await w.find('[data-dialog="vecto.api.chat.rename"] input').setValue("Late loads")
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		titled(before) // read before the rename
+		await flushPromises()
+		expect(chatsList(w)[0]).toBe("Late loads")
+		expect(useChat().conversation?.title).toBe("Late loads")
 		w.unmount()
 	})
 

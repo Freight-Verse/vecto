@@ -353,11 +353,13 @@ function toTop(name: string) {
 	if (!known) void savedTitle(name)
 }
 /** A new chat's title as the server saved it (shortened from the question), read as its owner: the newest chat. */
+let titleRead = 0 // a rename made meanwhile wins over a title read before it
 async function savedTitle(name: string) {
+	const mine = ++titleRead
 	try {
 		const page = await get<{ items: ConversationRow[] }>("vecto.api.chat.conversations", { limit: 1 })
 		const saved = page.items[0]
-		if (saved?.name !== name) return
+		if (mine !== titleRead || saved?.name !== name) return
 		for (const r of list.rows) if (r.name === name) r.title = saved.title
 		if (chat.conversation?.name === name) chat.conversation.title = saved.title
 	} catch {
@@ -377,6 +379,8 @@ watch(
 const railOpen = ref(false)
 function openChat(name: string) {
 	railOpen.value = false
+	// A draft belongs to the chat it was typed in: it doesn't go along to another one.
+	if (chat.conversation?.name !== name) composer.value?.clear()
 	void chat.open(name)
 }
 
@@ -409,6 +413,7 @@ function startDelete(row: ConversationRow) {
 	deleteOpen.value = true
 }
 function renamed() {
+	titleRead++
 	const row = renaming.value
 	const title = newTitle.value.trim()
 	if (row && chat.conversation?.name === row.name) chat.conversation.title = title
