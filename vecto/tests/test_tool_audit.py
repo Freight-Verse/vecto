@@ -553,6 +553,23 @@ class TestToolAudit(FrappeTestCase):
 		)
 		self.assertEqual((entry.mode, entry.record_title), ("Denied", "CL-0001-NOPE"))
 
+	def test_a_create_whose_preview_says_new_keeps_the_new_record(self):
+		todo = frappe.get_doc({"doctype": "ToDo", "description": "_audit new"}).insert()
+
+		def create(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+			"""WRITE: test."""
+			# As exceptions and check calls preview a record they are about to make.
+			return {
+				"ok": True,
+				"dry_run": False,
+				"todo": todo.name,
+				"preview": preview(changes=[field_change("ToDo", "new", "description", None, "_audit new")]),
+				"errors": [],
+			}
+
+		entry = self._ran(self._tool(create), dry_run=False, idempotency_key=frappe.generate_hash())
+		self.assertEqual((entry.record_doctype, entry.record_name), ("ToDo", todo.name))
+
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")
 

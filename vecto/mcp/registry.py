@@ -303,7 +303,7 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 			out["error_message"] = result[:500] or None
 		# A create is about the record it made, even when the preview also names others (a tender's load).
 		created = _created(changes, result)
-		first = next((c for c in changes if c.get("doctype") and c.get("name")), None)
+		first = next((c for c in changes if c.get("doctype") and _named(c)), None)
 		if created:
 			out["record_doctype"], out["record_name"] = created
 		elif first:
@@ -327,12 +327,18 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 		return {}
 
 
+def _named(change: dict) -> bool:
+	"""A change about an existing record: a new one's preview has no name, or the placeholder "new"
+	(exceptions, check calls)."""
+	return bool(change.get("name")) and change.get("name") != "new"
+
+
 def _created(changes: list, result) -> tuple[str, str] | None:
 	"""A confirmed create: its preview names the DocType but not the record (it had none yet); the result carries the
 	new record's ID under the tool's own key (`load`, `tender`…), so take the value that is a record of that type."""
 	if not (isinstance(result, dict) and result.get("ok") and not result.get("dry_run")):
 		return None
-	doctype = next((c["doctype"] for c in changes if c.get("doctype") and not c.get("name")), None)
+	doctype = next((c["doctype"] for c in changes if c.get("doctype") and not _named(c)), None)
 	if not doctype:
 		return None
 	for value in result.values():

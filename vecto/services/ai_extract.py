@@ -333,6 +333,7 @@ def _audit(model, reference, started, outcome, code, answer, files: int) -> None
 			"method": "vecto.services.ai_extract.extract",
 			"source": "ai",
 			"user": frappe.session.user,
+			"called_at": str(started),  # when the model was called; the row is inserted later
 			"status": outcome,
 			"error_code": code,
 			"dry_run": 0,
