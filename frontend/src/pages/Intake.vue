@@ -249,9 +249,21 @@
 						>
 						<span v-else>{{ detail.result.title ?? __("a record you can't open") }}</span>
 					</p>
-					<p v-else-if="detail.match_reason" class="text-meta text-vecto-ink-secondary">
-						{{ detail.match_reason }}
-					</p>
+					<template v-else-if="detail.match">
+						<p class="text-meta" data-part="vecto.intake.match_record">
+							{{ __("Matched to") }}
+							<RouterLink
+								v-if="detail.match.url"
+								:to="detail.match.url.replace(/^\/vecto/, '')"
+								class="font-medium underline"
+								>{{ detail.match.title }}</RouterLink
+							>
+							<span v-else>{{ detail.match.title ?? __("a record you can't open") }}</span>
+						</p>
+						<p v-if="detail.match_reason" class="mt-0.5 text-meta text-vecto-ink-secondary">
+							{{ detail.match_reason }}
+						</p>
+					</template>
 					<p v-else class="text-meta text-vecto-ink-muted">
 						{{ target ? __("No match yet: pick the record it goes on.") : __("Nothing to match.") }}
 					</p>
@@ -558,7 +570,13 @@ const canWork = computed(() => !!detail.value?.can_work && !closed.value)
 const target = computed(() => (detail.value?.document_type ? MATCH_TARGET[detail.value.document_type] : undefined))
 const rows = computed(() => (detail.value ? fieldRows(detail.value) : []))
 const edits = computed(() => (detail.value ? changedFields(detail.value, draft.value) : []))
-const blocker = computed(() => (detail.value ? confirmBlocker(detail.value) : null))
+// A record picked but not matched yet: Confirm would file on the old one, so it waits for Match.
+const pending = computed(() => !!pick.value && pick.value !== (detail.value?.match?.name ?? ""))
+const blocker = computed(() => {
+	if (!detail.value) return null
+	if (pending.value && !closed.value) return __("Click Match to use the record you picked first.")
+	return confirmBlocker(detail.value)
+})
 // The files first, then the email's own text when there is any.
 const tabs = computed(() => {
 	const d = detail.value
@@ -583,7 +601,7 @@ const held = () =>
 	holdRefresh({
 		dialog: dialog.value,
 		editing: editing.value,
-		picked: !!pick.value && pick.value !== (detail.value?.match?.name ?? ""),
+		picked: pending.value,
 	})
 let pages = 1
 async function load(more = false) {
@@ -645,6 +663,8 @@ function select(name: string | null) {
 	selected.value = name
 	editing.value = false
 	picking.value = false
+	pick.value = ""
+	pickTitle.value = ""
 	detail.value = null
 	detailError.value = null
 	packet.value = []

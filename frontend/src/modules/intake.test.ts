@@ -297,6 +297,33 @@ describe("Intake page", () => {
 		expect(w.find("h2.truncate").text()).toBe("Second")
 	})
 
+	it("opens another matched item after one, and names the record matched", async () => {
+		const a = item({ match_reason: "Picked by Dana." })
+		const b = item({ name: "i2", subject: "Second", match: { doctype: "Load Order", name: "lo2", title: "L-00052", url: null } })
+		serve([a, b], { i1: detailOf(a), i2: detailOf(b) })
+		const w = await mountPage()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.intake.match_record"]').text()).toContain("L-00042")
+		await w.findAll('[role="option"]')[1].trigger("click")
+		await flushPromises()
+		expect(w.find("h2.truncate").text()).toBe("Second")
+		expect(w.find('[data-part="vecto.intake.match_record"]').text()).toContain("L-00052")
+	})
+
+	it("Confirm waits for Match after another record is picked", async () => {
+		const one = item()
+		serve([one], { i1: detailOf(one) })
+		const w = await mountPage()
+		await flushPromises()
+		await w.findAll('[data-part="vecto.intake.match"] button').find((b) => b.text() === "Change Load")!.trigger("click")
+		w.findComponent({ name: "LinkValue" }).vm.$emit("update:modelValue", "lo9", "L-00099")
+		await flushPromises()
+		const confirm = w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Confirm")!
+		expect(confirm.attributes("disabled")).toBeDefined()
+		expect(w.text()).toContain("Click Match to use the record you picked first.")
+		expect(live.busy?.()).toBe(true)
+	})
+
 	it("a live refresh waits while an edit is open, even before a change", async () => {
 		const one = item()
 		serve([one], { i1: detailOf(one) })
