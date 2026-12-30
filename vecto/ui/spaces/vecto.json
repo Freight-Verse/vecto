@@ -11,6 +11,13 @@
      "label": "Home",
      "icon": "home",
      "page": "home"
+    },
+    {
+     "id": "vecto.nav.intake",
+     "label": "Intake",
+     "icon": "intake",
+     "page": "intake",
+     "count": "intake"
     }
    ]
   },
@@ -599,6 +606,24 @@
     {
      "instance": "7d470f4d-9783-4580-89ec-bfefebf65dff",
      "component": "vecto.tracking.exceptions",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "intake",
+   "slug": "intake",
+   "title": "Intake",
+   "legacy_path": "/intake",
+   "blocks": [
+    {
+     "instance": "43ab54da-135c-452d-9b2b-a6bc4523b093",
+     "component": "vecto.intake.inbox",
      "version": "^1.0",
      "layout": {
       "x": 0,

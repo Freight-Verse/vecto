@@ -64,7 +64,8 @@ def get(name: str) -> dict:
 	Returns:
 		{name, subject, source, state, document_type, from_address, received_at, summary, fields: [{key, label, value,
 		confidence, source}], read_error, read_truncated, body, files: [{name, file, file_name, url}], match, match_reason,
-		result, done_by, done_at, can_work, reading, modified}.
+		result, done_by, done_at, can_work, reading, type_fields ({type: [{key, label}]}: the fields each type takes),
+		modified}.
 	"""
 	return intake.get(name)
 

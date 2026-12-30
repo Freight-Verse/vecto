@@ -1082,6 +1082,8 @@ class TestIntake(FrappeTestCase):
 		got = intake.get(name)
 		self.assertIn("Body text here", got["body"])
 		self.assertFalse(got["can_work"])
+		self.assertIn({"key": "bol_number", "label": "BOL Number"}, got["type_fields"]["POD"])
+		self.assertEqual(got["type_fields"]["Other"], [])
 		self.assertIn(name, [i["name"] for i in intake.search(view_name="all")["items"]])
 		frappe.set_user("Guest")
 		with self.assertRaises(frappe.PermissionError):

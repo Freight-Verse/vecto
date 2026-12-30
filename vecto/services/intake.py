@@ -1258,6 +1258,11 @@ def view(doc, *, full: bool = False) -> dict:
 			done_at=cstr(doc.done_at) or None,
 			can_work=can_work() and frappe.has_permission(DOCTYPE, "write", doc.name),
 			reading=ai_extract.reading_state(frappe.db.get_singles_dict("TMS Settings"))["ready"],
+			# The fields each type takes, so a person can fill them in by hand (reading off, or a wrong type).
+			type_fields={
+				t: [{"key": k, "label": _(ai_extract.label(k))} for k in keys]
+				for t, keys in ai_extract.TYPE_FIELDS.items()
+			},
 		)
 	return out
 

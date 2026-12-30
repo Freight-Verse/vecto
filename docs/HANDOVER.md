@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-30 · brief 0045 (Shipments) is done (#287); brief 0046 (Intake) part 1 is done (#288), part 2 (backend) is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-30 · brief 0045 (Shipments) is done (#287); brief 0046 (Intake) part 1 is done (#288), part 2 (backend) is done (#289), part 3 (screen) is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -34,8 +34,8 @@ three fixes, released on 2026-12-19.
 12. Claims (brief 0044) is done (#285, #286).
 13. Shipments (brief 0045) is done (#287).
 14. Intake (brief 0046, three PRs): part 1 lets Vecto AI read an email and its files through a Frappe Flow Model
-    (Settings → Vecto Settings → Vecto AI; off by default). Vecto's minimum Frappe is now 16.61.0 (#288). Part 2, in review,
-    is the Intake backend (Intake Item from email and upload, matching, Confirm per type); part 3 the Intake screen (board 31).
+    (Settings → Vecto Settings → Vecto AI; off by default). Vecto's minimum Frappe is now 16.61.0 (#288). Part 2 is the
+    Intake backend (#289). Part 3, in review, is the Intake screen (board 31); with it brief 0046 is done.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

@@ -327,7 +327,14 @@ export type SpacePage = {
 	legacy_path?: string
 	blocks: SpaceBlock[]
 }
-export type SpaceNavItem = { id: string; label: string; icon?: string; page: string; roles?: string[] }
+export type SpaceNavItem = {
+	id: string
+	label: string
+	icon?: string
+	page: string
+	roles?: string[]
+	count?: string
+}
 export type Space = {
 	id: string
 	title: string

@@ -176,6 +176,7 @@ class TestSpaces(FrappeTestCase):
 			items,
 			[
 				"home",
+				"intake",
 				"shipments",
 				"loads",
 				"dispatch",
@@ -200,6 +201,7 @@ class TestSpaces(FrappeTestCase):
 			[i["page"] for g in got["navigation"] for i in g["items"]],
 			[
 				"home",
+				"intake",
 				"shipments",
 				"loads",
 				"dispatch",
@@ -240,6 +242,7 @@ class TestSpaces(FrappeTestCase):
 			states,
 			{
 				"home": "no_access",
+				"intake": "no_access",
 				"loads": "no_access",
 				"dispatch": "no_access",
 				"exceptions": "no_access",

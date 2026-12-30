@@ -414,6 +414,21 @@
    ]
   },
   {
+   "id": "vecto.intake.inbox",
+   "version": "1.0.0",
+   "title": "Intake",
+   "description": "Intake: incoming email and uploads, what Vecto AI read from them, the matched record and why, and Confirm per type.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Intake Item",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.claims.list",
    "version": "1.0.0",
    "title": "Claims",

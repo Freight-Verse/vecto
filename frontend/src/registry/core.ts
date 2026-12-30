@@ -19,6 +19,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.reports": () => import("@/pages/Reports.vue"),
 	"vecto.rating.quotes": () => import("@/pages/Quotes.vue"),
 	"vecto.claims.list": () => import("@/pages/Claims.vue"),
+	"vecto.intake.inbox": () => import("@/pages/Intake.vue"),
 	"vecto.shipments.list": () => import("@/pages/Shipments.vue"),
 	"vecto.rating.rate_sheets": () => import("@/pages/RateSheets.vue"),
 	"vecto.settings.compliance": () => import("@/pages/SettingsCompliance.vue"),
