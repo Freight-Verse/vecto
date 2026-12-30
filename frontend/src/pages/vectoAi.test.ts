@@ -226,8 +226,24 @@ describe("chat helpers", () => {
 			},
 		] as never
 		expect(toolsUsed(messages)).toEqual([
-			{ tool: "vecto_load_search", write: false },
-			{ tool: "vecto_load_tender", write: true },
+			{ tool: "vecto_load_search", use: "read" },
+			{ tool: "vecto_load_tender", use: "confirm" },
+		])
+	})
+
+	it("calls a tool whose every call was refused Failed, not Read (Codex)", () => {
+		const messages = [
+			{
+				parts: [
+					{ type: "step", tool: "vecto_load_tender", ok: false, code: "NOT_PERMITTED" },
+					{ type: "step", tool: "vecto_load_search", ok: false, code: "INVALID_VALUE" },
+					{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+				],
+			},
+		] as never
+		expect(toolsUsed(messages)).toEqual([
+			{ tool: "vecto_load_tender", use: "failed" },
+			{ tool: "vecto_load_search", use: "read" },
 		])
 	})
 })
@@ -246,6 +262,68 @@ describe("the Vecto AI page", () => {
 		expect(w.find('[data-part="vecto.ai.working_on.page"]').text()).toContain("Loads")
 		const tools = w.find('[data-part="vecto.ai.working_on.tools"]')
 		expect(tools.findAll("li").map((l) => l.text())).toEqual(["vecto_load_searchRead"])
+		w.unmount()
+	})
+
+	it("keeps chats loaded with Show More when one is opened, renamed or deleted (Codex)", async () => {
+		const many = Array.from({ length: 31 }, (_, i) => ({
+			name: `c${i + 1}`,
+			title: `Chat ${i + 1}`,
+			last_message_at: "2026-01-02 10:00:00",
+			model: "m1",
+		}))
+		api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations")
+				return args.cursor
+					? { items: many.slice(30), next_cursor: null, has_more: false }
+					: { items: many.slice(0, 30), next_cursor: "30", has_more: true }
+			if (method === "vecto.api.chat.conversation") return { ...CHAT, name: "c31", title: "Chat 31" }
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Show More")!
+			.trigger("click")
+		await flushPromises()
+		expect(chatsList(w)).toHaveLength(31)
+		const reads = () => api.get.mock.calls.filter((c) => c[0] === "vecto.api.chat.conversations").length
+		const before = reads()
+		await w.findAll('[data-part="vecto.ai.chat"]')[30].find("button").trigger("click")
+		await flushPromises()
+		expect(chatsList(w)).toHaveLength(31)
+		expect(w.find('[aria-current="page"]').text()).toBe("Chat 31")
+		await w.findAll('[data-menu="Rename"]')[30].trigger("click")
+		await w.find('[data-dialog="vecto.api.chat.rename"] input').setValue("Renamed")
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		expect(chatsList(w)).toHaveLength(31)
+		await w.findAll('[data-menu="Delete"]')[0].trigger("click")
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		expect(chatsList(w)).toHaveLength(30)
+		expect(chatsList(w)).toContain("Renamed")
+		expect(reads()).toBe(before)
+		w.unmount()
+	})
+
+	it("opens the chats as a drawer below the md width, closed again when a chat opens", async () => {
+		const { w } = await mountPage()
+		const rail = () => w.find('[data-part="vecto.ai.chats"]')
+		expect(rail().classes()).toContain("hidden")
+		const toggle = document.querySelector('[data-part="vecto.ai.chats.toggle"]') as HTMLButtonElement
+		expect(toggle.getAttribute("aria-expanded")).toBe("false")
+		toggle.click()
+		await flushPromises()
+		expect(rail().classes()).not.toContain("hidden")
+		expect(toggle.getAttribute("aria-expanded")).toBe("true")
+		await w.findAll('[data-part="vecto.ai.chat"] button')[0].trigger("click")
+		await flushPromises()
+		expect(rail().classes()).toContain("hidden")
 		w.unmount()
 	})
 

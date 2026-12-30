@@ -1,8 +1,21 @@
 <template>
 	<!-- Vecto AI on its own page (board 21): the person's chats by day, the chat, and what it is working on. The same
 	chat as the panel (one store); conversation actions are Rename and Delete only (board 129, brief 0049). -->
-	<div class="flex h-full min-h-0 text-shell" data-part="vecto.ai.page">
+	<div
+		class="relative flex h-full min-h-0 text-shell"
+		data-part="vecto.ai.page"
+		@keydown.esc="railOpen = false"
+	>
 		<Teleport defer to="#page-actions">
+			<!-- Below the md width the chats open as a drawer over the chat. -->
+			<Button
+				class="md:!hidden"
+				:label="__('Chats')"
+				:aria-expanded="railOpen"
+				aria-controls="vecto-ai-chats"
+				data-part="vecto.ai.chats.toggle"
+				@click="railOpen = !railOpen"
+			/>
 			<Button
 				variant="solid"
 				:label="__('New Chat')"
@@ -13,7 +26,9 @@
 		</Teleport>
 
 		<nav
-			class="hidden w-60 shrink-0 flex-col border-r border-vecto-line md:flex"
+			id="vecto-ai-chats"
+			class="w-60 shrink-0 flex-col border-r border-vecto-line bg-vecto-raised md:static md:flex md:shadow-none"
+			:class="railOpen ? 'absolute inset-y-0 left-0 z-20 flex shadow-overlay' : 'hidden'"
 			:aria-label="__('Chats')"
 			data-part="vecto.ai.chats"
 		>
@@ -64,7 +79,7 @@
 							type="button"
 							class="min-w-0 flex-1 truncate rounded-4 px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
 							:aria-current="row.name === chat.conversation?.name ? 'page' : undefined"
-							@click="chat.open(row.name)"
+							@click="openChat(row.name)"
 						>
 							{{ row.title }}
 						</button>
@@ -159,12 +174,20 @@
 						<span
 							class="shrink-0 rounded-3 border px-1.5 text-label"
 							:class="
-								t.write
+								t.use === 'confirm'
 									? 'border-vecto-warning bg-vecto-warning-soft text-vecto-warning-ink'
-									: 'border-vecto-line text-vecto-ink-secondary'
+									: t.use === 'failed'
+										? 'border-vecto-line text-vecto-danger-ink'
+										: 'border-vecto-line text-vecto-ink-secondary'
 							"
 						>
-							{{ t.write ? __("Confirm") : __("Read") }}
+							{{
+								t.use === "confirm"
+									? __("Confirm")
+									: t.use === "failed"
+										? __("Failed")
+										: __("Read")
+							}}
 						</span>
 					</li>
 				</ul>
@@ -231,7 +254,7 @@ import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { ApiError, get } from "@/api"
-import { chatGroups, toolsUsed, type ConversationRow } from "@/chat"
+import { chatGroups, siteStamp, toolsUsed, type ConversationRow } from "@/chat"
 import { useRecordTitle } from "@/recordTitle"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
@@ -298,13 +321,35 @@ watch(query, () => {
 	clearTimeout(typing)
 	typing = setTimeout(() => void loadList(), 250)
 })
-// A new chat, a renamed one, or an answer that finished moves it to the top: read the list again.
+// A chat that's new to the list, or one whose answer just finished, moves to the top, here rather than by reading
+// page one again: that would drop the pages loaded with Show More. Opening a chat changes nothing in the list.
+function toTop(name: string) {
+	const c = chat.conversation
+	if (!c || c.name !== name || query.value.trim()) return // a search shows only what it matched
+	const row = list.rows.find((r) => r.name === name) ?? {
+		name,
+		title: c.title,
+		last_message_at: null,
+		model: c.model,
+	}
+	list.rows = [
+		{ ...row, title: c.title, last_message_at: siteStamp() },
+		...list.rows.filter((r) => r.name !== name),
+	]
+}
 watch(
-	() => [chat.conversation?.name, chat.conversation?.title, chat.answering] as const,
-	(now, before) => {
-		if (now[0] !== before?.[0] || now[1] !== before?.[1] || (before?.[2] && !now[2])) void loadList()
+	() => [chat.conversation?.name, chat.answering] as const,
+	([name, answering], before) => {
+		if (!name) return
+		if (!list.rows.some((r) => r.name === name)) toTop(name)
+		else if (before?.[1] && !answering && before[0] === name) toTop(name)
 	},
 )
+const railOpen = ref(false)
+function openChat(name: string) {
+	railOpen.value = false
+	void chat.open(name)
+}
 
 function menu(row: ConversationRow) {
 	return [
@@ -339,13 +384,14 @@ function renamed() {
 	const title = newTitle.value.trim()
 	if (row && chat.conversation?.name === row.name) chat.conversation.title = title
 	if (row) for (const r of [...list.rows, ...chat.recent]) if (r.name === row.name) r.title = title
-	void loadList()
 }
 function deleted() {
 	const row = deleting.value
 	if (row && chat.conversation?.name === row.name) chat.newChat()
-	if (row) chat.recent = chat.recent.filter((r) => r.name !== row.name)
-	void loadList()
+	if (row) {
+		chat.recent = chat.recent.filter((r) => r.name !== row.name)
+		list.rows = list.rows.filter((r) => r.name !== row.name)
+	}
 }
 
 // --- the chat ----------------------------------------------------------------------------------------------------
