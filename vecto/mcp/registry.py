@@ -55,6 +55,8 @@ class ToolSpec:
 	input_schema: dict
 	signature: inspect.Signature
 	wrapper: Callable | None = field(default=None, repr=False)
+	# Keys whose values are customer data the audit must not keep (EDI's raw X12), in the args and the result.
+	private: tuple[str, ...] = ()
 
 	def as_dict(self) -> dict:
 		return {
@@ -74,7 +76,12 @@ _REGISTRY: dict[str, ToolSpec] = {}
 
 
 def vecto_tool(
-	*, read_only: bool, destructive: bool = False, idempotent: bool = False, name: str | None = None
+	*,
+	read_only: bool,
+	destructive: bool = False,
+	idempotent: bool = False,
+	name: str | None = None,
+	private: tuple[str, ...] = (),
 ):
 	"""Register a function in `vecto/api/<noun>.py` as a Vecto tool. See the module docstring."""
 
@@ -96,6 +103,7 @@ def vecto_tool(
 			description=_summary(doc),
 			input_schema=input_schema(fn, doc),
 			signature=inspect.signature(fn),
+			private=tuple(private),
 		)
 
 		@functools.wraps(fn)
@@ -236,8 +244,8 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"idempotency_key": bound.get("idempotency_key"),
 				"replayed": 1 if isinstance(summary, dict) and summary.get("replayed") else 0,
 				"duration_ms": int((time.monotonic() - started) * 1000),
-				"args": redact(bound),
-				"result_summary": _summarise(summary),
+				"args": redact(bound, private=spec.private),
+				"result_summary": _summarise(_withhold(summary, spec.private) if spec.private else summary),
 			}
 		)
 
@@ -300,8 +308,21 @@ def _header_key() -> str | None:
 	return frappe.get_request_header("Idempotency-Key")
 
 
-def redact(values: dict) -> str:
-	"""JSON of the args with secret-looking keys masked, truncated to 10 KB."""
+def _withhold(value, private: tuple[str, ...]):
+	"""`value` with the private keys' values replaced by their size, at any depth."""
+	if isinstance(value, dict):
+		return {
+			k: f"<withheld: {len(str(v))} chars>" if k in private and v else _withhold(v, private)
+			for k, v in value.items()
+		}
+	if isinstance(value, list):
+		return [_withhold(v, private) for v in value]
+	return value
+
+
+def redact(values: dict, private: tuple[str, ...] = ()) -> str:
+	"""JSON of the args with secret-looking keys masked, and `private` keys withheld, truncated to 10 KB."""
+	values = _withhold(values, private) if private else values
 
 	def mask(value):
 		if isinstance(value, str) and value[:1] in ("{", "["):

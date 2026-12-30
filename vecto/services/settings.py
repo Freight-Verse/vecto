@@ -72,6 +72,7 @@ SECTIONS = {
 	),
 	"claims": ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days"),
 	"ai": ("intake_model", "intake_reads_documents"),
+	"edi": ("edi_isa_qualifier", "edi_isa_id", "edi_gs_id", "edi_scac"),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
 KEYS = ("vecto_api_key", "dat_api_key", "truckstop_api_key", "map_api_key")  # write-only

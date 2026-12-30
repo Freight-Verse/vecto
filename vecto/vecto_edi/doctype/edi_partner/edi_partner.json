@@ -1,0 +1,214 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-30 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto EDI",
+ "name": "EDI Partner",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 1,
+ "description": "An EDI trading partner: a customer that tenders loads by X12 and gets 990, 214 and 210 (brief 0047).",
+ "field_order": [
+  "partner_name",
+  "shipper",
+  "is_active",
+  "usage",
+  "column_break_ids",
+  "isa_qualifier",
+  "isa_id",
+  "gs_id",
+  "documents_section",
+  "receives_204",
+  "sends_990",
+  "sends_214",
+  "sends_210",
+  "column_break_defaults",
+  "default_equipment",
+  "respond_within_hours",
+  "notes",
+  "identity_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "partner_name",
+   "fieldtype": "Data",
+   "label": "Partner Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "shipper",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Shipper",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "The customer this partner tenders for."
+  },
+  {
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "usage",
+   "fieldtype": "Select",
+   "label": "Usage",
+   "options": "Production\nTest",
+   "default": "Production",
+   "description": "ISA15: P or T."
+  },
+  {
+   "fieldname": "column_break_ids",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "isa_qualifier",
+   "fieldtype": "Data",
+   "label": "ISA Qualifier",
+   "reqd": 1,
+   "length": 2,
+   "description": "The partner's ISA05/ISA07 qualifier, e.g. ZZ or 02."
+  },
+  {
+   "fieldname": "isa_id",
+   "fieldtype": "Data",
+   "label": "ISA ID",
+   "reqd": 1,
+   "length": 15,
+   "description": "The partner's ISA06/ISA08 ID."
+  },
+  {
+   "fieldname": "gs_id",
+   "fieldtype": "Data",
+   "label": "GS ID",
+   "reqd": 1,
+   "length": 15,
+   "description": "The partner's GS02/GS03 application code."
+  },
+  {
+   "fieldname": "documents_section",
+   "fieldtype": "Section Break",
+   "label": "Documents"
+  },
+  {
+   "fieldname": "receives_204",
+   "fieldtype": "Check",
+   "label": "204 In",
+   "default": "1",
+   "description": "Load tenders from this partner create Shipment Orders."
+  },
+  {
+   "fieldname": "sends_990",
+   "fieldtype": "Check",
+   "label": "990 Out",
+   "default": "1"
+  },
+  {
+   "fieldname": "sends_214",
+   "fieldtype": "Check",
+   "label": "214 Out",
+   "default": "0"
+  },
+  {
+   "fieldname": "sends_210",
+   "fieldtype": "Check",
+   "label": "210 Out",
+   "default": "0"
+  },
+  {
+   "fieldname": "column_break_defaults",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "default_equipment",
+   "fieldtype": "Link",
+   "label": "Default Equipment",
+   "options": "Equipment Type",
+   "description": "Used when a 204 names none."
+  },
+  {
+   "fieldname": "respond_within_hours",
+   "fieldtype": "Int",
+   "label": "Respond Within (Hours)",
+   "default": "2",
+   "description": "When a 990 is due after a 204 arrives."
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "identity_key",
+   "fieldtype": "Data",
+   "label": "Identity Key",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1,
+   "no_copy": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "share": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "share": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "EDI Connector",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "title_field": "partner_name",
+ "show_title_field_in_link": 1,
+ "search_fields": "shipper,isa_id"
+}

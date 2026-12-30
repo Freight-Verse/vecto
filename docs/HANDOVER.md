@@ -35,7 +35,10 @@ three fixes, released on 2026-12-19.
 13. Shipments (brief 0045) is done (#287).
 14. Intake (brief 0046, three PRs): part 1 lets Vecto AI read an email and its files through a Frappe Flow Model
     (Settings → Vecto Settings → Vecto AI; off by default). Vecto's minimum Frappe is now 16.61.0 (#288). Part 2 is the
-    Intake backend (#289). Part 3, in review, is the Intake screen (board 31); with it brief 0046 is done.
+    Intake backend (#289). Part 3 is the Intake screen (#290); brief 0046 is done. Site time zone on every screen (#291).
+15. EDI (brief 0047, two PRs): part 1, the backend (Vecto EDI module, X12 reader and writer, 204 → Shipment Order,
+    990, 214, 210, 997, the connector outbox), is in review. Part 2 is the EDI screens (boards 90–93) and a Trading
+    Partners page.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

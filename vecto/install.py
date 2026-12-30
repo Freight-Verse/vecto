@@ -22,6 +22,7 @@ TMS_ROLES = [
 	"Tracking Rep",
 	"Vecto Agent",
 	"Claims Manager",  # brief 0044: works claims
+	"EDI Connector",  # brief 0047: an API user that posts inbound X12 and works the outbox, nothing else
 ]
 
 # Defaults per category (ADR-0006). Users rename, add and hide statuses freely; these names are used only
@@ -86,10 +87,24 @@ DEFAULT_QUOTE_STATUSES = [
 
 
 DEFAULT_LOAD_EVENT_TYPES = [
-	{"event_type_name": "Check Call", "category": "Check Call", "sequence": 10},
-	{"event_type_name": "Arrival", "category": "Arrival", "sequence": 20},
-	{"event_type_name": "Departure", "category": "Departure", "sequence": 30},
-	{"event_type_name": "Delay", "category": "Delay", "sequence": 40},
+	# X12 214 codes (brief 0047): X6 en route, X3/X1 arrived at pickup/delivery, AF departed pickup, D1 delivered,
+	# SD delayed.
+	{"event_type_name": "Check Call", "category": "Check Call", "sequence": 10, "x12_status_code": "X6"},
+	{
+		"event_type_name": "Arrival",
+		"category": "Arrival",
+		"sequence": 20,
+		"x12_status_code": "X3",
+		"x12_status_code_delivery": "X1",
+	},
+	{
+		"event_type_name": "Departure",
+		"category": "Departure",
+		"sequence": 30,
+		"x12_status_code": "AF",
+		"x12_status_code_delivery": "D1",
+	},
+	{"event_type_name": "Delay", "category": "Delay", "sequence": 40, "x12_status_code": "SD"},
 	{"event_type_name": "Note", "category": "Note", "sequence": 50},
 ]
 
@@ -176,8 +191,17 @@ DEFAULT_EXCEPTION_REASONS = [
 ]
 
 
+def ensure_edi() -> None:
+	"""X12 control number sequences and the one-message-per-control-number key (brief 0047)."""
+	from vecto.services import edi
+
+	if frappe.db.table_exists("EDI Message"):
+		edi.ensure_sequences()
+
+
 def after_install():
 	ensure_sequences()
+	ensure_edi()
 	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()
@@ -206,6 +230,7 @@ def after_install():
 
 def after_migrate():
 	ensure_sequences()
+	ensure_edi()
 	set_default_agent_instructions()
 	create_tms_roles()
 	create_default_load_statuses()

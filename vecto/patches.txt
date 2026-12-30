@@ -22,3 +22,4 @@ vecto.patches.v0_2.tender_open_key
 vecto.patches.v0_2.trip_day_keys
 vecto.patches.v0_2.freight_bill_payable
 vecto.patches.v0_2.finance_reads
+vecto.patches.v0_2.edi_event_codes

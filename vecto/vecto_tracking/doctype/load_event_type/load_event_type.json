@@ -7,7 +7,9 @@
   "event_type_name",
   "category",
   "sequence",
-  "is_active"
+  "is_active",
+  "x12_status_code",
+  "x12_status_code_delivery"
  ],
  "fields": [
   {
@@ -38,10 +40,24 @@
    "fieldtype": "Check",
    "label": "Is Active",
    "default": "1"
+  },
+  {
+   "fieldname": "x12_status_code",
+   "fieldtype": "Data",
+   "label": "X12 Status Code",
+   "length": 2,
+   "description": "AT7-01 sent in a 214 for events of this type, e.g. X6 en route. Empty: no 214 (brief 0047)."
+  },
+  {
+   "fieldname": "x12_status_code_delivery",
+   "fieldtype": "Data",
+   "label": "X12 Status Code at Delivery",
+   "length": 2,
+   "description": "Used instead at a delivery stop, e.g. X1 arrived or D1 delivered. Empty: the code above."
   }
  ],
  "links": [],
- "modified": "2026-12-28 15:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto Tracking",
  "name": "Load Event Type",

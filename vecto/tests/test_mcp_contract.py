@@ -999,6 +999,27 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.delete_doc("Claim", made["name"], force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
 
+	def test_edi_tools(self):
+		got = self.call("vecto.api.edi.search", view="all")
+		self.assertEqual(set(got), {"items", "has_more", "next_start", "attention_count"})
+		partners = self.call("vecto.api.edi.partner_list")
+		self.assertEqual(set(partners), {"partners", "can_manage"})
+		self.assertFalse(partners["can_manage"])  # a Dispatcher answers tenders, doesn't set up partners
+		out = self.call("vecto.api.edi.respond", name="EDI-NOPE", accept=True)
+		self.assertTrue(out["dry_run"])
+		self.assertEqual(out["errors"][0]["code"], "NOT_FOUND")
+		self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+		for method, args in (
+			("vecto.api.edi.receive", {"raw": "ISA*"}),
+			("vecto.api.edi.mark_sent", {"name": "EDI-NOPE"}),
+			("vecto.api.edi.mark_failed", {"name": "EDI-NOPE", "error": "x"}),
+			("vecto.api.edi.partner_save", {"values": {"partner_name": "x"}}),
+		):
+			out = self.call(method, **args)
+			self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED", method)
+		out = self.call("vecto.api.edi.reprocess", name="EDI-NOPE")
+		self.assertEqual(out["errors"][0]["code"], "NOT_FOUND")
+
 	def test_shipment_order_tools(self):
 		from vecto.services import shipment_order
 
