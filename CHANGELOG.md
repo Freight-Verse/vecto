@@ -6,6 +6,13 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Vecto AI chat, part 2 (the panel, ⌘J): a welcome with what Vecto AI can do, questions for the page you're on and
+  your recent chats; answers stream in with the tools used (each links to the AI Audit Log) and changes as preview
+  cards with a button named for the action and Cancel. Problems (a failed key, a busy provider, too many steps)
+  keep what was said and offer Try Again; Stop ends an answer. Until a TMS Admin turns chat on, the panel says how
+  (TMS Admins get Open Settings). Settings → Vecto AI gets the Chat Model, Chat Sends Data to the Provider with
+  where chats go, and the two limits. The panel no longer shows how to connect an outside AI client; that guide
+  stays linked from the Not Set Up screen.
 - Vecto AI chat, part 1 (backend): people ask Vecto AI questions about their freight. It looks things up with
   Vecto's own tools, as the person and within their permissions, and proposes changes only as previews the person
   confirms or cancels (Cancelled now shows in the AI Audit Log). Chat is off until a TMS Admin picks a Chat Model

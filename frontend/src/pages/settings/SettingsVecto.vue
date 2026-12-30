@@ -339,6 +339,78 @@
 						</span>
 					</span>
 				</label>
+				<!-- Vecto AI chat (brief 0049): the default model, the data switch, and an answer's limits. -->
+				<div
+					class="flex flex-col gap-3 border-t border-vecto-line pt-3"
+					data-part="vecto.settings.vecto.chat"
+				>
+					<label class="flex flex-col gap-1">
+						<span :class="LBL">{{ __("Chat Model") }}</span>
+						<Select
+							:model-value="String(draft.chat_model ?? NO_MODEL)"
+							:options="chatModelOptions"
+							:disabled="!data.can_edit"
+							@update:model-value="
+								(v) => (draft.chat_model = !v || v === NO_MODEL ? null : String(v))
+							"
+						/>
+						<span :class="HELP">
+							{{
+								__(
+									"Used when a person doesn't pick another. Who may chat with each model is set by its roles in Frappe's Settings → Models; a model with no roles is for TMS Admins.",
+								)
+							}}
+						</span>
+					</label>
+					<label class="flex items-start gap-2.5">
+						<Switch
+							:model-value="!!draft.chat_sends_data"
+							:disabled="!data.can_edit || (!draft.chat_sends_data && !chatDestinations.length)"
+							@update:model-value="(v: boolean) => (draft.chat_sends_data = v ? 1 : 0)"
+						/>
+						<span>
+							<span class="font-medium">{{ __("Chat Sends Data to the Provider") }}</span>
+							<span :class="HELP">
+								{{
+									__(
+										"Questions, the page a person is on, and what Vecto's tools return to them go to the chat model's provider. Changes always need the person to confirm. Turn on only if your company allows these providers to see this data.",
+									)
+								}}
+							</span>
+							<ul
+								v-if="chatDestinations.length && !data.values.chat_sends_data"
+								class="mt-1 flex flex-col gap-0.5 text-meta text-vecto-ink-secondary"
+								data-part="vecto.settings.vecto.chat.destinations"
+							>
+								<li v-for="line in chatDestinations" :key="line">{{ line }}</li>
+							</ul>
+							<span
+								v-else-if="!chatDestinations.length && !data.values.chat_sends_data"
+								:class="HELP"
+							>
+								{{
+									__(
+										"No Flow Model can chat yet. Set one up in Frappe's Settings → Models.",
+									)
+								}}
+							</span>
+						</span>
+					</label>
+					<div class="grid grid-cols-2 gap-3">
+						<NumberRow
+							v-model="draft.chat_max_tool_calls"
+							:label="__('Max Tool Calls per Answer')"
+							:help="__('An answer stops after this many tools.')"
+							:disabled="!data.can_edit"
+						/>
+						<NumberRow
+							v-model="draft.chat_max_tokens"
+							:label="__('Max Tokens per Answer')"
+							:help="__('The longest answer a model may write.')"
+							:disabled="!data.can_edit"
+						/>
+					</div>
+				</div>
 			</section>
 
 			<section :class="CARD" aria-labelledby="vs-ops" data-part="vecto.settings.vecto.operations">
@@ -490,6 +562,8 @@ import {
 	intakeDestinationText,
 	intakeModelOptions,
 	withIntakeDestination,
+	withChatDestinations,
+	chatDestinationLines,
 	NO_MODEL,
 	markupOf,
 	UPDATE_METHOD,
@@ -552,6 +626,15 @@ const destinationText = computed(() =>
 		? intakeDestinationText(data.value.ai_models, draft.intake_model ? String(draft.intake_model) : null)
 		: null,
 )
+// The Chat Model: the same Flow Models; who may chat with each is the model's roles (brief 0049).
+const chatModelOptions = computed(() =>
+	intakeModelOptions(
+		data.value ? data.value.ai_models : [],
+		draft.chat_model ? String(draft.chat_model) : null,
+		true,
+	),
+)
+const chatDestinations = computed(() => chatDestinationLines(data.value?.chat_destinations ?? null))
 const modelOptions = computed(() =>
 	intakeModelOptions(
 		data.value ? data.value.ai_models : [],
@@ -608,6 +691,10 @@ const LABELS: Record<string, string> = {
 	claim_decide_within_days: __("Claims: Carrier Decides Within (Days)"),
 	intake_model: __("Intake Model"),
 	intake_reads_documents: __("Intake Reads Documents"),
+	chat_model: __("Chat Model"),
+	chat_sends_data: __("Chat Sends Data to the Provider"),
+	chat_max_tool_calls: __("Max Tool Calls per Answer"),
+	chat_max_tokens: __("Max Tokens per Answer"),
 	default_weight_uom: __("Default Weight Unit"),
 	map_style_url: __("Map Style URL"),
 }
@@ -656,11 +743,15 @@ const changes = computed(() => {
 		if (value === null) out[field] = ""
 		else if (value.trim()) out[field] = value.trim()
 	}
-	return withIntakeDestination(
-		out,
+	return withChatDestinations(
+		withIntakeDestination(
+			out,
+			data.value.values,
+			data.value.ai_models,
+			draft.intake_model ? String(draft.intake_model) : null,
+		),
 		data.value.values,
-		data.value.ai_models,
-		draft.intake_model ? String(draft.intake_model) : null,
+		data.value.chat_destinations,
 	)
 })
 

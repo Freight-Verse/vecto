@@ -62,6 +62,8 @@ describe("list", () => {
 				{ field: "other", op: "Is", value: "x" },
 			]),
 		).toEqual({ view: "errors", mode: "Error", tool: "vecto_load_get", user: "a@example.com" })
+		// A chat's tool steps open one answer's calls.
+		expect(auditSearchArgs("all", [], "answer-1")).toEqual({ view: "all", chat_message: "answer-1" })
 	})
 
 	it("shows a call's record, else how many a list returned", () => {

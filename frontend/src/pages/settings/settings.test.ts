@@ -23,6 +23,8 @@ import {
 	formatOf,
 	intakeModelOptions,
 	withIntakeDestination,
+	withChatDestinations,
+	chatDestinationLines,
 	markupOf,
 	NO_MODEL,
 	newValues,
@@ -458,6 +460,26 @@ describe("intake model choices", () => {
 			withIntakeDestination({ intake_reads_documents: 0 }, { intake_reads_documents: 1 }, models, "GPT"),
 		).toEqual({ intake_reads_documents: 0 })
 		expect(withIntakeDestination({ x: 1 }, off, models, "GPT")).toEqual({ x: 1 })
+	})
+	it("turning chat on carries every destination shown, and only then (brief 0049)", () => {
+		const shown = [
+			{ destination: "d1", provider: "anthropic", endpoint: "", models: ["Claude"] },
+			{ destination: "d2", provider: "openai", endpoint: "https://llm.example.com", models: ["GPT", "Mini"] },
+		]
+		expect(withChatDestinations({ chat_sends_data: 1 }, { chat_sends_data: 0 }, shown)).toEqual({
+			chat_sends_data: 1,
+			chat_destinations: ["d1", "d2"],
+		})
+		expect(withChatDestinations({ chat_sends_data: 1 }, { chat_sends_data: 1 }, shown)).toEqual({
+			chat_sends_data: 1,
+		})
+		expect(withChatDestinations({ chat_max_tokens: 9000 }, { chat_sends_data: 0 }, shown)).toEqual({
+			chat_max_tokens: 9000,
+		})
+		expect(chatDestinationLines(shown)).toEqual([
+			"anthropic, at its own endpoint: Claude",
+			"openai at https://llm.example.com: GPT, Mini",
+		])
 	})
 	it("doesn't call a model Off that is on but not this admin's to pick", () => {
 		expect(intakeModelOptions([{ name: "Claude" }], "Restricted", true).at(-1)).toEqual({

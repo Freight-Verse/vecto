@@ -1,0 +1,317 @@
+import { defineStore } from "pinia"
+import { ApiError, get, post } from "@/api"
+import {
+	CHAT_EVENT,
+	applyEvent,
+	isChatEvent,
+	type ChatEvent,
+	type ChatMessage,
+	type ChatStatus,
+	type Conversation,
+	type ConversationRow,
+	type PreviewPart,
+} from "@/chat"
+import { onConnect, onEvent, status as realtimeStatus } from "@/realtime/socket"
+import { refused, type WriteResult } from "@/writeFlow"
+import { __ } from "@/translate"
+
+// Vecto AI chat (brief 0049): one open chat shared by the panel and the Vecto AI page. Answers stream in over
+// realtime (only to this person); without a connection the open chat is read again until the answer ends.
+
+const key = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+const POLL_MS = 4000
+
+/** Where a preview card stands in this tab: busy, or the error its last try met. */
+export type CardState = { busy: boolean; error: string | null; uncertain: boolean }
+
+let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+export const useChat = defineStore("chat", {
+	state: () => ({
+		status: null as ChatStatus | null,
+		statusError: null as string | null,
+		recent: [] as ConversationRow[],
+		conversation: null as Omit<Conversation, "messages"> | null,
+		messages: [] as ChatMessage[],
+		loading: false,
+		error: null as string | null,
+		model: null as string | null,
+		sending: false,
+		sendError: null as string | null,
+		// A question whose send got no clear answer keeps its key, so asking it again can't ask twice.
+		pending: null as { text: string; key: string } | null,
+		cards: {} as Record<string, CardState>,
+		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
+		early: [] as ChatEvent[],
+		listening: false,
+	}),
+	getters: {
+		answering: (state) => state.messages.some((m) => m.role === "assistant" && m.status === "streaming"),
+		modelTitle: (state) => (name: string | null) =>
+			state.status?.models.find((m) => m.name === name)?.title ?? name ?? "",
+		chosenModel(state): string | null {
+			const models = state.status?.models ?? []
+			return models.some((m) => m.name === state.model) ? state.model : (state.status?.default ?? null)
+		},
+	},
+	actions: {
+		/** Listens for answers once per tab, and reads the open chat again after a reconnect. */
+		start() {
+			if (this.listening) return
+			this.listening = true
+			onEvent(CHAT_EVENT, (data) => this.receive(data))
+			onConnect(() => {
+				if (this.conversation && this.answering) void this.reload()
+			})
+		},
+		receive(data: unknown) {
+			if (!isChatEvent(data)) return
+			if (this.sending && !this.conversation) {
+				this.early.push(data)
+				return
+			}
+			// Another chat's answer (another tab, an earlier chat): not this view's.
+			if (data.conversation !== this.conversation?.name) {
+				if (this.sending) this.early.push(data)
+				return
+			}
+			// An answer this tab is still asking for: its ID comes back with the send.
+			if (!applyEvent(this.messages, data)) {
+				if (this.sending) this.early.push(data)
+				return
+			}
+			if (data.type === "done") this.answered()
+		},
+		answered() {
+			this.stopPolling()
+			void this.loadStatus(true)
+			void this.loadRecent()
+		},
+		async loadStatus(quiet = false) {
+			if (!quiet) this.statusError = null
+			try {
+				this.status = await get<ChatStatus>("vecto.api.chat.status")
+			} catch (e) {
+				if (!quiet) this.statusError = e instanceof Error ? e.message : String(e)
+			}
+		},
+		async loadRecent() {
+			try {
+				const list = await get<{ items: ConversationRow[] }>("vecto.api.chat.conversations", { limit: 3 })
+				this.recent = list.items
+			} catch {
+				// The welcome shows no Recent list; nothing else depends on it.
+			}
+		},
+		/** Back to the welcome: the next question starts a new chat. */
+		newChat() {
+			opened++
+			this.conversation = null
+			this.messages = []
+			this.error = null
+			this.sendError = null
+			this.pending = null
+			this.cards = {}
+			this.stopPolling()
+		},
+		async open(name: string) {
+			const mine = ++opened
+			this.loading = true
+			this.error = null
+			this.sendError = null
+			this.pending = null
+			this.cards = {}
+			try {
+				const convo = await get<Conversation>("vecto.api.chat.conversation", { name })
+				if (mine !== opened) return
+				this.show(convo)
+			} catch (e) {
+				if (mine !== opened) return
+				this.error = e instanceof Error ? e.message : String(e)
+			} finally {
+				if (mine === opened) this.loading = false
+			}
+		},
+		async reload() {
+			if (!this.conversation) return
+			const mine = opened
+			try {
+				const convo = await get<Conversation>("vecto.api.chat.conversation", {
+					name: this.conversation.name,
+				})
+				if (mine === opened && convo.name === this.conversation?.name) this.show(convo)
+			} catch {
+				// The next poll or the realtime stream tries again.
+			}
+		},
+		show(convo: Conversation) {
+			const { messages, ...rest } = convo
+			this.conversation = rest
+			this.messages = messages
+			if (convo.model && this.status?.models.some((m) => m.name === convo.model)) this.model = convo.model
+			if (this.answering) this.watchAnswer()
+			else this.stopPolling()
+		},
+		/** Without a realtime connection, the open chat is read again until its answer ends. */
+		watchAnswer() {
+			if (pollTimer) return
+			pollTimer = setInterval(() => {
+				if (!this.answering) return this.stopPolling()
+				if (realtimeStatus.value !== "live") void this.reload()
+			}, POLL_MS)
+		},
+		stopPolling() {
+			if (pollTimer) clearInterval(pollTimer)
+			pollTimer = null
+		},
+		async send(text: string, pageContext: Record<string, unknown>) {
+			const question = text.trim()
+			if (!question || this.sending || this.answering || !this.status?.ready) return false
+			const idempotency_key = this.pending?.text === question ? this.pending.key : key()
+			this.pending = { text: question, key: idempotency_key }
+			this.sending = true
+			this.sendError = null
+			this.early = []
+			const mine = opened
+			const conversation = this.conversation?.name ?? null
+			try {
+				const result = await post<WriteResult & { conversation: string; message: string }>(
+					"vecto.api.chat.send",
+					{
+						text: question,
+						conversation,
+						model: this.chosenModel,
+						page_context: pageContext,
+						dry_run: false,
+						idempotency_key,
+					},
+				)
+				this.pending = null
+				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
+				await this.afterSend(result.conversation, result.message, question)
+				return true
+			} catch (e) {
+				if (refused(e)) this.pending = null
+				this.sendError = refused(e)
+					? (e as ApiError).message
+					: __("No clear answer came from the server. Send it again: it won't be asked twice.")
+				return false
+			} finally {
+				this.sending = false
+			}
+		},
+		async afterSend(conversation: string, message: string, question: string) {
+			const now = new Date().toISOString()
+			const early = this.early
+			this.early = []
+			if (this.conversation?.name !== conversation) {
+				// A new chat: show the question and the answer being written while the chat itself is read.
+				this.conversation = { name: conversation, title: question, model: this.chosenModel, page_context: {} }
+				this.messages = []
+			}
+			if (!this.messages.some((m) => m.name === message)) {
+				this.messages.push(
+					{
+						name: `${message}-question`,
+						role: "user",
+						status: "done",
+						content: question,
+						parts: [],
+						error_code: null,
+						model: null,
+						time: now,
+						tool_calls: 0,
+					},
+					{
+						name: message,
+						role: "assistant",
+						status: "streaming",
+						content: "",
+						parts: [],
+						error_code: null,
+						model: this.chosenModel,
+						time: now,
+						tool_calls: 0,
+					},
+				)
+			}
+			let done = false
+			for (const event of early) {
+				if (event.conversation !== conversation) continue
+				applyEvent(this.messages, event)
+				if (event.type === "done") done = true
+			}
+			if (done) this.answered()
+			else this.watchAnswer()
+			void this.loadRecent()
+		},
+		async stop(message: string) {
+			try {
+				await post("vecto.api.chat.stop", { message, dry_run: false, idempotency_key: key() })
+			} catch (e) {
+				this.sendError = e instanceof Error ? e.message : String(e)
+			}
+		},
+		card(message: string, index: number): CardState {
+			const id = `${message}:${index}`
+			if (!this.cards[id]) this.cards[id] = { busy: false, error: null, uncertain: false }
+			return this.cards[id]
+		},
+		/** The card's button: commits the change through its own tool with the preview's key, so a second try after a
+		 * lost answer replays instead of acting twice; then records the card as confirmed. */
+		async confirmCard(message: ChatMessage, index: number) {
+			const part = message.parts[index] as PreviewPart | undefined
+			const state = this.card(message.name, index)
+			if (!part || part.type !== "preview" || part.outcome || state.busy) return
+			state.busy = true
+			state.error = null
+			try {
+				await post<WriteResult>(part.method, { ...part.args, dry_run: false })
+				state.uncertain = false
+				part.outcome = "confirmed"
+				await this.settle(message.name, index, "confirmed")
+			} catch (e) {
+				state.uncertain = !refused(e)
+				state.error = state.uncertain
+					? __(
+							"No clear answer came from the server, so it may have been saved. Press the button again to finish it: it won't be done twice.",
+						)
+					: e instanceof ApiError
+						? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ")
+						: String(e)
+			} finally {
+				state.busy = false
+			}
+		},
+		async cancelCard(message: ChatMessage, index: number) {
+			const part = message.parts[index] as PreviewPart | undefined
+			const state = this.card(message.name, index)
+			if (!part || part.type !== "preview" || part.outcome || state.busy) return
+			state.busy = true
+			state.error = null
+			try {
+				await this.settle(message.name, index, "cancelled")
+				part.outcome = "cancelled"
+			} catch (e) {
+				state.error = e instanceof Error ? e.message : String(e)
+			} finally {
+				state.busy = false
+			}
+		},
+		async settle(message: string, part: number, outcome: "confirmed" | "cancelled") {
+			try {
+				await post("vecto.api.chat.settle_preview", {
+					message,
+					part,
+					outcome,
+					dry_run: false,
+					idempotency_key: key(),
+				})
+			} catch (e) {
+				// Confirmed: the change itself is done; only the card's record failed, and it says so on the next read.
+				if (outcome === "cancelled") throw e
+			}
+		},
+	},
+})

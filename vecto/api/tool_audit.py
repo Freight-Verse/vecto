@@ -26,6 +26,7 @@ def search(
 	mode: Literal["Read", "Preview", "Confirmed", "Denied", "Error", "Cancelled"] | None = None,
 	date_from: str | None = None,
 	date_to: str | None = None,
+	chat_message: str | None = None,
 	sort: list[dict] | str | None = None,
 	cursor: str | None = None,
 	limit: int = 30,
@@ -48,6 +49,7 @@ def search(
 		mode: Read, Preview (a dry run), Confirmed (a write that succeeded), Denied, Error. Within the view.
 		date_from: First day, YYYY-MM-DD, in the site's time zone.
 		date_to: Last day, YYYY-MM-DD.
+		chat_message: Only the calls one Vecto AI answer made (the answer's ID, from vecto_chat_conversation).
 		sort: List of {field, dir}; fields time, audit_number, tool, mode, user, source, record, duration.
 		cursor: next_cursor from the previous page. Every page reads the log as it was at the first page.
 		limit: Rows per page, at most 50.
@@ -68,6 +70,7 @@ def search(
 		mode=mode,
 		date_from=date_from,
 		date_to=date_to,
+		chat_message=chat_message,
 		sort=sort,
 		cursor=cursor,
 		limit=limit,

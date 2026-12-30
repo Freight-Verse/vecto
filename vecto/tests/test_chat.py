@@ -273,6 +273,7 @@ class TestChat(FrappeTestCase):
 			(doc.status, doc.content, doc.output_tokens, doc.input_tokens),
 			("done", "It is in transit.", 12, 100),
 		)
+		self.assertGreaterEqual(chat.state()["tokens_today"], 112)  # the welcome's "Today N tokens"
 		mine = [(d, u) for e, d, u in self.events if e == chat.EVENT]
 		self.assertEqual([d["delta"] for d, u in mine if d["type"] == "text"], ["It is ", "in transit."])
 		self.assertEqual(mine[-1][0]["type"], "done")

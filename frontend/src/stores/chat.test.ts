@@ -1,0 +1,195 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createPinia, setActivePinia } from "pinia"
+import { ApiError } from "@/api"
+import type { ChatStatus, Conversation } from "@/chat"
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
+const socket = vi.hoisted(() => ({ listener: null as ((d: unknown) => void) | null }))
+vi.mock("@/realtime/socket", async () => {
+	const { ref } = await import("vue")
+	return {
+		status: ref("live"),
+		onEvent: (_e: string, l: (d: unknown) => void) => {
+			socket.listener = l
+			return () => {}
+		},
+		onConnect: () => () => {},
+	}
+})
+
+import { useChat } from "./chat"
+
+const READY: ChatStatus = {
+	ready: true,
+	reason: null,
+	models: [
+		{ name: "m1", title: "Model One", provider: "anthropic" },
+		{ name: "m2", title: "Model Two", provider: "openai" },
+	],
+	default: "m1",
+	can_manage: false,
+	max_tool_calls: 10,
+	max_tokens: 8000,
+	tokens_today: 0,
+}
+
+function convo(name: string, over: Partial<Conversation> = {}): Conversation {
+	return { name, title: name, model: "m1", page_context: {}, messages: [], ...over }
+}
+
+let chat: ReturnType<typeof useChat>
+beforeEach(() => {
+	setActivePinia(createPinia())
+	api.get.mockReset()
+	api.post.mockReset()
+	chat = useChat()
+	chat.status = READY
+	chat.start()
+})
+
+describe("asking", () => {
+	it("keeps the stream that arrives before the send returns, and shows it under the new chat", async () => {
+		let answerSend!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answerSend = r)))
+		api.get.mockResolvedValue({ items: [] })
+		const sending = chat.send("Where is L-00042?", { route: "loads" })
+		socket.listener!({ conversation: "c1", message: "a1", type: "text", delta: "In " })
+		socket.listener!({ conversation: "c1", message: "a1", type: "text", delta: "transit." })
+		answerSend({ ok: true, conversation: "c1", message: "a1" })
+		expect(await sending).toBe(true)
+
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ text: "Where is L-00042?", conversation: null, model: "m1", dry_run: false }),
+		)
+		expect(chat.conversation?.name).toBe("c1")
+		expect(chat.messages.map((m) => m.role)).toEqual(["user", "assistant"])
+		expect(chat.messages[1].parts).toEqual([{ type: "text", text: "In transit." }])
+		expect(chat.answering).toBe(true)
+	})
+
+	it("asks again with the same key after a lost answer, so a question is never asked twice", async () => {
+		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
+		expect(await chat.send("Where is L-00042?", {})).toBe(false)
+		expect(chat.sendError).toContain("won't be asked twice")
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a1" })
+		api.get.mockResolvedValue({ items: [] })
+		await chat.send("Where is L-00042?", {})
+		const keys = api.post.mock.calls.map((c) => (c[1] as { idempotency_key: string }).idempotency_key)
+		expect(keys[0]).toBe(keys[1])
+	})
+
+	it("drops a refused question's key, and sends the model the person picked", async () => {
+		api.post.mockRejectedValueOnce(
+			new ApiError([{ code: "BUSY", message: "Vecto AI is still answering." }], { ok: false }),
+		)
+		await chat.send("One?", {})
+		expect(chat.sendError).toBe("Vecto AI is still answering.")
+		chat.model = "m2"
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a1" })
+		api.get.mockResolvedValue({ items: [] })
+		await chat.send("One?", {})
+		const [first, second] = api.post.mock.calls.map((c) => c[1] as Record<string, unknown>)
+		expect(first.idempotency_key).not.toBe(second.idempotency_key)
+		expect(second.model).toBe("m2")
+	})
+})
+
+describe("the open chat", () => {
+	it("keeps only the latest chat opened, and ignores another chat's stream", async () => {
+		let slow!: (v: unknown) => void
+		api.get.mockReturnValueOnce(new Promise((r) => (slow = r))).mockResolvedValueOnce(convo("c2"))
+		const first = chat.open("c1")
+		await chat.open("c2")
+		slow(convo("c1"))
+		await first
+		expect(chat.conversation?.name).toBe("c2")
+
+		chat.messages = [
+			{
+				name: "a2",
+				role: "assistant",
+				status: "streaming",
+				content: "",
+				parts: [],
+				error_code: null,
+				model: "m1",
+				time: "",
+				tool_calls: 0,
+			},
+		]
+		socket.listener!({ conversation: "c1", message: "a2", type: "text", delta: "Not this one." })
+		expect(chat.messages[0].content).toBe("")
+		socket.listener!({ conversation: "c2", message: "a2", type: "text", delta: "This one." })
+		expect(chat.messages[0].content).toBe("This one.")
+	})
+})
+
+describe("a preview card", () => {
+	const card = {
+		type: "preview" as const,
+		tool: "vecto_tender_create",
+		method: "vecto.api.tender.create",
+		label: "Tender Load",
+		args: { load: "L-00042", idempotency_key: "k-preview" },
+		preview: { changes: [] },
+		outcome: null as "confirmed" | "cancelled" | null,
+	}
+	const message = () => ({
+		name: "a1",
+		role: "assistant" as const,
+		status: "done" as const,
+		content: "",
+		parts: [{ ...card }],
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 1,
+	})
+
+	it("commits through its own tool with the preview's key, then records it as confirmed", async () => {
+		const m = message()
+		api.post.mockResolvedValue({ ok: true })
+		await chat.confirmCard(m, 0)
+		expect(api.post.mock.calls[0]).toEqual([
+			"vecto.api.tender.create",
+			{ load: "L-00042", idempotency_key: "k-preview", dry_run: false },
+		])
+		expect(api.post.mock.calls[1][0]).toBe("vecto.api.chat.settle_preview")
+		expect(api.post.mock.calls[1][1]).toMatchObject({ message: "a1", part: 0, outcome: "confirmed", dry_run: false })
+		expect(m.parts[0].outcome).toBe("confirmed")
+	})
+
+	it("after a lost answer, the button tries again with the same key; a refusal says why", async () => {
+		const m = message()
+		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await chat.confirmCard(m, 0)
+		expect(chat.card("a1", 0)).toMatchObject({ uncertain: true })
+		expect(m.parts[0].outcome).toBeNull()
+		api.post.mockResolvedValue({ ok: true })
+		await chat.confirmCard(m, 0)
+		expect(api.post.mock.calls[1][1]).toMatchObject({ idempotency_key: "k-preview", dry_run: false })
+		expect(m.parts[0].outcome).toBe("confirmed")
+
+		const other = message()
+		api.post.mockReset()
+		api.post.mockRejectedValueOnce(
+			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
+				ok: false,
+			}),
+		)
+		chat.cards = {}
+		await chat.confirmCard(other, 0)
+		expect(chat.card("a1", 0)).toMatchObject({ uncertain: false, error: "Someone changed it. Ask again." })
+	})
+
+	it("Cancel records it as cancelled and changes nothing else", async () => {
+		const m = message()
+		api.post.mockResolvedValue({ ok: true })
+		await chat.cancelCard(m, 0)
+		expect(api.post).toHaveBeenCalledTimes(1)
+		expect(api.post.mock.calls[0][1]).toMatchObject({ outcome: "cancelled" })
+		expect(m.parts[0].outcome).toBe("cancelled")
+	})
+})

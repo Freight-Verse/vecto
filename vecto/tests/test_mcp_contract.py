@@ -1005,7 +1005,17 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self._as_admin()
 		now = self.call("vecto.api.chat.status")
 		self.assertLessEqual(
-			{"ready", "reason", "models", "default", "can_manage", "max_tool_calls", "max_tokens"}, set(now)
+			{
+				"ready",
+				"reason",
+				"models",
+				"default",
+				"can_manage",
+				"max_tool_calls",
+				"max_tokens",
+				"tokens_today",
+			},
+			set(now),
 		)
 		listed = self.call("vecto.api.chat.conversations", limit=5)
 		self.assertEqual(set(listed), {"items", "next_cursor", "has_more"})

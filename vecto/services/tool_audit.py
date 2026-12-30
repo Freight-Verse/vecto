@@ -171,6 +171,7 @@ def search(
 	mode: str | None = None,
 	date_from: str | None = None,
 	date_to: str | None = None,
+	chat_message: str | None = None,
 	sort: list | None = None,
 	cursor: str | None = None,
 	limit: int = 30,
@@ -200,6 +201,8 @@ def search(
 		filters["user"] = user
 	if source:
 		filters["source"] = source
+	if chat_message:
+		filters["chat_message"] = chat_message  # one Vecto AI answer's calls (its tool steps link here)
 	if date_from or date_to:
 		start = get_datetime(f"{date_from} 00:00:00") if date_from else None
 		end = get_datetime(f"{date_to} 23:59:59.999999") if date_to else None

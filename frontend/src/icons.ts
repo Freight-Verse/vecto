@@ -68,6 +68,12 @@ export const ICONS = {
 	viewKanban: "M4 4h5v16H4zM10 4h5v10h-5zM16 4h4v7h-4z",
 	viewCalendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 	grip: "M8 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M8 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M8 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M14 19a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", // grip-vertical (reorder handle, board 29)
+	// Vecto AI chat (boards 176, 21): the welcome's four capabilities, New Chat, Stop
+	find: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M21 21l-4.3-4.3",
+	explain: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 16v-4M12 8h.01",
+	draft: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
+	plus: "M12 5v14M5 12h14",
+	stop: "M7 7h10v10H7z",
 } as const
 
 export type IconName = keyof typeof ICONS

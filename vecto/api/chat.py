@@ -25,7 +25,8 @@ def status() -> dict:
 	person's roles; `reason` says what to do and `can_manage` says whether this person can fix it in Settings.
 
 	Returns:
-		{ready, reason, models: [{name, title, provider}], default, can_manage, max_tool_calls, max_tokens}.
+		{ready, reason, models: [{name, title, provider}], default, can_manage, max_tool_calls, max_tokens,
+		tokens_today (the tokens this person's answers used today)}.
 	"""
 	return chat.state()
 

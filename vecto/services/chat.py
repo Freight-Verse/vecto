@@ -19,7 +19,7 @@ import uuid
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, now_datetime, time_diff_in_seconds
+from frappe.utils import cint, cstr, getdate, now_datetime, time_diff_in_seconds
 
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
@@ -165,7 +165,8 @@ def models_for(user: str | None = None, values: dict | None = None) -> list[dict
 
 
 def state(user: str | None = None) -> dict:
-	"""Whether this person can chat now: {ready, reason, models, default, can_manage, max_tool_calls, max_tokens}.
+	"""Whether this person can chat now: {ready, reason, models, default, can_manage, max_tool_calls, max_tokens,
+	tokens_today}.
 	`reason` (None when ready) says what to do; `can_manage` sends a TMS Admin to Settings (board 177)."""
 	user = user or frappe.session.user
 	values = frappe.db.get_singles_dict("TMS Settings")
@@ -192,7 +193,19 @@ def state(user: str | None = None) -> dict:
 		"can_manage": can_manage,
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
+		"tokens_today": tokens_today(user),
 	}
+
+
+def tokens_today(user: str) -> int:
+	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it)."""
+	message = frappe.qb.DocType("Vecto AI Message")
+	used = (
+		frappe.qb.from_(message)
+		.select(frappe.qb.functions("SUM", message.input_tokens + message.output_tokens))
+		.where((message.person == user) & (message.creation >= getdate()))
+	).run()
+	return cint(used[0][0]) if used else 0
 
 
 def _int(values: dict, field: str) -> int:

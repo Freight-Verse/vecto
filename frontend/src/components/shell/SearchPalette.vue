@@ -125,7 +125,7 @@ const actions = computed<Entry[]>(() => {
 					{
 						key: "action:assistant",
 						kind,
-						label: __("Ask Vecto AI Assistant"),
+						label: __("Ask Vecto AI"),
 						note: "⌘J",
 						run: () => emit("assistant"),
 					},

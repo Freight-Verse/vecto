@@ -313,6 +313,12 @@ class TestToolAudit(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort=[{"field": "args"}])
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort="time")
 
+	def test_one_chat_answers_calls(self):
+		mine = row(tool=self.tool, source="chat", chat_message="_taud-answer-1")
+		row(tool=self.tool, source="chat", chat_message="_taud-answer-2")
+		found = tool_audit.search(tool=self.tool, chat_message="_taud-answer-1", limit=50)["items"]
+		self.assertEqual([r["name"] for r in found], [mine])
+
 	def test_the_logs_own_reads_have_their_own_view(self):
 		mine = row(tool="vecto_tool_audit_search", user="Administrator")
 		other = row(tool=self.tool, user="Administrator")

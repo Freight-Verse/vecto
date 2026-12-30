@@ -228,9 +228,14 @@ export function auditFilterFields(): FilterField[] {
 	]
 }
 
-/** Search arguments for `vecto.api.tool_audit.search`; incomplete conditions are ignored. */
-export function auditSearchArgs(view: AuditView, conditions: Condition[]): Record<string, unknown> {
-	const args: Record<string, unknown> = { view }
+/** Search arguments for `vecto.api.tool_audit.search`; incomplete conditions are ignored. `chatMessage` keeps one
+ * Vecto AI answer's calls (a chat's tool steps link here with ?chat=). */
+export function auditSearchArgs(
+	view: AuditView,
+	conditions: Condition[],
+	chatMessage: string | null = null,
+): Record<string, unknown> {
+	const args: Record<string, unknown> = { view, ...(chatMessage ? { chat_message: chatMessage } : {}) }
 	for (const c of conditions.filter(isComplete)) {
 		if (["mode", "source", "tool", "user"].includes(c.field) && typeof c.value === "string")
 			args[c.field] = c.field === "tool" ? c.value.trim() : c.value
