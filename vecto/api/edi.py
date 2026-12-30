@@ -159,7 +159,8 @@ def reprocess(
 
 	Returns:
 		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR,
-		INVALID, NOT_SET_UP (the partner is inactive or changed its ISA ID), WRONG_USAGE.
+		INVALID, NOT_SET_UP (the partner is inactive or changed its ISA ID), WRONG_USAGE, STALE (a newer 204 for the
+		shipment is already applied).
 	"""
 	return edi.reprocess(edi.resolve(name) or name, modified=modified, dry_run=sbool(dry_run))
 
@@ -196,6 +197,7 @@ def outbox(
 def mark_sent(
 	name: str,
 	channel: Literal["Connector", "Download"] = "Connector",
+	lease: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -207,13 +209,15 @@ def mark_sent(
 	Args:
 		name: The message's ID or number.
 		channel: Connector (the default) or Download.
+		lease: The lease from the vecto.api.edi.outbox call that claimed it; needed while that claim lasts.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED.
+		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, LEASE_TAKEN
+		(another poll holds it).
 	"""
-	return edi.mark_sent(edi.resolve(name) or name, channel=channel, dry_run=sbool(dry_run))
+	return edi.mark_sent(edi.resolve(name) or name, channel=channel, lease=lease, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -221,6 +225,7 @@ def mark_sent(
 def mark_failed(
 	name: str,
 	error: str,
+	lease: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -232,13 +237,15 @@ def mark_failed(
 	Args:
 		name: The message's ID or number.
 		error: What failed, as the partner or the network said it.
+		lease: The lease from the vecto.api.edi.outbox call that claimed it; needed while that claim lasts.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, REQUIRED.
+		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, REQUIRED,
+		LEASE_TAKEN (another poll holds it).
 	"""
-	return edi.mark_failed(edi.resolve(name) or name, error=error, dry_run=sbool(dry_run))
+	return edi.mark_failed(edi.resolve(name) or name, error=error, lease=lease, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["GET"])

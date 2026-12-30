@@ -39,7 +39,7 @@ def read(tx: Transaction) -> dict:
 	problems: [{field, message, ref}]}. `refs` maps each value to the segment it came from."""
 	out: dict = {
 		"shipment_id": "",
-		"purpose": "Original",
+		"purpose": "",  # B2A is required: no B2A, no order
 		"payment": "",
 		"scac": "",
 		"po": "",

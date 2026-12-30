@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-30 18:00:00.000000",
+ "modified": "2026-12-30 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto EDI",
  "name": "EDI Message",
@@ -37,6 +37,7 @@
   "column_break_links",
   "replies_to",
   "shipment_id",
+  "tender_key",
   "isa_control",
   "gs_control",
   "st_control",
@@ -189,6 +190,13 @@
    "description": "The partner's B2-04 shipment ID.",
    "in_standard_filter": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "tender_key",
+   "fieldtype": "Data",
+   "label": "Tender Key",
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "isa_control",

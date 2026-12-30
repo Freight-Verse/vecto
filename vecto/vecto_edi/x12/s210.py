@@ -70,7 +70,8 @@ def build(
 			"",
 			"",
 			"",
-			unit,
+			"",  # L3-11 lading quantity
+			unit,  # L3-12 weight unit
 		]
 	)
 	return body

@@ -150,6 +150,8 @@ def ensure_sequences() -> None:
 
 	for name in CONTROL_SEQUENCES:
 		create_sequence(name, slug=SEQUENCE_SLUG, check_not_exists=True, start_value=1)
+	if not frappe.db.has_index("tabEDI Message", "edi_message_tender"):
+		frappe.db.add_unique(MESSAGE, ["tender_key"], constraint_name="edi_message_tender")
 	if not frappe.db.has_index("tabEDI Message", "edi_message_control"):
 		# Only one message per partner, direction and control numbers: the same interchange posted twice at once
 		# can't create two orders.
@@ -376,11 +378,13 @@ def _process_204(msg, partner, tx, ic) -> None:
 		problems.append(
 			{"field": "partner", "message": _("{0} isn't set to send 204s.").format(partner.partner_name)}
 		)
-	if data["purpose"] not in ("Original", "Change", "Replace", "Cancel"):
+	if not data["purpose"]:
+		problems.append({"field": "purpose", "message": _("The 204 has no purpose (B2A).")})
+	elif data["purpose"] not in ("Original", "Change", "Replace", "Cancel"):
 		problems.append(
 			{
 				"field": "purpose",
-				"message": _("Vecto doesn't handle B2A purpose {0}.").format(data["purpose"] or "—"),
+				"message": _("Vecto doesn't handle B2A purpose {0}.").format(data["purpose"]),
 			}
 		)
 	problems += _allocate_totals(data)
@@ -438,9 +442,11 @@ def _process_204(msg, partner, tx, ic) -> None:
 	elif purpose in ("Change", "Replace"):
 		outcome = {"ok": False, "error": _("No earlier 204 for {0} to change.").format(data["shipment_id"])}
 	else:
-		outcome = _create_order(data, partner, stops)
+		claim = _claim_tender(msg, partner)
+		outcome = claim or _create_order(data, partner, stops)
 	if not outcome["ok"]:
 		msg.status = "Error"
+		msg.tender_key = None
 		msg.error = outcome["error"]
 		checks.append(_check("order", False, outcome["error"]))
 		msg.checks = json.dumps(checks)
@@ -464,18 +470,29 @@ def _allocate_totals(data: dict) -> list[dict]:
 	deliveries = [s for s in data["stops"] if s.get("stop_type") == "Delivery"]
 	problems = []
 	for field in ("weight", "pieces"):
-		if not data[field] or any(flt(s.get(field)) for s in deliveries):
+		total = flt(data[field])
+		if not total or not deliveries:
 			continue
-		if len(deliveries) == 1:
+		given = flt(sum(flt(s.get(field)) for s in deliveries), 3)
+		if not given and len(deliveries) == 1:
 			deliveries[0][field] = data[field]
 			if field == "weight":
 				deliveries[0]["weight_unit"] = deliveries[0].get("weight_unit") or data["weight_unit"]
-		elif deliveries:
+		elif not given:
 			problems.append(
 				{
 					"field": field,
 					"message": _("AT8 gives the total {0} but no delivery says its share (S5).").format(
 						_(field)
+					),
+				}
+			)
+		elif given != flt(total, 3):
+			problems.append(
+				{
+					"field": field,
+					"message": _("The deliveries add up to {0} {1}; AT8 says {2}.").format(
+						f"{given:g}", _(field), f"{total:g}"
 					),
 				}
 			)
@@ -490,6 +507,9 @@ def _weight_problems(data: dict) -> list[dict]:
 			units.add(s.get("weight_unit") or data["weight_unit"])
 	if "" in units or None in units:
 		return [{"field": "weight", "message": _("A weight has no unit Vecto knows (L or K).")}]
+	missing = [u for u in units if u and not frappe.db.exists("UOM", u)]
+	if missing:
+		return [{"field": "weight", "message": _("The unit {0} isn't set up as a UOM.").format(missing[0])}]
 	if len(units) > 1:
 		return [
 			{
@@ -678,7 +698,7 @@ def _order_values(data: dict, partner, stops: list[dict]) -> dict:
 		"shipper": partner.shipper,
 		"customer_po": data["po"] or data["shipment_id"],
 		"equipment_type": partner.default_equipment or None,
-		"weight_uom": unit if unit and frappe.db.exists("UOM", unit) else None,
+		"weight_uom": unit or None,  # checked by _weight_problems
 		"stops": [
 			{
 				"stop_type": s["stop_type"],
@@ -700,6 +720,24 @@ def _order_values(data: dict, partner, stops: list[dict]) -> dict:
 def _first_error(result: dict) -> str:
 	errors = result.get("errors") or []
 	return cstr(errors[0].get("message")) if errors else _("The Shipment Order couldn't be saved.")
+
+
+def _claim_tender(msg, partner) -> dict | None:
+	"""One order per partner and shipment ID, held by a unique key on the message that makes it: two originals at the
+	same time can't both create one. None when this message holds it; else the outcome to report."""
+	msg.tender_key = f"{partner.name}:{msg.shipment_id}"
+	frappe.db.savepoint("vecto_edi_tender")
+	try:
+		_save(msg)
+	except frappe.UniqueValidationError:
+		frappe.db.rollback(save_point="vecto_edi_tender")
+		frappe.clear_last_message()
+		msg.tender_key = None
+		return {
+			"ok": False,
+			"error": _("An earlier 204 for {0} already made its order.").format(msg.shipment_id),
+		}
+	return None
 
 
 def _create_order(data: dict, partner, stops: list[dict]) -> dict:
@@ -938,7 +976,8 @@ def respond(
 
 def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 	"""Read a 204 in Error again, after its facility or the partner was fixed (board 93). Codes: NOT_FOUND,
-	NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR, INVALID, NOT_SET_UP, WRONG_USAGE."""
+	NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR, INVALID, NOT_SET_UP, WRONG_USAGE,
+	STALE."""
 	result = _result(dry_run)
 	if not can_respond():
 		return _refuse(result, "NOT_PERMITTED", _("You can't reprocess EDI messages."))
@@ -975,6 +1014,22 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 	wrong = _usage_problem(ic, partner)
 	if wrong:
 		return _refuse(result, "WRONG_USAGE", wrong)
+	newer = frappe.get_all(
+		MESSAGE,
+		filters={
+			"partner": msg.partner,
+			"direction": "In",
+			"x12_set": "204",
+			"shipment_id": msg.shipment_id or s204.read(tx)["shipment_id"],
+			"shipment_order": ("is", "set"),
+			"creation": (">", msg.creation),
+		},
+		pluck="message_number",
+		limit=1,
+	)
+	if newer and s204.read(tx)["purpose"] != "Original":
+		# An older change applied now would overwrite what the newer one set.
+		return _refuse(result, "STALE", _("{0} is newer and already applied.").format(newer[0]))
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_edi_reprocess")
 	before = msg.status
@@ -1189,9 +1244,19 @@ def outbox(limit: int = 20, *, dry_run=True) -> dict:
 	return result
 
 
-def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
+def _lease_problem(msg, lease: str | None) -> str | None:
+	"""A message another connector holds (its claim hasn't run out) is reported only with that claim's lease."""
+	if msg.lease_token and msg.leased_until and get_datetime(msg.leased_until) > now_datetime():
+		if cstr(lease) != msg.lease_token:
+			return _("{0} is claimed by another outbox poll until {1}.").format(
+				msg.message_number, msg.leased_until
+			)
+	return None
+
+
+def mark_sent(name: str, *, channel: str = "Connector", lease: str | None = None, dry_run=True) -> dict:
 	"""A queued message went out. Again on a Sent one changes nothing. A sent 997 marks what it answered "997 sent".
-	Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED."""
+	Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, LEASE_TAKEN."""
 	result = _result(dry_run)
 	if not (can_manage() or is_connector()):
 		return _refuse(
@@ -1205,6 +1270,9 @@ def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
 		return result
 	if msg.direction != "Out" or msg.status != "Queued":
 		return _refuse(result, "NOT_QUEUED", _("{0} isn't waiting to be sent.").format(msg.message_number))
+	taken = _lease_problem(msg, lease)
+	if taken:
+		return _refuse(result, "LEASE_TAKEN", taken, _("Report it with the lease from your outbox call."))
 	result["preview"] = preview(changes=[field_change(MESSAGE, msg.name, "status", msg.status, "Sent")])
 	if dry_run:
 		result["ok"] = True
@@ -1235,9 +1303,9 @@ def _answered_group(ack) -> dict:
 	return {"isa_control": row.isa_control, "gs_control": row.gs_control} if row else {"name": ""}
 
 
-def mark_failed(name: str, *, error: str, dry_run=True) -> dict:
+def mark_failed(name: str, *, error: str, lease: str | None = None, dry_run=True) -> dict:
 	"""A send failed: the message stays Queued for another try, with the error and one more attempt. Codes:
-	NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, REQUIRED."""
+	NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, REQUIRED, LEASE_TAKEN."""
 	result = _result(dry_run)
 	if not (can_manage() or is_connector()):
 		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector reports failures."))
@@ -1248,6 +1316,9 @@ def mark_failed(name: str, *, error: str, dry_run=True) -> dict:
 	msg = frappe.get_doc(MESSAGE, name, for_update=True)
 	if msg.direction != "Out" or msg.status != "Queued":
 		return _refuse(result, "NOT_QUEUED", _("{0} isn't waiting to be sent.").format(msg.message_number))
+	taken = _lease_problem(msg, lease)
+	if taken:
+		return _refuse(result, "LEASE_TAKEN", taken, _("Report it with the lease from your outbox call."))
 	result["preview"] = preview(
 		changes=[field_change(MESSAGE, msg.name, "attempts", cint(msg.attempts), cint(msg.attempts) + 1)]
 	)

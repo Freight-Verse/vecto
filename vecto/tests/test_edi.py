@@ -66,7 +66,7 @@ def tender(
 	weights = weights or (40000, 36000, 44000)
 	body = [
 		["B2", "", "YCLG", "", shipment, "", "PP"],
-		["B2A", purpose],
+		*([["B2A", purpose]] if purpose else []),
 		["L11", "NG-77120", "PO"],
 		["AT8", "G", "L", sum(weights), 66],
 		*stop_body(1, "LD", PLACES[0], "20270121", "0600", weight=sum(weights), pieces=66),
@@ -354,6 +354,38 @@ class TestEnvelopeDetails(FrappeTestCase):
 			"stops": [{"stop_type": "Pickup"}, {"stop_type": "Delivery"}, {"stop_type": "Delivery"}],
 		}
 		self.assertEqual([p["field"] for p in edi._allocate_totals(two)], ["weight"])
+		short = {
+			"weight": 40000,
+			"weight_unit": "Pound",
+			"pieces": None,
+			"stops": [{"stop_type": "Delivery", "weight": 10000}, {"stop_type": "Delivery"}],
+		}
+		(problem,) = edi._allocate_totals(short)
+		self.assertIn("add up to 10000", problem["message"])
+
+	def test_a_unit_without_its_uom_waits(self):
+		data = {"weight": 10, "weight_unit": "_Test No UOM EDI", "stops": []}
+		self.assertIn("isn't set up as a UOM", edi._weight_problems(data)[0]["message"])
+
+	def test_the_210_weight_unit_is_l3_12(self):
+		from vecto.vecto_edi.x12 import s210
+
+		body = s210.build(
+			scac="YCLG",
+			invoice="SINV-1",
+			shipment_id="NG-1",
+			payment="PP",
+			date="2027-01-25",
+			total=100,
+			currency="USD",
+			po="",
+			bill_to="X",
+			lines=[{"description": "Line haul", "amount": 100}],
+			weight=1000,
+			weight_unit="Pound",
+		)
+		l3 = next(seg for seg in body if seg[0] == "L3")
+		self.assertEqual((l3[11], l3[12]), ("", "L"))
 
 
 class TestReceiveChecks(EDICase):
@@ -380,6 +412,31 @@ class TestReceiveChecks(EDICase):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
 		self.assertEqual(codes(out), ["WRONG_USAGE"])
 		self.assertFalse(frappe.db.exists("EDI Message", {"partner": self.partner.name}))
+
+	def test_a_204_without_b2a_creates_nothing(self):
+		out = self.receive(tender(purpose=None))
+		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+
+	def test_one_message_holds_each_tender(self):
+		self.receive(tender())
+		other = frappe.get_doc(
+			{"doctype": "EDI Message", "partner": self.partner.name, "direction": "In", "x12_set": "204"}
+		)
+		other.shipment_id = "NG-4471"
+		edi._save(other)
+		outcome = edi._claim_tender(other, self.partner)
+		self.assertFalse(outcome["ok"])
+		self.assertIsNone(other.tender_key)
+
+	def test_an_older_change_isnt_reprocessed_over_a_newer_one(self):
+		self.receive(tender())
+		nowhere = ("_Test Nowhere 3 EDI", "9 Nowhere Rd", "Nashville", "TN", "37211")
+		old = self.receive(tender(isa=4920, purpose="04", place3=nowhere))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", old, "status"), "Error")
+		self.receive(tender(isa=4921, purpose="04", weights=(30000, 36000, 44000)))
+		self.place(*nowhere)
+		self.assertEqual(codes(edi.reprocess(old, dry_run=False)), ["STALE"])
 
 	def test_an_unknown_purpose_creates_nothing(self):
 		out = self.receive(tender(purpose="99"))
@@ -622,7 +679,11 @@ class TestConnectorAndPermissions(EDICase):
 		self.assertTrue(first["lease"])
 		self.assertEqual(edi.outbox(dry_run=False)["messages"], [])  # a second poll gets nothing
 		self.assertEqual(edi.outbox(dry_run=True)["messages"], [])
-		edi.mark_failed(first["messages"][0]["name"], error="Partner offline", dry_run=False)
+		name = first["messages"][0]["name"]
+		late = edi.mark_failed(name, error="Partner offline", dry_run=False)
+		self.assertEqual(codes(late), ["LEASE_TAKEN"])  # only the claim's own poll reports it
+		self.assertEqual(codes(edi.mark_sent(name, lease="someone-else", dry_run=True)), ["LEASE_TAKEN"])
+		edi.mark_failed(name, error="Partner offline", lease=first["lease"], dry_run=False)
 		self.assertEqual(len(edi.outbox(dry_run=False)["messages"]), 1)  # a failure frees it
 
 	def test_a_dispatcher_answers_but_cant_post_or_manage_partners(self):
