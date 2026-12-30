@@ -949,6 +949,58 @@ class TestIntake(FrappeTestCase):
 		intake.match(name, record=load.name, dry_run=False)
 		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
 
+	def test_an_old_tender_in_a_slash_list_is_found(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC9", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		new_number = frappe.db.get_value("Tender", new, "tender_number")
+		tendering.respond(new, "accept", dry_run=False)
+		name = received("Signed RC", content=f"Tenders {new_number}/{old_number}", files=["rc9.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
+	def test_the_accepted_tender_in_another_case_is_not_another(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC10", sell_rate=2000)
+		frappe.set_user("Administrator")
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		number = frappe.db.get_value("Tender", new, "tender_number")
+		tendering.respond(new, "accept", dry_run=False)
+		name = received("Signed RC", content=f"Signed {number.lower()}", files=["rc10.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		got = intake.confirm(name, dry_run=True)
+		self.assertTrue(got["ok"], got["errors"])
+
+	def test_the_sender_address_names_no_load(self):
+		load = make_load(po_number="77123901", sell_rate=2000)
+		name = received("Paperwork", content="Please see attached.", sender="77123901@example.com")
+		self.assertNotEqual(item(name).match_name, load.name)
+
+	def test_permission_is_checked_again_on_the_locked_item(self):
+		name = received("Locked")
+		frappe.set_user(self.dispatcher)
+		real = frappe.has_permission
+		with patch(
+			"frappe.has_permission",
+			side_effect=lambda dt, ptype=None, doc=None, *a, **k: (
+				False
+				if dt == intake.DOCTYPE and not isinstance(doc, str) and doc is not None
+				else real(dt, ptype, doc, *a, **k)
+			),
+		):
+			got = intake.dismiss(name, dry_run=True)
+		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
+
 	def test_tokens_scan_long_text_quickly(self):
 		import time
 

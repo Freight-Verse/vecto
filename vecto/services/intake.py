@@ -426,7 +426,8 @@ def _where(token: str, doc, text: str) -> str:
 def _match_load(doc, text: str):
 	"""A load by its number, PO number, an accepted or open tender's number, or a quote or shipment order that
 	became exactly one load."""
-	tokens = _tokens(doc, text)
+	# The sender is for contact matching only: mail from 12345@example.com names no load.
+	tokens = _tokens(doc, text.replace(_("From: {0}").format(doc.from_address or ""), "", 1))
 	if not tokens:
 		return None
 	found: dict[str, tuple[str, str]] = {}  # load name -> (load number, why)
@@ -566,6 +567,11 @@ def _start(name: str, modified: str | None, dry_run: bool, *, closed_ok: bool = 
 		result["errors"] = [_error("NOT_PERMITTED", _("You can't work Intake."), _("Ask a TMS Admin."))]
 		return None, result
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True)
+	if not frappe.has_permission(
+		DOCTYPE, "write", doc
+	):  # again on the locked item: its match may have changed
+		result["errors"] = [_error("NOT_PERMITTED", _("You can't work Intake."), _("Ask a TMS Admin."))]
+		return None, result
 	if modified and get_datetime(modified) != get_datetime(doc.modified):
 		result["errors"] = [
 			_error("RECORD_CHANGED", _("Someone changed this item since you opened it."), _("Reload it."))
@@ -926,7 +932,7 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 	if not frappe.has_permission("Tender", "write", tender.name):  # first: a refusal names no tender
 		result["errors"] = [_error("NOT_PERMITTED", _("You can't change the accepted tender."))]
 		return None
-	if _names_another_tender(doc, tender.tender_number):
+	if _names_another_tender(doc, tender.name):
 		result["errors"] = [
 			_error(
 				"TENDER_MISMATCH",
@@ -944,7 +950,8 @@ def _file_rate_confirmation(doc, values, dry_run, result):
 
 def _names_another_tender(doc, accepted: str) -> bool:
 	"""Whether the whole email (not the capped text matching reads), its file names or its read fields name a tender
-	other than `accepted`. Checked in chunks; which tenders they are isn't said."""
+	other than the `accepted` one (by name, so the database's case rules apply alike). Checked in chunks; which
+	tenders they are isn't said."""
 	content = (
 		cstr(frappe.db.get_value("Communication", doc.communication, "content")) if doc.communication else ""
 	)
@@ -956,9 +963,14 @@ def _names_another_tender(doc, accepted: str) -> bool:
 		*(f.rsplit(".", 1)[0] for f in files),
 	]  # TND-1.pdf names TND-1
 	parts += [cstr(f.get("value")) for f in read_fields(doc)]
-	tokens = sorted({t for p in parts for t in _find_tokens(p)} - {accepted})
+	found = {t for p in parts for t in _find_tokens(p)}
+	# A list like TND-123/TND-456 is one run; its pieces may be numbers too (a number may hold "-", so split on "/").
+	found |= {piece.strip(".-#") for t in found if "/" in t for piece in t.split("/")}
+	tokens = sorted(t for t in found if t)
 	for k in range(0, len(tokens), 500):
-		if frappe.db.exists("Tender", {"tender_number": ["in", tokens[k : k + 500]]}):
+		if frappe.db.exists(
+			"Tender", {"tender_number": ["in", tokens[k : k + 500]], "name": ["!=", accepted]}
+		):
 			return True
 	return False
 
