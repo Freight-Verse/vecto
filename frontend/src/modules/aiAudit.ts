@@ -341,33 +341,6 @@ export function changesCaption(e: Pick<AuditRow, "record" | "dry_run">): string 
 /** Pages of the whole view for Export Log: at most this many rows. */
 export const EXPORT_CAP = 2000
 
-/** The view's order for Export Log: Group By sorts its field first, as the list does. */
-export function exportSort(
-	groupField: string | undefined,
-	sort: { field: string; dir: string }[],
-): { field: string; dir: string }[] {
-	return [
-		...(groupField ? [{ field: groupField, dir: "asc" }] : []),
-		...sort.filter((s) => s.field !== groupField),
-	]
-}
-
-/** Export Log's search: the one the rows on screen were read with, not text typed since. */
-export function exportArgs(o: {
-	applied: unknown
-	view: AuditView
-	filters: Condition[]
-	groupField: string | undefined
-	sort: { field: string; dir: string }[]
-}): Record<string, unknown> {
-	const sort = exportSort(o.groupField, o.sort)
-	return {
-		query: typeof o.applied === "string" ? o.applied : "",
-		...auditSearchArgs(o.view, o.filters),
-		sort: sort.length ? sort : undefined,
-	}
-}
-
 export type AuditPage = { items: AuditRow[]; next_cursor: string | null; has_more: boolean }
 /** Every page of the view, up to `cap` rows, each after the first asked for with the previous page's cursor (one
  * snapshot of the log). `capped` says rows were left out. */

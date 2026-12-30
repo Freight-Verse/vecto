@@ -225,7 +225,6 @@ import {
 	EXPORT_CAP,
 	auditColumns,
 	collectView,
-	exportArgs,
 	auditFilterFields,
 	auditSearchArgs,
 	parseView,
@@ -248,7 +247,7 @@ const {
 	baseColumns,
 	layout,
 	query,
-	shownQuery,
+	shownSearch,
 	rows,
 	total,
 	page,
@@ -331,13 +330,8 @@ async function exportLog() {
 	if (selected.value.size) return exportSelected()
 	exporting.value = true
 	try {
-		const args = exportArgs({
-			applied: shownQuery.value, // the search the table shows, not text typed since
-			view: view.value,
-			filters: layout.state.value.filters,
-			groupField: group.value?.field,
-			sort: layout.state.value.sort,
-		})
+		const args = shownSearch.value // what the table shows, not a search, view or filter still being read
+		if (!args) return
 		const cols = columns.value
 		const { rows: out, capped } = await collectView((cursor) =>
 			get<AuditPage>("vecto.api.tool_audit.search", { ...args, cursor, limit: 50 }),

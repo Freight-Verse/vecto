@@ -59,8 +59,9 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	}))
 
 	const query = ref(String(route.query.q || ""))
-	/** The search the rows on screen were read with: paging or a refresh reads what is typed, Enter or not. */
-	const shownQuery = ref(query.value)
+	/** The search, filters and order the rows on screen were read with (null before the first read), for an export
+	 * that matches the table: a typed search, a new view or filter takes effect only once its read succeeds. */
+	const shownSearch = ref<Record<string, unknown> | null>(null)
 	const rows = ref([]) as Ref<Row[]>
 	const total = ref(0)
 	// The whole last answer: a page reads its own extra keys (the Billing Queue's can_invoice).
@@ -98,18 +99,20 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			...(group.value ? [{ field: group.value.field, dir: "asc" }] : []),
 			...layout.state.value.sort.filter((s) => s.field !== group.value?.field),
 		]
-		const asked = query.value
+		const search = {
+			query: query.value,
+			...config.searchArgs(layout.state.value.filters),
+			sort: sort.length ? sort : undefined,
+		}
 		try {
 			const result = await get<SearchResult<Row> & Record<string, unknown>>(config.method, {
-				query: asked,
-				...config.searchArgs(layout.state.value.filters),
-				sort: sort.length ? sort : undefined,
+				...search,
 				cursor: cursors.value[target],
 				limit: pageSize,
 			})
 			if (mine !== latest) return
 			rows.value = result.items
-			shownQuery.value = asked
+			shownSearch.value = search
 			last.value = result
 			error.value = null // a read that worked, quiet or not, clears the last one's failure
 			// Picked rows on this page export as they are now; picks on other pages stay as last seen.
@@ -151,6 +154,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 
 	function start() {
 		cursors.value = [null]
+		page.value = 0 // so Retry after a failed first read asks for this page, not one whose cursor is gone
 		clearSelection()
 		previewRow.value = null
 		fetchPage(0)
@@ -290,7 +294,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		baseColumns,
 		layout,
 		query,
-		shownQuery,
+		shownSearch,
 		rows,
 		total,
 		page,

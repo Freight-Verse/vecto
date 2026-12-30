@@ -183,15 +183,29 @@ it("a quiet read that replaced a foreground one still ends its loading", async (
 	expect(api.loading.value).toBe(false)
 })
 
-it("shownQuery is the search the rows on screen were read with", async () => {
+it("shownSearch is what the rows on screen were read with", async () => {
 	const { api } = await list("/list?q=acme")
-	expect(api.shownQuery.value).toBe("acme")
+	expect(api.shownSearch.value).toEqual({ query: "acme", city: "Dallas", sort: undefined })
 	api.query.value = "ridge" // typed, not read yet
-	expect(api.shownQuery.value).toBe("acme")
+	expect(api.shownSearch.value?.query).toBe("acme")
 	await api.fetchPage(0) // paging or a refresh reads what is typed
-	expect(api.shownQuery.value).toBe("ridge")
+	expect(api.shownSearch.value?.query).toBe("ridge")
 	answer = { fail: true }
 	api.query.value = "zzz"
 	await api.fetchPage(0)
-	expect(api.shownQuery.value).toBe("ridge") // a failed read leaves the rows, and their search
+	expect(api.shownSearch.value?.query).toBe("ridge") // a failed read leaves the rows, and what they were read with
+})
+
+it("a reset that fails can be retried from the first page", async () => {
+	const { api } = await list("/list")
+	answer = { items: [{ name: "a" }] }
+	api.page.value = 2 // as if on page three
+	answer = { fail: true }
+	api.reload()
+	await flushPromises()
+	expect(api.page.value).toBe(0)
+	answer = { items: [{ name: "b" }] }
+	searches = []
+	await api.fetchPage(api.page.value) // Retry
+	expect(searches).toHaveLength(1)
 })

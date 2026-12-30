@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
 	auditSearchArgs,
-	exportArgs,
 	whoLabel,
 	AUDIT_GROUPS,
 	collectView,
-	exportSort,
 	changeValue,
 	changesCaption,
 	durationText,
@@ -136,19 +134,6 @@ describe("an entry", () => {
 })
 
 describe("Export Log", () => {
-	it("sorts the grouped field first, as the list shows it", () => {
-		expect(
-			exportSort("mode", [
-				{ field: "time", dir: "desc" },
-				{ field: "mode", dir: "desc" },
-			]),
-		).toEqual([
-			{ field: "mode", dir: "asc" },
-			{ field: "time", dir: "desc" },
-		])
-		expect(exportSort(undefined, [{ field: "time", dir: "desc" }])).toEqual([{ field: "time", dir: "desc" }])
-	})
-
 	it("reads every page with the previous page's cursor, up to the cap", async () => {
 		const asked: (string | null)[] = []
 		const page = async (cursor: string | null) => {
@@ -189,15 +174,5 @@ describe("grouping by Who", () => {
 		expect(a).not.toBe(b)
 		expect(whoLabel({ user: "Guest", user_name: "Guest" })).toBe("Guest")
 		expect(whoLabel({ user: null as never, user_name: null as never })).toBe("—")
-	})
-})
-
-describe("exportArgs", () => {
-	it("uses the applied search and the grouped order", () => {
-		const args = exportArgs({ applied: "load", view: "errors", filters: [], groupField: "mode", sort: [] })
-		expect(args).toMatchObject({ query: "load", view: "errors", sort: [{ field: "mode", dir: "asc" }] })
-		expect(
-			exportArgs({ applied: undefined, view: "all", filters: [], groupField: undefined, sort: [] }),
-		).toMatchObject({ query: "", sort: undefined })
 	})
 })
