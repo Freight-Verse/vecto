@@ -88,12 +88,12 @@ def tender(
 	)
 
 
-def ack(isa, group_control, st_control, code="A", fid="GF"):
+def ack(isa, group_control, st_control, code="A", fid="GF", ak9=True):
 	body = [
 		["AK1", fid, group_control],
 		["AK2", "990", st_control],
 		["AK5", code],
-		["AK9", code, 1, 1, 1 if code == "A" else 0],
+		*([["AK9", code, 1, 1, 1 if code == "A" else 0]] if ak9 else []),
 	]
 	return x12.envelope(
 		sender=("ZZ", "NORTHGATEFDS"),
@@ -315,7 +315,67 @@ def two_groups(raw: str) -> str:
 	return "~".join(out).replace("IEA*1*", "IEA*2*")
 
 
+def twice_in_group(raw: str) -> str:
+	"""The group's transaction set twice, with the same ST control."""
+	segs = raw.replace("~\n", "~").split("~")
+	start = next(i for i, s in enumerate(segs) if s.startswith("ST*"))
+	end = next(i for i, s in enumerate(segs) if s.startswith("SE*"))
+	ge = next(i for i, s in enumerate(segs) if s.startswith("GE*"))
+	out = segs[:ge] + segs[start : end + 1] + ["GE*2*" + segs[ge].split("*")[2]] + segs[ge + 1 :]
+	return "~".join(out)
+
+
+class TestEnvelopeDetails(FrappeTestCase):
+	def test_padded_trailer_counts_are_numbers(self):
+		raw = re.sub(r"SE\*(\d+)\*", lambda m: f"SE*{int(m.group(1)):06d}*", tender())
+		raw = raw.replace("GE*1*", "GE*0001*").replace("IEA*1*", "IEA*00001*")
+		self.assertEqual(x12.parse(raw).errors, [])
+
+	def test_g62_times_with_seconds_and_bad_times(self):
+		ok = s204.read(x12.parse(tender().replace("*Y*0800~", "*Y*080015~")).groups[0].transactions[0])
+		self.assertEqual(ok["stops"][1]["start"], "2027-01-22 08:00:15")
+		self.assertFalse(ok["problems"])
+		bad = s204.read(x12.parse(tender().replace("*Y*0800~", "*Y*25AA~")).groups[0].transactions[0])
+		self.assertTrue(any("G62" in p["message"] for p in bad["problems"]))
+
+	def test_at8_totals_go_to_a_single_delivery_or_wait(self):
+		one = {
+			"weight": 1200,
+			"weight_unit": "Pound",
+			"pieces": 4,
+			"stops": [{"stop_type": "Pickup"}, {"stop_type": "Delivery"}],
+		}
+		self.assertEqual(edi._allocate_totals(one), [])
+		self.assertEqual((one["stops"][1]["weight"], one["stops"][1]["pieces"]), (1200, 4))
+		two = {
+			"weight": 1200,
+			"weight_unit": "Pound",
+			"pieces": None,
+			"stops": [{"stop_type": "Pickup"}, {"stop_type": "Delivery"}, {"stop_type": "Delivery"}],
+		}
+		self.assertEqual([p["field"] for p in edi._allocate_totals(two)], ["weight"])
+
+
 class TestReceiveChecks(EDICase):
+	def test_isa15_must_be_p_or_t(self):
+		raw = tender().replace("*0*P*>~", "*0*I*>~")
+		self.assertEqual(codes(edi.receive(raw, dry_run=False)), ["WRONG_USAGE"])
+
+	def test_the_same_st_control_twice_in_a_group_is_refused(self):
+		out = edi.receive(twice_in_group(tender(isa=4900)), dry_run=False)
+		self.assertEqual(codes(out), ["INVALID"])
+		self.assertFalse(frappe.db.exists("EDI Message", {"partner": self.partner.name}))
+
+	def test_reprocess_checks_the_partner_again(self):
+		nowhere = ("_Test Nowhere 2 EDI", "9 Nowhere Rd", "Nashville", "TN", "37211")
+		name = self.receive(tender(place3=nowhere, isa=4910))["messages"][0]["name"]
+		self.place(*nowhere)
+		frappe.db.set_value("EDI Partner", self.partner.name, "usage", "Test")
+		self.assertEqual(codes(edi.reprocess(name, dry_run=False)), ["WRONG_USAGE"])
+		frappe.db.set_value("EDI Partner", self.partner.name, {"usage": "Production", "is_active": 0})
+		self.assertEqual(codes(edi.reprocess(name, dry_run=False)), ["NOT_SET_UP"])
+		self.assertFalse(frappe.db.get_value("EDI Message", name, "shipment_order"))
+
 	def test_a_test_interchange_never_reaches_a_production_partner(self):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
 		self.assertEqual(codes(out), ["WRONG_USAGE"])
@@ -428,6 +488,14 @@ class TestRespond(EDICase):
 		order = frappe.db.get_value("EDI Message", self.msg, "shipment_order")
 		self.assertTrue(so.cancel(order, reason="Customer called", dry_run=False)["ok"])
 		self.assertEqual(codes(edi.respond(self.msg, accept=True, dry_run=True)), ["NOT_OPEN"])
+
+	def test_a_997_without_ak9_changes_nothing(self):
+		edi.respond(self.msg, accept=True, dry_run=False)
+		(answer,) = self.out("990")
+		edi.mark_sent(answer.name, dry_run=False)
+		out = self.receive(ack(5005, answer.gs_control, answer.st_control, ak9=False))
+		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Sent")
 
 	def test_a_rejecting_997_marks_it_rejected(self):
 		edi.respond(self.msg, accept=True, dry_run=False)
@@ -546,6 +614,17 @@ class TestConnectorAndPermissions(EDICase):
 			frappe.db.get_value("EDI Message", out["messages"][0]["name"], "ack_status"), "997 sent"
 		)
 
+	def test_a_claim_hands_each_message_to_one_connector(self):
+		self.receive(tender())
+		frappe.set_user(self.connector)
+		first = edi.outbox(dry_run=False)
+		self.assertEqual([m["x12_set"] for m in first["messages"]], ["997"])
+		self.assertTrue(first["lease"])
+		self.assertEqual(edi.outbox(dry_run=False)["messages"], [])  # a second poll gets nothing
+		self.assertEqual(edi.outbox(dry_run=True)["messages"], [])
+		edi.mark_failed(first["messages"][0]["name"], error="Partner offline", dry_run=False)
+		self.assertEqual(len(edi.outbox(dry_run=False)["messages"]), 1)  # a failure frees it
+
 	def test_a_dispatcher_answers_but_cant_post_or_manage_partners(self):
 		frappe.set_user(self.dispatcher)
 		self.assertEqual(codes(edi.receive(tender(), dry_run=True)), ["NOT_PERMITTED"])
@@ -553,8 +632,7 @@ class TestConnectorAndPermissions(EDICase):
 			codes(edi.partner_save(None, {"partner_name": "x"}, dry_run=True)), ["NOT_PERMITTED"]
 		)
 		self.assertTrue(edi.search(view="all")["items"] is not None)
-		with self.assertRaises(frappe.PermissionError):
-			edi.outbox()
+		self.assertEqual(codes(edi.outbox(dry_run=True)), ["NOT_PERMITTED"])
 
 	def test_a_website_user_reads_nothing(self):
 		frappe.set_user(website_user())

@@ -92,7 +92,8 @@ def receive(
 
 	Returns:
 		{ok, dry_run, replayed, duplicate, messages: [message…], preview: {changes, notifications}, errors}. Codes:
-		NOT_PERMITTED, NOT_SET_UP, TOO_LARGE, INVALID, UNKNOWN_PARTNER, NOT_FOR_US.
+		NOT_PERMITTED, NOT_SET_UP, TOO_LARGE, INVALID, UNKNOWN_PARTNER, NOT_FOR_US, WRONG_USAGE (ISA15 isn't P or T,
+		or doesn't match the partner's Usage).
 	"""
 	return edi.receive(raw, channel=channel, dry_run=sbool(dry_run))
 
@@ -158,25 +159,36 @@ def reprocess(
 
 	Returns:
 		{ok, dry_run, replayed, preview, message, errors}. Codes: NOT_FOUND, NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR,
-		INVALID.
+		INVALID, NOT_SET_UP (the partner is inactive or changed its ISA ID), WRONG_USAGE.
 	"""
 	return edi.reprocess(edi.resolve(name) or name, modified=modified, dry_run=sbool(dry_run))
 
 
-@frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
-def outbox(limit: int = 20) -> dict:
-	"""READ: messages waiting to go to trading partners, oldest first, with their raw X12. For the EDI Connector.
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def outbox(
+	limit: int = 20,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: claim the messages waiting to go to trading partners, oldest first, with their raw X12. For the EDI
+	Connector and TMS Admins.
 
-	A connector sends each one to its partner, then calls vecto.api.edi.mark_sent, or mark_failed to try again later.
+	The commit claims each message for 10 minutes so another connector polling at the same time doesn't send it too.
+	Send each one to its partner, then call vecto.api.edi.mark_sent, or mark_failed to try again later; a claim never
+	reported comes back after 10 minutes. dry_run=true only lists what a claim would take. Commit with dry_run=false
+	and an idempotency_key (a new key per poll; the same key returns the same claim).
 
 	Args:
 		limit: How many, 1 to 50. Defaults to 20.
+		dry_run: List only; nothing is claimed. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per poll.
 
 	Returns:
-		{messages: [{name, message_number, x12_set, partner, partner_name, isa_qualifier, isa_id, attempts, raw}]}.
+		{ok, dry_run, replayed, lease, leased_until, messages: [{name, message_number, x12_set, partner, partner_name,
+		isa_qualifier, isa_id, attempts, raw}], errors}. Codes: NOT_PERMITTED.
 	"""
-	return edi.outbox(limit=limit)
+	return edi.outbox(limit=limit, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])

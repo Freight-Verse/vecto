@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-30 12:00:00.000000",
+ "modified": "2026-12-30 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto EDI",
  "name": "EDI Message",
@@ -28,6 +28,8 @@
   "due_at",
   "sent_at",
   "attempts",
+  "leased_until",
+  "lease_token",
   "links_section",
   "shipment_order",
   "load_order",
@@ -126,6 +128,19 @@
    "fieldtype": "Int",
    "label": "Send Attempts",
    "read_only": 1
+  },
+  {
+   "fieldname": "leased_until",
+   "fieldtype": "Datetime",
+   "label": "Claimed Until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lease_token",
+   "fieldtype": "Data",
+   "label": "Claim",
+   "read_only": 1,
+   "hidden": 1
   },
   {
    "fieldname": "links_section",

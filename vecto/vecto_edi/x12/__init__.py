@@ -85,6 +85,12 @@ def _error(errors: list, code: str, message: str, position: int | None = None) -
 	errors.append({"code": code, "message": message, "position": position})
 
 
+def _count_is(value: str, count: int) -> bool:
+	"""SE01, GE01 and IEA01 are numbers: 000032 is 32."""
+	value = (value or "").strip()
+	return value.isdigit() and int(value) == count
+
+
 def parse(raw: str) -> Interchange:
 	"""Split an interchange into segments and check its envelope. Structural problems (counts, control numbers, a
 	missing trailer) are listed in `errors`; only text with no readable ISA raises X12Error."""
@@ -146,7 +152,7 @@ def parse(raw: str) -> Interchange:
 					errors, "ST_CONTROL", f"SE02 {seg.get(2)} doesn't match ST02 {tx.control}.", seg.position
 				)
 			count = len(tx.segments) + 2
-			if seg.get(1) != str(count):
+			if not _count_is(seg.get(1), count):
 				_error(
 					errors, "SE_COUNT", f"SE01 says {seg.get(1)} segments; the set has {count}.", seg.position
 				)
@@ -162,7 +168,7 @@ def parse(raw: str) -> Interchange:
 			_error(
 				errors, "ISA_CONTROL", f"IEA02 {iea.get(2)} doesn't match ISA13 {isa.get(13)}.", iea.position
 			)
-		if iea.get(1) != str(len(groups)):
+		if not _count_is(iea.get(1), len(groups)):
 			_error(
 				errors, "IEA_COUNT", f"IEA01 says {iea.get(1)} groups; there are {len(groups)}.", iea.position
 			)
@@ -172,7 +178,7 @@ def parse(raw: str) -> Interchange:
 			continue
 		if g.ge.get(2) != g.control:
 			_error(errors, "GS_CONTROL", f"GE02 {g.ge.get(2)} doesn't match GS06 {g.control}.", g.ge.position)
-		if g.ge.get(1) != str(len(g.transactions)):
+		if not _count_is(g.ge.get(1), len(g.transactions)):
 			_error(
 				errors,
 				"GE_COUNT",

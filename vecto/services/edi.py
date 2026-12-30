@@ -220,18 +220,24 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 			"NOT_FOR_US",
 			_("The interchange is addressed to {0}, not {1}.").format(ic.receiver[1], me["isa_id"]),
 		)
-	usage = "Test" if ic.isa.get(15).upper() == "T" else "Production"
-	if usage != (partner.usage or "Production"):
-		# A test file must never change a real order, nor a production one land on a test partner.
+	wrong = _usage_problem(ic, partner)
+	if wrong:
 		return _refuse(
-			result,
-			"WRONG_USAGE",
-			_("The interchange is marked {0} (ISA15), but {1} is set up for {2}.").format(
-				usage, partner.partner_name, partner.usage or "Production"
-			),
-			_("Ask the partner to resend it, or change the partner's Usage."),
+			result, "WRONG_USAGE", wrong, _("Ask the partner to resend it, or change the partner's Usage.")
 		)
 	sets = [(g, t) for g in ic.groups for t in g.transactions]
+	seen, twice = set(), None
+	for g, t in sets:
+		if (g.control, t.control) in seen:
+			twice = (g.control, t.control)
+		seen.add((g.control, t.control))
+	if twice:
+		return _refuse(
+			result,
+			"INVALID",
+			_("ST control {1} appears twice in group {0}.").format(*twice),
+			_("Ask the partner to resend it with a control number per set."),
+		)
 	if not sets:
 		return _refuse(result, "INVALID", _("The interchange holds no transaction set."))
 	earlier = _received(partner.name, ic.control)
@@ -295,6 +301,10 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 		frappe.db.rollback(save_point="vecto_edi_receive")
 		frappe.clear_last_message()
 		earlier = _received(partner.name, ic.control)
+		if not earlier:
+			return _refuse(
+				result, "INVALID", _("The interchange repeats a control number; nothing was kept.")
+			)
 		result.update(ok=True, duplicate=True, messages=[shape(m) for m in earlier])
 		return result
 	for msg in messages:
@@ -308,6 +318,20 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 	_acknowledge(ic, partner, messages)
 	result.update(ok=True, duplicate=False, messages=[shape(m) for m in messages])
 	return result
+
+
+def _usage_problem(ic: x12.Interchange, partner) -> str | None:
+	"""ISA15 is P or T, and matches the partner's Usage: a test file never changes a real order, nor a production one
+	lands on a test partner."""
+	flag = cstr(ic.isa.get(15)).strip().upper()
+	if flag not in ("P", "T"):
+		return _("ISA15 is {0}: Vecto takes only P (production) or T (test).").format(flag or "empty")
+	usage = "Test" if flag == "T" else "Production"
+	if usage != (partner.usage or "Production"):
+		return _("The interchange is marked {0} (ISA15), but {1} is set up for {2}.").format(
+			usage, partner.partner_name, partner.usage or "Production"
+		)
+	return None
 
 
 def _partner_for(sender: tuple[str, str]):
@@ -359,6 +383,7 @@ def _process_204(msg, partner, tx, ic) -> None:
 				"message": _("Vecto doesn't handle B2A purpose {0}.").format(data["purpose"] or "—"),
 			}
 		)
+	problems += _allocate_totals(data)
 	problems += _weight_problems(data)
 	stops, matched = _match_stops(data["stops"], partner)
 	address_problems = [p for p in problems if p["field"] == "address"] + [
@@ -431,6 +456,30 @@ def _process_204(msg, partner, tx, ic) -> None:
 		msg.status = "Needs Response"
 		msg.due_at = add_to_date(now_datetime(), hours=cint(partner.respond_within_hours) or 0)
 	_save(msg)
+
+
+def _allocate_totals(data: dict) -> list[dict]:
+	"""AT8 gives the tender's weight and pieces; the order counts them per delivery. With one delivery they are its;
+	with several and none given per stop, Vecto can't share them out, so the tender waits in Error."""
+	deliveries = [s for s in data["stops"] if s.get("stop_type") == "Delivery"]
+	problems = []
+	for field in ("weight", "pieces"):
+		if not data[field] or any(flt(s.get(field)) for s in deliveries):
+			continue
+		if len(deliveries) == 1:
+			deliveries[0][field] = data[field]
+			if field == "weight":
+				deliveries[0]["weight_unit"] = deliveries[0].get("weight_unit") or data["weight_unit"]
+		elif deliveries:
+			problems.append(
+				{
+					"field": field,
+					"message": _("AT8 gives the total {0} but no delivery says its share (S5).").format(
+						_(field)
+					),
+				}
+			)
+	return problems
 
 
 def _weight_problems(data: dict) -> list[dict]:
@@ -724,8 +773,10 @@ def _process_997(msg, partner, tx) -> None:
 		)
 	elif not ours_:
 		problem = _("No {0} of ours has group control {1}.").format(answered_set, data["group_control"])
-	elif data["group"] not in ("A", "E", "P", "R") and not data["sets"]:
-		problem = _("The 997 has no result (AK9).")
+	elif data["group"] not in ("A", "E", "P", "R") or any(
+		code not in ("A", "E", "R", "M", "W", "X") for code in data["sets"].values()
+	):
+		problem = _("The 997 has no valid result (AK9 or AK5).")
 	if problem:
 		msg.status = "Error"
 		msg.error = problem
@@ -887,7 +938,7 @@ def respond(
 
 def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 	"""Read a 204 in Error again, after its facility or the partner was fixed (board 93). Codes: NOT_FOUND,
-	NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR, INVALID."""
+	NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR, INVALID, NOT_SET_UP, WRONG_USAGE."""
 	result = _result(dry_run)
 	if not can_respond():
 		return _refuse(result, "NOT_PERMITTED", _("You can't reprocess EDI messages."))
@@ -912,6 +963,18 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 		)
 	tx = _transaction(ic, msg)
 	partner = frappe.get_doc(PARTNER, msg.partner)
+	# The partner may have changed since the 204 came: it must still be this sender, active, with the same usage.
+	if not cint(partner.is_active) or (partner.isa_qualifier, partner.isa_id) != tuple(
+		x.upper() for x in ic.sender
+	):
+		return _refuse(
+			result,
+			"NOT_SET_UP",
+			_("{0} is inactive or no longer sends as this ISA ID.").format(partner.partner_name),
+		)
+	wrong = _usage_problem(ic, partner)
+	if wrong:
+		return _refuse(result, "WRONG_USAGE", wrong)
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_edi_reprocess")
 	before = msg.status
@@ -1060,17 +1123,42 @@ def _queue_210(doc) -> None:
 
 
 # The connector's outbox ---------------------------------------------------------------------------------------------
-def outbox(limit: int = 20) -> dict:
-	"""Queued messages, oldest first, with their raw X12 and the partner's IDs."""
+LEASE_MINUTES = 10
+
+
+def outbox(limit: int = 20, *, dry_run=True) -> dict:
+	"""Queued messages, oldest first, with their raw X12 and the partner's IDs. The commit claims them for
+	LEASE_MINUTES so a second connector polling at the same time doesn't get (and send) them too; a claim nobody
+	reports sent or failed comes back after the lease. The dry run lists what a claim would take. Codes: NOT_PERMITTED.
+	"""
+	result = _result(dry_run)
 	if not (can_manage() or is_connector()):
-		raise frappe.PermissionError(_("Only a TMS Admin or an EDI connector reads the outbox."))
-	rows = frappe.get_all(
-		MESSAGE,
-		filters={"direction": "Out", "status": "Queued"},
-		fields=["name", "message_number", "partner", "x12_set", "raw", "attempts", "creation"],
-		order_by="creation asc",
-		limit=max(1, min(cint(limit) or 20, 50)),
-	)
+		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector reads the outbox."))
+	limit = max(1, min(cint(limit) or 20, 50))
+	now = now_datetime()
+	free = {"direction": "Out", "status": "Queued"}
+	fields = ["name", "message_number", "partner", "x12_set", "raw", "attempts", "creation"]
+	if dry_run:
+		rows = frappe.get_all(
+			MESSAGE,
+			filters=free,
+			or_filters=[["leased_until", "is", "not set"], ["leased_until", "<", now]],
+			fields=fields,
+			order_by="creation asc",
+			limit=limit,
+		)
+		lease = None
+	else:
+		lease = frappe.generate_hash(length=20)
+		until = add_to_date(now, minutes=LEASE_MINUTES)
+		# One statement claims the rows, so two connectors can't take the same message.
+		frappe.db.sql(
+			"""update `tabEDI Message` set lease_token=%(lease)s, leased_until=%(until)s
+			where direction='Out' and status='Queued' and (leased_until is null or leased_until < %(now)s)
+			order by creation asc limit %(limit)s""",
+			{"lease": lease, "until": until, "now": now, "limit": limit},
+		)
+		rows = frappe.get_all(MESSAGE, filters={"lease_token": lease}, fields=fields, order_by="creation asc")
 	partners = {
 		p.name: p
 		for p in frappe.get_all(
@@ -1079,8 +1167,11 @@ def outbox(limit: int = 20) -> dict:
 			fields=["name", "partner_name", "isa_qualifier", "isa_id"],
 		)
 	}
-	return {
-		"messages": [
+	result.update(
+		ok=True,
+		lease=lease,
+		leased_until=str(add_to_date(now, minutes=LEASE_MINUTES)) if lease else None,
+		messages=[
 			{
 				"name": r.name,
 				"message_number": r.message_number,
@@ -1093,8 +1184,9 @@ def outbox(limit: int = 20) -> dict:
 				"raw": r.raw,
 			}
 			for r in rows
-		]
-	}
+		],
+	)
+	return result
 
 
 def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
@@ -1163,6 +1255,8 @@ def mark_failed(name: str, *, error: str, dry_run=True) -> dict:
 		result["ok"] = True
 		return result
 	msg.attempts = cint(msg.attempts) + 1
+	msg.leased_until = None  # free for the next poll
+	msg.lease_token = None
 	msg.error = cstr(error).strip()[:1000]
 	_save(msg)
 	result.update(ok=True, message=shape(msg))

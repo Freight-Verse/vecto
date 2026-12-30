@@ -17,12 +17,20 @@ WEIGHT_UNITS = {"L": "Pound", "K": "Kg"}
 ZIP = re.compile(r"^(\d{5}(-?\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$", re.IGNORECASE)
 
 
+TIME = re.compile(r"^([01]\d|2[0-3])([0-5]\d)(?:([0-5]\d)\d{0,2})?$")
+
+
 def _when(date: str, time: str) -> str | None:
-	"""CCYYMMDD and HHMM as "YYYY-MM-DD HH:MM:00", the facility's wall clock."""
+	"""CCYYMMDD and HHMM[SS[dd]] as "YYYY-MM-DD HH:MM:SS", the facility's wall clock; no time is midnight. None for a
+	date or time that isn't one."""
 	if not re.fullmatch(r"\d{8}", date or ""):
 		return None
-	time = time if re.fullmatch(r"\d{4}", time or "") else "0000"
-	return f"{date[:4]}-{date[4:6]}-{date[6:8]} {time[:2]}:{time[2:]}:00"
+	if not time:
+		return f"{date[:4]}-{date[4:6]}-{date[6:8]} 00:00:00"
+	m = TIME.match(time)
+	if not m:
+		return None
+	return f"{date[:4]}-{date[4:6]}-{date[6:8]} {m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
 
 
 def read(tx: Transaction) -> dict:
@@ -88,6 +96,8 @@ def read(tx: Transaction) -> dict:
 				stop["reference"] = seg.get(1)
 		elif tag == "G62" and stop is not None:
 			when = _when(seg.get(2), seg.get(4))
+			if not when:
+				stop.setdefault("bad_dates", []).append(f"{seg.get(2)} {seg.get(4)}".strip())
 			if when and not stop["start"]:
 				stop["start"] = when
 			elif when:
@@ -113,6 +123,14 @@ def read(tx: Transaction) -> dict:
 				{
 					"field": "stops",
 					"message": f"Stop {s['sequence']}: reason {s['reason'] or '—'} is neither a pickup nor a delivery.",
+					"ref": s["ref"],
+				}
+			)
+		for bad in s.pop("bad_dates", []):
+			out["problems"].append(
+				{
+					"field": "stops",
+					"message": f'Stop {s["sequence"]}: G62 "{bad}" isn\'t a date (CCYYMMDD) and time (HHMM).',
 					"ref": s["ref"],
 				}
 			)
