@@ -11,6 +11,9 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import rate_sheet, rating
 
+# A tool here that takes `name` is about this record (the audit, brief 0048).
+RECORD_DOCTYPE = "Rate Sheet"
+
 
 def _json(value):
 	if isinstance(value, str):
@@ -69,7 +72,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Rate Sheet", "name"))
 def get(name: str) -> dict:
 	"""READ: one rate sheet with its lines, how many loads each line priced in the last 90 days, the party's other
 	sheets and the history.

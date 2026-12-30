@@ -15,6 +15,11 @@ class VectoToolCall(Document):
 	def autoname(self):
 		self.name = new_id()
 
+	def before_insert(self):
+		from vecto.services.tool_audit import prepare
+
+		prepare(self)
+
 	def validate(self):
 		if not self.is_new():
 			frappe.throw(frappe._("Vecto Tool Call rows can't be changed."), frappe.PermissionError)

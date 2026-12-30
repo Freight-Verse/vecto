@@ -50,12 +50,17 @@ export function createWriteFlow(method: string, send: typeof post = post) {
 		state.busy = true
 		state.error = null
 		try {
-			const preview = await send<WriteResult>(method, { ...args, dry_run: true })
+			// The preview carries the key its confirm will use, so the audit can show them as one (brief 0048). A
+			// dry run with a key is never replayed: only commits are.
+			const key =
+				state.uncertain && state.key
+					? state.key
+					: (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`)
+			const preview = await send<WriteResult>(method, { ...args, dry_run: true, idempotency_key: key })
 			if (!valid(preview)) throw new Error(__("The server's preview couldn't be read. Try again."))
 			state.preview = preview
 			state.args = args
-			if (!state.uncertain || !state.key)
-				state.key = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+			state.key = key
 			state.step = "preview"
 		} catch (e) {
 			state.error = shown(e, "PREVIEW_FAILED")

@@ -313,11 +313,14 @@ class TestAiExtract(FrappeTestCase):
 	def test_every_call_is_audited_without_content(self):
 		frappe.set_user(self.dispatcher)
 		pdf = llm.Attachment("application/pdf", b"%PDF-1.4 secret customer pod", "pod.pdf")
+		before = frappe.utils.now_datetime()
 		_, _, audit = self.read(attachments=[pdf], reference="_intake-1")
 		audit.assert_called_once()
 		self.assertEqual(audit.call_args.kwargs["queue"], "short")
 		row = audit.call_args.kwargs["row"]
 		self.assertEqual((row["source"], row["user"], row["status"]), ("ai", self.dispatcher, "Success"))
+		# When the model was called, not when the queued row is inserted (brief 0048).
+		self.assertGreaterEqual(frappe.utils.get_datetime(row["called_at"]), before)
 		args = json.loads(row["args"])
 		self.assertEqual(
 			args,

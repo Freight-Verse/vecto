@@ -257,14 +257,17 @@ export function createRecordSave(
 		state.errors = []
 		state.conflict = false
 		try {
+			// The preview carries the key its confirm will use, so the audit can show them as one (brief 0048).
+			const key = newKey()
 			state.preview = await send<UpdateResult>(method, {
 				...target,
 				changes,
 				modified,
 				dry_run: true,
+				idempotency_key: key,
 			})
 			state.changes = changes
-			state.key = newKey()
+			state.key = key
 			state.step = "preview"
 		} catch (e) {
 			fail(e)

@@ -15,6 +15,9 @@ from vecto.services import edi
 # X12 is customer data: the tool-call audit keeps only message numbers (brief 0047).
 PRIVATE = ("raw", "parsed")
 
+# A tool here that takes `name` is about this record (the audit, brief 0048).
+RECORD_DOCTYPE = "EDI Message"
+
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True, private=PRIVATE)
@@ -70,7 +73,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, record=("EDI Message", "name"))
 def get(name: str) -> dict:
 	"""READ: one EDI message: the raw X12, what Vecto read from it with each value's segment, the checks, the trading
 	partner, and the 990 and 997s that answer it.
@@ -286,7 +289,7 @@ def partner_list() -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, record=("EDI Partner", "name"))
 def partner_get(name: str) -> dict:
 	"""READ: one EDI trading partner.
 
@@ -301,7 +304,7 @@ def partner_get(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE, record=("EDI Partner", "name"))
 def partner_save(
 	values: dict | str,
 	name: str | None = None,

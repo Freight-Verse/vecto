@@ -12,6 +12,9 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import intake
 
+# A tool here that takes `name` is about this record (the audit, brief 0048).
+RECORD_DOCTYPE = "Intake Item"
+
 
 def _json(value):
 	if isinstance(value, str):
@@ -50,7 +53,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Intake Item", "name"))
 def get(name: str) -> dict:
 	"""READ: one Intake item: the email text, its files, what Vecto AI read and the match.
 

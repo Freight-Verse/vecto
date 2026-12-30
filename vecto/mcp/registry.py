@@ -29,15 +29,17 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import frappe
-from frappe.utils import sbool
+from frappe.utils import cstr, sbool
 
 from vecto.exceptions import VectoError
 from vecto.services import idempotency
 
 MCP_PATH = "/api/v2/mcp"
 SOURCES = ("chat", "mcp", "api")
-# Load Status Log / service `source` values for each tool source.
-SERVICE_SOURCE = {"chat": "Assistant", "mcp": "MCP", "api": "API"}
+# Load Status Log / service `source` values for each tool source. Vecto's own screens ("app") keep "API", as before.
+SERVICE_SOURCE = {"chat": "Assistant", "mcp": "MCP", "api": "API", "app": "API"}
+# Vecto's SPA sends this header so the audit can tell its calls from other REST callers. A label, never a permission.
+APP_HEADER = "X-Vecto-Source"
 SECRET_KEY = re.compile(r"password|secret|token|api_key|web_key|authorization", re.IGNORECASE)
 MAX_ARGS_BYTES = 10 * 1024
 MAX_SUMMARY_CHARS = 500
@@ -57,6 +59,8 @@ class ToolSpec:
 	wrapper: Callable | None = field(default=None, repr=False)
 	# Keys whose values are customer data the audit must not keep (EDI's raw X12), in the args and the result.
 	private: tuple[str, ...] = ()
+	# (DocType, argument) naming the one record a call is about, for the audit when its result has no preview.
+	record: tuple[str, str] | None = None
 
 	def as_dict(self) -> dict:
 		return {
@@ -82,6 +86,7 @@ def vecto_tool(
 	idempotent: bool = False,
 	name: str | None = None,
 	private: tuple[str, ...] = (),
+	record: tuple[str, str] | None = None,
 ):
 	"""Register a function in `vecto/api/<noun>.py` as a Vecto tool. See the module docstring."""
 
@@ -104,6 +109,7 @@ def vecto_tool(
 			input_schema=input_schema(fn, doc),
 			signature=inspect.signature(fn),
 			private=tuple(private),
+			record=tuple(record) if record else _module_record(fn),
 		)
 
 		@functools.wraps(fn)
@@ -115,6 +121,13 @@ def vecto_tool(
 		return wrapper
 
 	return decorator
+
+
+def _module_record(fn: Callable) -> tuple[str, str] | None:
+	"""A tool module whose `name` argument always means one DocType says so with `RECORD_DOCTYPE`; a tool in it that
+	takes `name` is about that record, for the audit. A tool whose `name` means another DocType declares `record=`."""
+	doctype = fn.__globals__.get("RECORD_DOCTYPE")
+	return (doctype, "name") if doctype and "name" in inspect.signature(fn).parameters else None
 
 
 def chat_name(module: str, fn_name: str) -> str:
@@ -130,6 +143,12 @@ def get_tools() -> list[dict]:
 	"""Every registered tool: {name, method, description, input_schema, annotations}."""
 	_load_api_modules()
 	return [spec.as_dict() for spec in sorted(_REGISTRY.values(), key=lambda s: s.name)]
+
+
+def get_spec(name: str) -> ToolSpec | None:
+	"""The registered tool with this chat name, if any."""
+	_load_api_modules()
+	return _REGISTRY.get(name)
 
 
 def tool_counts() -> dict:
@@ -182,12 +201,16 @@ def call_tool(name: str, args: dict | None = None) -> Any:
 
 
 def current_source() -> str:
-	"""`chat` inside call_tool, `mcp` for requests to /api/v2/mcp, else `api`."""
+	"""`chat` inside call_tool, `mcp` for requests to /api/v2/mcp, `app` from Vecto's own screens, else `api`."""
 	if frappe.flags.get("vecto_tool_source") in SOURCES:
 		return frappe.flags.vecto_tool_source
 	request = getattr(frappe.local, "request", None)
 	path = (getattr(request, "path", "") or "").rstrip("/")
-	return "mcp" if path == MCP_PATH else "api"
+	if path == MCP_PATH:
+		return "mcp"
+	if request is not None and cstr(frappe.get_request_header(APP_HEADER)).strip().lower() == "app":
+		return "app"
+	return "api"
 
 
 def service_source() -> str:
@@ -212,6 +235,7 @@ def _load_api_modules():
 
 def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 	started = time.monotonic()
+	called_at = str(frappe.utils.now_datetime())
 	source = current_source()
 	bound = _bound_args(spec, args, kwargs)
 	status, error_code, summary = "Success", None, None
@@ -236,18 +260,159 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 			{
 				"tool": spec.name,
 				"method": spec.method,
+				"called_at": called_at,
 				"source": source,
 				"user": frappe.session.user,
 				"status": status,
 				"error_code": error_code,
 				"dry_run": 1 if "dry_run" in bound and sbool(bound["dry_run"]) else 0,
-				"idempotency_key": bound.get("idempotency_key"),
+				# A preview sent with the key as a header keeps it too, so its confirm can be linked to it (brief 0048).
+				"idempotency_key": _audit_key(spec, bound),
 				"replayed": 1 if isinstance(summary, dict) and summary.get("replayed") else 0,
 				"duration_ms": int((time.monotonic() - started) * 1000),
 				"args": redact(bound, private=spec.private),
-				"result_summary": _summarise(_withhold(summary, spec.private) if spec.private else summary),
+				"result_summary": _summarise(_masked_result(summary, spec.private)),
+				**_captured(spec, bound, summary),
 			}
 		)
+
+
+def _captured(spec: ToolSpec, bound: dict, result) -> dict:
+	"""What the AI Audit Log shows beyond the call itself (brief 0048): the record it is about, how many records a
+	list returned, the error's message and What Changed. Never raises: the audit must not break a call."""
+	try:
+		out: dict = {}
+		changes = []
+		if isinstance(result, dict):
+			preview = result.get("preview")
+			if isinstance(preview, dict) and isinstance(preview.get("changes"), list):
+				changes = [c for c in preview["changes"] if isinstance(c, dict)]
+			if isinstance(result.get("total"), int):
+				out["result_count"] = result["total"]
+			elif isinstance(result.get("items"), list):
+				out["result_count"] = len(result["items"])
+			errors = result.get("errors")
+			if (
+				result.get("ok") is False
+				and isinstance(errors, list)
+				and errors
+				and isinstance(errors[0], dict)
+			):
+				out["error_message"] = cstr(errors[0].get("message"))[:500] or None
+		elif isinstance(result, str):
+			out["error_message"] = result[:500] or None
+		# A create is about the record it made, even when the preview also names others (a tender's load).
+		created = _created(changes, result)
+		first = next((c for c in changes if c.get("doctype") and _named(c)), None)
+		if created:
+			out["record_doctype"], out["record_name"] = created
+		elif first:
+			out["record_doctype"], out["record_name"] = first["doctype"], cstr(first["name"])
+		elif not _is_list(result):  # a list's `load` is a filter, not the record it is about
+			doctype, arg = spec.record or next(
+				((dt, a) for a, dt in _record_args().items() if a in bound), (None, None)
+			)
+			if doctype and isinstance(bound.get(arg), str) and bound[arg].strip():
+				out["record_doctype"], out["record_name"] = doctype, bound[arg].strip()
+		if changes:
+			out["changes"] = _changes_text(changes, spec.private)
+		# Looked up now, in the call's own transaction: the audit job may run before a new record is committed.
+		from vecto.services.tool_audit import with_record
+
+		out = with_record({**out, "user": frappe.session.user})
+		out.pop("user")
+		return out
+	except Exception:
+		frappe.logger("vecto").error(f"Vecto Tool Call details not read: {spec.name}", exc_info=True)
+		return {}
+
+
+def _named(change: dict) -> bool:
+	"""A change about an existing record: a new one's preview has no name, or the placeholder "new"
+	(exceptions, check calls)."""
+	return bool(change.get("name")) and change.get("name") != "new"
+
+
+def _created(changes: list, result) -> tuple[str, str] | None:
+	"""A confirmed create: its preview names the DocType but not the record (it had none yet); the result carries the
+	new record's ID under the tool's own key (`load`, `tender`…), so take the value that is a record of that type."""
+	if not (isinstance(result, dict) and result.get("ok") and not result.get("dry_run")):
+		return None
+	doctype = next((c["doctype"] for c in changes if c.get("doctype") and not _named(c)), None)
+	if not doctype:
+		return None
+	for value in result.values():
+		value = value.get("name") if isinstance(value, dict) else value  # `claim: {name, …}`
+		if isinstance(value, str) and 0 < len(value) <= 140 and frappe.db.exists(doctype, value):
+			return doctype, value
+	return None
+
+
+def _is_list(result) -> bool:
+	return isinstance(result, dict) and (isinstance(result.get("items"), list) or "total" in result)
+
+
+def _record_args() -> dict:
+	from vecto.services.tool_audit import RECORD_ARGS
+
+	return RECORD_ARGS
+
+
+def _masked_result(result, private: tuple[str, ...]):
+	"""The result as the audit keeps it: private keys withheld, and its preview's changes masked like What Changed
+	(a change names its field in a value, so key-based withholding alone misses a secret's new value)."""
+	result = _withhold(result, private) if private else result
+	preview = result.get("preview") if isinstance(result, dict) else None
+	if isinstance(preview, dict) and isinstance(preview.get("changes"), list):
+		changes = [c for c in preview["changes"] if isinstance(c, dict)]
+		result = {**result, "preview": {**preview, "changes": _masked_changes(changes, private)}}
+	return result
+
+
+def _changes_text(changes: list, private: tuple[str, ...]) -> str:
+	"""The preview's changes as JSON: a secret field's values masked, private fields withheld, at most 10 KB. Past
+	that, whole changes are kept in order while they fit, then `{"omitted": n}` says how many were left out."""
+	masked = _masked_changes(changes, private)
+	text = json.dumps(masked, default=str)
+	if len(text.encode()) <= MAX_ARGS_BYTES:
+		return text
+	kept, size = [], 64  # room for the brackets and the omitted marker
+	for c in masked:
+		part = len(json.dumps(c, default=str).encode()) + 2
+		if size + part > MAX_ARGS_BYTES:
+			break
+		kept.append(c)
+		size += part
+	return json.dumps([*kept, {"omitted": len(masked) - len(kept)}], default=str)
+
+
+def _masked_changes(changes: list, private: tuple[str, ...]) -> list:
+	masked = []
+	for c in _withhold(changes, private) if private else changes:
+		c = dict(c)
+		if c.get("field") in private:  # a private field's values, as in the args: kept as their size
+			for side in ("from", "to"):
+				if c.get(side) not in (None, ""):
+					c[side] = f"<withheld: {len(str(c[side]))} chars>"
+		elif _secret_field(c.get("doctype"), c.get("field")):
+			for side in ("from", "to"):
+				if c.get(side) not in (None, ""):
+					c[side] = "***"
+		masked.append(c)
+	return masked
+
+
+def _secret_field(doctype, field) -> bool:
+	"""A field whose values the audit masks: its name looks secret, or it is a Password field."""
+	if not field:
+		return False
+	if SECRET_KEY.search(str(field)):
+		return True
+	try:
+		df = frappe.get_meta(doctype).get_field(field) if doctype else None
+	except Exception:
+		return False
+	return bool(df and df.fieldtype == "Password")
 
 
 def _error_text(e: VectoError) -> str:
@@ -300,6 +465,13 @@ def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
 	payload = {k: v for k, v in bound.items() if k not in ("dry_run", "idempotency_key")}
 	call_args = dict(bound)
 	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args))
+
+
+def _audit_key(spec: ToolSpec, bound: dict) -> str | None:
+	"""The key the audit shows: the argument, else the Idempotency-Key header. For previews too: only commits replay."""
+	if spec.read_only:
+		return None
+	return cstr(bound.get("idempotency_key") or _header_key() or "").strip()[:140] or None
 
 
 def _header_key() -> str | None:
@@ -366,6 +538,10 @@ def _audit(row: dict) -> None:
 def write_audit(row: dict) -> str:
 	"""Background job: insert one Vecto Tool Call row."""
 	# ignore_permissions: Vecto Tool Call is insert-only and no role may create it by hand (ADR-0007 §6).
+	from vecto.services.tool_audit import with_record
+
+	# The registry looks the record up during the call; rows from elsewhere are looked up here.
+	row = row if row.get("record_title") else with_record(row)
 	doc = frappe.get_doc({"doctype": "Vecto Tool Call", **row}).insert(ignore_permissions=True)
 	return doc.name
 

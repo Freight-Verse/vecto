@@ -2,17 +2,20 @@ import { describe, expect, it, vi } from "vitest"
 import { createWriteFlow } from "@/writeFlow"
 
 describe("createWriteFlow", () => {
-	it("previews with dry_run, then commits once with one key", async () => {
+	it("previews with dry_run, then commits once with the preview's key", async () => {
 		const send = vi.fn().mockResolvedValue({ ok: true, preview: { changes: [] } })
 		const flow = createWriteFlow("vecto.api.tender.create", send)
 		await flow.runPreview({ load: "L-1", offered_rate: 100 })
+		const key = flow.state.key
+		expect(key).toBeTruthy()
+		// The preview carries the key its confirm uses, so the audit links them (brief 0048).
 		expect(send).toHaveBeenLastCalledWith("vecto.api.tender.create", {
 			load: "L-1",
 			offered_rate: 100,
 			dry_run: true,
+			idempotency_key: key,
 		})
 		expect(flow.state.step).toBe("preview")
-		const key = flow.state.key
 		await Promise.all([flow.confirm(), flow.confirm()]) // a double click
 		expect(send).toHaveBeenCalledTimes(2)
 		expect(send).toHaveBeenLastCalledWith("vecto.api.tender.create", {
