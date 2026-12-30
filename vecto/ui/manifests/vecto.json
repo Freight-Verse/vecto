@@ -432,9 +432,9 @@
    "id": "vecto.audit.list",
    "version": "1.0.0",
    "title": "AI Audit Log",
-   "description": "Every call to a Vecto tool, by people and AI clients: mode, tool, record, who, source, result and time taken; an entry opens with What Changed and its preview-then-confirm chain.",
+   "description": "Every call to a Vecto tool, by people and AI clients: mode, tool, record, who, source, result and time taken; an entry opens with What Changed and its preview-then-confirm chain. No realtime refresh: each read of the log is itself a new call, so refreshing on new calls would never stop (Refresh or R reads it again).",
    "kind": "page",
-   "refresh": ["realtime", "poll"],
+   "refresh": ["poll"],
    "chat": false,
    "capabilities": [
     {

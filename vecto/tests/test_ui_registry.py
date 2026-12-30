@@ -84,7 +84,11 @@ class TestManifests(FrappeTestCase):
 		ui_spaces.sync_standard_spaces()
 		blocks = [b for p in ui_api.space()["pages"] for b in p["blocks"]]
 		self.assertTrue(blocks)
-		self.assertTrue(all(b["refresh"] == ["realtime", "poll"] for b in blocks), blocks)
+		# The AI Audit Log reads itself into the log: refreshing on each new call would refresh forever.
+		loop = {b["component"]: b["refresh"] for b in blocks if b["component"] == "vecto.audit.list"}
+		self.assertEqual(loop, {"vecto.audit.list": ["poll"]})
+		others = [b for b in blocks if b["component"] != "vecto.audit.list"]
+		self.assertTrue(all(b["refresh"] == ["realtime", "poll"] for b in others), others)
 
 	def test_duplicate_ids_are_refused(self):
 		# IDs carry their app's name, so a duplicate comes from one app registering an ID twice (two manifests).

@@ -592,6 +592,17 @@ class TestToolAudit(FrappeTestCase):
 		self.assertIsNone(frappe.db.get_value("Vecto Tool Call", zero, "result_count"))
 		self.assertEqual(frappe.db.get_value("Vecto Tool Call", twelve, "result_count"), "12")
 
+	def test_rows_look_up_each_tool_once(self):
+		from unittest.mock import patch
+
+		rows = [
+			frappe.get_doc("Vecto Tool Call", row(tool=t)).as_dict()
+			for t in ["vecto_load_get"] * 3 + ["vecto_load_update"]
+		]
+		with patch.object(tool_audit, "_read_only", wraps=tool_audit._read_only) as looked_up:
+			tool_audit.shape_rows(rows)
+		self.assertEqual(looked_up.call_count, 2)  # not 4
+
 	def test_a_refused_read_is_still_a_read(self):
 		denied = row(tool="vecto_load_search", status="Error", error_code="NOT_PERMITTED")
 		write = row(tool="vecto_load_update", status="Error", error_code="NOT_PERMITTED")

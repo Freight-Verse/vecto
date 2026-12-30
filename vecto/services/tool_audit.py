@@ -312,6 +312,8 @@ def get(ref: str) -> dict:
 
 
 def shape_rows(rows: list) -> list[dict]:
+	# Once per tool, not per row: a page or an export repeats a handful of tools.
+	read_only = {t: _read_only(t) for t in {r.get("tool") for r in rows}}
 	users = {r.get("user") for r in rows if r.get("user")}
 	names = (
 		dict(
@@ -332,7 +334,7 @@ def shape_rows(rows: list) -> list[dict]:
 				"audit_number": number,
 				"time": str(r.get("called_at") or r.get("creation") or "") or None,
 				"mode": r.get("mode"),
-				"read_only": _read_only(r.get("tool")),  # what the tool does, whatever the outcome
+				"read_only": read_only[r.get("tool")],  # what the tool does, whatever the outcome
 				"replayed": bool(cint(r.get("replayed"))),
 				"dry_run": bool(cint(r.get("dry_run"))),
 				"tool": r.get("tool"),
