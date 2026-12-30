@@ -48,10 +48,14 @@ export function parseServerTime(
 	const [, y, mo, d, h = "0", mi = "0", s = "0", frac = "0"] = wall
 	const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s, Math.floor(Number(`0.${frac}`) * 1000))
 	try {
-		// Two passes: the offset at the first guess can differ from the one at the answer around a DST change.
-		let ms = asUtc - (wallAt(asUtc, zone) - asUtc)
-		ms = asUtc - (wallAt(ms, zone) - ms)
-		return new Date(ms)
+		// The zone's offsets half a day either side: they differ only around a DST change. Like Python (fold=0, what
+		// the server uses), a repeated hour takes its first occurrence and a skipped one the offset from before.
+		const offset = (ms: number) => wallAt(ms, zone) - ms
+		const before = offset(asUtc - 12 * 3600_000)
+		const after = offset(asUtc + 12 * 3600_000)
+		const fits = (o: number) => offset(asUtc - o) === o
+		const use = fits(before) || !fits(after) ? before : after
+		return new Date(asUtc - use)
 	} catch {
 		return new Date(asUtc + new Date(asUtc).getTimezoneOffset() * 60000) // an unknown zone name: the browser's
 	}

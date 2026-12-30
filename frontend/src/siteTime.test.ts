@@ -28,6 +28,16 @@ describe("parseServerTime", () => {
 		)
 	})
 
+	it("reads a skipped hour with the offset from before, and a repeated hour as its first time, like Python", () => {
+		// 02:30 doesn't exist on 14 Mar 2027 in Chicago (03:30 CDT); 01:30 happens twice on 7 Nov 2027 (the CDT one).
+		expect(parseServerTime("2027-03-14 02:30:00", "America/Chicago")?.toISOString()).toBe(
+			"2027-03-14T08:30:00.000Z",
+		)
+		expect(parseServerTime("2027-11-07 01:30:00", "America/Chicago")?.toISOString()).toBe(
+			"2027-11-07T06:30:00.000Z",
+		)
+	})
+
 	it("keeps a value's own offset, and is empty for nothing or nonsense", () => {
 		expect(parseServerTime("2026-12-30T10:14:00Z", "America/Chicago")?.toISOString()).toBe(
 			"2026-12-30T10:14:00.000Z",
