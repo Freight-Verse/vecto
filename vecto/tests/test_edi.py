@@ -843,6 +843,30 @@ class TestOutbound(EDICase):
 		stop = frappe.get_doc("Shipment Order", msg["shipment_order"]).stops[1]
 		self.assertEqual(stop.window_start, to_system("2027-11-07 01:30:00-06:00", "America/Chicago"))
 
+	def test_a_regional_time_in_the_clock_change_is_a_problem(self):
+		frappe.db.set_value("TMS Location", self.places[1], "time_zone", "America/Chicago")
+		raw = tender(isa=8400, shipment="NG-8400").replace("*20270122*Y*0800~", "*20271107*Y*0130*CT~")
+		msg = self.receive(raw)["messages"][0]
+		self.assertEqual(msg["status"], "Error")
+		self.assertIn("happens twice or never", frappe.db.get_value("EDI Message", msg["name"], "error"))
+
+	def test_pickup_quantities_go_to_the_one_delivery(self):
+		data = {
+			"weight": None,
+			"pieces": None,
+			"weight_unit": "",
+			"stops": [
+				{"stop_type": "Pickup", "weight": 40000.0, "pieces": 22.0, "weight_unit": "LB"},
+				{"stop_type": "Delivery", "weight": None, "pieces": None, "weight_unit": ""},
+			],
+		}
+		self.assertEqual(edi._allocate_totals(data), [])
+		self.assertEqual((data["stops"][1]["weight"], data["stops"][1]["pieces"]), (40000.0, 22.0))
+		self.assertEqual(data["stops"][1]["weight_unit"], "LB")
+		data["stops"][1].update(weight=None, pieces=None)
+		data["stops"].append({"stop_type": "Delivery", "weight": None, "pieces": None, "weight_unit": ""})
+		self.assertEqual(len(edi._allocate_totals(data)), 2)  # two deliveries, no shares: weight and pieces
+
 	def test_a_cancelled_invoice_keeps_its_210_unsent(self):
 		invoice = frappe._dict(name="_TEST-SINV-EDI2")
 		msg = frappe.get_doc(

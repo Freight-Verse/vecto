@@ -525,25 +525,33 @@ def _wait_or_close(msg, partner, purpose: str) -> None:
 
 
 def _allocate_totals(data: dict) -> list[dict]:
-	"""AT8 gives the tender's weight and pieces; the order counts them per delivery. With one delivery they are its;
-	with several and none given per stop, Vecto can't share them out, so the tender waits in Error."""
+	"""AT8 gives the tender's weight and pieces (or, without AT8, the pickups' S5s do); the order counts them per
+	delivery. With one delivery they are its; with several and none given per stop, Vecto can't share them out, so
+	the tender waits in Error rather than making an order with nothing on it."""
 	deliveries = [s for s in data["stops"] if s.get("stop_type") == "Delivery"]
+	pickups = [s for s in data["stops"] if s.get("stop_type") == "Pickup"]
 	problems = []
 	for field in ("weight", "pieces"):
-		total = flt(data[field])
+		total, source, unit = flt(data[field]), "AT8", data["weight_unit"]
+		if not total:
+			total, source = flt(sum(flt(s.get(field)) for s in pickups), 3), _("the pickups")
+			unit = next(
+				(s.get("weight_unit") for s in pickups if flt(s.get("weight")) and s.get("weight_unit")), ""
+			)
+			unit = unit or data["weight_unit"]
 		if not total or not deliveries:
 			continue
 		given = flt(sum(flt(s.get(field)) for s in deliveries), 3)
 		if not given and len(deliveries) == 1:
-			deliveries[0][field] = data[field]
+			deliveries[0][field] = total
 			if field == "weight":
-				deliveries[0]["weight_unit"] = deliveries[0].get("weight_unit") or data["weight_unit"]
+				deliveries[0]["weight_unit"] = deliveries[0].get("weight_unit") or unit
 		elif not given:
 			problems.append(
 				{
 					"field": field,
-					"message": _("AT8 gives the total {0} but no delivery says its share (S5).").format(
-						_(field)
+					"message": _("{0} give the total {1} but no delivery says its share (S5).").format(
+						source, _(field)
 					),
 				}
 			)
@@ -551,8 +559,8 @@ def _allocate_totals(data: dict) -> list[dict]:
 			problems.append(
 				{
 					"field": field,
-					"message": _("The deliveries add up to {0} {1}; AT8 says {2}.").format(
-						f"{given:g}", _(field), f"{total:g}"
+					"message": _("The deliveries add up to {0} {1}; {2} say {3}.").format(
+						f"{given:g}", _(field), source, f"{total:g}"
 					),
 				}
 			)
@@ -652,6 +660,17 @@ def _to_facility_clock(stops: list[dict]) -> list[dict]:
 			else:
 				tz = ZoneInfo(source)
 			at = datetime.strptime(s[key], "%Y-%m-%d %H:%M:%S").replace(tzinfo=tz)
+			if isinstance(tz, ZoneInfo) and at.utcoffset() != at.replace(fold=1).utcoffset():
+				# CT, ET… name a region: its repeated or skipped hour names no single moment (as with LT).
+				problems.append(
+					{
+						"field": "stops",
+						"message": _(
+							"Stop {0}: {1} {2} happens twice or never in {3} (clocks change)."
+						).format(s["sequence"], s[key], source, source),
+					}
+				)
+				continue
 			# Kept with its UTC offset: in the hour that repeats when clocks go back, the wall clock alone names
 			# two moments, and the order's save would refuse it.
 			s[key] = at.astimezone(ZoneInfo(zone)).isoformat(sep=" ")
