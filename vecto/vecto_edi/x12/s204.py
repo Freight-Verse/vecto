@@ -35,6 +35,9 @@ TIME_CODES = {
 	"PS": "-08:00",
 	"PD": "-07:00",
 }
+# G62-01: the window's earliest (or the requested) date and its latest.
+WINDOW_START = {"10", "37", "53", "68", "69", "70"}
+WINDOW_END = {"38", "54"}
 TIME = re.compile(r"^([01]\d|2[0-3])([0-5]\d)(?:([0-5]\d)\d{0,2})?$")
 
 
@@ -141,7 +144,15 @@ def read(tx: Transaction) -> dict:
 			elif code and code != "LT" and code not in TIME_CODES:
 				stop.setdefault("bad_dates", []).append(f"{seg.get(2)} {seg.get(4)} {code}")
 				when = None
-			key = "start" if not stop["start"] else "end"
+			qualifier = seg.get(1)
+			key = "start" if qualifier in WINDOW_START else "end" if qualifier in WINDOW_END else None
+			if when and key is None:
+				when = None  # another date (a response deadline…), not the appointment window
+			elif when and stop[key]:
+				stop.setdefault("bad_dates", []).append(
+					f"{qualifier} {seg.get(2)} {seg.get(4)} (given twice)"
+				)
+				when = None
 			if when:
 				stop[key] = when
 				# A time given in another zone (G62-05) is turned into the facility's clock once its facility is known.
@@ -168,8 +179,18 @@ def read(tx: Transaction) -> dict:
 			out["commodity"] = seg.get(2)
 			out["refs"]["commodity"] = "L5"
 	for s in out["stops"]:
+		if not s["start"] and s["end"]:
+			s["start"], s["start_zone"] = s["end"], s.get("end_zone")
 		if not s["end"]:
 			s["end"], s["end_zone"] = s["start"], s.get("start_zone")
+		if s["start"] and s["end"] and s.get("start_zone") == s.get("end_zone") and s["end"] < s["start"]:
+			out["problems"].append(
+				{
+					"field": "stops",
+					"message": f"Stop {s['sequence']}: the window ends before it starts (G62).",
+					"ref": s["ref"],
+				}
+			)
 		if not s["stop_type"]:
 			out["problems"].append(
 				{

@@ -40,7 +40,7 @@ def stop_body(seq, reason, place, date, time, weight=40000, pieces=22, zip_code=
 	return [
 		["S5", seq, reason, weight, unit, pieces, "PL"],
 		["L11", f"REF-{seq}", "QN"],
-		["G62", "37" if reason == "LD" else "38", date, "Y", time],
+		["G62", "37" if reason == "LD" else "53", date, "Y", time],
 		["N1", "SH" if reason == "LD" else "CN", name or n],
 		["N3", street],
 		["N4", city, state, zip_code or z],
@@ -421,6 +421,19 @@ class TestEnvelopeDetails(FrappeTestCase):
 		)
 		self.assertTrue(any("G62" in p["message"] for p in data["problems"]))
 
+	def test_g62_qualifiers_set_the_window(self):
+		raw = tender().replace(
+			"G62*53*20270122*Y*0800~",
+			"G62*54*20270122*Y*1200~G62*64*20261220*Y*0900~G62*53*20270122*Y*0800~",
+		)
+		stop = s204.read(x12.parse(raw).groups[0].transactions[0])["stops"][1]
+		self.assertEqual((stop["start"], stop["end"]), ("2027-01-22 08:00:00", "2027-01-22 12:00:00"))
+		reversed_ = tender().replace(
+			"G62*53*20270122*Y*0800~", "G62*53*20270122*Y*1200~G62*54*20270122*Y*0800~"
+		)
+		problems = s204.read(x12.parse(reversed_).groups[0].transactions[0])["problems"]
+		self.assertTrue(any("ends before it starts" in p["message"] for p in problems))
+
 	def test_the_997_names_the_set_it_answers(self):
 		ic = x12.parse(ack(1, "7", "0001"))
 		self.assertEqual(s997.read(ic.groups[0].transactions[0])["set_ids"], {"0001": "990"})
@@ -645,7 +658,7 @@ class TestRespond(EDICase):
 		edi.respond(self.msg, accept=True, dry_run=False)
 		(answer,) = self.out("990")
 		out = self.receive(ack(5006, answer.gs_control, answer.st_control))
-		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertEqual(out["messages"][0]["status"], "Received")
 		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Queued")
 
 	def test_an_answer_checks_the_partner_again(self):
@@ -678,6 +691,21 @@ class TestRespond(EDICase):
 		)
 		self.assertEqual(self.receive(raw)["messages"][0]["status"], "Error")
 		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Sent")
+
+	def test_a_997_before_mark_sent_waits_and_then_applies(self):
+		edi.respond(self.msg, accept=True, dry_run=False)
+		(answer,) = self.out("990")
+		early = self.receive(ack(5300, answer.gs_control, answer.st_control))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", early, "status"), "Received")
+		edi.mark_sent(answer.name, dry_run=False)
+		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Acknowledged")
+		self.assertEqual(frappe.db.get_value("EDI Message", early, "status"), "Parsed")
+
+	def test_the_system_step_keeps_the_callers_request(self):
+		frappe.local.form_dict = frappe._dict(marker="kept")
+		with edi._as_system():
+			self.assertEqual(frappe.session.user, "Administrator")
+		self.assertEqual(frappe.local.form_dict.get("marker"), "kept")
 
 	def test_a_997_without_ak9_changes_nothing(self):
 		edi.respond(self.msg, accept=True, dry_run=False)
@@ -766,6 +794,8 @@ class TestOutbound(EDICase):
 				"shipment_id": "NG-4471",
 				"shipment_order": self.order,
 				"parsed": json.dumps([{"key": "payment", "value": "CC"}]),
+				"raw": tender(isa=6000),
+				"isa_control": "000006000",
 			}
 		)
 		edi._save(later)
@@ -836,6 +866,21 @@ class TestOutbound(EDICase):
 		)
 		self.assertEqual(self.receive(raw)["messages"][0]["status"], "Error")
 		self.assertEqual(frappe.db.get_value("EDI Message", status.name, "status"), "Sent")
+
+	def test_no_214_to_a_partner_whose_id_changed(self):
+		frappe.db.set_value("EDI Partner", self.partner.name, "isa_id", "NEWID")
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load,
+				"event_type": "Check Call",
+				"event_time": "2026-12-22 09:05:00",
+				"location_text": "Memphis, TN",
+			}
+		).insert(ignore_permissions=True)
+		(status,) = self.out("214")
+		self.assertEqual(status.status, "Error")
+		self.assertFalse(status.raw)
 
 	def test_no_214_without_a_code_or_when_the_partner_doesnt_want_them(self):
 		frappe.get_doc(
@@ -913,6 +958,24 @@ class TestConnectorAndPermissions(EDICase):
 		self.assertEqual(
 			frappe.db.get_value("EDI Message", out["messages"][0]["name"], "ack_status"), "997 sent"
 		)
+
+	def test_one_active_partner_per_isa_id_in_the_database(self):
+		other = frappe.get_doc(
+			{
+				"doctype": "EDI Partner",
+				"partner_name": "_Test Twin EDI",
+				"shipper": self.shipper,
+				"isa_qualifier": "ZZ",
+				"isa_id": "TWINID",
+				"is_active": 0,
+			}
+		).insert(ignore_permissions=True)
+		# The check in validate is skipped here on purpose: the key alone must refuse a second active one.
+		with self.assertRaises(Exception) as caught:
+			frappe.db.set_value(
+				"EDI Partner", other.name, {"isa_id": "NORTHGATEFDS", "identity_key": "ZZ:NORTHGATEFDS"}
+			)
+		self.assertTrue(frappe.db.is_unique_key_violation(caught.exception))
 
 	def test_a_claim_hands_each_message_to_one_connector(self):
 		self.receive(tender())

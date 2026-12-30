@@ -95,11 +95,14 @@ def _as_system():
 	post X12): the order it creates or changes is made as Administrator (DECISION_LOG 2026-12-30, brief 0047
 	decisions 5 and 6). Only the 204 step runs inside this."""
 	user = frappe.session.user
+	# set_user also resets the request's form_dict and session data: keep the caller's and put them back.
+	kept = (frappe.local.session.sid, frappe.local.form_dict, frappe.local.session.data)
 	frappe.set_user("Administrator")
 	try:
 		yield
 	finally:
 		frappe.set_user(user)
+		frappe.local.session.sid, frappe.local.form_dict, frappe.local.session.data = kept
 
 
 # Every door ---------------------------------------------------------------------------------------------------------
@@ -125,6 +128,8 @@ def validate_partner(doc) -> None:
 		frappe.throw(_("The ISA qualifier has two characters, like ZZ or 02."), EDIError)
 	if not doc.isa_id or len(doc.isa_id) > 15:
 		frappe.throw(_("The ISA ID has 1 to 15 characters."), EDIError)
+	# One active partner per ISA qualifier and ID, held by a unique key (inactive ones keep no key).
+	doc.identity_key = f"{doc.isa_qualifier}:{doc.isa_id}" if cint(doc.is_active) else None
 	if cint(doc.respond_within_hours) < 0:
 		frappe.throw(_("Respond Within can't be negative."), EDIError)
 	if cint(doc.is_active):
@@ -906,8 +911,11 @@ def _process_997(msg, partner, tx) -> None:
 	elif not ours_:
 		problem = _("No {0} of ours has group control {1}.").format(answered_set, data["group_control"])
 	elif unsent:
-		# A 997 for something we haven't reported sent can't close it: it would leave the outbox unsent.
-		problem = _("The 997 answers a message Vecto hasn't sent yet.")
+		# The connector sent it and the 997 came before its mark_sent: the 997 waits, and mark_sent applies it.
+		msg.status = "Received"
+		msg.error = _("Waits for {0} to be reported sent.").format(answered_set)
+		_save(msg)
+		return
 	elif data["group"] not in ("A", "E", "P", "R") or any(
 		code not in ("A", "E", "R", "M", "W", "X") for code in data["sets"].values()
 	):
@@ -1145,7 +1153,7 @@ def _edi_partner_of_load(load_name: str, flag: str):
 	row = frappe.get_all(
 		MESSAGE,
 		filters={"direction": "In", "x12_set": "204", "shipment_order": order},
-		fields=["partner", "shipment_id"],
+		fields=["name", "partner", "shipment_id"],
 		order_by="creation desc",
 		limit=1,
 	)
@@ -1154,7 +1162,37 @@ def _edi_partner_of_load(load_name: str, flag: str):
 	partner = frappe.get_doc(PARTNER, row[0].partner)
 	if not cint(partner.is_active) or not cint(partner.get(flag)):
 		return None, None
+	tender = frappe.get_doc(MESSAGE, row[0].name)
+	try:
+		changed = _partner_changed(x12.parse(raw_of(tender)), partner)
+	except x12.X12Error:
+		changed = ("NOT_SET_UP", _("The 204's interchange can't be read."))
+	if changed:
+		# Not sent to the partner's new ID or usage: shown in the EDI list as an Error to sort out.
+		_unsendable(
+			partner,
+			"214" if flag == "sends_214" else "210",
+			changed[1],
+			load_order=load_name,
+			shipment_order=order,
+		)
+		return None, None
 	return partner, row[0].shipment_id
+
+
+def _unsendable(partner, set_id: str, error: str, **links) -> None:
+	msg = frappe.new_doc(MESSAGE)
+	msg.update(
+		{
+			"partner": partner.name,
+			"direction": "Out",
+			"x12_set": set_id,
+			"status": "Error",
+			"error": error,
+			**{k: v for k, v in links.items() if v},
+		}
+	)
+	_save(msg)
 
 
 def on_load_event(doc, method=None) -> None:
@@ -1424,8 +1462,34 @@ def mark_sent(name: str, *, channel: str = "Connector", lease: str | None = None
 			pluck="name",
 		):
 			frappe.db.set_value(MESSAGE, m, "ack_status", "997 sent", update_modified=False)
-	result.update(ok=True, message=shape(msg))
+	else:
+		_apply_waiting_997s(msg)
+	result.update(ok=True, message=shape(frappe.get_doc(MESSAGE, msg.name)))
 	return result
+
+
+def _apply_waiting_997s(sent) -> None:
+	"""A partner's 997 that came before our mark_sent, now that the message it answers is sent."""
+	partner = frappe.get_doc(PARTNER, sent.partner)
+	for row in frappe.get_all(
+		MESSAGE,
+		filters={"partner": sent.partner, "direction": "In", "x12_set": "997", "status": "Received"},
+		fields=["name"],
+		order_by="creation asc",
+	):
+		ack = frappe.get_doc(MESSAGE, row.name)
+		if not any(
+			f.get("key") == "group" and f.get("value") == sent.gs_control
+			for f in json.loads(ack.parsed or "[]")
+		):
+			continue
+		try:
+			ic = x12.parse(raw_of(ack))
+		except x12.X12Error:
+			continue
+		tx = _transaction(ic, ack)
+		if tx:
+			_process_997(ack, partner, tx)
 
 
 def _answered_group(ack) -> dict:
