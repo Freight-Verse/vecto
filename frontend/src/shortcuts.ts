@@ -21,7 +21,7 @@ export function shortcutFor(event: Key): ShortcutAction | null {
 
 export const SHORTCUTS: { keys: string; label: string }[] = [
 	{ keys: "⌘K", label: __("Search Everything") },
-	{ keys: "⌘J", label: __("Vecto AI Assistant") },
+	{ keys: "⌘J", label: __("Vecto AI") },
 	{ keys: "?", label: __("Keyboard Shortcuts") },
 	{ keys: "Esc", label: __("Close Menu, Dialog or Panel") },
 ]

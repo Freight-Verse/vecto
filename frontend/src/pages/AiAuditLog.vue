@@ -53,6 +53,14 @@
 						<VIcon name="search" :size="14" :stroke-width="2" class="text-vecto-ink-muted" />
 					</template>
 				</TextInput>
+				<Button
+					v-if="chatMessage"
+					:label="__('One Vecto AI Answer')"
+					icon-right="lucide-x"
+					:aria-label="__('Show All Calls, Not Only One Vecto AI Answer')"
+					data-part="vecto.audit.chat-filter"
+					@click="clearChat"
+				/>
 			</template>
 			<span class="flex-1" />
 			<div class="flex items-center gap-1.5">
@@ -249,6 +257,8 @@ const allColumns = auditColumns()
 const filterFields = auditFilterFields()
 // The view is in the address (?view=denied), so a link or Back opens the same one; All Calls is the default.
 const view = ref<AuditView>(parseView(route.query.view))
+// One Vecto AI answer's calls, from a chat's tool steps (?chat=<answer>); cleared with its chip.
+const chatMessage = computed(() => (typeof route.query.chat === "string" && route.query.chat) || null)
 
 const {
 	pageSize: PAGE_SIZE,
@@ -291,7 +301,7 @@ const {
 	hidden: AUDIT_HIDDEN,
 	filterFields,
 	groups: AUDIT_GROUPS,
-	searchArgs: (conditions) => auditSearchArgs(view.value, conditions),
+	searchArgs: (conditions) => auditSearchArgs(view.value, conditions, chatMessage.value),
 	csvName: "ai-audit-log",
 })
 
@@ -308,6 +318,13 @@ async function setView(next: AuditView) {
 	await router.replace({ query: { ...route.query, view: next === "all" ? undefined : next } })
 	clearSelection()
 	reload()
+}
+watch(chatMessage, () => {
+	clearSelection()
+	reload()
+})
+function clearChat() {
+	void router.replace({ query: { ...route.query, chat: undefined } })
 }
 // Back, Forward or a link can change the view without the menu.
 watch(

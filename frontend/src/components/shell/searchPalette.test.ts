@@ -125,14 +125,14 @@ describe("SearchPalette", () => {
 		expect(labels()).toEqual([
 			"New Load",
 			"New Customer", // no New Carrier: not allowed
-			"Ask Vecto AI Assistant",
+			"Ask Vecto AI",
 			"Switch Theme",
 			"Keyboard Shortcuts",
 			"Loads",
 		])
 		useLayout().$patch({ lockedPaths: ["chat.open"] })
 		await flushPromises()
-		expect(labels()).not.toContain("Ask Vecto AI Assistant")
+		expect(labels()).not.toContain("Ask Vecto AI")
 	})
 
 	it("puts records above actions, makes the first active and opens it with Enter", async () => {

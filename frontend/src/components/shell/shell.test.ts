@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router"
 import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
-import { claudeCodeCommand, mcpUrl, pagePrompts, promptPage } from "@/assistant"
+import { pagePrompts, promptPage } from "@/assistant"
 import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
@@ -216,13 +216,18 @@ describe("ProfileMenu", () => {
 
 describe("AssistantPanel", () => {
 	const props = { width: 384, fullScreen: false, overlay: false, lockedBy: "Dispatcher" }
+	// The panel reads Vecto AI's status on mount; these tests are about the frame, not the chat.
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: null }) }))
+	})
 
 	it("hides Close when the role keeps it open, and resizes by keyboard", async () => {
 		const locked = mount(AssistantPanel, {
 			props: { ...props, locked: { open: true, fullScreen: false, width: false } },
 			global,
 		})
-		expect(locked.find('[aria-label="Close Assistant"]').exists()).toBe(false)
+		expect(locked.find('[aria-label="Close Vecto AI"]').exists()).toBe(false)
 		await locked.find('[role="separator"]').trigger("keydown", { key: "ArrowLeft" })
 		expect(locked.emitted("resize")?.[0]).toEqual([400])
 
@@ -230,44 +235,9 @@ describe("AssistantPanel", () => {
 			props: { ...props, overlay: true, locked: { open: false, fullScreen: false, width: true } },
 			global,
 		})
-		expect(open.find('[aria-label="Close Assistant"]').exists()).toBe(true)
+		expect(open.find('[aria-label="Close Vecto AI"]').exists()).toBe(true)
 		expect(open.find('[role="separator"]').exists()).toBe(false)
 		expect(open.find("aside").classes()).toContain("absolute")
-	})
-
-	it("until chat ships: the page's prompts to copy, the MCP address and whether MCP is on", async () => {
-		setActivePinia(createPinia())
-		const writeText = vi.fn().mockResolvedValue(undefined)
-		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-		useSession().boot = {
-			assistant: { mcp_enabled: false, oauth_registration: false, reads: 40, writes: 25 },
-		} as never
-		const router = makeRouter("/")
-		await router.push("/loads")
-		const w = mount(AssistantPanel, {
-			props: { ...props, locked: { open: false, fullScreen: false, width: false } },
-			global: { plugins: [router] },
-		})
-		const prompts = w.findAll('section[aria-labelledby="assistant-prompts"] button')
-		expect(prompts.map((b) => b.text())).toEqual(pagePrompts("loads"))
-		await prompts[0].trigger("click")
-		expect(writeText).toHaveBeenLastCalledWith(pagePrompts("loads")[0])
-
-		const connect = w.find('[data-part="vecto.assistant.connect"]')
-		expect(connect.text()).toContain("MCP Off")
-		expect(connect.text()).toContain("Enable MCP")
-		expect(connect.text()).toContain(`${window.location.origin}/api/v2/mcp`)
-		expect(connect.text()).toContain("40 read tools · 25 write tools")
-		expect(connect.find('[data-part="vecto.assistant.oauth"]').text()).toContain(
-			"Dynamic Client Registration",
-		)
-		expect(connect.find("a").attributes("href")).toContain("docs/CONNECT_AI_CLIENT.md")
-		await connect
-			.findAll("button")
-			.find((b) => b.text() === "Copy")!
-			.trigger("click")
-		expect(writeText).toHaveBeenLastCalledWith(`${window.location.origin}/api/v2/mcp`)
-		expect(w.find("textarea").attributes("disabled")).toBeDefined()
 	})
 })
 
@@ -291,12 +261,8 @@ describe("assistant helpers", () => {
 		expect(promptPage("loads", {})).toBe("loads")
 	})
 
-	it("falls back to Home's prompts and builds the MCP address from the site", () => {
+	it("falls back to Home's prompts", () => {
 		expect(pagePrompts("not-found")).toEqual(pagePrompts("home"))
-		expect(mcpUrl("https://tms.example.com/")).toBe("https://tms.example.com/api/v2/mcp")
-		expect(claudeCodeCommand("https://x/api/v2/mcp")).toBe(
-			"claude mcp add --transport http vecto https://x/api/v2/mcp",
-		)
 	})
 })
 

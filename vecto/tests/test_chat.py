@@ -79,6 +79,38 @@ def tender(number: str, dry_run: bool = True, idempotency_key: str | None = None
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testchat_batch")
+def batch(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: a batch whose preview lists what it creates and skips.
+
+	Args:
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	return {
+		"ok": True,
+		"dry_run": True,
+		"replayed": False,
+		"preview": {"create": [{"load": "L-1"}], "skip": []},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testchat_comment")
+def comment(load: str, text: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: comment on a load.
+
+	Args:
+		load: The load's ID or number.
+		text: The comment.
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	change = {"doctype": "Comment", "name": None, "field": "content", "from": None, "to": text}
+	return {"ok": True, "dry_run": True, "replayed": False, "preview": {"changes": [change]}, "errors": []}
+
+
 def chunk(text=None, calls=None, finish=None, usage=None):
 	delta = SimpleNamespace(content=text, tool_calls=calls)
 	return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=finish)], usage=usage)
@@ -134,7 +166,13 @@ class TestChat(FrappeTestCase):
 
 	@classmethod
 	def tearDownClass(cls):
-		for name in ("vecto_testchat_lookup", "vecto_testchat_tender", "vecto_testchat_missing"):
+		for name in (
+			"vecto_testchat_lookup",
+			"vecto_testchat_tender",
+			"vecto_testchat_missing",
+			"vecto_testchat_batch",
+			"vecto_testchat_comment",
+		):
 			registry._REGISTRY.pop(name, None)
 		super().tearDownClass()
 
@@ -273,6 +311,7 @@ class TestChat(FrappeTestCase):
 			(doc.status, doc.content, doc.output_tokens, doc.input_tokens),
 			("done", "It is in transit.", 12, 100),
 		)
+		self.assertGreaterEqual(chat.state()["tokens_today"], 112)  # the welcome's "Today N tokens"
 		mine = [(d, u) for e, d, u in self.events if e == chat.EVENT]
 		self.assertEqual([d["delta"] for d, u in mine if d["type"] == "text"], ["It is ", "in transit."])
 		self.assertEqual(mine[-1][0]["type"], "done")
@@ -337,6 +376,334 @@ class TestChat(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("Vecto Tool Call", name, "mode"), "Cancelled")
 		again = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertEqual(again["errors"][0]["code"], "NO_CHANGE")
+
+	def test_an_audit_row_alone_doesnt_make_a_card_confirmed(self):
+		result = self.ask()
+		message = result["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		read = lambda: chat.conversation(result["conversation"])["messages"][-1]["parts"][index]  # noqa: E731
+		# The audit row is queued at once: the change it records may have been rolled back after it.
+		registry.write_audit(
+			{
+				"tool": card["tool"],
+				"method": card["method"],
+				"source": "chat",
+				"user": frappe.db.get_value("Vecto AI Conversation", result["conversation"], "person"),
+				"status": "Success",
+				"mode": "Confirmed",
+				"dry_run": 0,
+				"args": "{}",
+				"idempotency_key": card["args"]["idempotency_key"],
+			}
+		)
+		self.assertIsNone(read()["outcome"])
+		self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
+
+	def test_a_card_committed_before_its_audit_row_is_written_cannot_be_cancelled(self):
+		result = self.ask()
+		message = result["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		person = frappe.db.get_value("Vecto AI Conversation", result["conversation"], "person")
+		# The commit stored its idempotency record in its own transaction; the audit job hasn't run yet.
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual(cancel["errors"][0]["code"], "NO_CHANGE")
+		audit.assert_not_called()  # no Cancelled row for a change that happened
+		saved = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts"))[index]
+		self.assertEqual(saved["outcome"], "confirmed")
+
+	def test_recording_a_card_confirmed_after_its_commit_succeeds(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": doc.person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
+		result = chat.settle_preview(message, index, "confirmed", dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+
+	def card_answer(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		return message, index, card
+
+	def tool_answers(self, card, *, then):
+		"""The card's tool as the confirm calls it: the dry run shows the card's preview again, then `then`."""
+		return lambda name, args: (
+			{"ok": True, "dry_run": True, "preview": card["preview"], "errors": []}
+			if args["dry_run"]
+			else then
+		)
+
+	def test_confirming_a_card_commits_its_tool_and_records_it_in_one_step(self):
+		message, index, card = self.card_answer()
+		done = {"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
+		with patch("vecto.mcp.registry.call_tool", side_effect=self.tool_answers(card, then=done)) as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+			self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"), result["errors"])
+			self.assertEqual(
+				[c.args for c in tool.call_args_list],
+				[
+					(card["tool"], {**card["args"], "dry_run": True}),  # previewed again first
+					(card["tool"], {**card["args"], "dry_run": False}),
+				],
+			)
+			again = chat.confirm_preview(message, index, dry_run=False)  # a retry, or another window
+			self.assertEqual((again["ok"], again["outcome"]), (True, "confirmed"))
+			self.assertEqual(tool.call_count, 2)
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirmed"))
+		audit.assert_not_called()
+
+	def test_a_refused_commit_leaves_the_card_open_with_the_tools_errors(self):
+		message, index, _card = self.card_answer()
+		refused = {"ok": False, "errors": [{"code": "RECORD_CHANGED", "message": "Changed.", "hint": None}]}
+		with patch("vecto.mcp.registry.call_tool", side_effect=self.tool_answers(_card, then=refused)):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(
+			(result["ok"], result["errors"][0]["code"], result["outcome"]), (False, "RECORD_CHANGED", None)
+		)
+		with patch(
+			"vecto.mcp.registry.call_tool", side_effect=self.tool_answers(_card, then={})
+		):  # unclear: not done
+			self.assertEqual(
+				chat.confirm_preview(message, index, dry_run=False)["errors"][0]["code"], "FAILED"
+			)
+		self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
+
+	def test_a_card_whose_record_changed_since_its_preview_isnt_committed(self):
+		message, index, card = self.card_answer()
+		moved = {**card["preview"], "changes": [{**card["preview"]["changes"][0], "from": "Covered"}]}
+		calls = []
+
+		def tool(name, args):
+			calls.append(args["dry_run"])
+			return {"ok": True, "dry_run": True, "preview": moved, "errors": []}
+
+		with patch("vecto.mcp.registry.call_tool", side_effect=tool):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("RECORD_CHANGED", None))
+		self.assertEqual(calls, [True])  # never committed
+
+	def test_a_fresh_preview_must_tell_the_same_people(self):
+		message, index, card = self.card_answer()
+		elsewhere = {**card["preview"], "notifications": ["The documents go to another provider."]}
+		with patch(
+			"vecto.mcp.registry.call_tool",
+			side_effect=lambda n, a: {"ok": True, "dry_run": True, "preview": elsewhere, "errors": []},
+		):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_only_a_time_that_is_now_may_move_between_preview_and_confirm(self):
+		from frappe.utils import add_to_date, now_datetime
+
+		made = add_to_date(now_datetime(), seconds=-60)
+		at = lambda seconds: str(add_to_date(made, seconds=seconds))  # noqa: E731
+
+		def card(to):
+			return {
+				"changes": [
+					{"doctype": "Load Event", "name": "new", "field": "event_time", "from": None, "to": to}
+				]
+			}
+
+		self.assertTrue(chat._same_change(card(at(0)), card(at(40)), made=made))  # now then, now now
+		self.assertFalse(
+			chat._same_change(card(at(0)), card(at(1800)), made=made)
+		)  # moved more than time passed
+		self.assertFalse(chat._same_change(card(at(40)), card(at(0)), made=made))  # moved back
+		eta = at(-7200)  # an ETA hours before the card: not a default, so it must be the same
+		self.assertFalse(chat._same_change(card(eta), card(at(-7180)), made=made))
+		self.assertFalse(
+			chat._same_change(card("Draft"), card("Submit"), made=made)
+		)  # a setting changed since
+		self.assertFalse(chat._same_change(card("2026-12-30"), card("2026-12-31"), made=made))
+
+	def test_a_card_doesnt_show_a_record_the_person_cant_read(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		frappe.set_user(user_with("TMS Finance"))
+		try:
+			with patch("vecto.services.chat.frappe.has_permission", return_value=False):
+				(change,) = chat._titled(
+					[{"doctype": "Load Order", "name": load.name, "field": "status", "from": None, "to": "x"}]
+				)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(change["record_title"], "")
+
+	def test_a_card_whose_new_value_changed_isnt_committed(self):
+		message, index, card = self.card_answer()
+		other = {**card["preview"], "changes": [{**card["preview"]["changes"][0], "to": "Posted"}]}
+		with patch(
+			"vecto.mcp.registry.call_tool",
+			side_effect=lambda n, a: {"ok": True, "dry_run": True, "preview": other, "errors": []},
+		):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_a_preview_a_card_cant_show_isnt_offered_for_confirming(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_batch", {})))
+		parts = json.loads(doc.parts)
+		self.assertNotIn("preview", [p["type"] for p in parts])
+		self.assertEqual([p.get("code") for p in parts if p["type"] == "step"], ["NO_PREVIEW"])
+
+	def test_a_card_for_a_new_record_names_the_record_it_is_on(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		message = self.ask()["message"]
+		doc = self.answer(
+			message, uses(("vecto_testchat_comment", {"load": load.load_number, "text": "Call me"}))
+		)
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		self.assertEqual(card["about"], {"doctype": "Load Order", "title": load.load_number})
+
+	def test_a_tool_refused_after_writing_leaves_nothing_written(self):
+		message, index, card = self.card_answer()
+		marker = "Vecto chat confirm rollback test"
+
+		def tool(name, args):
+			if args["dry_run"]:
+				return {"ok": True, "dry_run": True, "preview": card["preview"], "errors": []}
+			frappe.get_doc({"doctype": "ToDo", "description": marker}).insert(ignore_permissions=True)
+			raise frappe.PermissionError
+
+		with patch("vecto.mcp.registry.call_tool", side_effect=tool):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertFalse(frappe.db.exists("ToDo", {"description": marker}))
+
+	def test_a_cancelled_card_isnt_committed(self):
+		message, index, _card = self.card_answer()
+		chat.settle_preview(message, index, "cancelled", dry_run=False)
+		with patch("vecto.mcp.registry.call_tool") as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("NO_CHANGE", "cancelled"))
+		tool.assert_not_called()
+
+	def test_confirming_a_card_whose_change_was_committed_doesnt_commit_again(self):
+		message, index, card = self.card_answer()
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"scope": card["method"],
+				"user": frappe.session.user,
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)  # committed through the card's tool, but the card's outcome was never saved
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
+		with patch("vecto.mcp.registry.call_tool") as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"))
+		tool.assert_not_called()
+
+	def test_only_the_person_confirms_their_card(self):
+		message, index, _card = self.card_answer()
+		frappe.set_user(user_with("TMS Admin"))
+		try:
+			with patch("vecto.mcp.registry.call_tool") as tool:
+				result = chat.confirm_preview(message, index, dry_run=False)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(result["errors"][0]["code"], "NOT_FOUND")
+		tool.assert_not_called()
+
+	def test_the_model_hears_a_card_committed_from_its_button_was_confirmed(self):
+		first = self.ask()
+		doc = self.answer(first["message"], uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": doc.person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)  # committed; settle_preview never recorded it
+		second = self.ask("Did it go?", conversation=first["conversation"])
+		self.answer(second["message"], says("Yes."))
+		history = json.dumps(self.model.call_args.kwargs["messages"])
+		self.assertIn(": confirmed]", history)
+		self.assertNotIn("not decided yet", history)
+
+	def test_a_card_names_the_record_each_change_is_on_by_its_number(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		changes = chat._titled(
+			[
+				{
+					"doctype": "Load Order",
+					"name": load.name,
+					"field": "status",
+					"from": "Open",
+					"to": "Tendered",
+				},
+				{
+					"doctype": "Load Order",
+					"name": load.name,
+					"field": "carrier_cost",
+					"from": None,
+					"to": 1850,
+				},
+				{"doctype": "Load Order", "name": "missing", "field": "status", "from": None, "to": "x"},
+			]
+		)
+		self.assertEqual([c["record_title"] for c in changes], [load.load_number, load.load_number, ""])
+		self.assertTrue(load.load_number)
+		stop = load.stops[0]
+		(row,) = chat._titled(
+			[
+				{
+					"doctype": stop.doctype,
+					"name": stop.name,
+					"field": "planned_arrival",
+					"from": None,
+					"to": "x",
+				}
+			]
+		)  # a stop is a child row: named by its load and its place
+		self.assertEqual(row["record_title"], f"{load.load_number} · Row {stop.idx}")
 
 	def test_too_many_steps_stops_with_what_was_said(self):
 		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
@@ -580,6 +947,21 @@ class TestChat(FrappeTestCase):
 			self.ask("Still there?", conversation=result["conversation"])
 		self.assertEqual(asked.call_args.args[0], f"vecto_chat_answer|{result['message']}")
 		self.assertEqual(frappe.db.get_value("Vecto AI Message", result["message"], "status"), "failed")
+
+	def test_reading_a_chat_shows_an_abandoned_answer_as_failed_and_writes_nothing(self):
+		result = self.ask()
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-(chat.ENQUEUE_GRACE + 5))
+		frappe.db.set_value("Vecto AI Message", result["message"], "modified", old, update_modified=False)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+			answer = chat.conversation(result["conversation"])["messages"][-1]
+		self.assertEqual(answer["status"], "streaming")  # still queued: being written
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+			answer = chat.conversation(result["conversation"])["messages"][-1]
+		self.assertEqual((answer["status"], answer["error_code"]), ("failed", "FAILED"))
+		self.assertEqual(answer["parts"][-1]["type"], "problem")
+		self.assertEqual(
+			frappe.db.get_value("Vecto AI Message", result["message"], "status"), "streaming"
+		)  # the next question marks it failed for good
 
 	def test_the_answer_is_queued_under_its_own_job_id(self):
 		with patch("vecto.services.chat.frappe.enqueue") as job:

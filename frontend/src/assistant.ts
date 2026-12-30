@@ -1,5 +1,5 @@
-// The assistant panel until chat ships: sample prompts for the page, and how to reach Vecto from an AI client today
-// through Frappe's MCP server (ADR-0007, docs/CONNECT_AI_CLIENT.md).
+// Questions for the page the person is on, shown on Vecto AI's welcome (brief 0049; fixed per page until suggested
+// actions come).
 import { __ } from "@/translate"
 
 /** Each page's prompts; they ask only for what Vecto's tools already do. */
@@ -97,13 +97,4 @@ export function pagePrompts(
 		return RECORD_PROMPTS[name].map((p) => p.replace("{0}", subject))
 	}
 	return PROMPTS[name] ?? PROMPTS.home
-}
-
-/** Frappe serves MCP on the same site: the address the person is using now. */
-export function mcpUrl(origin: string = window.location.origin): string {
-	return `${origin.replace(/\/$/, "")}/api/v2/mcp`
-}
-
-export function claudeCodeCommand(url: string): string {
-	return `claude mcp add --transport http vecto ${url}`
 }

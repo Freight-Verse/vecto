@@ -36,12 +36,13 @@
 			<!-- Pages add to the breadcrumb (status badge, Unsaved changes) with <Teleport defer to="#page-crumb-extra">. -->
 			<span id="page-crumb-extra" class="flex min-w-0 items-center gap-1.5" />
 		</nav>
+		<!-- Hidden while the panel is open: the Vecto AI mark shows once (board 176); the panel has Close. -->
 		<IconButton
-			:label="__('Vecto AI Assistant')"
-			:tooltip="__('Vecto AI Assistant (⌘J)')"
-			:pressed="assistantOpen"
+			v-if="!assistantOpen"
+			:label="__('Vecto AI')"
+			:tooltip="__('Vecto AI (⌘J)')"
 			:locked="assistantLocked"
-			:locked-tip="__('Vecto AI Assistant · Kept Open by {0} Role', [lockedBy])"
+			:locked-tip="__('Vecto AI · Kept Open by {0} Role', [lockedBy])"
 			aria-keyshortcuts="Meta+J"
 			@click="emit('toggle-assistant')"
 		>

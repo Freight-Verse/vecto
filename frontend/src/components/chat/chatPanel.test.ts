@@ -1,0 +1,366 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { flushPromises, mount } from "@vue/test-utils"
+import { createPinia, setActivePinia } from "pinia"
+import { createMemoryHistory, createRouter } from "vue-router"
+import { defineComponent, h } from "vue"
+import type { ChatStatus, Conversation } from "@/chat"
+
+// Frappe UI's source doesn't load under Vitest (extensionless ESM imports): stand-ins that keep what the person sees
+// and does, the labels, the text box and its keys.
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	return {
+		Button: dc({
+			inheritAttrs: false,
+			props: { label: String, disabled: Boolean, loading: Boolean, href: String },
+			setup:
+				(p, { attrs, slots }) =>
+				() =>
+					p.href
+						? h("a", { ...attrs, href: p.href }, p.label)
+						: h("button", { ...attrs, disabled: p.disabled || p.loading }, [slots.prefix?.(), p.label]),
+		}),
+		Textarea: dc({
+			inheritAttrs: false,
+			props: { modelValue: String, placeholder: String, disabled: Boolean },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					h("textarea", {
+						...attrs,
+						value: p.modelValue ?? "",
+						placeholder: p.placeholder,
+						disabled: p.disabled,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLTextAreaElement).value),
+					}),
+		}),
+		Dropdown: dc({
+			setup:
+				(_p, { slots }) =>
+				() =>
+					h("div", slots.default?.()),
+		}),
+		Tooltip: dc({
+			setup:
+				(_p, { slots }) =>
+				() =>
+					h("div", slots.default?.()),
+		}),
+		toast: { success: vi.fn(), error: vi.fn() },
+	}
+})
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
+vi.mock("@/realtime/socket", async () => {
+	const { ref } = await import("vue")
+	return { status: ref("live"), onEvent: () => () => {}, onConnect: () => () => {} }
+})
+
+import AssistantPanel from "@/components/shell/AssistantPanel.vue"
+import { pagePrompts } from "@/assistant"
+import { useChat } from "@/stores/chat"
+import { useSession } from "@/stores/session"
+import { useSpace } from "@/stores/space"
+
+const READY: ChatStatus = {
+	ready: true,
+	reason: null,
+	models: [{ name: "m1", title: "Model One", provider: "anthropic" }],
+	default: "m1",
+	can_manage: false,
+	max_tool_calls: 10,
+	max_tokens: 8000,
+	tokens_today: 12400,
+}
+const OFF = (canManage: boolean): ChatStatus => ({
+	...READY,
+	ready: false,
+	reason: "Vecto AI chat is off. A TMS Admin turns on Chat Sends Data to the Provider.",
+	models: [],
+	default: null,
+	can_manage: canManage,
+})
+
+function makeRouter() {
+	const page = defineComponent({ render: () => h("div") })
+	return createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: "/", component: page },
+			{ path: "/loads", name: "loads", component: page },
+			{ path: "/settings/vecto", name: "settings-vecto", component: page },
+			{ path: "/ai-audit-log", name: "ai-audit-log", component: page },
+		],
+	})
+}
+
+/** The panel with chat status `status`, chats `recent`, and (opened) one chat. */
+async function panel(status: ChatStatus, open: Conversation | null = null) {
+	api.get.mockImplementation(async (method: string) => {
+		if (method === "vecto.api.chat.status") return status
+		if (method === "vecto.api.chat.conversations")
+			return {
+				items: [{ name: "c9", title: "Late carriers this month", last_message_at: null, model: "m1" }],
+			}
+		if (method === "vecto.api.chat.conversation") return open
+		throw new Error(`unexpected ${method}`)
+	})
+	const router = makeRouter()
+	await router.push("/loads")
+	const w = mount(AssistantPanel, {
+		props: {
+			width: 384,
+			fullScreen: false,
+			overlay: false,
+			lockedBy: "Dispatcher",
+			locked: { open: false, fullScreen: false, width: false },
+		},
+		global: { plugins: [router] },
+		attachTo: document.body,
+	})
+	await flushPromises()
+	if (open) {
+		await useChat().open(open.name)
+		await flushPromises()
+	}
+	return { w, router }
+}
+
+beforeEach(() => {
+	setActivePinia(createPinia())
+	api.get.mockReset()
+	api.post.mockReset()
+	useSession().boot = { full_name: "Anupam Kumar" } as never
+	// The sidebar's Loads item: the welcome's "Try on Loads" and the page Vecto AI is told about.
+	useSpace().space = {
+		id: "vecto",
+		pages: [{ id: "loads", slug: "loads", title: "Loads", legacy_path: "/loads", blocks: [] }],
+		navigation: [
+			{ section: "Operations", items: [{ id: "nav-loads", label: "Loads", page: "loads", icon: "loads" }] },
+		],
+	} as never
+})
+
+describe("Not Set Up", () => {
+	it("sends a TMS Admin to Settings → Vecto AI", async () => {
+		const { w, router } = await panel(OFF(true))
+		const screen = w.find('[data-part="vecto.chat.not-set-up"]')
+		expect(screen.text()).toContain("Set Up Vecto AI")
+		expect(screen.text()).toContain("Chat Sends Data to the Provider")
+		await screen.find('[data-part="vecto.chat.not-set-up.settings"]').trigger("click")
+		await flushPromises()
+		expect(router.currentRoute.value.path).toBe("/settings/vecto")
+		expect(w.find("textarea").attributes("disabled")).toBeDefined()
+		w.unmount()
+	})
+
+	it("tells others who turns it on, with no Settings button", async () => {
+		const { w } = await panel(OFF(false))
+		const screen = w.find('[data-part="vecto.chat.not-set-up"]')
+		expect(screen.text()).toContain("Vecto AI Isn't On Yet")
+		expect(screen.text()).toContain("A TMS Admin turns it on")
+		expect(screen.find('[data-part="vecto.chat.not-set-up.settings"]').exists()).toBe(false)
+		expect(w.find("textarea").attributes("disabled")).toBeDefined()
+		expect(api.post).not.toHaveBeenCalled()
+		w.unmount()
+	})
+})
+
+describe("the welcome", () => {
+	it("greets, offers this page's questions and recent chats; a question asks in a new chat", async () => {
+		const { w } = await panel(READY)
+		const welcome = w.find('[data-part="vecto.chat.welcome"]')
+		expect(welcome.text()).toContain("Hi Anupam")
+		expect(welcome.text()).toContain("Try on Loads")
+		const prompts = w.findAll('[data-part="vecto.chat.welcome.prompt"]')
+		expect(prompts.map((p) => p.text())).toEqual(pagePrompts("loads"))
+		expect(w.find('[data-part="vecto.chat.welcome.recent"]').text()).toContain("Late carriers this month")
+		expect(w.find('[data-part="vecto.chat.tokens"]').text()).toContain("12,400")
+
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		await prompts[0].trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({
+				text: pagePrompts("loads")[0],
+				conversation: null,
+				page_context: { route: "loads", label: "Loads" },
+			}),
+		)
+		expect(w.find('[data-part="vecto.chat.thread"]').exists()).toBe(true)
+		expect(w.find('[data-part="vecto.chat.stop"]').exists()).toBe(true)
+		w.unmount()
+	})
+
+	it("Try Again opens the recent chat that failed to open, not the welcome", async () => {
+		const { w } = await panel(READY)
+		api.get.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await w.find('[data-part="vecto.chat.welcome.recent"]').trigger("click")
+		await flushPromises()
+		api.get.mockClear()
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Try Again")!
+			.trigger("click")
+		await flushPromises()
+		expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversation", { name: "c9" })
+		// A chat that can't be opened at all: New Chat leaves it.
+		await w.find('[data-part="vecto.chat.error.new"]').trigger("click")
+		expect(w.find('[data-part="vecto.chat.welcome"]').exists()).toBe(true)
+		w.unmount()
+	})
+
+	it("Enter sends what the person typed; Shift+Enter doesn't", async () => {
+		const { w } = await panel(READY)
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		const box = w.find("textarea")
+		await box.setValue("Which loads are late?")
+		await box.trigger("keydown", { key: "Enter", shiftKey: true })
+		expect(api.post).not.toHaveBeenCalled()
+		await box.trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ text: "Which loads are late?" }),
+		)
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		w.unmount()
+	})
+})
+
+describe("the composer", () => {
+	it("keeps a draft typed while the question was on its way", async () => {
+		const { w } = await panel(READY)
+		let answer!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answer = r)))
+		const box = w.find("textarea")
+		await box.setValue("Which loads are late?")
+		await box.trigger("keydown", { key: "Enter" })
+		await box.setValue("And which carriers?")
+		answer({ ok: true, conversation: "c1", message: "a1" })
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("And which carriers?")
+		w.unmount()
+	})
+})
+
+describe("a chat", () => {
+	const chatWith = (over: Partial<Conversation["messages"][number]> = {}): Conversation => ({
+		name: "c1",
+		title: "Uncovered pickups",
+		model: "m1",
+		page_context: {},
+		messages: [
+			{
+				name: "q1",
+				role: "user",
+				status: "done",
+				content: "Which pickups are uncovered?",
+				parts: [],
+				error_code: null,
+				model: null,
+				time: "",
+				tool_calls: 0,
+			},
+			{
+				name: "a1",
+				role: "assistant",
+				status: "done",
+				content: "One load has no carrier.",
+				parts: [
+					{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+					{ type: "step", tool: "vecto_rate_update", ok: false, code: "NOT_PERMITTED" },
+					{ type: "text", text: "One load has **no carrier**." },
+					{
+						type: "preview",
+						tool: "vecto_tender_create",
+						method: "vecto.api.tender.create",
+						label: "Tender Load",
+						args: { load: "L-00042", idempotency_key: "k1" },
+						preview: {
+							changes: [
+								{ doctype: "Load Order", name: "L-00042", field: "carrier_cost", from: null, to: 1850 },
+							],
+							money: { currency: "USD", sell_delta: null, buy_delta: 1850, margin_delta: -1850 },
+							notifications: ["The carrier gets the tender by email."],
+						},
+						about: { doctype: "Load Order", title: "L-00042" },
+						outcome: null,
+					},
+				],
+				error_code: null,
+				model: "m1",
+				time: "",
+				tool_calls: 2,
+				...over,
+			},
+		],
+	})
+
+	it("shows the tools, the text and the preview; the card's button commits it and says Done", async () => {
+		const { w } = await panel(READY, chatWith())
+		const steps = w.find('[data-part="vecto.chat.steps"]')
+		expect(steps.text()).toContain("vecto_load_search")
+		expect(steps.text()).toContain("not allowed for your role")
+		expect(steps.find("a").attributes("href")).toBe("/ai-audit-log?chat=a1")
+		expect(w.find('[data-part="vecto.chat.text"]').html()).toContain("<strong>no carrier</strong>")
+		const card = w.find('[data-part="vecto.chat.preview"]')
+		expect(card.text()).toContain("Preview · nothing has changed yet")
+		expect(card.text()).toContain("Carrier Cost")
+		expect(card.text()).toContain("1850")
+		expect(card.text()).toContain("The carrier gets the tender by email.")
+		const money = card.find('[data-part="vecto.chat.preview.money"]').text()
+		expect(money).toContain("Buy")
+		expect(money).toContain("+$1,850")
+		expect(money).toContain("−$1,850")
+		expect(money).not.toContain("Sell")
+		expect(card.find('[data-part="vecto.chat.preview.about"]').text()).toBe("On Load Order L-00042")
+		expect(w.text()).toContain("Model One · 2 tools")
+
+		api.post.mockResolvedValue({ ok: true, outcome: "confirmed" })
+		await card.find('[data-part="vecto.chat.preview.confirm"]').trigger("click")
+		await flushPromises()
+		expect(api.post.mock.calls.find((c) => c[0] === "vecto.api.chat.confirm_preview")?.[1]).toMatchObject({
+			part: 3,
+			dry_run: false,
+		})
+		expect(w.find('[data-part="vecto.chat.preview"]').text()).toContain("Done")
+		expect(w.find('[data-part="vecto.chat.preview.confirm"]').exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("a problem keeps what was said, and Try Again asks the same question again", async () => {
+		const { w } = await panel(
+			READY,
+			chatWith({
+				status: "failed",
+				error_code: "PROVIDER_BUSY",
+				parts: [
+					{ type: "text", text: "Checking carriers…" },
+					{ type: "problem", code: "PROVIDER_BUSY", message: "The provider is busy. Try again shortly." },
+				],
+			}),
+		)
+		const problem = w.find('[data-part="vecto.chat.problem"]')
+		expect(problem.text()).toContain("The provider is busy right now")
+		expect(w.text()).toContain("Checking carriers…")
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a2" })
+		await problem.find("button").trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ text: "Which pickups are uncovered?", conversation: "c1" }),
+		)
+		w.unmount()
+	})
+
+	it("New Chat brings the welcome back", async () => {
+		const { w } = await panel(READY, chatWith())
+		await w.find('[data-part="vecto.chat.new"]').trigger("click")
+		expect(w.find('[data-part="vecto.chat.welcome"]').exists()).toBe(true)
+		w.unmount()
+	})
+})

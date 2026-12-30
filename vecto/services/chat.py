@@ -19,7 +19,7 @@ import uuid
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, now_datetime, time_diff_in_seconds
+from frappe.utils import cint, cstr, get_datetime, getdate, now_datetime, time_diff_in_seconds
 
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
@@ -38,6 +38,7 @@ ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job st
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
 TOOL_SAVEPOINT = "vecto_chat_tool"
+CONFIRM_SAVEPOINT = "vecto_chat_confirm"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
 # Tools for the chat itself: never offered to the model.
 OWN_PREFIX = "vecto_chat_"
@@ -165,7 +166,8 @@ def models_for(user: str | None = None, values: dict | None = None) -> list[dict
 
 
 def state(user: str | None = None) -> dict:
-	"""Whether this person can chat now: {ready, reason, models, default, can_manage, max_tool_calls, max_tokens}.
+	"""Whether this person can chat now: {ready, reason, models, default, can_manage, max_tool_calls, max_tokens,
+	tokens_today}.
 	`reason` (None when ready) says what to do; `can_manage` sends a TMS Admin to Settings (board 177)."""
 	user = user or frappe.session.user
 	values = frappe.db.get_singles_dict("TMS Settings")
@@ -192,7 +194,19 @@ def state(user: str | None = None) -> dict:
 		"can_manage": can_manage,
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
+		"tokens_today": tokens_today(user),
 	}
+
+
+def tokens_today(user: str) -> int:
+	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it)."""
+	message = frappe.qb.DocType("Vecto AI Message")
+	used = (
+		frappe.qb.from_(message)
+		.select(frappe.qb.functions("SUM", message.input_tokens + message.output_tokens))
+		.where((message.person == user) & (message.creation >= getdate()))
+	).run()
+	return cint(used[0][0]) if used else 0
 
 
 def _int(values: dict, field: str) -> int:
@@ -301,11 +315,20 @@ def conversation(name: str) -> dict:
 			"error_code",
 			"model",
 			"creation",
+			"modified",
 			"tool_calls",
 		],
 		order_by="creation asc, name asc",
 		limit_page_length=0,
 	)
+	for m in messages:
+		if m.status == "streaming" and _abandoned(m):
+			# Its job ended without finishing it: shown as failed, so the panel offers Try Again, and the next question
+			# marks it failed for good (_streaming with recover). A read writes nothing.
+			parts = _json(m.parts, [])
+			parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
+			m.update({"status": "failed", "error_code": "FAILED", "parts": parts})
+	_mark_committed(messages, doc.person)
 	return {
 		"name": doc.name,
 		"title": doc.title,
@@ -313,6 +336,157 @@ def conversation(name: str) -> dict:
 		"page_context": _json(doc.page_context, {}),
 		"messages": [_shaped(m) for m in messages],
 	}
+
+
+def _titled(changes: list[dict]) -> list[dict]:
+	"""Each change with the record it changes, by its number or title (L-00042), never its ID: the person checks which
+	record a card changes before confirming it. One read per record."""
+	from vecto.services.tool_audit import NUMBER_FIELDS
+
+	titles: dict[tuple, str] = {}
+	for c in changes:
+		ref = (c.get("doctype"), c.get("name"))
+		if ref in titles or not all(ref) or not frappe.db.exists(*ref):
+			titles.setdefault(ref, "")
+			continue
+		titles[ref] = _record_title(*ref, NUMBER_FIELDS)
+	return [{**c, "record_title": titles.get((c.get("doctype"), c.get("name"))) or ""} for c in changes]
+
+
+def _record_title(doctype: str, name: str, number_fields: dict) -> str:
+	"""A record's number or title; a child row (a stop) by its parent's and its place there: L-00042 · Row 2. Only for a
+	record the person may read (a child row by its parent): a tool may change what the person can't open."""
+	meta = frappe.get_meta(doctype)
+	if not meta.istable and not frappe.has_permission(doctype, "read", name):
+		return ""
+	if meta.istable:
+		row = frappe.db.get_value(doctype, name, ["parent", "parenttype", "idx"], as_dict=True)
+		if not row or not row.parenttype:
+			return ""
+		parent = (
+			_record_title(row.parenttype, row.parent, number_fields)
+			if frappe.db.exists(row.parenttype, row.parent)
+			else ""
+		)
+		return _("{0} · Row {1}").format(parent, row.idx) if parent else _("Row {0}").format(row.idx)
+	field = number_fields.get(doctype) or meta.title_field
+	return cstr(frappe.db.get_value(doctype, name, field) if field else "") or ""
+
+
+PREVIEW_KEYS = {"changes", "money", "notifications"}
+
+
+def _card_shaped(p) -> bool:
+	"""A preview a card can show whole: field changes, money and notifications, and something in them."""
+	return (
+		isinstance(p, dict)
+		and set(p) <= PREVIEW_KEYS
+		and isinstance(p.get("changes") or [], list)
+		and bool(p.get("changes") or p.get("notifications") or p.get("money"))
+	)
+
+
+def _about(spec, args: dict, changes: list) -> dict | None:
+	"""The existing record a card's change is on, by its number, when none of its changes names one: the tool's
+	record argument (a comment's load). Only a record the person may read."""
+	from vecto.mcp.registry import _named
+	from vecto.services.tool_audit import RECORD_ARGS, record_title, resolve_record
+
+	if any(c.get("doctype") and _named(c) for c in changes):
+		return None
+	doctype, arg = spec.record or next(((dt, a) for a, dt in RECORD_ARGS.items() if a in args), (None, None))
+	value = args.get(arg) if arg else None
+	if not (doctype and isinstance(value, str) and value.strip()):
+		return None
+	name = resolve_record(doctype, value.strip())
+	if not name or not frappe.has_permission(doctype, "read", name):
+		return None
+	return {"doctype": doctype, "title": record_title(doctype, name)}
+
+
+def _same_change(card: dict, fresh: dict | None, made=None) -> bool:
+	"""Whether a fresh preview still shows what the card showed: the same changes (each field as it is now and what it
+	becomes), the same money and the same notifications (who is told, where documents go). One allowance: a time that
+	defaults to now (a check call's) may have moved on by the time since the card was made, `made`."""
+
+	def plain(value):
+		return json.loads(frappe.as_json(value))  # dates and decimals as the saved card has them
+
+	def changes(p):
+		rows = [
+			(
+				json.dumps([c.get("doctype"), c.get("name"), c.get("field"), c.get("from")], sort_keys=True),
+				c.get("to"),
+			)
+			for c in plain((p or {}).get("changes") or [])
+		]
+		return sorted(
+			rows, key=lambda t: t[0]
+		)  # by the change alone: new values of mixed types don't compare
+
+	card, fresh = card or {}, fresh or {}
+	before, now = changes(card), changes(fresh)
+	if len(before) != len(now) or any(
+		a[0] != b[0] or not _same_to(a[1], b[1], made) for a, b in zip(before, now, strict=True)
+	):
+		return False
+	return plain(card.get("money")) == plain(fresh.get("money")) and plain(
+		card.get("notifications") or []
+	) == plain(fresh.get("notifications") or [])
+
+
+def _same_to(was, now, made) -> bool:
+	"""Equal, or a time that was now when the card was made (a default, such as a check call's time), later now by no
+	more than the time since then (and a minute). Any other time (an ETA, an appointment) must be the same."""
+	if was == now:
+		return True
+	if not (made and isinstance(was, str) and isinstance(now, str)):
+		return False
+	try:
+		was_at, now_at = get_datetime(was), get_datetime(now)
+	except Exception:
+		return False
+	if not (was_at and now_at) or len(was) < 16:  # a date alone is no "now"
+		return False
+	made_at = get_datetime(made)
+	if abs(time_diff_in_seconds(was_at, made_at)) > 120:  # not "now" when the card was made: not a default
+		return False
+	gap = time_diff_in_seconds(now_at, was_at)
+	return 0 <= gap <= time_diff_in_seconds(now_datetime(), made_at) + 60
+
+
+def _committed(cards: list[dict], person: str) -> set:
+	"""The keys of these preview cards whose change the chat's person committed: the idempotency record is saved in the
+	same transaction as the change. Not the audit: its row is queued at once and outlives a change rolled back after
+	it. Vecto's own button records the card's outcome in that transaction too (confirm_preview)."""
+	pairs = {
+		((c.get("args") or {}).get("idempotency_key"), c.get("method"))
+		for c in cards
+		if (c.get("args") or {}).get("idempotency_key")
+	}
+	if not pairs:
+		return set()
+	keys = [k for k, _m in pairs]
+	# get_all: the caller checked the chat is the person's own; only that person's records are counted.
+	stored = frappe.get_all(
+		"Vecto Idempotency Key",
+		filters={"user": person, "idempotency_key": ("in", keys)},
+		fields=["idempotency_key", "scope"],
+	)
+	return {r.idempotency_key for r in stored if (r.idempotency_key, r.scope) in pairs}
+
+
+def _mark_committed(messages, person: str) -> None:
+	"""A card whose change was committed but whose outcome wasn't recorded (the record failed after the write) reads as
+	confirmed, so it is never offered again or cancelled. A read writes nothing."""
+	cards = []
+	for m in messages:
+		m.parts = _json(m.parts, [])
+		cards += [p for p in m.parts if p.get("type") == "preview" and p.get("outcome") not in SETTLED]
+	done = _committed(cards, person)
+	for p in cards:
+		if (p.get("args") or {}).get("idempotency_key") in done:
+			p["outcome"] = "confirmed"
 
 
 def _shaped(m) -> dict:
@@ -578,31 +752,126 @@ def stop(message: str, *, dry_run: bool = True) -> dict:
 	return result
 
 
-def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = True) -> dict:
-	"""Records what the person did with a preview card: confirmed (they committed it from the card) or cancelled
-	(the AI Audit Log keeps it as Cancelled)."""
-	result = _result(dry_run)
-	if outcome not in ("confirmed", "cancelled"):
-		result["errors"] = [_error("INVALID_VALUE", _("Outcome is confirmed or cancelled."), field="outcome")]
-		return result
+SETTLED = ("confirmed", "cancelled")
+
+
+def _card(message: str, part: int, *, lock: bool):
+	"""This person's answer and its preview card at `part`, the answer locked for a commit (the answer's job, another
+	window and the other card actions lock it too, so one action on a card happens at a time)."""
 	if not frappe.db.exists("Vecto AI Message", message):
-		result["errors"] = [_error("NOT_FOUND", _("Answer not found."))]
-		return result
-	# Locked on a commit: the answer's job may be saving the same message (it locks it too).
-	doc = frappe.get_doc("Vecto AI Message", message, for_update=not dry_run)
+		return None, None, None
+	doc = frappe.get_doc("Vecto AI Message", message, for_update=lock)
 	parts = _json(doc.parts, [])
 	card = parts[part] if doc.person == frappe.session.user and 0 <= cint(part) < len(parts) else None
 	if not card or card.get("type") != "preview":
+		return doc, parts, None
+	return doc, parts, card
+
+
+def _settle_committed(doc, parts, card, dry_run: bool) -> None:
+	"""A card whose change was committed (perhaps from another window, or long ago) is confirmed."""
+	if card.get("outcome") not in SETTLED and _committed([card], doc.person):
+		card["outcome"] = "confirmed"
+		if not dry_run:
+			doc.parts = json.dumps(parts)
+			_save(doc)
+
+
+def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
+	"""The card's button: commits the change it shows through the card's own tool, as the person, with the card's
+	idempotency key, and records it confirmed, all while the answer is locked, so a cancel from another window waits
+	and then finds it confirmed. A refused commit leaves the card open with the tool's errors. The model never calls
+	this; Vecto AI isn't offered it."""
+	result = _result(dry_run)
+	doc, parts, card = _card(message, part, lock=not dry_run)
+	if not card:
 		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
+		return result
+	_settle_committed(doc, parts, card, dry_run)
+	result["outcome"] = card.get("outcome")
+	if card.get("outcome") == "confirmed":
+		result["ok"] = True  # already done: this click, a retry or another window
 		return result
 	if card.get("outcome"):
 		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
 		return result
-	result["preview"] = preview(changes=[], notifications=[])
+	result["preview"] = card.get("preview")
 	if dry_run:
 		result["ok"] = True
 		return result
-	card["outcome"] = outcome
+	from vecto.mcp import registry
+
+	args = card.get("args") or {}
+	frappe.flags.vecto_chat = {"conversation": doc.conversation, "chat_message": doc.name}
+	# The card's own savepoint: a tool refused after writing (a hook raising, a permission checked late) leaves nothing.
+	mark = realtime_mark()
+	frappe.db.savepoint(CONFIRM_SAVEPOINT)
+	try:
+		# Previewed again first: the record may have changed since the card was made, and then it would commit what
+		# the person never saw.
+		fresh = registry.call_tool(card.get("tool"), {**args, "dry_run": True})
+		if not (isinstance(fresh, dict) and fresh.get("ok") is True):
+			done = fresh
+		elif not _same_change(card.get("preview"), fresh.get("preview"), made=doc.creation):
+			done = {
+				"ok": False,
+				"errors": [
+					_error(
+						"RECORD_CHANGED",
+						_("This changed since Vecto AI showed it, so nothing was changed."),
+						_("Ask Vecto AI again for a new preview."),
+					)
+				],
+			}
+		else:
+			done = registry.call_tool(card.get("tool"), {**args, "dry_run": False})
+	except frappe.PermissionError:
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
+		frappe.clear_last_message()
+		result["errors"] = [_error("NOT_PERMITTED", _("You may not make this change."))]
+		return result
+	except Exception:
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
+		raise
+	finally:
+		frappe.flags.vecto_chat = None
+	if not (isinstance(done, dict) and done.get("ok") is True):
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
+		result["errors"] = (done.get("errors") if isinstance(done, dict) else None) or [
+			_error("FAILED", _("The change wasn't made."))
+		]
+		return result
+	card["outcome"] = result["outcome"] = "confirmed"
+	doc.parts = json.dumps(parts)
+	_save(doc)
+	result["ok"] = True
+	return result
+
+
+def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = True) -> dict:
+	"""Records what the person did with a preview card: confirmed (for a client that committed it through the card's
+	tool itself) or cancelled (the AI Audit Log keeps it as Cancelled). Under the answer's lock: a card being
+	confirmed in another window is cancelled only after, and then found confirmed."""
+	result = _result(dry_run)
+	if outcome not in SETTLED:
+		result["errors"] = [_error("INVALID_VALUE", _("Outcome is confirmed or cancelled."), field="outcome")]
+		return result
+	doc, parts, card = _card(message, part, lock=not dry_run)
+	if not card:
+		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
+		return result
+	if outcome == "cancelled":
+		_settle_committed(doc, parts, card, dry_run)
+	if card.get("outcome"):
+		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
+		result["outcome"] = card["outcome"]
+		return result
+	result["preview"] = preview(changes=[], notifications=[])
+	result["outcome"] = outcome
+	if dry_run:
+		result["ok"] = True
+		return result
+	card["outcome"] = result["outcome"]
 	doc.parts = json.dumps(parts)
 	_save(doc)
 	if outcome == "cancelled":
@@ -766,6 +1035,7 @@ class Answer:
 			order_by="creation desc, name desc",
 			limit_page_length=HISTORY,
 		)
+		_mark_committed(rows, self.doc.person)  # a change committed from its card reads as confirmed here too
 		out = []
 		for row in reversed(rows):
 			text = row.content or ""
@@ -876,8 +1146,16 @@ class Answer:
 			frappe.flags.vecto_chat = None
 		ok = not (isinstance(result, dict) and result.get("ok") is False)
 		code = (result.get("errors") or [{}])[0].get("code") if isinstance(result, dict) and not ok else None
+		proposed = write and ok and isinstance(result, dict) and result.get("preview") is not None
+		if proposed and not _card_shaped(result["preview"]):
+			# A preview the card can't show (a batch's lists of what it creates and skips): never confirmable from a
+			# card that shows nothing of it.
+			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": "NO_PREVIEW"})
+			return {
+				"error": "NO_PREVIEW: this change can't be shown in chat; the person does it on its own page."
+			}, False
 		self._add_part({"type": "step", "tool": call.name, "ok": ok, "code": code})
-		if write and ok and isinstance(result, dict) and result.get("preview") is not None:
+		if proposed:
 			card_args = {k: v for k, v in args.items() if k != "dry_run"}
 			# Saved before it is shown: the person may act on it at once, and settle_preview reads the saved card.
 			self._add_part(
@@ -887,7 +1165,12 @@ class Answer:
 					"method": spec.method,
 					"label": _action_label(call.name),
 					"args": card_args,
-					"preview": result["preview"],
+					"preview": {
+						**result["preview"],
+						"changes": _titled(result["preview"].get("changes") or []),
+					},
+					# The record a change is on when no change names one (a new comment on a load).
+					"about": _about(spec, card_args, result["preview"].get("changes") or []),
 					"outcome": None,
 				},
 				save_first=True,

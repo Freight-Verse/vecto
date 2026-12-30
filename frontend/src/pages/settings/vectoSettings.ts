@@ -23,7 +23,10 @@ export type VectoSettings = {
 	intake_model_ready: boolean
 	/** Why reading is on but Intake reads nothing (a provider or endpoint changed since), else null. */
 	intake_paused: string | null
+	/** Where chats could go now, for a TMS Admin turning chat on (brief 0049); null for others. */
+	chat_destinations: ChatDestination[] | null
 }
+export type ChatDestination = { destination: string; provider: string; endpoint: string; models: string[] }
 /** A Flow Model the Intake Model may be, and where it sends documents (endpoint empty: the provider's own). */
 export type IntakeModel = {
 	name: string
@@ -141,4 +144,24 @@ export function withIntakeDestination(
 	if (Number(out.intake_reads_documents) !== 1 || Number(stored.intake_reads_documents)) return out
 	const m = models?.find((x) => x.name === model)
 	return m ? { ...out, intake_destination: m.destination } : out
+}
+
+/** Where chats go, one line per provider and endpoint. */
+export function chatDestinationLines(destinations: ChatDestination[] | null): string[] {
+	return (destinations ?? []).map((d) =>
+		d.endpoint
+			? __("{0} at {1}: {2}", [d.provider, d.endpoint, d.models.join(", ")])
+			: __("{0}, at its own endpoint: {1}", [d.provider, d.models.join(", ")]),
+	)
+}
+
+/** Turning chat on agrees to every destination shown: the save carries them, and the server refuses it if they
+ * changed since. */
+export function withChatDestinations(
+	out: Record<string, unknown>,
+	stored: Record<string, string | number | null>,
+	destinations: ChatDestination[] | null,
+): Record<string, unknown> {
+	if (Number(out.chat_sends_data) !== 1 || Number(stored.chat_sends_data)) return out
+	return destinations ? { ...out, chat_destinations: destinations.map((d) => d.destination) } : out
 }

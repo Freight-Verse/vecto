@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-30 · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) is done (#294, #295, #296); brief 0049 (Vecto AI chat) part 1, the backend, is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-30 · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) is done (#294, #295, #296); brief 0049 (Vecto AI chat) part 1 is merged (#297), part 2, the panel, is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -45,8 +45,8 @@ three fixes, released on 2026-12-19.
     (#296).
 17. Vecto AI chat (brief 0049, three PRs): part 1, the backend (Vecto AI Conversation and Message, Settings → Vecto
     AI chat fields with the consent, the answer loop over Vecto's tools with preview cards, `vecto_chat_*` tools,
-    Cancelled in the AI Audit Log), is in review. Next: part 2, the panel (boards 21, 120, 124, 127, 176–178), then
-    part 3, the Vecto AI page (21, 129).
+    Cancelled in the AI Audit Log), is merged (#297). Part 2, the panel (boards 21, 120, 124, 127, 176–178), is in
+    review. Next: part 3, the Vecto AI page (21, 129).
 
 ## Recently completed (merged to `develop`)
 | PR | What |

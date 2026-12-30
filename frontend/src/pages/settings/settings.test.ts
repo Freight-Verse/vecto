@@ -23,6 +23,8 @@ import {
 	formatOf,
 	intakeModelOptions,
 	withIntakeDestination,
+	withChatDestinations,
+	chatDestinationLines,
 	markupOf,
 	NO_MODEL,
 	newValues,
@@ -421,6 +423,36 @@ describe("SettingsVecto", () => {
 })
 
 describe("two sidebars", () => {
+	it("a save reloads the chat panel's status: chat turned on there shows at once", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		vi.mocked(get).mockResolvedValue({
+			modified: "m1",
+			can_edit: true,
+			values: {},
+			titles: {},
+			keys: {},
+			number_formats: [],
+			ai_models: [],
+		})
+		const { useChat } = await import("@/stores/chat")
+		const status = vi.spyOn(useChat(), "loadStatus").mockResolvedValue()
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+		})
+		await flushPromises()
+		w.findComponent({ name: "WritePreviewDialog" }).vm.$emit("done", { ok: true })
+		await flushPromises()
+		expect(status).toHaveBeenCalled()
+		w.unmount()
+	})
+
 	it("folds the app sidebar under a page sidebar unless the user opens it", async () => {
 		const { railed } = await import("@/secondaryNav")
 		expect(railed(false, 0, false)).toBe(false)
@@ -458,6 +490,26 @@ describe("intake model choices", () => {
 			withIntakeDestination({ intake_reads_documents: 0 }, { intake_reads_documents: 1 }, models, "GPT"),
 		).toEqual({ intake_reads_documents: 0 })
 		expect(withIntakeDestination({ x: 1 }, off, models, "GPT")).toEqual({ x: 1 })
+	})
+	it("turning chat on carries every destination shown, and only then (brief 0049)", () => {
+		const shown = [
+			{ destination: "d1", provider: "anthropic", endpoint: "", models: ["Claude"] },
+			{ destination: "d2", provider: "openai", endpoint: "https://llm.example.com", models: ["GPT", "Mini"] },
+		]
+		expect(withChatDestinations({ chat_sends_data: 1 }, { chat_sends_data: 0 }, shown)).toEqual({
+			chat_sends_data: 1,
+			chat_destinations: ["d1", "d2"],
+		})
+		expect(withChatDestinations({ chat_sends_data: 1 }, { chat_sends_data: 1 }, shown)).toEqual({
+			chat_sends_data: 1,
+		})
+		expect(withChatDestinations({ chat_max_tokens: 9000 }, { chat_sends_data: 0 }, shown)).toEqual({
+			chat_max_tokens: 9000,
+		})
+		expect(chatDestinationLines(shown)).toEqual([
+			"anthropic, at its own endpoint: Claude",
+			"openai at https://llm.example.com: GPT, Mini",
+		])
 	})
 	it("doesn't call a model Off that is on but not this admin's to pick", () => {
 		expect(intakeModelOptions([{ name: "Claude" }], "Restricted", true).at(-1)).toEqual({
