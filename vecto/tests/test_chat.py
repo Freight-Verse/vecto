@@ -359,9 +359,16 @@ class TestChat(FrappeTestCase):
 
 	def test_stop_ends_the_answer_and_keeps_its_text(self):
 		message = self.ask()["message"]
-		self.assertTrue(chat.stop(message, dry_run=False)["ok"])
-		doc = self.answer(message, says("Partly", " written"))
-		self.assertEqual((doc.status, doc.content), ("stopped", "Partly"))
+
+		def stream():
+			yield chunk("Partly")
+			self.assertTrue(chat.stop(message, dry_run=False)["ok"])  # pressed while it writes
+			yield chunk(" written")  # already on its way
+			yield chunk(" and never sent")
+			yield chunk(finish="stop")
+
+		doc = self.answer(message, stream())
+		self.assertEqual((doc.status, doc.content), ("stopped", "Partly written"))
 		self.assertEqual(chat.stop(message, dry_run=False)["errors"][0]["code"], "NO_CHANGE")
 
 	# --- privacy ---------------------------------------------------------------------------------------------------
@@ -403,6 +410,91 @@ class TestChat(FrappeTestCase):
 		self.assertFalse(frappe.db.exists("Vecto AI Conversation", name))
 		self.assertFalse(frappe.db.count("Vecto AI Message", {"conversation": name}))
 
+	# --- review fixes -------------------------------------------------------------------------------------------
+
+	def test_a_deleted_chat_leaves_no_copy_and_its_preview_no_title(self):
+		result = self.ask("My secret question about L-00042")
+		self.answer(result["message"], says("Done."))
+		name = result["conversation"]
+		preview = chat.delete(name, dry_run=True)["preview"]
+		self.assertNotIn("secret", json.dumps(preview))
+		self.assertTrue(chat.delete(name, dry_run=False)["ok"])
+		self.assertFalse(
+			frappe.db.exists(
+				"Deleted Document",
+				{
+					"deleted_doctype": ("in", ["Vecto AI Conversation", "Vecto AI Message"]),
+					"deleted_name": ("in", [name, result["message"]]),
+				},
+			)
+		)
+
+	def test_a_cancelled_card_withholds_its_tools_private_fields(self):
+		message = self.ask()["message"]
+		spec = registry._REGISTRY["vecto_testchat_tender"]
+		with patch.object(spec, "private", ("number",)):
+			doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+			index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+			with patch("vecto.services.chat.frappe.enqueue") as audit:
+				chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertNotIn("L-00042", audit.call_args.kwargs["row"]["args"])
+
+	def test_requests_are_bounded_when_the_model_only_loads_tools_and_sends_no_usage(self):
+		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
+		message = self.ask()["message"]
+		bare = [chunk(calls=[call_chunk(0, "c0", "load_tools", '{"names": []}')]), chunk(finish="tool_calls")]
+		doc = self.answer(message, *[bare] * 10)
+		self.assertEqual((doc.status, doc.error_code), ("failed", "TOO_MANY_STEPS"))
+		self.assertEqual(self.model.call_count, 1 + chat.MAX_EXTRA_TURNS)
+		self.assertGreater(doc.output_tokens, 0)  # estimated when the provider sends none
+
+	def test_stop_before_the_answer_starts_sends_nothing(self):
+		message = self.ask()["message"]
+		chat.stop(message, dry_run=False)
+		doc = self.answer(message)
+		self.assertEqual(doc.status, "stopped")
+		self.assertEqual(self.model.call_count, 0)
+
+	def test_stop_during_one_tool_skips_the_next(self):
+		message = self.ask()["message"]
+
+		def stop_on_lookup(number):
+			LOOKUPS.append(number)
+			frappe.cache.set_value(chat.STOP_KEY.format(message), 1)
+			return {"number": number}
+
+		with patch.object(
+			registry._REGISTRY["vecto_testchat_lookup"], "method", "vecto.tests.test_chat.stop_on_lookup"
+		):
+			global stop_on_lookup_impl
+			stop_on_lookup_impl = stop_on_lookup
+			doc = self.answer(
+				message,
+				uses(
+					("vecto_testchat_lookup", {"number": "L-1"}), ("vecto_testchat_lookup", {"number": "L-2"})
+				),
+			)
+		self.assertEqual(LOOKUPS, ["L-1"])
+		self.assertEqual(doc.status, "stopped")
+
+	def test_a_preview_key_is_always_vectos_own(self):
+		message = self.ask()["message"]
+		doc = self.answer(
+			message,
+			uses(
+				("vecto_testchat_tender", {"number": "L-1", "idempotency_key": "model-key"}),
+			),
+		)
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		self.assertNotEqual(card["args"]["idempotency_key"], "model-key")
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")
+
+
+stop_on_lookup_impl = None
+
+
+def stop_on_lookup(number: str):
+	return stop_on_lookup_impl(number)

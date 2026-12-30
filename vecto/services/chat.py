@@ -34,6 +34,7 @@ TITLE_CHARS = 60
 STOP_KEY = "vecto_chat_stop:{}"
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
+MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
 # Tools for the chat itself: never offered to the model.
 OWN_PREFIX = "vecto_chat_"
 # The model's provider errors, as the person sees them (board 127).
@@ -347,8 +348,8 @@ def delete(name: str, *, dry_run: bool = True) -> dict:
 				"doctype": "Vecto AI Conversation",
 				"name": doc.name,
 				"field": "deleted",
-				"from": doc.title,
-				"to": None,
+				"from": 0,  # not the title: it is the person's own words, and the preview goes to the audit
+				"to": 1,
 			}
 		],
 		notifications=[
@@ -364,9 +365,10 @@ def delete(name: str, *, dry_run: bool = True) -> dict:
 		for m in frappe.get_all("Vecto AI Message", filters={"conversation": doc.name}, pluck="name"):
 			msg = frappe.get_doc("Vecto AI Message", m)
 			msg.flags.vecto_chat = True
-			msg.delete(ignore_permissions=True)  # see _save
+			# Permanently: a Deleted Document copy would keep the private text where System Managers read it.
+			msg.delete(ignore_permissions=True, delete_permanently=True)  # see _save
 		doc.flags.vecto_chat = True
-		doc.delete(ignore_permissions=True)
+		doc.delete(ignore_permissions=True, delete_permanently=True)
 	result["ok"] = True
 	return result
 
@@ -525,7 +527,11 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 	doc.parts = json.dumps(parts)
 	_save(doc)
 	if outcome == "cancelled":
+		from vecto.mcp import registry
 		from vecto.mcp.registry import redact, write_audit
+
+		spec = registry.get_spec(card.get("tool"))
+		private = spec.private if spec else ()  # the tool's own withheld fields, as its own audit row does
 
 		frappe.enqueue(
 			write_audit,
@@ -538,7 +544,7 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 				"status": "Cancelled",
 				"dry_run": 1,
 				"idempotency_key": (card.get("args") or {}).get("idempotency_key"),
-				"args": redact(card.get("args") or {}),
+				"args": redact(card.get("args") or {}, private=private),
 				"conversation": doc.conversation,
 				"chat_message": doc.name,
 			},
@@ -598,10 +604,17 @@ class Answer:
 		agreed = _consent(self.values)
 		self.loaded = _page_tools(_json(self.conversation.page_context, {}))
 		messages = [{"role": "system", "content": _system_prompt(self.conversation)}, *self._history()]
+		turns = 0
 		while True:
 			remaining = max_tokens - self.output_tokens
 			if remaining <= 0:
 				return self.finish("failed", "TOO_LONG")
+			turns += 1
+			if turns > max_steps + MAX_EXTRA_TURNS:
+				# load_tools and refused calls aren't steps: this bounds the requests whatever the model asks for.
+				return self.finish("failed", "TOO_MANY_STEPS")
+			if self._stopped():
+				return self.finish("stopped")  # nothing more goes to the provider
 			try:
 				turn = llm.chat_turn(
 					model,
@@ -615,7 +628,8 @@ class Answer:
 			except VectoError as e:
 				return self.fail(PROBLEMS.get(e.code, "PROVIDER_BUSY"), e.message)
 			self.input_tokens += turn.input_tokens
-			self.output_tokens += turn.output_tokens
+			# A provider that sends no usage still counts against the cap: about four characters a token.
+			self.output_tokens += turn.output_tokens or _estimated_tokens(turn)
 			if turn.text:
 				self._add_text(turn.text)
 			if turn.stopped or self._stopped():
@@ -643,6 +657,8 @@ class Answer:
 				if ended:
 					messages.append(self._tool_message(call, {"skipped": True}))
 					continue
+				if self._stopped():
+					return self.finish("stopped")
 				if call.name != LOAD_TOOLS:
 					self.steps += 1
 					if self.steps > max_steps:
@@ -723,7 +739,8 @@ class Answer:
 				return {"error": "This change can't be previewed, so Vecto AI can't propose it."}, False
 			args["dry_run"] = True  # the model never commits (decision 4)
 			if "idempotency_key" in spec.signature.parameters:
-				args["idempotency_key"] = args.get("idempotency_key") or str(uuid.uuid4())
+				# Always Vecto's own: a key the model repeats would replay another proposal on Confirm.
+				args["idempotency_key"] = str(uuid.uuid4())
 		frappe.flags.vecto_chat = {"conversation": self.doc.conversation, "chat_message": self.doc.name}
 		try:
 			result = registry.call_tool(call.name, args)
@@ -805,6 +822,11 @@ class Answer:
 		_save(self.conversation)
 		_commit()
 		self._publish("done", status=status, error_code=code, parts=self.parts)
+
+
+def _estimated_tokens(turn) -> int:
+	size = len(turn.text) + sum(len(c.name) + len(c.arguments or "") for c in turn.tool_calls)
+	return max(1, size // 4)
 
 
 def _commit() -> None:
