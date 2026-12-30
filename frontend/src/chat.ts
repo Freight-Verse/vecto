@@ -83,7 +83,7 @@ export function isChatEvent(data: unknown): data is ChatEvent {
 /** Applies one event to the answer it belongs to, in place. Returns false when the answer isn't in `messages`.
  * Text arrives in pieces and joins the last text part, as the server builds it; a part lands at its index; done
  * brings the answer as saved, which settles anything a missed event left out. */
-export function applyEvent(messages: ChatMessage[], event: ChatEvent): boolean {
+export function applyEvent(messages: ChatMessage[], event: ChatEvent): boolean | "gap" {
 	const message = messages.find((m) => m.name === event.message)
 	if (!message) return false
 	if (event.type === "text" && event.delta) {
@@ -93,6 +93,9 @@ export function applyEvent(messages: ChatMessage[], event: ChatEvent): boolean {
 		else message.parts.push({ type: "text", text: event.delta })
 	} else if (event.type === "part" && event.part) {
 		const at = typeof event.index === "number" ? event.index : message.parts.length
+		// A part past the end: an event was missed, so this one's place isn't known here. A card settles by its place,
+		// so it waits for the answer as saved (the caller reads it) rather than landing at the wrong index.
+		if (at > message.parts.length) return "gap"
 		if (at < message.parts.length) message.parts[at] = event.part
 		else message.parts.push(event.part)
 	} else if (event.type === "done") {

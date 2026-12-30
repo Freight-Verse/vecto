@@ -152,29 +152,34 @@ describe("a preview card", () => {
 		const m = message()
 		api.post.mockResolvedValue({ ok: true })
 		await chat.confirmCard(m, 0)
-		expect(api.post.mock.calls[0]).toEqual([
-			"vecto.api.tender.create",
-			{ load: "L-00042", idempotency_key: "k-preview", dry_run: false },
+		expect(api.post.mock.calls.map((c) => [c[0], (c[1] as { dry_run: boolean }).dry_run])).toEqual([
+			["vecto.api.chat.settle_preview", true], // still undecided on the server?
+			["vecto.api.tender.create", false],
+			["vecto.api.chat.settle_preview", false],
 		])
-		expect(api.post.mock.calls[1][0]).toBe("vecto.api.chat.settle_preview")
-		expect(api.post.mock.calls[1][1]).toMatchObject({ message: "a1", part: 0, outcome: "confirmed", dry_run: false })
+		expect(api.post.mock.calls[1][1]).toEqual({ load: "L-00042", idempotency_key: "k-preview", dry_run: false })
+		expect(api.post.mock.calls[2][1]).toMatchObject({ message: "a1", part: 0, outcome: "confirmed" })
 		expect(m.parts[0].outcome).toBe("confirmed")
 	})
 
 	it("after a lost answer, the button tries again with the same key; a refusal says why", async () => {
 		const m = message()
-		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
+		api.post.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("Failed to fetch"))
 		await chat.confirmCard(m, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: true })
 		expect(m.parts[0].outcome).toBeNull()
 		api.post.mockResolvedValue({ ok: true })
 		await chat.confirmCard(m, 0)
-		expect(api.post.mock.calls[1][1]).toMatchObject({ idempotency_key: "k-preview", dry_run: false })
+		const commits = api.post.mock.calls.filter((c) => c[0] === "vecto.api.tender.create")
+		expect(commits.map((c) => (c[1] as { idempotency_key: string }).idempotency_key)).toEqual([
+			"k-preview",
+			"k-preview",
+		])
 		expect(m.parts[0].outcome).toBe("confirmed")
 
 		const other = message()
 		api.post.mockReset()
-		api.post.mockRejectedValueOnce(
+		api.post.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(
 			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
 				ok: false,
 			}),
@@ -380,5 +385,53 @@ describe("review fixes, round 4", () => {
 		api.get.mockResolvedValueOnce(convo("c1", { model: "m1", messages: [msg("a1", "done")] }))
 		await chat.reload()
 		expect(chat.model).toBe("m2")
+	})
+})
+
+describe("review fixes, round 5", () => {
+	const card = {
+		type: "preview" as const,
+		tool: "t",
+		method: "vecto.api.x.y",
+		label: "Do It",
+		args: { idempotency_key: "k1" },
+		preview: { changes: [], notifications: [] },
+		outcome: null,
+	}
+	const answer = (parts: unknown[], status: "streaming" | "done" = "streaming") => ({
+		name: "a1",
+		role: "assistant" as const,
+		status,
+		content: "",
+		parts: parts as never,
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	})
+
+	it("a card cancelled in another window isn't committed here", async () => {
+		chat.show(convo("c1", { messages: [answer([structuredClone(card)], "done")] }))
+		api.post.mockRejectedValueOnce(
+			new ApiError([{ code: "NO_CHANGE", message: "This preview was already cancelled.", hint: null }], {
+				ok: false,
+				errors: [{ code: "NO_CHANGE", message: "This preview was already cancelled." }],
+			}),
+		)
+		api.get.mockResolvedValue(convo("c1", { messages: [answer([{ ...card, outcome: "cancelled" }], "done")] }))
+		await chat.confirmCard(chat.messages[0], 0)
+		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.settle_preview"])
+		expect(chat.card("a1", 0).error).toBe("This preview was already cancelled.")
+	})
+
+	it("after a missed event, a card waits for the answer as saved instead of landing in the wrong place", async () => {
+		chat.stopPolling()
+		chat.show(convo("c1", { messages: [answer([{ type: "text", text: "Checking." }])] }))
+		const saved = [{ type: "text", text: "Checking." }, { type: "step", tool: "a", ok: true, code: null }, card]
+		api.get.mockResolvedValueOnce(convo("c1", { messages: [answer(saved)] }))
+		socket.listener!({ conversation: "c1", message: "a1", type: "part", index: 2, part: card })
+		await new Promise((r) => setTimeout(r, 0))
+		expect(chat.messages[0].parts.map((p) => p.type)).toEqual(["text", "step", "preview"])
+		chat.stopPolling()
 	})
 })

@@ -177,6 +177,18 @@ describe("the welcome", () => {
 		w.unmount()
 	})
 
+	it("Try Again opens the recent chat that failed to open, not the welcome", async () => {
+		const { w } = await panel(READY)
+		api.get.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await w.find('[data-part="vecto.chat.welcome.recent"]').trigger("click")
+		await flushPromises()
+		api.get.mockClear()
+		await w.findAll("button").find((b) => b.text() === "Try Again")!.trigger("click")
+		await flushPromises()
+		expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversation", { name: "c9" })
+		w.unmount()
+	})
+
 	it("Enter sends what the person typed; Shift+Enter doesn't", async () => {
 		const { w } = await panel(READY)
 		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
@@ -277,10 +289,11 @@ describe("a chat", () => {
 		api.post.mockResolvedValue({ ok: true })
 		await card.find('[data-part="vecto.chat.preview.confirm"]').trigger("click")
 		await flushPromises()
-		expect(api.post.mock.calls[0]).toEqual([
-			"vecto.api.tender.create",
-			{ load: "L-00042", idempotency_key: "k1", dry_run: false },
-		])
+		expect(api.post.mock.calls.find((c) => c[0] === "vecto.api.tender.create")?.[1]).toEqual({
+			load: "L-00042",
+			idempotency_key: "k1",
+			dry_run: false,
+		})
 		expect(w.find('[data-part="vecto.chat.preview"]').text()).toContain("Done")
 		expect(w.find('[data-part="vecto.chat.preview.confirm"]').exists()).toBe(false)
 		w.unmount()

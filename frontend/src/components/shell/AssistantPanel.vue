@@ -155,7 +155,8 @@ onMounted(() => {
 })
 
 function retryLoad() {
-	if (chat.error && chat.conversation) void chat.open(chat.conversation.name)
+	const failed = chat.failedOpen ?? chat.conversation?.name
+	if (chat.error && failed) void chat.open(failed)
 	else if (chat.error) chat.newChat()
 	else void chat.loadStatus()
 }

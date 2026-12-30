@@ -853,6 +853,7 @@ class Answer:
 			order_by="creation desc, name desc",
 			limit_page_length=HISTORY,
 		)
+		_mark_committed(rows, self.doc.person)  # a change committed from its card reads as confirmed here too
 		out = []
 		for row in reversed(rows):
 			text = row.content or ""

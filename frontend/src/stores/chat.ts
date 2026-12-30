@@ -40,11 +40,16 @@ let polls = 0
  * A chat read while its answer is on screen. A read from just before the stream finished must not put an answer back
  * to streaming, and with realtime live an answer still streaming keeps the text received since its last save.
  */
-export function reconcile(local: ChatMessage[], incoming: ChatMessage[], live: boolean): ChatMessage[] {
+export function reconcile(
+	local: ChatMessage[],
+	incoming: ChatMessage[],
+	live: boolean,
+	gaps: string[] = [],
+): ChatMessage[] {
 	const mine = new Map(local.map((m) => [m.name, m]))
 	return incoming.map((m) => {
 		const here = mine.get(m.name)
-		if (!here || m.status !== "streaming") return m
+		if (!here || m.status !== "streaming" || gaps.includes(m.name)) return m
 		return here.status !== "streaming" || live ? here : m
 	})
 }
@@ -63,6 +68,8 @@ export const useChat = defineStore("chat", {
 		sendError: null as string | null,
 		// A question whose send got no clear answer keeps its key, so asking it again can't ask twice.
 		// A question whose answer was lost: its key and exactly what was sent, so a retry is the same request.
+		gaps: [] as string[], // answers that missed an event: the next read replaces them whole
+		failedOpen: null as string | null, // the chat that failed to open, for Try Again
 		pending: null as { text: string; key: string; body: Record<string, unknown> } | null,
 		cards: {} as Record<string, CardState>,
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
@@ -100,7 +107,13 @@ export const useChat = defineStore("chat", {
 				return
 			}
 			// An answer this tab is still asking for: its ID comes back with the send.
-			if (!applyEvent(this.messages, data)) {
+			const applied = applyEvent(this.messages, data)
+			if (applied === "gap") {
+				this.gaps.push(data.message)
+				void this.reload()
+				return
+			}
+			if (!applied) {
 				if (this.sending) this.early.push(data)
 				return
 			}
@@ -142,6 +155,8 @@ export const useChat = defineStore("chat", {
 		newChat() {
 			opened++
 			this.loading = false // an open still on its way is dropped, so it can't clear this itself
+			this.failedOpen = null
+			this.gaps = []
 			this.conversation = null
 			this.messages = []
 			this.error = null
@@ -160,9 +175,11 @@ export const useChat = defineStore("chat", {
 			try {
 				const convo = await get<Conversation>("vecto.api.chat.conversation", { name })
 				if (mine !== opened) return
+				this.failedOpen = null
 				this.show(convo, true)
 			} catch (e) {
 				if (mine !== opened) return
+				this.failedOpen = name
 				this.error = e instanceof Error ? e.message : String(e)
 			} finally {
 				if (mine === opened) this.loading = false
@@ -180,8 +197,9 @@ export const useChat = defineStore("chat", {
 				const wasAnswering = this.answering
 				this.show({
 					...convo,
-					messages: reconcile(this.messages, convo.messages, realtimeStatus.value === "live"),
+					messages: reconcile(this.messages, convo.messages, realtimeStatus.value === "live", this.gaps),
 				})
+				this.gaps = []
 				if (wasAnswering && !this.answering) this.answered() // finished without a realtime "done"
 			} catch {
 				// The next poll or the realtime stream tries again.
@@ -296,7 +314,7 @@ export const useChat = defineStore("chat", {
 			let done = false
 			for (const event of early) {
 				if (event.conversation !== conversation) continue
-				applyEvent(this.messages, event)
+				if (applyEvent(this.messages, event) === "gap") this.gaps.push(event.message)
 				if (event.type === "done") done = true
 			}
 			if (done) this.answered()
@@ -324,6 +342,19 @@ export const useChat = defineStore("chat", {
 			state.busy = true
 			state.error = null
 			try {
+				// Decided in another window (cancelled there)? The server's card says so; then nothing is committed here.
+				const check = await post<WriteResult>("vecto.api.chat.settle_preview", {
+					message: message.name,
+					part: index,
+					outcome: "confirmed",
+					dry_run: true,
+				}).catch((e) => (e instanceof ApiError && e.result ? (e.result as WriteResult) : null))
+				const decided = (check?.errors as { code: string; message: string }[] | undefined)?.[0]
+				if (decided?.code === "NO_CHANGE") {
+					state.error = decided.message
+					void this.reload()
+					return
+				}
 				await post<WriteResult>(part.method, { ...part.args, dry_run: false })
 				state.uncertain = false
 				this.settled(message, index, "confirmed")

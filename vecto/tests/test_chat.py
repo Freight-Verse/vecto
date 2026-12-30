@@ -413,6 +413,29 @@ class TestChat(FrappeTestCase):
 		result = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertTrue(result["ok"], result["errors"])
 
+	def test_the_model_hears_a_card_committed_from_its_button_was_confirmed(self):
+		first = self.ask()
+		doc = self.answer(first["message"], uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": doc.person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)  # committed; settle_preview never recorded it
+		second = self.ask("Did it go?", conversation=first["conversation"])
+		self.answer(second["message"], says("Yes."))
+		history = json.dumps(self.model.call_args.kwargs["messages"])
+		self.assertIn(": confirmed]", history)
+		self.assertNotIn("not decided yet", history)
+
 	def test_a_card_names_the_record_each_change_is_on_by_its_number(self):
 		from vecto.tests.test_load_lifecycle import make_load
 
