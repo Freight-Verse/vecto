@@ -41,6 +41,19 @@ def lookup(number: str) -> dict:
 	}
 
 
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True, name="vecto_testchat_missing")
+def missing(number: str) -> dict:
+	"""READ: Test tool: a lookup that finds nothing.
+
+	Args:
+		number: The load number.
+	"""
+	from vecto.exceptions import VectoError
+
+	raise VectoError("NOT_FOUND", f"No load {number}.")
+
+
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True, name="vecto_testchat_tender")
 def tender(number: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
@@ -121,7 +134,7 @@ class TestChat(FrappeTestCase):
 
 	@classmethod
 	def tearDownClass(cls):
-		for name in ("vecto_testchat_lookup", "vecto_testchat_tender"):
+		for name in ("vecto_testchat_lookup", "vecto_testchat_tender", "vecto_testchat_missing"):
 			registry._REGISTRY.pop(name, None)
 		super().tearDownClass()
 
@@ -139,6 +152,12 @@ class TestChat(FrappeTestCase):
 			"TMS Settings",
 			{"chat_model": model, "chat_sends_data": on, "chat_consent": json.dumps(agreed) if on else None},
 		)
+
+	def drop_model_role(self, role):
+		frappe.set_user("Administrator")
+		model = frappe.get_doc("Flow Model", ROLE_MODEL)
+		model.set("roles", [r for r in model.roles if r.role != role])
+		model.save()
 
 	def ask(self, text="Where is L-00042?", user=None, **kw):
 		frappe.set_user(user or "Administrator")
@@ -812,6 +831,7 @@ class TestChat(FrappeTestCase):
 		model = frappe.get_doc("Flow Model", ROLE_MODEL)
 		model.append("roles", {"role": "_Test Chat Portal Role"})
 		model.save()
+		self.addCleanup(self.drop_model_role, "_Test Chat Portal Role")
 		user = website_user()
 		frappe.get_doc("User", user).add_roles("_Test Chat Portal Role")
 		self.assertEqual(frappe.db.get_value("User", user, "user_type"), "Website User")
@@ -835,6 +855,30 @@ class TestChat(FrappeTestCase):
 			uses(("vecto_testchat_lookup", {"number": "L-1"}), ("vecto_testchat_lookup", {"number": "L-2"})),
 		)
 		self.assertEqual((doc.error_code, doc.tool_calls, len(LOOKUPS)), ("TOO_MANY_STEPS", 1, 1))
+
+	def test_a_disabled_account_cant_chat_even_with_an_answer_queued(self):
+		message = self.ask(user=self.dispatcher, model=ROLE_MODEL)["message"]
+		frappe.db.set_value("User", self.dispatcher, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", self.dispatcher, "enabled", 1)
+		doc = self.answer(message, says("Never asked."))
+		self.assertEqual(self.model.call_count, 0)
+		self.assertEqual(doc.error_code, "NOT_SET_UP")
+
+	def test_a_model_for_desk_users_is_open_to_every_desk_user(self):
+		model = frappe.get_doc("Flow Model", ROLE_MODEL)
+		model.append("roles", {"role": "Desk User"})
+		model.save()
+		self.addCleanup(self.drop_model_role, "Desk User")
+		frappe.set_user(self.finance)
+		self.assertIn(ROLE_MODEL, [m["name"] for m in chat.state()["models"]])
+
+	def test_a_read_tools_own_error_keeps_its_code(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_missing", {"number": "L-9"})), says("Not found."))
+		self.assertEqual(json.loads(doc.parts)[0]["code"], "NOT_FOUND")
+		self.assertIn("NOT_FOUND", json.dumps(self.model.call_args.kwargs["messages"]))
+		with self.assertRaises(frappe.ValidationError):  # REST and MCP still get a plain validation error
+			registry.get_spec("vecto_testchat_missing").wrapper(number="L-9")
 
 
 def refuse(number: str):

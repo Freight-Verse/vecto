@@ -249,6 +249,8 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 		status, error_code = "Error", e.code
 		if spec.read_only:
 			summary = e.message
+			if frappe.flags.get("vecto_tool_source") == "chat":
+				raise  # Vecto AI's loop reads the code (brief 0049); REST and MCP get a plain validation error
 			raise frappe.ValidationError(_error_text(e)) from None
 		summary = {"ok": False, "errors": [e.as_dict()]}
 		return summary

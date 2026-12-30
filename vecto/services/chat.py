@@ -131,14 +131,18 @@ def _roles(user: str) -> set:
 	its next request."""
 	if user == "Administrator":
 		return set(frappe.get_all("Role", pluck="name"))
-	return set(frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")) | {
-		"All"
-	}
+	stored = set(frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role"))
+	# Frappe's automatic roles, which no Has Role row holds: All and Guest for everyone, Desk User for desk users.
+	return stored | {"All", "Guest"} | ({"Desk User"} if _desk_user(user) else set())
 
 
 def _desk_user(user: str) -> bool:
 	"""Chat is for desk users: Vecto AI Conversation and Message are read by the Desk User role."""
-	return user == "Administrator" or frappe.db.get_value("User", user, "user_type") == "System User"
+	if user == "Administrator":
+		return True
+	row = frappe.db.get_value("User", user, ["user_type", "enabled"], as_dict=True)
+	# A disabled account can't chat, even with an answer already queued (the worker doesn't check it).
+	return bool(row and row.user_type == "System User" and cint(row.enabled))
 
 
 def _may_use(model: dict, roles: set) -> bool:
