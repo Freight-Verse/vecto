@@ -622,6 +622,45 @@ class TestChat(FrappeTestCase):
 			chat.stop(message, dry_run=False)
 		self.assertGreaterEqual(kept.call_args.kwargs["expires_in_sec"], 24 * 3600)
 
+	def test_the_limits_hold_on_a_plain_save_and_fill_in_when_empty(self):
+		doc = frappe.get_doc("TMS Settings")
+		doc.chat_max_tokens = 10
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		doc.reload()
+		doc.chat_max_tokens = 0
+		doc.chat_max_tool_calls = None
+		doc.save()
+		self.assertEqual(
+			(
+				frappe.db.get_single_value("TMS Settings", "chat_max_tokens"),
+				frappe.db.get_single_value("TMS Settings", "chat_max_tool_calls"),
+			),
+			(8000, 10),
+		)
+
+	def test_a_card_settled_while_the_answer_finishes_keeps_its_outcome(self):
+		message = self.ask()["message"]
+		real_finish = chat.Answer.finish
+
+		def settle_then_finish(answer, status, code=None):
+			index = next(i for i, p in enumerate(answer.parts) if p["type"] == "preview")
+			with patch("vecto.services.chat.frappe.enqueue"):
+				self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
+			return real_finish(answer, status, code)
+
+		with patch.object(chat.Answer, "finish", settle_then_finish):
+			doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-1"})))
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		self.assertEqual(card["outcome"], "cancelled")
+
+	def test_a_token_count_is_not_a_secret(self):
+		message = self.ask()["message"]
+		doc = self.answer(
+			message, uses(("vecto_testchat_tender", {"number": "L-1", "changes": {"chat_max_tokens": 4000}}))
+		)
+		self.assertIn("preview", [p["type"] for p in json.loads(doc.parts)])
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")

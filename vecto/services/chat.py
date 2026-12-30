@@ -183,6 +183,18 @@ def _int(values: dict, field: str) -> int:
 def validate_settings(doc) -> None:
 	"""TMS Settings, on every save: turning chat on records the destinations shown (only Vecto Settings shows them);
 	off clears them; still on keeps what was agreed, whatever a save sends."""
+	from vecto.services.settings import RANGES
+
+	for field in ("chat_max_tool_calls", "chat_max_tokens"):
+		# The same limits as Vecto Settings, on every save. Never stored (an older site) or empty: the default.
+		if not cint(doc.get(field)):
+			doc.set(field, cint(doc.meta.get_field(field).default))
+		low, high = RANGES[field]
+		if not low <= cint(doc.get(field)) <= high:
+			frappe.throw(
+				_("{0} must be from {1} to {2}.").format(_(doc.meta.get_label(field)), low, high),
+				title=_("Invalid Value"),
+			)
 	before = doc.get_doc_before_save()
 	was_on = bool(before and cint(before.chat_sends_data))
 	if (
@@ -862,6 +874,10 @@ class Answer:
 
 	def finish(self, status: str, code: str | None = None) -> None:
 		doc = frappe.get_doc("Vecto AI Message", self.doc.name)  # fresh: the job may have committed steps
+		# A card the person already confirmed or cancelled (after it was shown) keeps that outcome.
+		for saved, part in zip(_json(doc.parts, []), self.parts, strict=False):
+			if part.get("type") == "preview" and isinstance(saved, dict) and saved.get("outcome"):
+				part["outcome"] = saved["outcome"]
 		if code and code not in {p.get("code") for p in self.parts if p["type"] == "problem"}:
 			self.parts.append({"type": "problem", "code": code, "message": _problem_text(code)})
 		doc.update(
@@ -893,10 +909,18 @@ def _carries_secret(value) -> bool:
 		except ValueError:
 			return False
 	if isinstance(value, dict):
-		return any(SECRET_KEY.search(str(k)) or _carries_secret(v) for k, v in value.items())
+		return any(_secret_name(str(k)) or _carries_secret(v) for k, v in value.items())
 	if isinstance(value, list):
 		return any(_carries_secret(v) for v in value)
 	return False
+
+
+def _secret_name(key: str) -> bool:
+	"""A key, password or token, not a count of model tokens (chat_max_tokens, max_tokens)."""
+	from vecto.mcp.registry import SECRET_KEY
+
+	name = key.lower()
+	return bool(SECRET_KEY.search(name)) and not (name.endswith("tokens") or "_tokens_" in name)
 
 
 def _estimated_tokens(turn) -> int:
