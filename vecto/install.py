@@ -197,6 +197,7 @@ def after_install():
 	ensure_default_layouts()
 	store_setting_defaults()  # before anything saves the whole Single
 	setup_billing()
+	setup_intake()
 	sync_ui()
 	grant_finance_reads()
 	set_default_app()
@@ -221,7 +222,29 @@ def after_migrate():
 	ensure_default_layouts()
 	store_setting_defaults()  # before anything saves the whole Single
 	setup_billing()
+	setup_intake()
 	sync_ui()
+
+
+def setup_intake():
+	"""The Vecto Intake switch on Email Account (brief 0046): its received mail becomes Intake Items."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	create_custom_fields(
+		{
+			"Email Account": [
+				{
+					"fieldname": "vecto_intake",
+					"label": "Vecto Intake",
+					"fieldtype": "Check",
+					"insert_after": "enable_incoming",
+					"depends_on": "enable_incoming",
+					"description": "Each email received here becomes an item on Vecto's Intake screen.",
+				}
+			]
+		},
+		update=True,
+	)
 
 
 def store_setting_defaults() -> None:

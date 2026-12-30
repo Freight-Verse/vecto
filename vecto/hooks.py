@@ -73,11 +73,13 @@ vecto_ui_spaces = ["ui/spaces/vecto.json"]
 
 # Vecto Tool Call: users read only their own audit rows; nobody edits or deletes them (ADR-0007 §6).
 permission_query_conditions = {
+	"Intake Item": "vecto.services.intake.get_permission_query_conditions",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.get_permission_query_conditions",
 }
 
 has_permission = {
+	"Intake Item": "vecto.services.intake.has_permission",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto Idempotency Key": "vecto.vecto_agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.has_permission",
@@ -87,6 +89,9 @@ doc_events = {
 	# Frappe grants a share's access without a role and after permission hooks: a claim is never shared with a Website
 	# User or with everyone (brief 0044).
 	"DocShare": {"validate": "vecto.services.claims.check_share"},
+	# A received email on an Email Account marked Vecto Intake becomes an Intake Item (brief 0046).
+	"Communication": {"after_insert": "vecto.services.intake.on_communication"},
+	"File": {"after_insert": "vecto.services.intake.on_file"},
 	"Tender": {
 		"on_update": [
 			"vecto.vecto.doctype.tender.tender.hand_over_open_key",

@@ -626,6 +626,45 @@ class TestVectoToolsOverMcp(McpTestCase):
 		if not got["ready"]:
 			self.assertTrue(got["reason"])
 
+	def test_intake_tools(self):
+		from vecto.services import intake
+
+		frappe.set_user("Administrator")
+		made = frappe.get_doc(
+			{"doctype": intake.DOCTYPE, "source": "Upload", "subject": "_MCP Intake", "state": "New"}
+		)
+		made.flags.vecto_intake = True
+		made.insert(ignore_permissions=True)
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		try:
+			got = self.call("vecto.api.intake.search", view="open")
+			self.assertEqual(set(got), {"items", "next_cursor", "open_count", "can_work", "reading"})
+			self.assertTrue(got["can_work"])  # a Dispatcher works Intake
+			row = next(i for i in got["items"] if i["name"] == made.name)
+			self.assertLessEqual(
+				{"subject", "state", "document_type", "match", "match_reason", "file_count"}, set(row)
+			)
+			one = self.call("vecto.api.intake.get", name=made.name)
+			self.assertLessEqual({"fields", "files", "body", "summary", "read_error", "can_work"}, set(one))
+			out = self.call("vecto.api.intake.edit", name=made.name, document_type="POD")
+			self.assertTrue(out["ok"], out["errors"])
+			self.assertTrue(out["dry_run"])
+			out = self.call("vecto.api.intake.confirm", name=made.name)
+			self.assertEqual(out["errors"][0]["code"], "NO_TYPE")  # the edit above was a dry run
+			self.assertEqual(set(out["errors"][0]), {"code", "message", "hint", "field"})
+			out = self.call("vecto.api.intake.match", name=made.name)
+			self.assertEqual(out["errors"][0]["code"], "NO_CHANGE")
+			out = self.call("vecto.api.intake.dismiss", name=made.name)
+			self.assertTrue(out["ok"] and out["dry_run"], out["errors"])
+			out = self.call("vecto.api.intake.upload", files=[])
+			self.assertEqual(out["errors"][0]["code"], "NO_FILES")
+			out = self.call("vecto.api.intake.read_again", name=made.name)
+			self.assertIn(out["errors"][0]["code"] if out["errors"] else "OK", {"AI_NOT_SET_UP", "OK"})
+		finally:
+			frappe.set_user("Administrator")
+			frappe.delete_doc(intake.DOCTYPE, made.name, force=True, ignore_permissions=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_load_status_document_type_and_role_layout_tools(self):
 		self._as_admin()
 		statuses = self.call("vecto.api.load_status.search")

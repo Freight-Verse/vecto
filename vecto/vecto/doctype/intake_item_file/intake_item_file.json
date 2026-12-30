@@ -1,0 +1,46 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "istable": 1,
+ "editable_grid": 0,
+ "links": [],
+ "modified": "2026-12-30 11:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto",
+ "name": "Intake Item File",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "file",
+  "file_name",
+  "file_url"
+ ],
+ "fields": [
+  {
+   "fieldname": "file",
+   "fieldtype": "Link",
+   "label": "File",
+   "options": "File",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "label": "File Name",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "file_url",
+   "fieldtype": "Small Text",
+   "label": "File URL",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}
