@@ -73,6 +73,8 @@ export const useChat = defineStore("chat", {
 		// A question whose answer was lost: its key and exactly what was sent, so a retry is the same request.
 		gaps: [] as string[], // answers that missed an event: the next read replaces them whole
 		failedOpen: null as string | null, // the chat that failed to open, for Try Again
+		// The last question the server took (its chat and saved title), for lists of chats to follow.
+		lastSent: null as { conversation: string; title: string; count: number } | null,
 		pending: null as { text: string; key: string; body: Record<string, unknown> } | null,
 		cards: {} as Record<string, CardState>,
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
@@ -269,13 +271,18 @@ export const useChat = defineStore("chat", {
 			this.early = []
 			const mine = opened
 			try {
-				const result = await post<WriteResult & { conversation: string; message: string }>(
-					"vecto.api.chat.send",
-					body,
-				)
+				const result = await post<
+					WriteResult & { conversation: string; message: string; title?: string | null }
+				>("vecto.api.chat.send", body)
 				// Only a clear answer clears the key: anything else may have been taken, and a retry must replay it.
 				if (result?.ok !== true || !result.conversation || !result.message) throw new Error("unclear answer")
 				this.pending = null
+				// Every question the server took, also one whose chat is no longer open: lists of chats follow it.
+				this.lastSent = {
+					conversation: result.conversation,
+					title: result.title || question,
+					count: (this.lastSent?.count ?? 0) + 1,
+				}
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
 				// A replay: the server took this question before and its events may be long gone, so read the chat.
 				if (result.replayed) {
@@ -283,7 +290,13 @@ export const useChat = defineStore("chat", {
 					void this.loadRecent()
 					return true
 				}
-				await this.afterSend(result.conversation, result.message, question, body.model as string | null)
+				await this.afterSend(
+					result.conversation,
+					result.message,
+					question,
+					body.model as string | null,
+					result.title || undefined,
+				)
 				return true
 			} catch (e) {
 				// The person moved to another chat meanwhile: this question's retry belongs to the chat it left.
@@ -298,7 +311,13 @@ export const useChat = defineStore("chat", {
 			}
 		},
 		/** `model`: the one the question was sent with (the picker may have changed since). */
-		async afterSend(conversation: string, message: string, question: string, sentWith?: string | null) {
+		async afterSend(
+			conversation: string,
+			message: string,
+			question: string,
+			sentWith?: string | null,
+			title?: string,
+		) {
 			const model = sentWith === undefined ? this.chosenModel : sentWith
 			asked++
 			const now = new Date().toISOString()
@@ -306,7 +325,7 @@ export const useChat = defineStore("chat", {
 			this.early = []
 			if (this.conversation?.name !== conversation) {
 				// A new chat: show the question and the answer being written while the chat itself is read.
-				this.conversation = { name: conversation, title: question, model, page_context: {} }
+				this.conversation = { name: conversation, title: title ?? question, model, page_context: {} }
 				this.messages = []
 			}
 			if (!this.messages.some((m) => m.name === message)) {

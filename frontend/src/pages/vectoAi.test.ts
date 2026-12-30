@@ -488,6 +488,39 @@ describe("the Vecto AI page", () => {
 		w.unmount()
 	})
 
+	it("names a new chat with the title the server saved (Codex)", async () => {
+		const { w } = await mountPage()
+		const long = "Which loads pick up today and still have no carrier, and which of those are reefer loads?"
+		api.post.mockResolvedValue({
+			ok: true,
+			conversation: "new1",
+			message: "a1",
+			title: "Which loads pick up today…",
+		})
+		await w.find("textarea").setValue(long)
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(chatsList(w)[0]).toBe("Which loads pick up today…")
+		expect(useChat().conversation?.title).toBe("Which loads pick up today…")
+		w.unmount()
+	})
+
+	it("lists a chat whose first question finished sending after another chat was opened (Codex)", async () => {
+		const { w } = await mountPage()
+		let answer: (v: unknown) => void = () => {}
+		api.post.mockImplementation(() => new Promise((res) => (answer = res)))
+		await w.find("textarea").setValue("Anything late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		await w.findAll('[data-part="vecto.ai.chat"] button')[0].trigger("click") // opens c1 meanwhile
+		await flushPromises()
+		answer({ ok: true, conversation: "new1", message: "a1", title: "Anything late?" })
+		await flushPromises()
+		expect(useChat().conversation?.name).toBe("c1")
+		expect(chatsList(w)[0]).toBe("Anything late?")
+		w.unmount()
+	})
+
 	it("opens the chats as a drawer below the md width, closed again when a chat opens", async () => {
 		const { w } = await mountPage()
 		const rail = () => w.find('[data-part="vecto.ai.chats"]')

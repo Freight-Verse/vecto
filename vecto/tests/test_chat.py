@@ -992,6 +992,14 @@ class TestChat(FrappeTestCase):
 		doc = self.answer(message, broken())
 		self.assertEqual((doc.status, doc.content), ("failed", "The load is "))
 
+	def test_send_returns_the_title_it_saved_for_a_new_chat(self):
+		# The Vecto AI page names a new chat as the server saved it, not as the question was typed (Codex).
+		result = self.ask("  Which   loads " + "pick up today " * 8)
+		saved = frappe.db.get_value("Vecto AI Conversation", result["conversation"], "title")
+		self.assertEqual(result["title"], saved)
+		self.assertLessEqual(len(saved), chat.TITLE_CHARS)
+		self.assertTrue(saved.startswith("Which loads pick up"))
+
 	def test_a_renames_result_carries_no_title(self):
 		name = self.ask("My secret question")["conversation"]
 		result = chat.rename(name, "Another private title", dry_run=False)

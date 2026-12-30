@@ -91,7 +91,8 @@ def send(
 		idempotency_key: Required when dry_run is false. A unique string per question.
 
 	Returns:
-		{ok, dry_run, replayed, conversation, message (the answer's ID), preview, errors}. Codes: INVALID_VALUE,
+		{ok, dry_run, replayed, conversation, message (the answer's ID), title (the chat's saved title), preview,
+		errors}. Codes: INVALID_VALUE,
 		NOT_SET_UP, MODEL_NOT_ALLOWED, NOT_FOUND, BUSY.
 	"""
 	if isinstance(page_context, str):

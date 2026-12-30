@@ -641,7 +641,7 @@ def send(
 ) -> dict:
 	"""Asks Vecto AI: saves the question and starts the answer in the background. Returns {ok, dry_run, replayed,
 	conversation, message (the answer being written), preview, errors}."""
-	result = {**_result(dry_run), "conversation": None, "message": None}
+	result = {**_result(dry_run), "conversation": None, "message": None, "title": None}
 	text = cstr(text).strip()
 	if not text:
 		result["errors"] = [_error("INVALID_VALUE", _("Type a question."), field="text")]
@@ -712,7 +712,7 @@ def send(
 		job_id=_job_id(answer.name),
 		enqueue_after_commit=True,
 	)
-	result.update(ok=True, conversation=doc.name, message=answer.name)
+	result.update(ok=True, conversation=doc.name, message=answer.name, title=doc.title)
 	return result
 
 

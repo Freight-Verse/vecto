@@ -338,32 +338,35 @@ watch(query, () => {
 	clearTimeout(typing)
 	typing = setTimeout(() => void loadList(), 250)
 })
-// A chat that's new to the list, or one whose answer just finished, moves to the top, here rather than by reading
-// page one again: that would drop the pages loaded with Show More. Opening a chat changes nothing in the list.
-function toTop(name: string) {
-	const c = chat.conversation
-	if (!c || c.name !== name) return
+// A question the server took moves its chat to the top (a new chat joins the list), and so does a chat whose answer
+// just finished: here, rather than by reading page one again, which would drop the pages loaded with Show More. This
+// follows every send, also one that finished after the person opened another chat. Opening a chat changes nothing.
+function toTop(name: string, title?: string) {
 	// A search shows what the server matched, in its order: read it again rather than guess.
 	if (query.value.trim()) return void loadList()
-	const row = list.rows.find((r) => r.name === name) ?? {
+	const known = list.rows.find((r) => r.name === name)
+	const c = chat.conversation?.name === name ? chat.conversation : null
+	const row = known ?? {
 		name,
-		title: c.title,
+		title: title ?? c?.title ?? "",
 		last_message_at: null,
-		model: c.model,
+		model: c?.model ?? null,
 	}
-	if (!list.rows.some((r) => r.name === name)) shiftCursor(1)
+	if (!known) shiftCursor(1)
 	list.rows = [
-		{ ...row, title: c.title, last_message_at: siteStamp() },
+		{ ...row, title: title ?? row.title, last_message_at: siteStamp() },
 		...list.rows.filter((r) => r.name !== name),
 	]
 	changed()
 }
 watch(
+	() => chat.lastSent?.count,
+	() => chat.lastSent && toTop(chat.lastSent.conversation, chat.lastSent.title),
+)
+watch(
 	() => [chat.conversation?.name, chat.answering] as const,
 	([name, answering], before) => {
-		if (!name) return
-		if (!list.rows.some((r) => r.name === name)) toTop(name)
-		else if (before?.[1] && !answering && before[0] === name) toTop(name)
+		if (name && before?.[1] && !answering && before[0] === name) toTop(name)
 	},
 )
 const railOpen = ref(false)
