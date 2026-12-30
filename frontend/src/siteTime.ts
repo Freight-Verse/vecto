@@ -27,14 +27,16 @@ function wallAt(ms: number, zone: string): number {
 	}
 	const p = Object.fromEntries(format.formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
 	// Intl shows whole seconds: put the milliseconds back so they don't count as offset.
-	return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) + (((ms % 1000) + 1000) % 1000)
+	return (
+		Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) + (((ms % 1000) + 1000) % 1000)
+	)
 }
 
 /** A server datetime ("2026-12-30 10:14:00") as the moment it names, read in the site's zone. A value that carries
- * its own offset is read as written; without a known site zone, in the browser's (as before). */
+ * its own offset is read as written; with zone null (or no site zone known), in the browser's, as written. */
 export function parseServerTime(
 	value: string | null | undefined,
-	zone: string | undefined = siteZone(),
+	zone: string | null = siteZone() ?? null,
 ): Date | null {
 	if (!value) return null
 	const text = value.trim()
@@ -44,7 +46,7 @@ export function parseServerTime(
 		return Number.isNaN(date.getTime()) ? null : date
 	}
 	const [, y, mo, d, h = "0", mi = "0", s = "0", frac = "0"] = wall
-	const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s, Math.round(Number(`0.${frac}`) * 1000))
+	const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s, Math.floor(Number(`0.${frac}`) * 1000))
 	try {
 		// Two passes: the offset at the first guess can differ from the one at the answer around a DST change.
 		let ms = asUtc - (wallAt(asUtc, zone) - asUtc)

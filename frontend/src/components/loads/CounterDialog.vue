@@ -76,7 +76,7 @@ import { computed, ref, watch } from "vue"
 import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
-import { formatAmount, formatStamp } from "@/list/format"
+import { formatAmount, formatStamp, formatWallStamp } from "@/list/format"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -138,7 +138,9 @@ const keepExpiry = computed(() =>
 const keepLine = computed(() =>
 	[
 		__("Stays Pending."),
-		expiry.value ? __("Expiry changes to {0}.", [formatStamp(expiry.value)]) : __("Expiry unchanged."),
+		expiry.value
+			? __("Expiry changes to {0}.", [formatWallStamp(expiry.value)])
+			: __("Expiry unchanged."),
 		side.value === "Us"
 			? __("Recorded as our counter; Vecto sends nothing to the carrier.")
 			: __("Recorded as the carrier’s counter; Vecto sends nothing to the carrier."),

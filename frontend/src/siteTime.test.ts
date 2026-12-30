@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest"
 import { parseServerTime } from "./siteTime"
 
@@ -9,6 +10,12 @@ describe("parseServerTime", () => {
 		)
 		expect(parseServerTime("2026-12-30 10:14:00.123456", "Asia/Kolkata")?.toISOString()).toBe(
 			"2026-12-30T04:44:00.123Z",
+		)
+	})
+
+	it("drops microseconds rather than rounding into the next day", () => {
+		expect(parseServerTime("2026-12-30 23:59:59.999999", "UTC")?.toISOString()).toBe(
+			"2026-12-30T23:59:59.999Z",
 		)
 	})
 
@@ -33,8 +40,23 @@ describe("parseServerTime", () => {
 	})
 
 	it("reads it in the browser's zone when the site's isn't known", () => {
-		expect(parseServerTime("2026-12-30 10:14:00", undefined)?.getTime()).toBe(
+		expect(parseServerTime("2026-12-30 10:14:00", null)?.getTime()).toBe(
 			new Date("2026-12-30T10:14:00").getTime(),
 		)
+	})
+})
+
+describe("stamps on a Chicago site", () => {
+	it("moves a server time to the browser's zone but shows a typed time as written", async () => {
+		const { formatStamp, formatWallStamp } = await import("@/list/format")
+		window.vecto_boot = {
+			...(window.vecto_boot ?? {}),
+			time_zone: "America/Chicago",
+		} as typeof window.vecto_boot
+		const at = new Date("2026-12-30T16:14:00Z") // 10:14 in Chicago
+		const browser = `${at.getHours().toString().padStart(2, "0")}:${at.getMinutes().toString().padStart(2, "0")}`
+		expect(formatStamp("2026-12-30 10:14:00")).toContain(browser)
+		expect(formatWallStamp("2026-12-30 14:00:00")).toBe("30 Dec 2026, 14:00")
+		window.vecto_boot = undefined
 	})
 })

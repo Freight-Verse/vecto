@@ -122,7 +122,16 @@ export function formatClock(date: Date): string {
 
 /** A record time: "14 Dec 2026, 08:47". */
 export function formatStamp(value: string | null | undefined): string {
-	const date = value ? parse(value) : null
+	return stamp(value ? parse(value) : null)
+}
+
+/** A time typed in a picker, shown as written: "14 Dec 2026, 14:00". The picker and the server both use the site's
+ * wall clock, so it isn't moved to the browser's zone. */
+export function formatWallStamp(value: string | null | undefined): string {
+	return stamp(value ? parseServerTime(value, null) : null)
+}
+
+function stamp(date: Date | null): string {
 	if (!date) return "—"
 	return `${DAY_MONTH.format(date)} ${date.getFullYear()}, ${TIME.format(date)}`
 }
