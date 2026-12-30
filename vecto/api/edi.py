@@ -23,8 +23,13 @@ def search(
 	query: str | None = None,
 	partner: str | None = None,
 	x12_set: Literal["204", "990", "214", "210", "997"] | None = None,
+	status: Literal[
+		"Received", "Parsed", "Needs Response", "Error", "Queued", "Sent", "Acknowledged", "Rejected"
+	]
+	| None = None,
+	sort: list[dict] | str | None = None,
 	limit: int = 30,
-	start: int = 0,
+	cursor: str | None = None,
 ) -> dict:
 	"""READ: EDI messages with trading partners, newest first: status, partner, set, direction, order or load and
 	acknowledgement.
@@ -36,18 +41,32 @@ def search(
 
 	Args:
 		view: attention (the default), all, in or out.
-		query: Part of a message number (EDI-00042) or the partner's shipment ID.
+		query: Part of a message number (EDI-00042), the partner's shipment ID or the partner's name.
 		partner: Only this EDI Partner (ID).
 		x12_set: Only this transaction set.
+		status: Only messages in this state, within the view.
+		sort: [{field, dir}] with field one of message_number, status, partner, x12_set, direction, creation; the
+			newest first by default.
 		limit: Page size, 1 to 50. Defaults to 30.
-		start: Rows to skip; next_start from the previous page.
+		cursor: next_cursor from the previous page.
 
 	Returns:
 		{items: [{name, message_number, status, partner, partner_name, direction, x12_set, set_label, shipment_id,
-		shipment_order, shipment_number, load_order, load_number, ack_status, due_at, time, modified, url}], has_more,
-		next_start, attention_count}.
+		shipment_order, shipment_number, load_order, load_number, ack_status, due_at, time, modified, url}], total,
+		next_cursor, has_more, attention_count}.
 	"""
-	return edi.search(view=view, query=query, partner=partner, x12_set=x12_set, limit=limit, start=start)
+	if isinstance(sort, str):
+		sort = frappe.parse_json(sort)
+	return edi.search(
+		view=view,
+		query=query,
+		partner=partner,
+		x12_set=x12_set,
+		status=status,
+		sort=sort,
+		cursor=cursor,
+		limit=limit,
+	)
 
 
 @frappe.whitelist(methods=["GET"])

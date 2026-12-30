@@ -6,6 +6,11 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- EDI, part 2 (screens): Admin → EDI lists messages with trading partners (Needs Attention, All, Inbound,
+  Outbound) with their status, partner, type, order or load and acknowledgement. A message shows its raw X12 beside
+  what Vecto read, each field with its segment (pick one to mark its lines), the checks with the failing segment
+  marked, the partner and the replies. Respond With 990 shows the 990 before it's queued; Reprocess reads a 204 in
+  Error again. Settings → Trading Partners adds and edits partners, with a preview before saving.
 - EDI, part 1 (backend): trading partners (the customer each tenders for, its X12 IDs and the documents it exchanges)
   and EDI messages. A partner's 204 load tender, posted by a connector or uploaded, becomes a Shipment Order (Came From
   EDI 204) when its stops match your facilities, or waits in Error with what to fix and can be reprocessed; a changed

@@ -264,6 +264,52 @@ class TestReceive(EDICase):
 		self.assertEqual(done["message"]["status"], "Needs Response")
 		self.assertTrue(frappe.db.get_value("EDI Message", msg.name, "shipment_order"))
 
+	def test_search_by_name_covers_more_than_twenty_partners(self):
+		msg = self.receive(tender(isa=8600, shipment="NG-8600"))["messages"][0]["name"]
+		# The test partner is the oldest of 21 whose names match: the last one a 20-row page would drop.
+		frappe.db.set_value("EDI Partner", self.partner.name, "partner_name", "_Test Zeta EDI 00")
+		frappe.db.set_value(
+			"EDI Partner",
+			self.partner.name,
+			{"creation": "2000-01-01 00:00:00", "modified": "2000-01-01 00:00:00"},
+			update_modified=False,
+		)
+		for n in range(1, 21):
+			frappe.get_doc(
+				{
+					"doctype": "EDI Partner",
+					"partner_name": f"_Test Zeta EDI {n:02d}",
+					"shipper": self.shipper,
+					"isa_qualifier": "ZZ",
+					"isa_id": f"ZETA{n:02d}EDI",
+					"gs_id": f"ZETA{n:02d}EDI",
+				}
+			).insert(ignore_permissions=True)
+		found = edi.search(view="all", query="Zeta EDI", limit=50)
+		self.assertIn(msg, [r["name"] for r in found["items"]])
+
+	def test_reprocess_previews_what_it_does_to_the_order(self):
+		nowhere = ("_Test Nowhere Two EDI", "9 Nowhere Rd", "Nashville", "TN", "37211")
+		first = self.receive(tender(place3=nowhere, isa=4474))["messages"][0]["name"]
+		self.place(*nowhere)
+		made = edi.reprocess(first, dry_run=True)
+		self.assertIn("Makes Shipment Order", made["preview"]["notifications"][0])
+		self.assertTrue(edi.reprocess(first, dry_run=False)["ok"])
+		order = frappe.db.get_value("EDI Message", first, "shipment_order")
+		number = frappe.db.get_value("Shipment Order", order, "shipment_number")
+		# A cancel that stopped at a check: reading it again cancels that order, and the preview says so.
+		elsewhere = ("_Test Nowhere Three EDI", "8 Nowhere Rd", "Nashville", "TN", "37211")
+		cancel = self.receive(tender(place3=elsewhere, isa=4475, purpose="01"))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", cancel, "status"), "Error")
+		self.place(*elsewhere)
+		got = edi.reprocess(cancel, dry_run=True)
+		self.assertEqual(codes(got), [])
+		self.assertEqual(
+			got["preview"]["notifications"], [f"Cancels Shipment Order {number}. A cancel needs no 990."]
+		)
+		# A message's own transaction: get says which ST it is.
+		self.assertEqual(edi.get(first)["st_control"], "0001")
+
 	def test_an_invalid_zip_is_an_error(self):
 		out = self.receive(tender(zip2="3811", isa=4473))
 		msg = frappe.get_doc("EDI Message", out["messages"][0]["name"])
@@ -496,6 +542,20 @@ class TestReceiveChecks(EDICase):
 		self.assertIn("*T*>~", answer.raw)  # the answer is marked test too
 		self.receive(tender(usage="Test", isa=7001, purpose="01"))
 		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+
+	def test_reprocess_says_a_test_tender_still_waits_for_its_990(self):
+		frappe.db.set_value("EDI Partner", self.partner.name, "usage", "Test")
+		self.partner.reload()
+		nowhere = ("_Test Nowhere Test EDI", "7 Nowhere Rd", "Nashville", "TN", "37211")
+		name = self.receive(tender(usage="Test", place3=nowhere, isa=7010))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", name, "status"), "Error")
+		self.place(*nowhere)
+		got = edi.reprocess(name, dry_run=True)
+		self.assertEqual(got["message"]["status"], "Needs Response")
+		self.assertEqual(
+			got["preview"]["notifications"],
+			["A test tender: no Shipment Order is made or changed; the 204 then waits for a test 990."],
+		)
 
 	def test_a_test_interchange_never_reaches_a_production_partner(self):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
@@ -1130,6 +1190,51 @@ class TestConnectorAndPermissions(EDICase):
 		frappe.db.set_value("EDI Partner", self.partner.name, "isa_id", "NEWID")
 		(message,) = edi.outbox(dry_run=True)["messages"]
 		self.assertEqual((message["isa_qualifier"], message["isa_id"]), ("ZZ", "NORTHGATEFDS"))
+
+	def test_search_pages_sorts_and_finds_a_partner_by_name(self):
+		self.receive(tender(isa=8500, shipment="NG-8500"))
+		self.receive(tender(isa=8501, shipment="NG-8501"))
+		# The shared list's contract: a total, a cursor and a sort.
+		first = edi.search(view="all", limit=1, sort=[{"field": "message_number", "dir": "asc"}])
+		self.assertEqual(len(first["items"]), 1)
+		self.assertGreaterEqual(first["total"], 1)
+		if first["has_more"]:
+			second = edi.search(
+				view="all",
+				limit=1,
+				cursor=first["next_cursor"],
+				sort=[{"field": "message_number", "dir": "asc"}],
+			)
+			self.assertLess(first["items"][0]["message_number"], second["items"][0]["message_number"])
+		with self.assertRaises(frappe.ValidationError):
+			edi.search(view="all", sort=[{"field": "raw"}])
+		for bad in (["status"], {"field": "status"}):
+			with self.assertRaises(frappe.ValidationError):
+				edi.search(view="all", sort=bad)
+		# Partner sorts by the name the list shows, not the partner's ID.
+		other = frappe.get_doc(
+			{
+				"doctype": "EDI Partner",
+				"partner_name": "_Test Aardvark Foods EDI",
+				"shipper": self.shipper,
+				"isa_qualifier": "ZZ",
+				"isa_id": "AARDVARKEDI",
+				"gs_id": "AARDVARKEDI",
+			}
+		).insert(ignore_permissions=True)
+		# Made after Northgate, so its ID sorts after it; its name sorts first.
+		self.assertGreater(other.name, self.partner.name)
+		newest = edi.search(view="all", query="NG-8501")["items"][0]
+		frappe.db.set_value("EDI Message", newest["name"], "partner", other.name, update_modified=False)
+		# "Test" finds both test partners by name and leaves the site's other partners out.
+		rows = edi.search(view="all", query="Test", sort=[{"field": "partner", "dir": "asc"}], limit=50)[
+			"items"
+		]
+		names = [r["partner_name"] for r in rows]
+		self.assertEqual(names[0], "_Test Aardvark Foods EDI")
+		self.assertEqual(set(names[1:]), {"_Test Northgate EDI"})
+		named = edi.search(view="all", query="Northgate")
+		self.assertTrue(named["items"])
 
 	def test_a_dispatcher_answers_but_cant_post_or_manage_partners(self):
 		frappe.set_user(self.dispatcher)

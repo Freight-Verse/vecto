@@ -429,6 +429,36 @@
    ]
   },
   {
+   "id": "vecto.edi.list",
+   "version": "1.0.0",
+   "title": "EDI Messages",
+   "description": "X12 messages with trading partners: status, partner, type, direction, order or load and acknowledgement; a message opens with its raw X12 and what Vecto read.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "EDI Message",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.trading_partners",
+   "version": "1.0.0",
+   "title": "Trading Partners",
+   "description": "EDI trading partners: the customer, ISA and GS IDs, usage and the documents each way, with a preview before saving.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "EDI Partner",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.claims.list",
    "version": "1.0.0",
    "title": "Claims",

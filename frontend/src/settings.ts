@@ -31,6 +31,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	{ page: "settings-quote-statuses", label: __("Quote Statuses"), group: __("Rating") },
 	{ page: "settings-charge-codes", label: __("Charge Codes"), group: __("Finance") },
 	{ page: "settings-bill-statuses", label: __("Freight Bill Statuses"), group: __("Finance") },
+	{ page: "settings-trading-partners", label: __("Trading Partners"), group: __("Integrations") },
 	{ page: "settings-layouts", label: __("Layouts and Locks"), group: __("App") },
 	{ page: "settings-vecto", label: __("Vecto Settings"), group: __("App") },
 ]

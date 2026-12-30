@@ -1001,7 +1001,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 
 	def test_edi_tools(self):
 		got = self.call("vecto.api.edi.search", view="all")
-		self.assertEqual(set(got), {"items", "has_more", "next_start", "attention_count"})
+		self.assertEqual(set(got), {"items", "total", "next_cursor", "has_more", "attention_count"})
 		partners = self.call("vecto.api.edi.partner_list")
 		self.assertEqual(set(partners), {"partners", "can_manage"})
 		self.assertFalse(partners["can_manage"])  # a Dispatcher answers tenders, doesn't set up partners
