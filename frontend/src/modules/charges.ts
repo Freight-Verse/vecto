@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 // Charges on a load and Charges to Approve (brief 0038 part 2, boards 219–226b). Pure logic for the Billing tab,
 // the charge dialogs, the Charges to Approve list and Settings · Charge Codes. Rules stay on the server: these only
 // shape what it returns.
@@ -259,7 +260,7 @@ export function pendingAmount(r: PendingRow, currency: string | null): string {
 
 /** "4d", "2h", "15m": how long a charge has waited. */
 export function ageText(added: string, now: Date = new Date()): string {
-	const then = new Date(added.replace(" ", "T"))
+	const then = parseServerTime(added) ?? new Date(NaN)
 	const minutes = Math.max(0, Math.round((now.getTime() - then.getTime()) / 60000))
 	if (minutes < 60) return __("{0}m", [minutes])
 	if (minutes < 60 * 24) return __("{0}h", [Math.floor(minutes / 60)])

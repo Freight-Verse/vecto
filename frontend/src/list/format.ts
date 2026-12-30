@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 // Cell formatting for lists (brief 0012), matching the canvas: "$2,300", "Mon 14 Dec", "38,000 lb".
 import { __ } from "@/translate"
 
@@ -81,10 +82,7 @@ export function formatPercent(value: number | null | undefined): string {
 
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
 
-function parse(value: string): Date | null {
-	const date = new Date(value.replace(" ", "T"))
-	return Number.isNaN(date.getTime()) ? null : date
-}
+const parse = (value: string): Date | null => parseServerTime(value)
 
 /** "08:30" from "2027-03-14 08:30:00": a wall-clock time as written. */
 function wallClock(value: string): string | null {

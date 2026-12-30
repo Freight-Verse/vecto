@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 // A load's tracking (brief 0042 part 1, board 24): its stops in order, the ETA from the latest check call, the
 // events newest first and when the next check call is due. The server works it all out; this file shapes the
 // read for the Tracking tab.
@@ -98,7 +99,7 @@ export function stopTime(stop: TrackingStop): string {
 /** "Next due 14:00 · every 2 h", "Overdue since 14:00 · every 2 h", or "" when no check call is due. */
 export function nextDueText(t: Pick<Tracking, "next_due" | "every_hours">, now: Date = new Date()): string {
 	if (!t.next_due) return ""
-	const due = new Date(t.next_due)
+	const due = parseServerTime(t.next_due) ?? new Date(NaN)
 	const when = formatShortTime(t.next_due, now)
 	const every = __("every {0} h", [t.every_hours])
 	return due.getTime() <= now.getTime()

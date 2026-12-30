@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 // The Exceptions workbench (brief 0042 part 3, boards 79, 80, 115): loads at risk, most urgent first. The server
 // opens, orders and counts them (vecto.services.exceptions); this file shapes its answers for the screen.
 
@@ -137,7 +138,7 @@ export function actWithin(item: ExceptionItem, now: Date = new Date()): ActWithi
 		return { text, short: text, urgent: false }
 	}
 	if (!item.act_by) return { text: "—", short: "—", urgent: false }
-	const ms = new Date(item.act_by).getTime() - now.getTime()
+	const ms = (parseServerTime(item.act_by)?.getTime() ?? NaN) - now.getTime()
 	// Past or not is decided on the exact time; only the shown span is rounded.
 	const minutes = Math.max(1, Math.round(Math.abs(ms) / 60000))
 	if (ms <= 0) {

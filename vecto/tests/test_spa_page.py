@@ -78,6 +78,11 @@ class TestSpaPage(FrappeTestCase):
 		self.assertEqual(boot["load_types"], [o for o in configured if o])
 		self.assertIn("Pickup", boot["stop_types"])
 
+	def test_boot_names_the_site_time_zone(self):
+		# Server datetimes carry no offset; the SPA reads them in this zone, not the browser's.
+		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
+		self.assertEqual(boot["time_zone"], frappe.utils.get_system_timezone())
+
 	def test_boot_has_workspace_details(self):
 		boot = page.get_context(frappe._dict()).boot["vecto_boot"]
 		self.assertIn("company", boot)

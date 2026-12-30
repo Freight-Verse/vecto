@@ -56,6 +56,8 @@ def get_boot() -> dict:
 		"build": ui_reports.build_id(),
 		"date_format": frappe.db.get_default("date_format") or "yyyy-mm-dd",
 		"time_format": frappe.db.get_default("time_format") or "HH:mm:ss",
+		# Server datetimes carry no offset: the SPA reads them in this zone, whatever the browser's.
+		"time_zone": frappe.utils.get_system_timezone(),
 		"currency": frappe.db.get_default("currency"),
 		# New Load labels its weight in this unit (brief 0016).
 		"default_weight_uom": frappe.db.get_single_value("TMS Settings", "default_weight_uom"),

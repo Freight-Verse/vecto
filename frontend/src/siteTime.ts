@@ -1,0 +1,56 @@
+// Frappe stores and sends datetimes without an offset, in the site's time zone (System Settings). Read them in
+// that zone, so a browser in another zone shows the right moment ("10:14" in Chicago is "08:14" in Los Angeles).
+
+const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i
+const WALL = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?$/
+const formats = new Map<string, Intl.DateTimeFormat>()
+
+function siteZone(): string | undefined {
+	return (typeof window !== "undefined" && window.vecto_boot?.time_zone) || undefined
+}
+
+// The zone's wall clock at an instant, as if it were UTC: the difference to the instant is the zone's offset.
+function wallAt(ms: number, zone: string): number {
+	let format = formats.get(zone)
+	if (!format) {
+		format = new Intl.DateTimeFormat("en-US", {
+			timeZone: zone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		})
+		formats.set(zone, format)
+	}
+	const p = Object.fromEntries(format.formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+	// Intl shows whole seconds: put the milliseconds back so they don't count as offset.
+	return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) + (((ms % 1000) + 1000) % 1000)
+}
+
+/** A server datetime ("2026-12-30 10:14:00") as the moment it names, read in the site's zone. A value that carries
+ * its own offset is read as written; without a known site zone, in the browser's (as before). */
+export function parseServerTime(
+	value: string | null | undefined,
+	zone: string | undefined = siteZone(),
+): Date | null {
+	if (!value) return null
+	const text = value.trim()
+	const wall = WALL.exec(text)
+	if (!wall || OFFSET.test(text) || !zone) {
+		const date = new Date(text.replace(" ", "T"))
+		return Number.isNaN(date.getTime()) ? null : date
+	}
+	const [, y, mo, d, h = "0", mi = "0", s = "0", frac = "0"] = wall
+	const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s, Math.round(Number(`0.${frac}`) * 1000))
+	try {
+		// Two passes: the offset at the first guess can differ from the one at the answer around a DST change.
+		let ms = asUtc - (wallAt(asUtc, zone) - asUtc)
+		ms = asUtc - (wallAt(ms, zone) - ms)
+		return new Date(ms)
+	} catch {
+		return new Date(asUtc + new Date(asUtc).getTimezoneOffset() * 60000) // an unknown zone name: the browser's
+	}
+}

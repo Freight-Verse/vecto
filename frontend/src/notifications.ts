@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 import { get, post } from "@/api"
 import { COMPLIANCE } from "@/modules/carriers"
 import type { Tone } from "@/list/tones"
@@ -57,7 +58,7 @@ export function plainText(html: string | null): string {
 
 /** "Just now", "5 min ago", "2 h ago", "Yesterday", "3 days ago", then the date. Frappe times are site-local. */
 export function timeAgo(creation: string, now: Date = new Date()): string {
-	const when = new Date(creation.replace(" ", "T"))
+	const when = parseServerTime(creation) ?? new Date(NaN)
 	const minutes = Math.floor((now.getTime() - when.getTime()) / 60000)
 	if (Number.isNaN(minutes)) return ""
 	if (minutes < 1) return __("Just now")
