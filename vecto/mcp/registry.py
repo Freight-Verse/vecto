@@ -503,7 +503,7 @@ def redact(values: dict, private: tuple[str, ...] = ()) -> str:
 	values = _withhold(values, private) if private else values
 
 	def mask(value):
-		if isinstance(value, str) and value[:1] in ("{", "["):
+		if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
 			# A dict or list sent as a JSON string (REST form data, some MCP clients): mask inside it too
 			try:
 				parsed = json.loads(value)

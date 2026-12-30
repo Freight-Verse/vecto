@@ -832,10 +832,12 @@ class Answer:
 		except VectoError as e:
 			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": e.code})
 			return {"error": f"{e.code}: {e.message}"}, False
-		except Exception as e:
+		except Exception:
 			frappe.clear_last_message()
 			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": "FAILED"})
-			return {"error": f"The tool failed: {cstr(e)[:300]}"}, False
+			# Not the exception's text: it may hold internal details or values, and this goes to the provider.
+			frappe.log_error(title=f"Vecto AI tool failed: {call.name}", message=frappe.get_traceback())
+			return {"error": "FAILED: the tool failed. Tell the person; don't retry it."}, False
 		finally:
 			frappe.flags.vecto_chat = None
 		ok = not (isinstance(result, dict) and result.get("ok") is False)
@@ -880,8 +882,15 @@ class Answer:
 			text = text[:RESULT_CHARS] + '…"(cut)"'
 		return {"role": "tool", "tool_call_id": call.id, "content": text}
 
+	def _keep_outcomes(self, doc) -> None:
+		"""A card the person already confirmed or cancelled (after it was shown) keeps that outcome."""
+		for saved, part in zip(_json(doc.parts, []), self.parts, strict=False):
+			if part.get("type") == "preview" and isinstance(saved, dict) and saved.get("outcome"):
+				part["outcome"] = saved["outcome"]
+
 	def _save_progress(self) -> None:
 		doc = frappe.get_doc("Vecto AI Message", self.doc.name)
+		self._keep_outcomes(doc)
 		doc.update({"content": self.text, "parts": json.dumps(self.parts), "tool_calls": self.steps})
 		_save(doc)
 		_commit()
@@ -892,10 +901,7 @@ class Answer:
 
 	def finish(self, status: str, code: str | None = None) -> None:
 		doc = frappe.get_doc("Vecto AI Message", self.doc.name)  # fresh: the job may have committed steps
-		# A card the person already confirmed or cancelled (after it was shown) keeps that outcome.
-		for saved, part in zip(_json(doc.parts, []), self.parts, strict=False):
-			if part.get("type") == "preview" and isinstance(saved, dict) and saved.get("outcome"):
-				part["outcome"] = saved["outcome"]
+		self._keep_outcomes(doc)
 		if code and code not in {p.get("code") for p in self.parts if p["type"] == "problem"}:
 			self.parts.append({"type": "problem", "code": code, "message": _problem_text(code)})
 		doc.update(
@@ -921,7 +927,7 @@ def _carries_secret(value) -> bool:
 	"""Whether arguments name a key, password or token anywhere (the audit's own SECRET_KEY rule)."""
 	from vecto.mcp.registry import SECRET_KEY
 
-	if isinstance(value, str) and value[:1] in ("{", "["):
+	if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):
 		try:
 			value = json.loads(value)
 		except ValueError:

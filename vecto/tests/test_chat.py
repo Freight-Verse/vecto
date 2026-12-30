@@ -700,6 +700,45 @@ class TestChat(FrappeTestCase):
 			(result["errors"][0]["code"], result["errors"][0]["field"]), ("INVALID_VALUE", "page_context")
 		)
 
+	def test_a_card_settled_before_the_last_progress_save_keeps_its_outcome(self):
+		message = self.ask()["message"]
+		real = chat.Answer._save_progress
+		calls = []
+
+		def settle_between_saves(answer):
+			calls.append(1)
+			if len(calls) == 2:  # the save after the card was shown
+				index = next(i for i, p in enumerate(answer.parts) if p["type"] == "preview")
+				with patch("vecto.services.chat.frappe.enqueue"):
+					chat.settle_preview(message, index, "confirmed", dry_run=False)
+			return real(answer)
+
+		with patch.object(chat.Answer, "_save_progress", settle_between_saves):
+			doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-1"})))
+		self.assertGreaterEqual(len(calls), 2)
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		self.assertEqual(card["outcome"], "confirmed")
+
+	def test_a_secret_in_a_json_string_with_leading_spaces_is_caught(self):
+		self.assertTrue(chat._carries_secret({"changes": '  \n {"vecto_api_key": "sk-x"}'}))
+		masked = registry.redact({"changes": '  {"vecto_api_key": "sk-x"}'})
+		self.assertNotIn("sk-x", masked)
+
+	def test_a_tools_exception_text_never_reaches_the_model(self):
+		global stop_on_lookup_impl
+		message = self.ask()["message"]
+
+		def leak(number):
+			raise RuntimeError("db password=hunter2 at 10.0.0.5")
+
+		stop_on_lookup_impl = leak
+		with patch.object(
+			registry._REGISTRY["vecto_testchat_lookup"], "method", "vecto.tests.test_chat.stop_on_lookup"
+		):
+			self.answer(message, uses(("vecto_testchat_lookup", {"number": "L-1"})), says("It failed."))
+		sent = json.dumps(self.model.call_args_list[1].kwargs["messages"])
+		self.assertNotIn("hunter2", sent)
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")
