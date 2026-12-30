@@ -24,7 +24,7 @@ from frappe.utils import cint, cstr, now_datetime, time_diff_in_seconds
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
 from vecto.services.load_edit import _error
-from vecto.services.preview import preview
+from vecto.services.preview import preview, realtime_mark, rollback_quietly
 
 ADMIN_ROLES = {"TMS Admin", "System Manager"}
 LOAD_LIMIT = 8  # tools one load_tools call may add
@@ -37,6 +37,7 @@ STOP_KEEP = 7 * 24 * 3600  # seconds a Stop is kept for an answer whose job hasn
 ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job state is trusted
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
+TOOL_SAVEPOINT = "vecto_chat_tool"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
 # Tools for the chat itself: never offered to the model.
 OWN_PREFIX = "vecto_chat_"
@@ -450,6 +451,11 @@ def send(
 	if not text:
 		result["errors"] = [_error("INVALID_VALUE", _("Type a question."), field="text")]
 		return result
+	if page_context is not None and not isinstance(page_context, dict):
+		result["errors"] = [
+			_error("INVALID_VALUE", _("The page context is an object."), field="page_context")
+		]
+		return result
 	now = state()
 	if not now["ready"]:
 		result["errors"] = [_error("NOT_SET_UP", now["reason"])]
@@ -654,7 +660,7 @@ class Answer:
 			return self.fail("NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model))
 		max_steps, max_tokens = now["max_tool_calls"], now["max_tokens"]
 		agreed = _consent(self.values)
-		self.loaded = _page_tools(_json(self.conversation.page_context, {}))
+		self.loaded = _page_tools(_page(self.conversation))
 		messages = [{"role": "system", "content": _system_prompt(self.conversation)}, *self._history()]
 		turns = 0
 		while True:
@@ -769,8 +775,10 @@ class Answer:
 		else:
 			self.parts.append({"type": "text", "text": text})
 
-	def _add_part(self, part: dict) -> None:
+	def _add_part(self, part: dict, *, save_first: bool = False) -> None:
 		self.parts.append(part)
+		if save_first:
+			self._save_progress()
 		self._publish("part", part=part, index=len(self.parts) - 1)
 
 	def _run_tool(self, call) -> tuple[dict, bool]:
@@ -807,8 +815,16 @@ class Answer:
 				# Always Vecto's own: a key the model repeats would replay another proposal on Confirm.
 				args["idempotency_key"] = str(uuid.uuid4())
 		frappe.flags.vecto_chat = {"conversation": self.doc.conversation, "chat_message": self.doc.name}
+		# Each call in its own savepoint: a tool that fails after writing (a hook raising after a dry run's save) is
+		# undone, with its queued live updates, before the answer commits its progress.
+		mark = realtime_mark()
+		frappe.db.savepoint(TOOL_SAVEPOINT)
 		try:
-			result = registry.call_tool(call.name, args)
+			try:
+				result = registry.call_tool(call.name, args)
+			except Exception:
+				rollback_quietly(TOOL_SAVEPOINT, mark)
+				raise
 		except frappe.PermissionError:
 			frappe.clear_last_message()
 			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": "NOT_PERMITTED"})
@@ -827,6 +843,7 @@ class Answer:
 		self._add_part({"type": "step", "tool": call.name, "ok": ok, "code": code})
 		if write and ok and isinstance(result, dict) and result.get("preview") is not None:
 			card_args = {k: v for k, v in args.items() if k != "dry_run"}
+			# Saved before it is shown: the person may act on it at once, and settle_preview reads the saved card.
 			self._add_part(
 				{
 					"type": "preview",
@@ -836,7 +853,8 @@ class Answer:
 					"args": card_args,
 					"preview": result["preview"],
 					"outcome": None,
-				}
+				},
+				save_first=True,
 			)
 			return {"preview_shown": True, "preview": result["preview"]}, True
 		return result, False
@@ -928,6 +946,11 @@ def _estimated_tokens(turn) -> int:
 	return max(1, size // 4)
 
 
+def _page(conversation) -> dict:
+	page = _json(conversation.page_context, {})
+	return page if isinstance(page, dict) else {}
+
+
 def _commit() -> None:
 	"""A background job commits its own work; tests keep theirs in the test's transaction."""
 	if not frappe.flags.in_test:
@@ -1010,7 +1033,7 @@ def _page_tools(page: dict) -> list[str]:
 
 
 def _system_prompt(conversation) -> str:
-	page = _json(conversation.page_context, {})
+	page = _page(conversation)
 	user = frappe.session.user
 	roles = sorted(set(frappe.get_roles(user)) - {"All", "Guest", "Desk User"})
 	company = frappe.defaults.get_user_default("Company") or frappe.db.get_single_value(

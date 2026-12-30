@@ -661,6 +661,45 @@ class TestChat(FrappeTestCase):
 		)
 		self.assertIn("preview", [p["type"] for p in json.loads(doc.parts)])
 
+	def test_a_tool_that_fails_after_writing_is_undone(self):
+		global stop_on_lookup_impl
+		before = frappe.db.get_single_value("TMS Settings", "quote_valid_days")
+		message = self.ask()["message"]
+
+		def write_then_fail(number):
+			frappe.db.set_single_value("TMS Settings", "quote_valid_days", 99)
+			raise RuntimeError("a hook failed after the save")
+
+		stop_on_lookup_impl = write_then_fail
+		with patch.object(
+			registry._REGISTRY["vecto_testchat_lookup"], "method", "vecto.tests.test_chat.stop_on_lookup"
+		):
+			doc = self.answer(message, uses(("vecto_testchat_lookup", {"number": "L-1"})), says("It failed."))
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", "quote_valid_days"), before)
+		self.assertEqual(json.loads(doc.parts)[0]["code"], "FAILED")
+		self.assertEqual(doc.status, "done")  # the answer itself goes on
+
+	def test_a_card_is_saved_before_it_is_shown(self):
+		message = self.ask()["message"]
+		saved_when_shown = []
+		real = chat.Answer._publish
+
+		def publish(answer, kind, **data):
+			if kind == "part" and data["part"]["type"] == "preview":
+				parts = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts") or "[]")
+				saved_when_shown.append(any(p.get("type") == "preview" for p in parts))
+			return real(answer, kind, **data)
+
+		with patch.object(chat.Answer, "_publish", publish):
+			self.answer(message, uses(("vecto_testchat_tender", {"number": "L-1"})))
+		self.assertEqual(saved_when_shown, [True])
+
+	def test_a_page_context_that_isnt_an_object_is_refused(self):
+		result = chat.send("Hi", page_context=[1], dry_run=True)
+		self.assertEqual(
+			(result["errors"][0]["code"], result["errors"][0]["field"]), ("INVALID_VALUE", "page_context")
+		)
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")
