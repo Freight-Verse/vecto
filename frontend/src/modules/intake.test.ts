@@ -197,6 +197,9 @@ describe("intake helpers", () => {
 			],
 		})
 		expect(confirmValues(detailOf(item()), again)).toBeUndefined()
+		// A quote request sends the places the person picked; nothing guessed from the text.
+		const quote = detailOf(item({ document_type: "Quote Request" }))
+		expect(confirmValues(quote, [], { origin: "loc1", destination: "" })).toEqual({ origin: "loc1", destination: null })
 	})
 
 	it("knows files, lists and refreshes", () => {
@@ -208,9 +211,10 @@ describe("intake helpers", () => {
 		expect(searchArgs("open", " acme ", "20")).toEqual({ view: "open", limit: 20, query: "acme", cursor: "20" })
 		expect(keepSelection(pageOf([item(), item({ name: "i2" })]), "i2")).toBe("i2")
 		expect(keepSelection(pageOf([item()]), "gone")).toBe("i1")
-		expect(holdRefresh({ dialog: false, editing: true, changed: false })).toBe(false)
-		expect(holdRefresh({ dialog: false, editing: true, changed: true })).toBe(true)
-		expect(holdRefresh({ dialog: true, editing: false, changed: false })).toBe(true)
+		expect(holdRefresh({ dialog: false, editing: false, picked: false })).toBe(false)
+		expect(holdRefresh({ dialog: false, editing: true, picked: false })).toBe(true)
+		expect(holdRefresh({ dialog: false, editing: false, picked: true })).toBe(true)
+		expect(holdRefresh({ dialog: true, editing: false, picked: false })).toBe(true)
 	})
 })
 
@@ -293,14 +297,13 @@ describe("Intake page", () => {
 		expect(w.find("h2.truncate").text()).toBe("Second")
 	})
 
-	it("a live refresh waits while an edit has changes", async () => {
+	it("a live refresh waits while an edit is open, even before a change", async () => {
 		const one = item()
 		serve([one], { i1: detailOf(one) })
 		const w = await mountPage()
 		await flushPromises()
-		await w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Edit")!.trigger("click")
 		expect(live.busy?.()).toBe(false)
-		await w.find('input[aria-label="Seal"]').setValue("448120")
+		await w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Edit")!.trigger("click")
 		expect(live.busy?.()).toBe(true)
 	})
 })

@@ -195,8 +195,18 @@ export function packetRows(d: IntakeDetail, current: PacketRow[] = []): PacketRo
 	)
 }
 
-/** Confirm's values: a Carrier Packet sends a document type per file; the rest the server fills from the item. */
-export function confirmValues(d: IntakeDetail, packet: PacketRow[]): Record<string, unknown> | undefined {
+// A quote request's places: a quote needs both, and Vecto doesn't guess them from text (the server's _quote_defaults).
+export type QuotePlaces = { origin: string; destination: string }
+
+/** Confirm's values: a Carrier Packet sends a document type per file, a Quote Request its places; the server fills
+ * the rest from the item. */
+export function confirmValues(
+	d: IntakeDetail,
+	packet: PacketRow[],
+	places: QuotePlaces = { origin: "", destination: "" },
+): Record<string, unknown> | undefined {
+	if (d.document_type === "Quote Request")
+		return { origin: places.origin || null, destination: places.destination || null }
 	if (d.document_type !== "Carrier Packet") return undefined
 	return {
 		documents: packet.map((r) => ({
@@ -220,9 +230,9 @@ export function keepSelection(page: IntakePage, current: string | null): string 
 	return page.items[0]?.name ?? null
 }
 
-/** A live refresh waits while a dialog is open or an edit has unsaved changes. */
-export function holdRefresh(state: { dialog: boolean; editing: boolean; changed: boolean }): boolean {
-	return state.dialog || (state.editing && state.changed)
+/** A live refresh waits while a dialog is open, an edit is open, or a record picked isn't matched yet. */
+export function holdRefresh(state: { dialog: boolean; editing: boolean; picked: boolean }): boolean {
+	return state.dialog || state.editing || state.picked
 }
 
 /** "dispatch@ridgeline.example · 10:14 · 1 PDF" under the subject. */

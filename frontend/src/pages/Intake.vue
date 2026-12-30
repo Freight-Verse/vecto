@@ -360,6 +360,40 @@
 					<DatePicker v-model="row.expiry_date" :placeholder="__('Expires')" />
 				</div>
 			</template>
+			<template v-else-if="action === 'confirm' && detail?.document_type === 'Quote Request'" #default>
+				<p class="text-meta text-vecto-ink-secondary">
+					{{
+						__(
+							"A draft quote for {0}, from what was read. Pick its origin and destination; the rest you can change on the quote.",
+							[detail?.match?.title ?? __("the customer")],
+						)
+					}}
+				</p>
+				<div class="grid grid-cols-2 gap-3" data-part="vecto.intake.quote_places">
+					<label class="flex flex-col gap-1">
+						<span class="text-meta text-vecto-ink-muted">{{ __("Origin") }} *</span>
+						<LinkValue
+							:label="__('Origin')"
+							doctype="TMS Location"
+							title-field="location_name"
+							:model-value="places.origin"
+							@update:model-value="(v: string) => (places.origin = v)"
+						/>
+						<span class="text-label text-vecto-ink-muted">{{ fieldText("origin") }}</span>
+					</label>
+					<label class="flex flex-col gap-1">
+						<span class="text-meta text-vecto-ink-muted">{{ __("Destination") }} *</span>
+						<LinkValue
+							:label="__('Destination')"
+							doctype="TMS Location"
+							title-field="location_name"
+							:model-value="places.destination"
+							@update:model-value="(v: string) => (places.destination = v)"
+						/>
+						<span class="text-label text-vecto-ink-muted">{{ fieldText("destination") }}</span>
+					</label>
+				</div>
+			</template>
 			<template #preview="{ result }">
 				<ul
 					v-if="notes(result).length"
@@ -414,6 +448,7 @@ import {
 	type IntakePage,
 	type IntakeView,
 	type PacketRow,
+	type QuotePlaces,
 } from "@/modules/intake"
 import { useLive } from "@/realtime"
 import type { PreviewChange, WriteResult } from "@/writeFlow"
@@ -487,6 +522,11 @@ function show(field: string, value: unknown): string {
 	if (field === "document_type") return typeLabel(value as DocumentType)
 	return String(value)
 }
+// What the email said, under each picker: "Read: Dallas, TX".
+const fieldText = (key: string) => {
+	const value = detail.value?.fields.find((f) => f.key === key)?.value
+	return value ? __("Read: {0}", [value]) : ""
+}
 const notes = (r: WriteResult | null) =>
 	((r?.preview as { notifications?: string[] } | null | undefined)?.notifications ?? []) as string[]
 
@@ -504,6 +544,7 @@ const pick = ref("")
 const pickTitle = ref("")
 const picking = ref(false)
 const packet = ref<PacketRow[]>([])
+const places = ref<QuotePlaces>({ origin: "", destination: "" })
 const newType = ref<DocumentType | null>(null)
 const uploaded = ref<{ name: string; file_name: string } | null>(null)
 const action = ref<Action | null>(null)
@@ -537,8 +578,13 @@ const moreOptions = computed(() => {
 
 // Only the latest list read lands: a slow earlier one (another view, a live refresh) can't replace it.
 let ticket = 0
+// An edit holds refreshes for as long as it's open: its draft compares against the version it started from.
 const held = () =>
-	holdRefresh({ dialog: dialog.value, editing: editing.value, changed: edits.value.length > 0 })
+	holdRefresh({
+		dialog: dialog.value,
+		editing: editing.value,
+		picked: !!pick.value && pick.value !== (detail.value?.match?.name ?? ""),
+	})
 let pages = 1
 async function load(more = false) {
 	const mine = ++ticket
@@ -583,10 +629,8 @@ async function loadDetail(name: string, force = false) {
 		detail.value = got
 		detailError.value = null
 		if (!same || Number(tab.value) >= got.files.length) tab.value = got.files.length ? "0" : "body"
-		if (!same || !editing.value) {
-			editing.value = false
-			draft.value = draftFrom(got)
-		}
+		editing.value = false
+		draft.value = draftFrom(got)
 		pick.value = got.match?.name ?? ""
 		pickTitle.value = got.match?.title ?? ""
 		if (!same) picking.value = false
@@ -604,6 +648,7 @@ function select(name: string | null) {
 	detail.value = null
 	detailError.value = null
 	packet.value = []
+	places.value = { origin: "", destination: "" }
 	if (name) loadDetail(name)
 }
 
@@ -649,7 +694,7 @@ const writeArgs = computed<Record<string, unknown>>(() => {
 	if (a === "edit") return { ...base, fields: edits.value }
 	if (a === "match") return { ...base, doctype: target.value, record: pick.value }
 	if (a === "decline") return { ...base, doctype: d.match?.doctype ?? target.value, record: null }
-	if (a === "confirm") return { ...base, values: confirmValues(d, packet.value) }
+	if (a === "confirm") return { ...base, values: confirmValues(d, packet.value, places.value) }
 	return base
 })
 
