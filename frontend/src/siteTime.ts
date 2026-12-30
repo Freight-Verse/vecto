@@ -46,7 +46,10 @@ export function parseServerTime(
 		return Number.isNaN(date.getTime()) ? null : date
 	}
 	const [, y, mo, d, h = "0", mi = "0", s = "0", frac = "0"] = wall
+	// Date.UTC would roll a 13th month or a 25th hour into the next one: refuse them, as the browser's parser does.
+	if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31 || +h > 23 || +mi > 59 || +s > 59) return null
 	const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s, Math.floor(Number(`0.${frac}`) * 1000))
+	if (new Date(asUtc).getUTCDate() !== +d) return null // 31 April, 30 February
 	try {
 		// The zone's offsets a day and a half either side: the moment is within UTC-12 to UTC+14 of the wall clock,
 		// so these lie outside any change near it (and no zone changes twice in three days). Like Python (fold=0, what

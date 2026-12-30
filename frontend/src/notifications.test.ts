@@ -22,6 +22,8 @@ describe("timeAgo", () => {
 	const now = new Date("2026-12-14T12:00:00")
 	it("uses short relative times, then the date", () => {
 		expect(timeAgo("2026-12-14 11:59:40", now)).toBe("Just now")
+		// Older than a week: the date the moment falls on (here the site's zone isn't set, so it's the same text).
+		expect(timeAgo("2026-12-01 10:00:00", now)).toBe("2026-12-01")
 		expect(timeAgo("2026-12-14 11:55:00", now)).toBe("5 min ago")
 		expect(timeAgo("2026-12-14 09:59:00.123", now)).toBe("2 h ago")
 		expect(timeAgo("2026-12-13 09:00:00", now)).toBe("Yesterday")

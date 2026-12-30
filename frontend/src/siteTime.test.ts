@@ -56,6 +56,13 @@ describe("parseServerTime", () => {
 		)
 		expect(parseServerTime(null)).toBeNull()
 		expect(parseServerTime("soon", "America/Chicago")).toBeNull()
+		for (const bad of [
+			"2026-13-01 10:00:00",
+			"2026-02-30 10:00:00",
+			"2026-12-30 24:00:00",
+			"2026-12-30 10:60:00",
+		])
+			expect(parseServerTime(bad, "UTC")).toBeNull()
 	})
 
 	it("reads it in the browser's zone when the site's isn't known", () => {

@@ -67,7 +67,9 @@ export function timeAgo(creation: string, now: Date = new Date()): string {
 	const days = Math.floor(minutes / (24 * 60))
 	if (days === 1) return __("Yesterday")
 	if (days < 7) return __("{0} days ago", [days])
-	return creation.slice(0, 10)
+	// The browser's own date of that moment, like every other converted time ("2026-12-29").
+	const pad = (n: number) => String(n).padStart(2, "0")
+	return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
 }
 
 /** The dot (board 166): a compliance alert takes its new state's colour; the rest show unread or read. */
