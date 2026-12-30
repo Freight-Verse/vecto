@@ -64,7 +64,16 @@
 		</div>
 		<div v-else-if="screen === 'error'" class="flex flex-1 flex-col gap-3 px-3.5 py-6">
 			<ErrorState :error="loadError" />
-			<div><Button :label="__('Try Again')" @click="retryLoad" /></div>
+			<div class="flex gap-2">
+				<Button :label="__('Try Again')" @click="retryLoad" />
+				<!-- A chat that was deleted or can't be opened: start another instead. -->
+				<Button
+					v-if="chat.failedOpen"
+					:label="__('New Chat')"
+					data-part="vecto.chat.error.new"
+					@click="chat.newChat()"
+				/>
+			</div>
 		</div>
 		<ChatNotSetUp
 			v-else-if="screen === 'not-set-up'"

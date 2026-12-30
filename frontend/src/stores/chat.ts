@@ -93,7 +93,10 @@ export const useChat = defineStore("chat", {
 			this.listening = true
 			onEvent(CHAT_EVENT, (data) => this.receive(data))
 			onConnect(() => {
-				if (this.conversation && this.answering) void this.reload()
+				// Events sent while disconnected are gone: the answer as saved replaces what this tab has.
+				if (!this.conversation || !this.answering) return
+				for (const m of this.messages) if (m.status === "streaming") this.gaps.push(m.name)
+				void this.reload()
 			})
 		},
 		receive(data: unknown) {
@@ -362,7 +365,9 @@ export const useChat = defineStore("chat", {
 				}
 				this.settled(message, index, "confirming")
 				try {
-					await post<WriteResult>(part.method, { ...part.args, dry_run: false })
+					const done = await post<WriteResult>(part.method, { ...part.args, dry_run: false })
+					// Only an explicit ok is a done change: any other answer may or may not have saved it.
+					if (done?.ok !== true) throw new Error("unclear answer")
 				} catch (e) {
 					state.uncertain = !refused(e)
 					if (state.uncertain) {
@@ -373,8 +378,9 @@ export const useChat = defineStore("chat", {
 					}
 					state.error =
 						e instanceof ApiError ? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ") : String(e)
-					await this.settle(message.name, index, "open").catch(() => undefined)
-					this.settled(message, index, null)
+					// Released only when the server says so: another window may have finished it, and then its outcome stays.
+					if (await this.settle(message.name, index, "open").then(() => true, () => false))
+						this.settled(message, index, null)
 					return
 				}
 				state.uncertain = false
@@ -412,13 +418,14 @@ export const useChat = defineStore("chat", {
 		 */
 		async settle(message: string, index: number, outcome: "confirming" | "confirmed" | "open" | "cancelled") {
 			try {
-				await post("vecto.api.chat.settle_preview", {
+				const step = await post<WriteResult>("vecto.api.chat.settle_preview", {
 					message,
 					part: index,
 					outcome,
 					dry_run: false,
 					idempotency_key: key(),
 				})
+				if (step?.ok !== true) throw new Error(__("Vecto couldn't check this card, so nothing was changed. Try again."))
 			} catch (e) {
 				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
 				const shown = this.messages.find((m) => m.name === message)

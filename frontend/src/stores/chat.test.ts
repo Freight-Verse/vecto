@@ -5,7 +5,10 @@ import type { ChatStatus, Conversation } from "@/chat"
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
-const socket = vi.hoisted(() => ({ listener: null as ((d: unknown) => void) | null }))
+const socket = vi.hoisted(() => ({
+	listener: null as ((d: unknown) => void) | null,
+	connected: null as (() => void) | null,
+}))
 vi.mock("@/realtime/socket", async () => {
 	const { ref } = await import("vue")
 	return {
@@ -14,7 +17,10 @@ vi.mock("@/realtime/socket", async () => {
 			socket.listener = l
 			return () => {}
 		},
-		onConnect: () => () => {},
+		onConnect: (l: () => void) => {
+			socket.connected = l
+			return () => {}
+		},
 	}
 })
 
@@ -177,11 +183,14 @@ describe("a preview card", () => {
 
 		const other = message()
 		api.post.mockReset()
-		api.post.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(
-			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
-				ok: false,
-			}),
-		)
+		api.post
+			.mockResolvedValueOnce({ ok: true })
+			.mockRejectedValueOnce(
+				new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
+					ok: false,
+				}),
+			)
+			.mockResolvedValueOnce({ ok: true })
 		chat.cards = {}
 		await chat.confirmCard(other, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: false, error: "Someone changed it. Ask again." })
@@ -457,6 +466,76 @@ describe("review fixes, round 6", () => {
 		api.post.mockResolvedValueOnce({ ok: true, conversation: "c2", message: "a2" })
 		api.get.mockResolvedValue({ items: [] })
 		expect(await chat.send("Hi", {})).toBe(true)
+		chat.stopPolling()
+	})
+})
+
+describe("review fixes, round 7", () => {
+	const card = () => ({
+		type: "preview" as const,
+		tool: "t",
+		method: "vecto.api.x.y",
+		label: "Do It",
+		args: { idempotency_key: "k1" },
+		preview: { changes: [], notifications: [] },
+		outcome: null,
+	})
+	const done = (parts: unknown[]) => ({
+		name: "a1",
+		role: "assistant" as const,
+		status: "done" as const,
+		content: "",
+		parts: parts as never,
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	})
+
+	it("an answer without ok isn't taken as a done change", async () => {
+		chat.show(convo("c1", { messages: [done([card()])] }))
+		api.post.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({})
+		await chat.confirmCard(chat.messages[0], 0)
+		expect(chat.card("a1", 0).uncertain).toBe(true)
+		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirming")
+		expect(api.post).toHaveBeenCalledTimes(2) // not recorded as confirmed
+	})
+
+	it("a release the server refuses keeps the server's outcome", async () => {
+		chat.show(convo("c1", { messages: [done([card()])] }))
+		api.post
+			.mockResolvedValueOnce({ ok: true })
+			.mockRejectedValueOnce(new ApiError([{ code: "RECORD_CHANGED", message: "Changed.", hint: null }], { ok: false }))
+			.mockRejectedValueOnce(
+				new ApiError([{ code: "NO_CHANGE", message: "This preview was already confirmed.", hint: null }], {
+					ok: false,
+					outcome: "confirmed",
+				}),
+			)
+		await chat.confirmCard(chat.messages[0], 0)
+		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirmed")
+	})
+})
+
+describe("reconnecting", () => {
+	it("after a reconnect, the answer as saved replaces what this tab streamed", async () => {
+		chat.stopPolling()
+		const streaming = (text: string) => ({
+			name: "a1",
+			role: "assistant" as const,
+			status: "streaming" as const,
+			content: text,
+			parts: [{ type: "text" as const, text }],
+			error_code: null,
+			model: "m1",
+			time: "",
+			tool_calls: 0,
+		})
+		chat.show(convo("c1", { messages: [streaming("Checking")] }))
+		api.get.mockResolvedValueOnce(convo("c1", { messages: [streaming("Checking carriers. Two match.")] }))
+		socket.connected!()
+		await new Promise((r) => setTimeout(r, 0))
+		expect(chat.messages[0].content).toBe("Checking carriers. Two match.")
 		chat.stopPolling()
 	})
 })

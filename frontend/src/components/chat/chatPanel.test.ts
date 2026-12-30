@@ -186,6 +186,9 @@ describe("the welcome", () => {
 		await w.findAll("button").find((b) => b.text() === "Try Again")!.trigger("click")
 		await flushPromises()
 		expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversation", { name: "c9" })
+		// A chat that can't be opened at all: New Chat leaves it.
+		await w.find('[data-part="vecto.chat.error.new"]').trigger("click")
+		expect(w.find('[data-part="vecto.chat.welcome"]').exists()).toBe(true)
 		w.unmount()
 	})
 
