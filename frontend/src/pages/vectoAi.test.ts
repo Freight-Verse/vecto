@@ -126,6 +126,7 @@ vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
 import VectoAi from "@/pages/VectoAi.vue"
 import { useChat } from "@/stores/chat"
 import { useSession } from "@/stores/session"
+import { recordTitle } from "@/recordTitle"
 
 const READY: ChatStatus = {
 	ready: true,
@@ -179,6 +180,7 @@ function makeRouter() {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: "/ai", name: "ai", component: page },
+			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 			{ path: "/settings/vecto", component: page },
 			{ path: "/ai-audit-log", name: "ai-audit-log", component: page },
 		],
@@ -717,6 +719,77 @@ describe("the Vecto AI page", () => {
 		expect(w.find('[data-part="vecto.ai.chat.actions"]').classes()).toContain(
 			"[@media(hover:none)]:opacity-100",
 		)
+		w.unmount()
+	})
+
+	it("clears a draft when reopening a chat the panel started before this page opened (Codex)", async () => {
+		// Started from the panel on another page: the store remembers it, this page never saw it happen.
+		useChat().lastSent = { conversation: "c1", count: 1, started: true }
+		const { w } = await mountPage()
+		await w.find("textarea").setValue("For a new chat")
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		expect(useChat().conversation?.name).toBe("c1")
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		w.unmount()
+	})
+
+	it("the latest click wins while another chat is opening (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		const base = api.get.getMockImplementation()!
+		let slow: (v: unknown) => void = () => {}
+		api.get.mockImplementation((method: string, args: Record<string, unknown> = {}) =>
+			method === "vecto.api.chat.conversation" && args.name === "c2"
+				? new Promise((res) => (slow = res))
+				: base(method, args),
+		)
+		await w.findAll('[data-part="vecto.ai.chat"]')[1].find("button").trigger("click")
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click") // back to c1 meanwhile
+		await flushPromises()
+		slow({ ...structuredClone(CHAT), name: "c2", title: "Exceptions and rates" })
+		await flushPromises()
+		expect(useChat().conversation?.name).toBe("c1")
+		w.unmount()
+	})
+
+	it("turns Show More off while a new search is read, so a failed one can't page the old (Codex)", async () => {
+		vi.useFakeTimers()
+		const many = Array.from({ length: 31 }, (_, i) => ({
+			name: `c${i + 1}`,
+			title: `Chat ${i + 1}`,
+			last_message_at: "2026-01-02 10:00:00",
+			model: "m1",
+		}))
+		api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations") {
+				if (args.query) throw new Error("Failed to fetch")
+				return { items: many.slice(0, 30), next_cursor: "30", has_more: true }
+			}
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		expect(w.findAll("button").some((b) => b.text() === "Show More")).toBe(true)
+		await w.find('input[type="search"]').setValue("late")
+		await vi.advanceTimersByTimeAsync(300)
+		await flushPromises()
+		expect(w.findAll("button").some((b) => b.text() === "Show More")).toBe(false)
+		w.unmount()
+	})
+
+	it("names the open chat in the breadcrumb at a Space URL too (Codex)", async () => {
+		const { w, router } = await mountPage()
+		await useChat().open("c1")
+		await flushPromises()
+		expect(recordTitle.value).toEqual({ path: "/ai", title: "Uncovered pickups this week" })
+		await router.push("/s/vecto/p/ai")
+		await flushPromises()
+		expect(recordTitle.value).toEqual({ path: "/s/vecto/p/ai", title: "Uncovered pickups this week" })
 		w.unmount()
 	})
 

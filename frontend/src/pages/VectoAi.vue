@@ -247,7 +247,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue"
-import { useRouter } from "vue-router"
+import { useRoute, useRouter } from "vue-router"
 import { Button, Dropdown, TextInput } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
@@ -264,6 +264,7 @@ import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
 
 const router = useRouter()
+const route = useRoute()
 const chat = useChat()
 const composer = ref<InstanceType<typeof ChatInput> | null>(null)
 
@@ -283,7 +284,7 @@ const loadError = computed(
 // The breadcrumb: Vecto AI / the open chat's title (board 21).
 useRecordTitle(
 	computed(() => chat.conversation?.title),
-	() => "/ai",
+	() => route.path, // the page's own URL or a Space URL
 )
 
 // --- the chats ---------------------------------------------------------------------------------------------------
@@ -335,6 +336,9 @@ async function loadList(more = false) {
 
 let typing: ReturnType<typeof setTimeout> | undefined
 watch(query, () => {
+	// Show More belongs to the search shown: until the new one is read, there's no page to add to it.
+	cursor = null
+	list.more = false
 	clearTimeout(typing)
 	typing = setTimeout(() => void loadList(), 250)
 })
@@ -379,28 +383,19 @@ const railOpen = ref(false)
 function openChat(name: string) {
 	railOpen.value = false
 	// The open chat stays as it is: opening it again would drop a question's retry, sent without a clear answer.
-	// After a switch that failed it opens again, to leave the error.
-	if (chat.conversation?.name !== name || chat.failedOpen || chat.error) void chat.open(name)
+	// After a switch that failed it opens again, to leave the error; while another is opening, it wins over that one.
+	if (chat.conversation?.name !== name || chat.loading || chat.failedOpen || chat.error)
+		void chat.open(name)
 }
-let started = 0
+let askedHere = false // a question from this page's composer is on its way
 // A draft belongs to the chat it was typed in: any switch (the rail, Recent on the welcome, New Chat, deleting the
-// open chat) clears it, except the chat that the person's own question just started.
+// open chat) clears it, except to the chat that a question asked here has just started.
 watch(
 	() => chat.conversation?.name ?? null,
 	(name, before) => {
 		if (name === before) return
-		// The chat a question just started (once: going back to it later is a switch like any other).
 		const sent = chat.lastSent
-		if (
-			before === null &&
-			name &&
-			sent?.started &&
-			name === sent.conversation &&
-			sent.count !== started
-		) {
-			started = sent.count
-			return
-		}
+		if (askedHere && before === null && name && sent?.started && name === sent.conversation) return
 		composer.value?.clear()
 	},
 )
@@ -487,8 +482,13 @@ function retryLoad() {
 
 async function ask(question: string) {
 	// No page context from here: a chat started on a page keeps the page it was about.
-	if ((await chat.send(question, null)) && composer.value?.text().trim() === question.trim())
-		composer.value?.clear()
+	askedHere = true
+	try {
+		if ((await chat.send(question, null)) && composer.value?.text().trim() === question.trim())
+			composer.value?.clear()
+	} finally {
+		askedHere = false
+	}
 }
 
 function openSettings() {

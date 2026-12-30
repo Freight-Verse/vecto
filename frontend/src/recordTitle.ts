@@ -6,8 +6,11 @@ export const recordTitle = ref<{ path: string; title: string } | null>(null)
 
 /** Show `title` in the breadcrumb while the calling page is mounted and on `path`. */
 export function useRecordTitle(title: Ref<string | null | undefined>, path: () => string) {
-	watch(title, (value) => (recordTitle.value = value ? { path: path(), title: value } : null), {
-		immediate: true,
-	})
+	// The path too: the same page can move to another URL without being mounted again (a Space URL).
+	watch(
+		() => [title.value, path()] as const,
+		([value, at]) => (recordTitle.value = value ? { path: at, title: value } : null),
+		{ immediate: true },
+	)
 	onBeforeUnmount(() => (recordTitle.value = null))
 }
