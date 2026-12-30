@@ -88,6 +88,7 @@ vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
 				title: String,
 				confirmLabel: String,
 				show: Function,
+				pin: Function,
 			},
 			emits: ["done", "update:open"],
 			setup:
@@ -97,6 +98,8 @@ vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
 						? h("div", { "data-dialog": p.method, "data-args": JSON.stringify(p.args) }, [
 								h("h2", p.title),
 								// What the preview's Now and After Confirm columns would show for a title change.
+								// What Confirm sends on top of the args captured at Preview.
+								h("p", { "data-pinned": JSON.stringify((p.pin as (() => object) | undefined)?.() ?? {}) }),
 								h("p", { "data-preview": "" }, [
 									(p.show as (f: string, v: unknown, s: string) => string)("title", null, "from"),
 									" → ",
@@ -450,6 +453,37 @@ describe("the Vecto AI page", () => {
 			expect(chatsList(w)).toEqual(["Exceptions and rates"])
 		} finally {
 			ROWS.unshift(deleted)
+		}
+		w.unmount()
+	})
+
+	it("Confirm sends the title the rename preview shows, even if typed while it loaded (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.find('[data-menu="Rename"]').trigger("click")
+		await w.find('[data-dialog="vecto.api.chat.rename"] input').setValue("Pickups to cover")
+		expect(JSON.parse(w.find("[data-pinned]").attributes("data-pinned")!)).toEqual({
+			title: "Pickups to cover",
+		})
+		expect(w.find("[data-preview]").text()).toContain("→ Pickups to cover")
+		w.unmount()
+	})
+
+	it("reads an active search again when a question starts a chat (Codex)", async () => {
+		vi.useFakeTimers()
+		const { w } = await mountPage()
+		await w.find('input[type="search"]').setValue("late")
+		await vi.advanceTimersByTimeAsync(300)
+		await flushPromises()
+		expect(chatsList(w)).toEqual([])
+		ROWS.unshift({ name: "new1", title: "Anything late?", last_message_at: today, model: "m1" })
+		try {
+			api.post.mockResolvedValue({ ok: true, conversation: "new1", message: "a1" })
+			await w.find("textarea").setValue("Anything late?")
+			await w.find("textarea").trigger("keydown", { key: "Enter" })
+			await flushPromises()
+			expect(chatsList(w)).toEqual(["Anything late?"])
+		} finally {
+			ROWS.shift()
 		}
 		w.unmount()
 	})

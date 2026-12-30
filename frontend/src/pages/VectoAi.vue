@@ -205,6 +205,7 @@
 			:title="__('Rename Chat')"
 			:confirm-label="__('Rename')"
 			:disabled="!newTitle.trim()"
+			:pin="() => ({ title: newTitle.trim() })"
 			:label="() => __('Title')"
 			:show="
 				(_f: string, _v: unknown, side?: 'from' | 'to') =>
@@ -341,7 +342,9 @@ watch(query, () => {
 // page one again: that would drop the pages loaded with Show More. Opening a chat changes nothing in the list.
 function toTop(name: string) {
 	const c = chat.conversation
-	if (!c || c.name !== name || query.value.trim()) return // a search shows only what it matched
+	if (!c || c.name !== name) return
+	// A search shows what the server matched, in its order: read it again rather than guess.
+	if (query.value.trim()) return void loadList()
 	const row = list.rows.find((r) => r.name === name) ?? {
 		name,
 		title: c.title,
