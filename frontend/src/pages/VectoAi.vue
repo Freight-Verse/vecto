@@ -258,7 +258,7 @@ import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { ApiError, get } from "@/api"
-import { chatGroups, siteStamp, toolsUsed, type ConversationRow } from "@/chat"
+import { chatGroups, siteStamp, toolsUsed, type Conversation, type ConversationRow } from "@/chat"
 import { useRecordTitle } from "@/recordTitle"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
@@ -352,13 +352,12 @@ function toTop(name: string) {
 	changed()
 	if (!known) void savedTitle(name)
 }
-/** A new chat's title as the server saved it (shortened from the question), read as its owner: the newest chat. */
+/** A new chat's title as the server saved it (shortened from the question), read as its owner. */
 let titleRead = 0 // a rename made meanwhile wins over a title read before it
 async function savedTitle(name: string) {
 	const mine = ++titleRead
 	try {
-		const page = await get<{ items: ConversationRow[] }>("vecto.api.chat.conversations", { limit: 1 })
-		const saved = page.items[0]
+		const saved = await get<Conversation>("vecto.api.chat.conversation", { name })
 		if (mine !== titleRead || saved?.name !== name) return
 		for (const r of list.rows) if (r.name === name) r.title = saved.title
 		if (chat.conversation?.name === name) chat.conversation.title = saved.title
@@ -379,10 +378,19 @@ watch(
 const railOpen = ref(false)
 function openChat(name: string) {
 	railOpen.value = false
-	// A draft belongs to the chat it was typed in: it doesn't go along to another one.
-	if (chat.conversation?.name !== name) composer.value?.clear()
-	void chat.open(name)
+	// The open chat stays as it is: opening it again would drop a question's retry, sent without a clear answer.
+	if (chat.conversation?.name !== name) void chat.open(name)
 }
+// A draft belongs to the chat it was typed in: any switch (the rail, Recent on the welcome, New Chat, deleting the
+// open chat) clears it, except the chat that the person's own question just started.
+watch(
+	() => chat.conversation?.name ?? null,
+	(name, before) => {
+		if (name === before) return
+		if (before === null && name && name === chat.lastSent?.conversation) return
+		composer.value?.clear()
+	},
+)
 
 function menu(row: ConversationRow) {
 	return [
@@ -451,7 +459,7 @@ onMounted(() => {
 
 function newChat() {
 	chat.newChat()
-	composer.value?.clear()
+	composer.value?.clear() // also when no chat was open
 }
 
 function retryLoad() {

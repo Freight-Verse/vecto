@@ -193,7 +193,11 @@ async function mountPage(rows = ROWS, status = READY) {
 			const items = rows.filter((r) => r.title.toLowerCase().includes(q))
 			return { items, next_cursor: null, has_more: false }
 		}
-		if (method === "vecto.api.chat.conversation") return structuredClone(CHAT) // a fresh copy per read, as the server sends
+		if (method === "vecto.api.chat.conversation") {
+			// A fresh copy per read, as the server sends, of the chat asked for.
+			const row = rows.find((r) => r.name === args.name)
+			return { ...structuredClone(CHAT), ...(row ? { name: row.name, title: row.title } : {}) }
+		}
 		throw new Error(`unexpected ${method}`)
 	})
 	const router = makeRouter()
@@ -498,7 +502,7 @@ describe("the Vecto AI page", () => {
 			await w.find("textarea").setValue(long)
 			await w.find("textarea").trigger("keydown", { key: "Enter" })
 			await flushPromises()
-			expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversations", { limit: 1 })
+			expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversation", { name: "new1" })
 			expect(chatsList(w)[0]).toBe("Which loads pick up today…")
 			expect(useChat().conversation?.title).toBe("Which loads pick up today…")
 		} finally {
@@ -571,10 +575,10 @@ describe("the Vecto AI page", () => {
 	it("keeps a rename made while a new chat's title was being read (Codex)", async () => {
 		const { w } = await mountPage()
 		let titled: (v: unknown) => void = () => {}
-		const before = { items: [{ name: "new1", title: "Anything late?", last_message_at: today, model: "m1" }] }
+		const before = { ...structuredClone(CHAT), name: "new1", title: "Anything late?" }
 		const base = api.get.getMockImplementation()!
 		api.get.mockImplementation((method: string, args: Record<string, unknown> = {}) =>
-			method === "vecto.api.chat.conversations" && args.limit === 1
+			method === "vecto.api.chat.conversation" && args.name === "new1"
 				? new Promise((res) => (titled = res))
 				: base(method, args),
 		)
@@ -590,6 +594,58 @@ describe("the Vecto AI page", () => {
 		await flushPromises()
 		expect(chatsList(w)[0]).toBe("Late loads")
 		expect(useChat().conversation?.title).toBe("Late loads")
+		w.unmount()
+	})
+
+	it("names a new chat by its ID even when another chat is newer by then (Codex)", async () => {
+		const { w } = await mountPage()
+		let answer: (v: unknown) => void = () => {}
+		api.post.mockImplementation(() => new Promise((res) => (answer = res)))
+		await w.find("textarea").setValue("Anything late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		await w.findAll('[data-part="vecto.ai.chat"]')[1].find("button").trigger("click")
+		await flushPromises()
+		// Saved, and then another tab's chat became the newest.
+		ROWS.unshift(
+			{ name: "other", title: "From another tab", last_message_at: today, model: "m1" },
+			{ name: "new1", title: "Anything late?", last_message_at: today, model: "m1" },
+		)
+		try {
+			answer({ ok: true, conversation: "new1", message: "a1" })
+			await flushPromises()
+			expect(chatsList(w)[0]).toBe("Anything late?")
+		} finally {
+			ROWS.splice(0, 2)
+		}
+		w.unmount()
+	})
+
+	it("clears a draft when Recent on the welcome opens a chat, and when the open chat is deleted (Codex)", async () => {
+		const { w } = await mountPage()
+		await flushPromises()
+		await w.find("textarea").setValue("Half a question")
+		await w.find('[data-part="vecto.chat.welcome.recent"]').trigger("click")
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		await w.find("textarea").setValue("Another half")
+		await w.find('[data-menu="Delete"]').trigger("click")
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		expect(useChat().conversation).toBeNull()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		w.unmount()
+	})
+
+	it("doesn't reopen the open chat, so a question's retry is kept (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		const reads = () => api.get.mock.calls.filter((c) => c[0] === "vecto.api.chat.conversation").length
+		const before = reads()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		expect(reads()).toBe(before)
 		w.unmount()
 	})
 
