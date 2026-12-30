@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from vecto.vecto_edi.x12 import Transaction
 
@@ -41,6 +42,10 @@ def _when(date: str, time: str) -> str | None:
 	"""CCYYMMDD and HHMM[SS[dd]] as "YYYY-MM-DD HH:MM:SS", the facility's wall clock; no time is midnight. None for a
 	date or time that isn't one."""
 	if not re.fullmatch(r"\d{8}", date or ""):
+		return None
+	try:
+		datetime.strptime(date, "%Y%m%d")  # 20270230 isn't a day
+	except ValueError:
 		return None
 	if not time:
 		return f"{date[:4]}-{date[4:6]}-{date[6:8]} 00:00:00"

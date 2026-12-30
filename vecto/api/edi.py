@@ -125,7 +125,7 @@ def respond(
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes, notifications}, x12, message, answer, errors}. Codes: NOT_FOUND,
-		NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, ALREADY_ANSWERED, REASON_REQUIRED, NOT_SET_UP, and the Shipment Order's
+		NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, ALREADY_ANSWERED, REASON_REQUIRED, NOT_SET_UP (also when the partner is inactive or changed its ISA ID), WRONG_USAGE, and the Shipment Order's
 		own (HAS_LOADS, NOT_OPEN) on a decline.
 	"""
 	return edi.respond(
@@ -229,8 +229,8 @@ def mark_failed(
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: report that sending a queued message failed; it stays queued for another try. EDI Connector and TMS
-	Admins.
+	"""WRITE: report that sending a queued message failed; it stays queued for another try after a wait (5, 10, 20…
+	minutes, at most an hour). EDI Connector and TMS Admins.
 
 	Call with dry_run=true first; then dry_run=false and an idempotency_key.
 

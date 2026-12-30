@@ -362,6 +362,19 @@ def raw_of(msg) -> str:
 	)
 
 
+def _partner_changed(ic: x12.Interchange, partner) -> tuple[str, str] | None:
+	"""The partner may have changed since its 204 came: it must still be active, send as that ISA ID and have the same
+	usage, or a test tender gets a production answer or another recipient gets the shipment. (code, message)."""
+	if not cint(partner.is_active) or (partner.isa_qualifier, partner.isa_id) != tuple(
+		x.upper() for x in ic.sender
+	):
+		return "NOT_SET_UP", _("{0} is inactive or no longer sends as this ISA ID.").format(
+			partner.partner_name
+		)
+	wrong = _usage_problem(ic, partner)
+	return ("WRONG_USAGE", wrong) if wrong else None
+
+
 def _partner_for(sender: tuple[str, str]):
 	name = frappe.db.get_value(
 		PARTNER, {"isa_qualifier": sender[0].upper(), "isa_id": sender[1].upper(), "is_active": 1}, "name"
@@ -884,7 +897,9 @@ def _process_997(msg, partner, tx) -> None:
 		]
 	problem = None
 	unsent = [row for row in ours_ if row.status not in ("Sent", "Acknowledged", "Rejected")]
-	if not answered_set:
+	if set(data["set_ids"]) - set(data["sets"]):
+		problem = _("An AK2 in the 997 has no AK5.")
+	elif not answered_set:
 		problem = _("The 997 answers functional group {0}, which Vecto doesn't send.").format(
 			data["functional_id"] or "—"
 		)
@@ -981,7 +996,7 @@ def respond(
 	name: str, *, accept: bool, reason: str | None = None, modified: str | None = None, dry_run=True
 ) -> dict:
 	"""Answer a 204 with a 990: Accept keeps the Shipment Order, Decline cancels it. Once per 204. Codes: NOT_FOUND,
-	NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, ALREADY_ANSWERED, REASON_REQUIRED, NOT_SET_UP, plus the order's own."""
+	NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, ALREADY_ANSWERED, REASON_REQUIRED, NOT_SET_UP, WRONG_USAGE, plus the order's own."""
 	result = _result(dry_run)
 	if not can_respond():
 		return _refuse(result, "NOT_PERMITTED", _("You can't answer load tenders."))
@@ -1009,6 +1024,12 @@ def respond(
 	if not accept and not reason:
 		return _refuse(result, "REASON_REQUIRED", _("Say why you decline."), field="reason")
 	partner = frappe.get_doc(PARTNER, msg.partner)
+	try:
+		changed = _partner_changed(x12.parse(raw_of(msg)), partner)
+	except x12.X12Error:
+		changed = ("NOT_SET_UP", _("The 204's interchange can't be read."))
+	if changed:
+		return _refuse(result, *changed)
 	if not cint(partner.sends_990):
 		return _refuse(result, "NOT_SET_UP", _("{0} isn't set to get 990s.").format(partner.partner_name))
 	missing = _missing_settings()
@@ -1084,18 +1105,9 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 		)
 	tx = _transaction(ic, msg)
 	partner = frappe.get_doc(PARTNER, msg.partner)
-	# The partner may have changed since the 204 came: it must still be this sender, active, with the same usage.
-	if not cint(partner.is_active) or (partner.isa_qualifier, partner.isa_id) != tuple(
-		x.upper() for x in ic.sender
-	):
-		return _refuse(
-			result,
-			"NOT_SET_UP",
-			_("{0} is inactive or no longer sends as this ISA ID.").format(partner.partner_name),
-		)
-	wrong = _usage_problem(ic, partner)
-	if wrong:
-		return _refuse(result, "WRONG_USAGE", wrong)
+	changed = _partner_changed(ic, partner)
+	if changed:
+		return _refuse(result, *changed)
 	newer = frappe.get_all(
 		MESSAGE,
 		filters={
@@ -1449,7 +1461,8 @@ def mark_failed(name: str, *, error: str, lease: str | None = None, dry_run=True
 		result["ok"] = True
 		return result
 	msg.attempts = cint(msg.attempts) + 1
-	msg.leased_until = None  # free for the next poll
+	# Wait before the next try (5, 10, 20… minutes, at most an hour), so one failing message doesn't fill every poll.
+	msg.leased_until = add_to_date(now_datetime(), minutes=min(5 * 2 ** (msg.attempts - 1), 60))
 	msg.lease_token = None
 	msg.error = cstr(error).strip()[:1000]
 	_save(msg)

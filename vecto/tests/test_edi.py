@@ -415,6 +415,12 @@ class TestEnvelopeDetails(FrappeTestCase):
 		odd = s204.read(x12.parse(tender().replace("*Y*0800~", "*Y*0800*ZZ~")).groups[0].transactions[0])
 		self.assertTrue(any("G62" in p["message"] for p in odd["problems"]))
 
+	def test_an_impossible_date_is_a_problem_not_a_crash(self):
+		data = s204.read(
+			x12.parse(tender().replace("*20270122*Y*0800~", "*20270230*Y*0800*ET~")).groups[0].transactions[0]
+		)
+		self.assertTrue(any("G62" in p["message"] for p in data["problems"]))
+
 	def test_the_997_names_the_set_it_answers(self):
 		ic = x12.parse(ack(1, "7", "0001"))
 		self.assertEqual(s997.read(ic.groups[0].transactions[0])["set_ids"], {"0001": "990"})
@@ -641,6 +647,37 @@ class TestRespond(EDICase):
 		out = self.receive(ack(5006, answer.gs_control, answer.st_control))
 		self.assertEqual(out["messages"][0]["status"], "Error")
 		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Queued")
+
+	def test_an_answer_checks_the_partner_again(self):
+		frappe.db.set_value("EDI Partner", self.partner.name, "usage", "Test")
+		self.assertEqual(codes(edi.respond(self.msg, accept=True, dry_run=True)), ["WRONG_USAGE"])
+		frappe.db.set_value(
+			"EDI Partner", self.partner.name, {"usage": "Production", "isa_id": "SOMEONEELSE"}
+		)
+		self.assertEqual(
+			codes(edi.respond(self.msg, accept=False, reason="x", dry_run=False)), ["NOT_SET_UP"]
+		)
+		self.assertFalse(self.out("990"))
+
+	def test_an_ak2_without_ak5_changes_nothing(self):
+		edi.respond(self.msg, accept=True, dry_run=False)
+		(answer,) = self.out("990")
+		edi.mark_sent(answer.name, dry_run=False)
+		body = [["AK1", "GF", answer.gs_control], ["AK2", "990", "9999"], ["AK9", "A", 1, 1, 1]]
+		raw = x12.envelope(
+			sender=("ZZ", "NORTHGATEFDS"),
+			receiver=("ZZ", "YOURCOLOG"),
+			gs_sender="NORTHGATEFDS",
+			gs_receiver="YOURCOLOG",
+			usage="Production",
+			isa_control=5200,
+			gs_control=5200,
+			set_id="997",
+			transactions=[(1, body)],
+			now=datetime(2026, 12, 14, 9, 0),
+		)
+		self.assertEqual(self.receive(raw)["messages"][0]["status"], "Error")
+		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Sent")
 
 	def test_a_997_without_ak9_changes_nothing(self):
 		edi.respond(self.msg, accept=True, dry_run=False)
@@ -890,7 +927,9 @@ class TestConnectorAndPermissions(EDICase):
 		self.assertEqual(codes(late), ["LEASE_TAKEN"])  # only the claim's own poll reports it
 		self.assertEqual(codes(edi.mark_sent(name, lease="someone-else", dry_run=True)), ["LEASE_TAKEN"])
 		edi.mark_failed(name, error="Partner offline", lease=first["lease"], dry_run=False)
-		self.assertEqual(len(edi.outbox(dry_run=False)["messages"]), 1)  # a failure frees it
+		self.assertEqual(edi.outbox(dry_run=False)["messages"], [])  # it waits before the next try
+		frappe.db.set_value("EDI Message", name, "leased_until", "2000-01-01 00:00:00", update_modified=False)
+		self.assertEqual(len(edi.outbox(dry_run=False)["messages"]), 1)
 
 	def test_the_outbox_gives_the_envelopes_own_recipient(self):
 		self.receive(tender())
