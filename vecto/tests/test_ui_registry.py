@@ -191,6 +191,7 @@ class TestSpaces(FrappeTestCase):
 				"charges-to-approve",
 				"reports",
 				"edi",
+				"ai-audit-log",
 				"settings",
 			],
 		)
@@ -218,6 +219,7 @@ class TestSpaces(FrappeTestCase):
 				"charges-to-approve",
 				"reports",
 				"edi",
+				"ai-audit-log",
 				"settings",
 			],
 		)
@@ -238,7 +240,11 @@ class TestSpaces(FrappeTestCase):
 
 		frappe.set_user(user_with("Desk User"))  # a Desk user with no TMS role: no data permissions
 		got = ui_api.space()
-		self.assertEqual(got["navigation"], [])
+		# Only the AI Audit Log, with their own calls (brief 0048: everyone may read their own).
+		self.assertEqual(
+			[(g["section"], [i["page"] for i in g["items"]]) for g in got["navigation"]],
+			[("Admin", ["ai-audit-log"])],
+		)
 		states = {p["id"]: p["blocks"][0]["state"] for p in got["pages"]}
 		self.assertEqual(
 			states,
@@ -269,6 +275,7 @@ class TestSpaces(FrappeTestCase):
 				"settings-claim-statuses": "no_access",
 				"settings-trading-partners": "no_access",
 				"edi": "no_access",
+				"ai-audit-log": "ok",
 				"settings-shipment-order-statuses": "no_access",
 				"settings-exception-types": "no_access",
 				"settings-exception-reasons": "no_access",
@@ -296,7 +303,8 @@ class TestSpaces(FrappeTestCase):
 		self.assertEqual(ids, sorted(ids))
 		self.assertIn("vecto.customer.list", ids)
 		frappe.set_user(user_with("Desk User"))
-		self.assertEqual(ui_api.registry(), [])
+		# Only the AI Audit Log: everyone may read their own calls (brief 0048).
+		self.assertEqual([c["id"] for c in ui_api.registry()], ["vecto.audit.list"])
 		json.dumps(ui_api.space())  # plain data only
 
 

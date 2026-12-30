@@ -52,7 +52,7 @@ def search(
 
 	Returns:
 		{items: [{name, audit_number, time, mode, replayed, dry_run, tool, method, source, user, user_name,
-		status, error_code, result, record: {doctype, name, title} | null, result_count, duration_ms, has_key,
+		status, error_code, result, read_only (the tool only reads, whatever the outcome), record: {doctype, name, title} | null, result_count, duration_ms, has_key,
 		url}], total, next_cursor, has_more}. Raises a permission error for users without Desk access.
 	"""
 	if isinstance(sort, str):
@@ -86,7 +86,8 @@ def get(ref: str) -> dict:
 		ref: The entry's audit number (A-02318) or ID.
 
 	Returns:
-		The search row's fields plus {args, result, changes: [{doctype, name, field, from, to}], changes_omitted
+		The search row's fields plus {outcome (the row's short result: OK or the error), args, result (the call's
+		own result, as kept), changes: [{doctype, name, field, from, to}], changes_omitted
 		(how many changes didn't fit the audit's 10 KB), chain: [rows], chain_total}.
 		Raises not found for an unknown ref and a permission error for someone else's entry.
 	"""

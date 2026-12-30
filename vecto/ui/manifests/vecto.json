@@ -429,6 +429,21 @@
    ]
   },
   {
+   "id": "vecto.audit.list",
+   "version": "1.0.0",
+   "title": "AI Audit Log",
+   "description": "Every call to a Vecto tool, by people and AI clients: mode, tool, record, who, source, result and time taken; an entry opens with What Changed and its preview-then-confirm chain.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto Tool Call",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.edi.list",
    "version": "1.0.0",
    "title": "EDI Messages",

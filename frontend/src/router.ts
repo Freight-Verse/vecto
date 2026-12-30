@@ -20,6 +20,13 @@ export default createRouter({
 		{ path: "/intake", name: "intake", component: SpacePage, props: { legacyPath: "/intake" } },
 		// Admin: EDI messages with trading partners (brief 0047 part 2).
 		{ path: "/edi", name: "edi", component: SpacePage, props: { legacyPath: "/edi" } },
+		// Admin: every call to a Vecto tool, by people and AI clients (brief 0048 part 2).
+		{
+			path: "/ai-audit-log",
+			name: "ai-audit-log",
+			component: SpacePage,
+			props: { legacyPath: "/ai-audit-log" },
+		},
 		// Operations: OS&D and cargo claims (brief 0044 part 2).
 		{ path: "/claims", name: "claims", component: SpacePage, props: { legacyPath: "/claims" } },
 		// Operations: customer orders split into loads (brief 0045).
@@ -173,6 +180,13 @@ export default createRouter({
 			path: "/edi/:messageRef",
 			name: "edi-message",
 			component: () => import("@/pages/EdiMessagePage.vue"),
+			props: true,
+		},
+		// An AI Audit Log entry: What Changed, arguments and result, and its preview-then-confirm chain (brief 0048).
+		{
+			path: "/ai-audit-log/:entryRef",
+			name: "ai-audit-entry",
+			component: () => import("@/pages/AiAuditEntry.vue"),
 			props: true,
 		},
 		// A Claim: amounts, evidence, who pays, filing with the carrier and payments (brief 0044 part 2).

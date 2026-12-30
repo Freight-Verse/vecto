@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- AI Audit Log, part 2 (screens): Admin → AI Audit Log lists every call to a Vecto tool (All Calls, Changes, Denied,
+  Errors) with its audit ID, time, mode, tool, record, who, source, result and time taken; search, filters, sort,
+  group, and Export Log saves the picked calls or the whole view as CSV. An entry shows who called which tool from
+  where and how it ended, What Changed (Before and After), the arguments and result as kept, the preview and confirm
+  that share its key, and the record it was about. Anyone can open the log; everyone but TMS Admins sees only their
+  own calls. A call that returns no list no longer shows "0 results".
 - AI Audit Log, part 1 (backend): every Vecto tool call now has an audit number (A-00001…), a mode (Read, Preview,
   Confirmed, Denied, Error), the record it was about with its number, how many records a list returned, the error's
   message and What Changed, field by field. Calls from Vecto's own screens show as App, apart from other API

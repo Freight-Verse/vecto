@@ -161,8 +161,9 @@
    "read_only": 1
   },
   {
+   "description": "How many records a list returned; empty for a call that returns no list (an Int would store 0).",
    "fieldname": "result_count",
-   "fieldtype": "Int",
+   "fieldtype": "Data",
    "label": "Records Returned",
    "read_only": 1
   },
@@ -251,7 +252,7 @@
  "istable": 0,
  "issingle": 0,
  "creation": "2026-12-12 01:29:20.000000",
- "modified": "2026-12-30 12:00:00.000000",
+ "modified": "2026-12-30 18:30:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator"
 }
