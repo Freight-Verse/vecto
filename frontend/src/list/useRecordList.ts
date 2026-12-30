@@ -108,6 +108,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		if (target > 0 && shownSearch.value && JSON.stringify(shownSearch.value) !== JSON.stringify(search)) {
 			cursors.value = [null]
 			target = 0
+			page.value = 0 // so Retry after a failed read asks for this page, not one whose cursor is gone
 		}
 		try {
 			const result = await get<SearchResult<Row> & Record<string, unknown>>(config.method, {

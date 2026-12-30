@@ -225,3 +225,18 @@ it("a cursor isn't sent with a different search: it starts from page one", async
 	expect(searches[0].cursor).toBeUndefined()
 	expect(api.page.value).toBe(0)
 })
+
+it("a different search that fails can be retried", async () => {
+	answer = { items: [{ name: "a" }], next: "acme-page-2" }
+	const { api } = await list("/list?q=acme")
+	await api.fetchPage(1) // on page two
+	expect(api.page.value).toBe(1)
+	answer = { fail: true }
+	api.query.value = "ridge" // typed, then Next without Enter
+	await api.fetchPage(1)
+	expect(api.page.value).toBe(0)
+	answer = { items: [{ name: "b" }] }
+	searches = []
+	await api.fetchPage(api.page.value) // Retry
+	expect(searches).toHaveLength(1)
+})
