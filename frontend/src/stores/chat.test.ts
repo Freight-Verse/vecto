@@ -284,3 +284,47 @@ describe("review fixes, round 2", () => {
 		}
 	})
 })
+
+describe("review fixes, round 3", () => {
+	const streaming = (text: string) => ({
+		name: "a1",
+		role: "assistant" as const,
+		status: "streaming" as const,
+		content: text,
+		parts: text ? [{ type: "text" as const, text }] : [],
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	})
+
+	it("a live check keeps the text streamed since the answer's last save", async () => {
+		chat.stopPolling()
+		chat.show(convo("c1", { messages: [streaming("In transit, ETA 14:00.")] }))
+		api.get.mockResolvedValueOnce(convo("c1", { messages: [streaming("In tra")] }))
+		await chat.reload()
+		expect(chat.messages[0].content).toBe("In transit, ETA 14:00.")
+		chat.stopPolling()
+	})
+
+	it("a confirmed card says Done even when the message was replaced while confirming", async () => {
+		const card = {
+			type: "preview" as const,
+			tool: "vecto_tender_create",
+			method: "vecto.api.tender.create",
+			label: "Tender Load",
+			args: { idempotency_key: "k1" },
+			preview: { changes: [], notifications: [] },
+			outcome: null,
+		}
+		chat.show(convo("c1", { messages: [{ ...streaming(""), status: "done", parts: [card] }] }))
+		let commit!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (commit = r))).mockResolvedValue({ ok: true })
+		const confirming = chat.confirmCard(chat.messages[0], 0)
+		// The realtime "done" (or a read) replaces the message while the commit is on its way.
+		chat.messages.splice(0, 1, { ...chat.messages[0], parts: [{ ...card }] })
+		commit({ ok: true })
+		await confirming
+		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirmed")
+	})
+})

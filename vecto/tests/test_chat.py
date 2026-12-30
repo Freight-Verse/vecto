@@ -366,6 +366,31 @@ class TestChat(FrappeTestCase):
 		saved = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts"))[index]
 		self.assertEqual(saved["outcome"], "confirmed")
 
+	def test_a_card_committed_before_its_audit_row_is_written_cannot_be_cancelled(self):
+		result = self.ask()
+		message = result["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		person = frappe.db.get_value("Vecto AI Conversation", result["conversation"], "person")
+		# The commit stored its idempotency record in its own transaction; the audit job hasn't run yet.
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual(cancel["errors"][0]["code"], "NO_CHANGE")
+		audit.assert_not_called()  # no Cancelled row for a change that happened
+
 	def test_too_many_steps_stops_with_what_was_said(self):
 		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
 		message = self.ask()["message"]

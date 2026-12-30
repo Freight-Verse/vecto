@@ -30,10 +30,27 @@ let opened = 0 // only the latest open's answer is kept: an older one would show
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let polls = 0
 
-/** A read taken just before the realtime stream finished an answer must not put it back to streaming. */
-export function keepFinished(local: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
-	const finished = new Map(local.filter((m) => m.status !== "streaming").map((m) => [m.name, m]))
-	return incoming.map((m) => (m.status === "streaming" && finished.get(m.name)) || m)
+/**
+ * A chat read while its answer is on screen. A read from just before the stream finished must not put an answer back
+ * to streaming; with realtime live, an answer still streaming keeps the text received since its last save; and a card
+ * settled here keeps its outcome until the server's copy has it.
+ */
+export function reconcile(local: ChatMessage[], incoming: ChatMessage[], live: boolean): ChatMessage[] {
+	const mine = new Map(local.map((m) => [m.name, m]))
+	return incoming.map((m) => {
+		const here = mine.get(m.name)
+		if (!here || m.status !== "streaming") return m
+		if (here.status !== "streaming" || live) return here
+		return {
+			...m,
+			parts: m.parts.map((p, i) => {
+				const was = here.parts[i]
+				return p.type === "preview" && !p.outcome && was?.type === "preview" && was.outcome
+					? { ...p, outcome: was.outcome }
+					: p
+			}),
+		}
+	})
 }
 
 export const useChat = defineStore("chat", {
@@ -153,7 +170,10 @@ export const useChat = defineStore("chat", {
 				})
 				if (mine !== opened || convo.name !== this.conversation?.name) return
 				const wasAnswering = this.answering
-				this.show({ ...convo, messages: keepFinished(this.messages, convo.messages) })
+				this.show({
+					...convo,
+					messages: reconcile(this.messages, convo.messages, realtimeStatus.value === "live"),
+				})
 				if (wasAnswering && !this.answering) this.answered() // finished without a realtime "done"
 			} catch {
 				// The next poll or the realtime stream tries again.
@@ -294,7 +314,7 @@ export const useChat = defineStore("chat", {
 			try {
 				await post<WriteResult>(part.method, { ...part.args, dry_run: false })
 				state.uncertain = false
-				part.outcome = "confirmed"
+				this.settled(message, index, "confirmed")
 				await this.settle(message.name, index, "confirmed")
 			} catch (e) {
 				state.uncertain = !refused(e)
@@ -317,12 +337,17 @@ export const useChat = defineStore("chat", {
 			state.error = null
 			try {
 				await this.settle(message.name, index, "cancelled")
-				part.outcome = "cancelled"
+				this.settled(message, index, "cancelled")
 			} catch (e) {
 				state.error = e instanceof Error ? e.message : String(e)
 			} finally {
 				state.busy = false
 			}
+		},
+		/** The outcome on the card as it is now: a realtime "done" or a read may have replaced the message meanwhile. */
+		settled(message: ChatMessage, index: number, outcome: "confirmed" | "cancelled") {
+			const part = (this.messages.find((m) => m.name === message.name) ?? message).parts[index]
+			if (part?.type === "preview") part.outcome = outcome
 		},
 		async settle(message: string, part: number, outcome: "confirmed" | "cancelled") {
 			try {

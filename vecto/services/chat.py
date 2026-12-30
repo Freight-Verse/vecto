@@ -337,20 +337,33 @@ def conversation(name: str) -> dict:
 	}
 
 
-def _committed_keys(keys, person: str) -> set:
-	"""Which of these preview keys the chat's person committed: the AI Audit Log holds their Confirmed call with each."""
-	keys = [k for k in keys if k]
-	if not keys:
+def _committed(cards: list[dict], person: str) -> set:
+	"""The keys of these preview cards whose change the chat's person committed. The idempotency record is saved in the
+	same transaction as the change (the audit row comes later, from a job), so it is checked first; the audit's
+	Confirmed calls cover a record past its retention."""
+	pairs = {
+		((c.get("args") or {}).get("idempotency_key"), c.get("method"))
+		for c in cards
+		if (c.get("args") or {}).get("idempotency_key")
+	}
+	if not pairs:
 		return set()
-	# get_all: the chat's owner is checked by the caller (its own chat), and only that person's calls are counted.
-	return set(
+	keys = [k for k, _m in pairs]
+	# get_all: the caller checked the chat is the person's own; only that person's records are counted.
+	stored = frappe.get_all(
+		"Vecto Idempotency Key",
+		filters={"user": person, "idempotency_key": ("in", keys)},
+		fields=["idempotency_key", "scope"],
+	)
+	done = {r.idempotency_key for r in stored if (r.idempotency_key, r.scope) in pairs}
+	done |= set(
 		frappe.get_all(
 			"Vecto Tool Call",
 			filters={"user": person, "mode": "Confirmed", "idempotency_key": ("in", keys)},
 			pluck="idempotency_key",
-			limit_page_length=0,
 		)
 	)
+	return done
 
 
 def _mark_committed(messages, person: str) -> None:
@@ -360,7 +373,7 @@ def _mark_committed(messages, person: str) -> None:
 	for m in messages:
 		m.parts = _json(m.parts, [])
 		cards += [p for p in m.parts if p.get("type") == "preview" and not p.get("outcome")]
-	done = _committed_keys(((p.get("args") or {}).get("idempotency_key") for p in cards), person)
+	done = _committed(cards, person)
 	for p in cards:
 		if (p.get("args") or {}).get("idempotency_key") in done:
 			p["outcome"] = "confirmed"
@@ -646,9 +659,7 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 	if not card or card.get("type") != "preview":
 		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
 		return result
-	if not card.get("outcome") and _committed_keys(
-		[(card.get("args") or {}).get("idempotency_key")], doc.person
-	):
+	if not card.get("outcome") and _committed([card], doc.person):
 		card["outcome"] = "confirmed"  # its change was committed; only the record of it was missing
 		if not dry_run:
 			doc.parts = json.dumps(parts)
