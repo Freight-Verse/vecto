@@ -277,7 +277,11 @@ export function linesFor(
 	if (!ref || ref === "—") return []
 	// The ISA's fourth character is the element separator; "*" is only the usual one.
 	const sep = lines[0]?.startsWith("ISA") && lines[0].length > 3 ? lines[0][3] : "*"
-	const parts = (line: string) => line.trimEnd().slice(0, -1).split(sep)
+	// segments() keeps each line's terminator (ISA's 106th character, "~" or a newline): take it off, then any line
+	// ending the partner added after it.
+	const term = lines[0]?.startsWith("ISA") && lines[0].length > 105 ? lines[0][105] : "~"
+	const parts = (line: string) =>
+		(line.endsWith(term) ? line.slice(0, -term.length) : line).replace(/[\r\n]+$/, "").split(sep)
 	const tagOf = (line: string) => parts(line)[0].trim()
 	let lo = 0
 	let hi = lines.length - 1

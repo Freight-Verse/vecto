@@ -1211,9 +1211,11 @@ def _reprocess_note(msg, partner, tx) -> str:
 	"""What reading the 204 again does to its Shipment Order, in words: the dialog says nothing else about it."""
 	if msg.status == "Error":
 		return _("It still stops at a check: {0}").format(msg.error or "")
-	if (partner.usage or "Production") == "Test":
-		return _("A test tender: it's answered, and no Shipment Order is made, changed or cancelled.")
 	purpose = s204.read(tx)["purpose"]
+	if (partner.usage or "Production") == "Test":
+		if purpose == "Cancel":
+			return _("A test cancel: no Shipment Order is cancelled, and it needs no 990.")
+		return _("A test tender: no Shipment Order is made or changed; the 204 then waits for a test 990.")
 	order = _order_number(msg.shipment_order) if msg.shipment_order else "—"
 	if purpose == "Cancel":
 		return _("Cancels Shipment Order {0}. A cancel needs no 990.").format(order)
@@ -1742,6 +1744,8 @@ def search(
 			or_filters["partner"] = ("in", partners)
 	order = []
 	fields = list(ROW_FIELDS)
+	if sort and (not isinstance(sort, list) or not all(isinstance(s, dict) for s in sort)):
+		raise frappe.ValidationError(_("Sort is a list of {field, dir}."))
 	for s in sort or []:
 		field = SORTS.get(cstr((s or {}).get("field")))
 		if not field:

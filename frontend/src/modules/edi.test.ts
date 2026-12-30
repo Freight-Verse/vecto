@@ -81,6 +81,15 @@ describe("linesFor", () => {
 		const [i] = linesFor("B2", lines, { gs: "4472", st: "0001" })
 		expect(lines[i]).toBe("B2**YCLG**SO-0299**PP~")
 	})
+	it("keeps the last element when a newline ends each segment", () => {
+		const two = RAW.replace("GE*1*4471~", "ST*204*0002~B2**YCLG**SO-0232**PP~SE*3*0002~GE*2*4471~").replace(
+			/~/g,
+			"\n",
+		)
+		const lines = segments(two)
+		const [i] = linesFor("B2", lines, { st: "0002" })
+		expect(lines[i]).toBe("B2**YCLG**SO-0232**PP\n")
+	})
 	it("marks a stop's S5 when the stop lacks the segment", () => {
 		const lines = segments(RAW.replace("N4*CHICAGO*IL*60609~", ""))
 		const [i] = linesFor("N4 at S5 1", lines)

@@ -519,6 +519,20 @@ class TestReceiveChecks(EDICase):
 		self.receive(tender(usage="Test", isa=7001, purpose="01"))
 		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
 
+	def test_reprocess_says_a_test_tender_still_waits_for_its_990(self):
+		frappe.db.set_value("EDI Partner", self.partner.name, "usage", "Test")
+		self.partner.reload()
+		nowhere = ("_Test Nowhere Test EDI", "7 Nowhere Rd", "Nashville", "TN", "37211")
+		name = self.receive(tender(usage="Test", place3=nowhere, isa=7010))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", name, "status"), "Error")
+		self.place(*nowhere)
+		got = edi.reprocess(name, dry_run=True)
+		self.assertEqual(got["message"]["status"], "Needs Response")
+		self.assertEqual(
+			got["preview"]["notifications"],
+			["A test tender: no Shipment Order is made or changed; the 204 then waits for a test 990."],
+		)
+
 	def test_a_test_interchange_never_reaches_a_production_partner(self):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
 		self.assertEqual(codes(out), ["WRONG_USAGE"])
@@ -1170,6 +1184,9 @@ class TestConnectorAndPermissions(EDICase):
 			self.assertLess(first["items"][0]["message_number"], second["items"][0]["message_number"])
 		with self.assertRaises(frappe.ValidationError):
 			edi.search(view="all", sort=[{"field": "raw"}])
+		for bad in (["status"], {"field": "status"}):
+			with self.assertRaises(frappe.ValidationError):
+				edi.search(view="all", sort=bad)
 		# Partner sorts by the name the list shows, not the partner's ID.
 		other = frappe.get_doc(
 			{
