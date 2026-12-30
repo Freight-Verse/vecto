@@ -9,6 +9,8 @@ export type Boot = {
 	build?: string | null // the deployed SPA build (brief 0039)
 	date_format: string
 	time_format: string
+	// The site's time zone (System Settings): server datetimes carry no offset and are read in it.
+	time_zone?: string | null
 	currency: string | null
 	default_weight_uom: string | null
 	can_create_load: boolean

@@ -1,3 +1,4 @@
+import { parseServerTime } from "@/siteTime"
 import { computed, ref, type Ref } from "vue"
 import { formatClock } from "@/list/format"
 import { __ } from "@/translate"
@@ -99,7 +100,7 @@ export function useLiveActivity(activity: Ref<ActivityEvent[] | null>, me: () =>
 		const events = missing.value
 		if (!events.length) return null
 		const newest = events[0]
-		const at = new Date(newest.at.replace(" ", "T"))
+		const at = parseServerTime(newest.at) ?? new Date(NaN)
 		return {
 			by: newest.by_title || newest.by || "",
 			at: newest.at,

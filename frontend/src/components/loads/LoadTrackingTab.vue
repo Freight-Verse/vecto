@@ -138,6 +138,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { parseServerTime } from "@/siteTime"
 import { Button } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
@@ -220,7 +221,11 @@ onMounted(() => {
 onBeforeUnmount(() => clearInterval(clock))
 
 const dueText = computed(() => (data.value ? nextDueText(data.value, now.value) : ""))
-const overdue = computed(() => !!data.value?.next_due && new Date(data.value.next_due) <= now.value)
+const overdue = computed(
+	() =>
+		!!data.value?.next_due &&
+		(parseServerTime(data.value.next_due)?.getTime() ?? NaN) <= now.value.getTime(),
+)
 const etaTone = computed(() => {
 	const late = data.value?.eta?.minutes_late
 	return late != null && late > 0 ? "warning" : "info"

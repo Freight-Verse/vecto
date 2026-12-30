@@ -34,7 +34,9 @@
 					<TabButtons v-model="side" :options="SIDES" :aria-label="__('Who Countered')" />
 				</div>
 				<label class="flex flex-col gap-0.75">
-					<span class="text-meta text-vecto-ink-muted">{{ __("New Expiry") }}</span>
+					<span class="text-meta text-vecto-ink-muted">
+						{{ zoneLabel ? __("New Expiry ({0})", [zoneLabel]) : __("New Expiry") }}
+					</span>
 					<DateTimePicker
 						:model-value="expiry"
 						:placeholder="keepExpiry"
@@ -76,7 +78,8 @@ import { computed, ref, watch } from "vue"
 import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
-import { formatAmount, formatStamp } from "@/list/format"
+import { formatAmount, formatWallStamp } from "@/list/format"
+import { parseServerTime, siteZoneLabel } from "@/siteTime"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -87,6 +90,12 @@ type CounterResult = {
 	warnings?: { code: string; message: string }[]
 }
 
+// The picker takes the site's wall clock; when the browser is elsewhere, the label names the site's zone on the
+// expiry's own date (CST in winter, CDT in summer).
+const zoneLabel = computed(() => {
+	const at = parseServerTime(expiry.value || props.tender.expiry_datetime) ?? new Date()
+	return siteZoneLabel(at)
+})
 const props = defineProps<{ tender: LoadTender; currency: string | null }>()
 const emit = defineEmits<{ done: [] }>()
 const open = defineModel<boolean>("open", { default: false })
@@ -132,13 +141,15 @@ const nowLine = computed(() => {
 })
 const keepExpiry = computed(() =>
 	props.tender.expiry_datetime
-		? __("Keep {0}", [formatStamp(props.tender.expiry_datetime)])
+		? __("Keep {0}", [formatWallStamp(props.tender.expiry_datetime)])
 		: __("Optional"),
 )
 const keepLine = computed(() =>
 	[
 		__("Stays Pending."),
-		expiry.value ? __("Expiry changes to {0}.", [formatStamp(expiry.value)]) : __("Expiry unchanged."),
+		expiry.value
+			? __("Expiry changes to {0}.", [formatWallStamp(expiry.value)])
+			: __("Expiry unchanged."),
 		side.value === "Us"
 			? __("Recorded as our counter; Vecto sends nothing to the carrier.")
 			: __("Recorded as the carrier’s counter; Vecto sends nothing to the carrier."),
@@ -154,7 +165,8 @@ const LABELS: Record<string, string> = { offered_rate: __("Rate"), expiry_dateti
 const label = (field: string) => LABELS[field] ?? field
 function show(field: string, value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
-	return field === "offered_rate" ? money(Number(value)) : formatStamp(String(value))
+	// The expiry is typed in the site's wall clock: every line of this dialog shows it that way, so they agree.
+	return field === "offered_rate" ? money(Number(value)) : formatWallStamp(String(value))
 }
 
 function onDone() {

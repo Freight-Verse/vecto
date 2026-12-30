@@ -1,8 +1,10 @@
+import { parseServerTime, siteZoneLabel } from "@/siteTime"
 // Cell formatting for lists (brief 0012), matching the canvas: "$2,300", "Mon 14 Dec", "38,000 lb".
 import { __ } from "@/translate"
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" })
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
+const DAY_MONTH_UTC = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 
 export function formatMoney(value: number | null | undefined, currency: string | null): string {
 	if (value === null || value === undefined) return "—"
@@ -81,10 +83,7 @@ export function formatPercent(value: number | null | undefined): string {
 
 const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
 
-function parse(value: string): Date | null {
-	const date = new Date(value.replace(" ", "T"))
-	return Number.isNaN(date.getTime()) ? null : date
-}
+const parse = (value: string): Date | null => parseServerTime(value)
 
 /** "08:30" from "2027-03-14 08:30:00": a wall-clock time as written. */
 function wallClock(value: string): string | null {
@@ -124,7 +123,21 @@ export function formatClock(date: Date): string {
 
 /** A record time: "14 Dec 2026, 08:47". */
 export function formatStamp(value: string | null | undefined): string {
-	const date = value ? parse(value) : null
+	return stamp(value ? parse(value) : null)
+}
+
+/** A time typed in a picker, shown as written: "14 Dec 2026, 14:00". The picker and the server both use the site's
+ * wall clock, so it isn't moved to the browser's zone. */
+export function formatWallStamp(value: string | null | undefined): string {
+	// Read straight from the text: a Date in the browser's zone would move 02:30 on its spring-forward night.
+	const m = value ? /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(value) : null
+	if (!m) return "—"
+	const day = DAY_MONTH_UTC.format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])))
+	const zone = siteZoneLabel(parseServerTime(value) ?? new Date())
+	return `${day} ${m[1]}, ${m[4]}:${m[5]}${zone ? ` ${zone}` : ""}`
+}
+
+function stamp(date: Date | null): string {
 	if (!date) return "—"
 	return `${DAY_MONTH.format(date)} ${date.getFullYear()}, ${TIME.format(date)}`
 }

@@ -6,6 +6,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Times (received, filed, added, due, "5 min ago") now show the right moment when your browser is in another time
+  zone than the site: Vecto reads the server's times in the site's zone (System Settings) on every screen.
 - Vecto AI reads documents (Intake, part 1): Settings → Vecto Settings → Vecto AI picks the Intake Model, one of the
   models set up in Frappe's own Settings → Models (Anthropic, OpenAI, any OpenAI-compatible endpoint and others), and
   turns on Intake Reads Documents, which is off by default. Vecto then reads an email and its PDFs or images into a
