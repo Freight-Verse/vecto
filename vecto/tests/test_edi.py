@@ -363,6 +363,33 @@ class TestEnvelopeDetails(FrappeTestCase):
 		(problem,) = edi._allocate_totals(short)
 		self.assertIn("add up to 10000", problem["message"])
 
+	def test_a_stops_own_at8_gives_its_weight(self):
+		body = [
+			["B2", "", "YCLG", "", "NG-9", "", "PP"],
+			["B2A", "00"],
+			["S5", 1, "LD"],
+			["G62", "37", "20270121", "Y", "0600"],
+			["S5", 2, "UL"],
+			["AT8", "G", "K", 500, 3],
+			["G62", "38", "20270122", "Y", "0800"],
+		]
+		raw = x12.envelope(
+			sender=("ZZ", "A"),
+			receiver=("ZZ", "B"),
+			gs_sender="A",
+			gs_receiver="B",
+			usage="Production",
+			isa_control=1,
+			gs_control=1,
+			set_id="204",
+			transactions=[(1, body)],
+			now=datetime(2026, 12, 14, 8, 0),
+		)
+		data = s204.read(x12.parse(raw).groups[0].transactions[0])
+		self.assertEqual(data["stops"][1]["weight"], 500)
+		self.assertEqual((data["stops"][1]["weight_unit"], data["stops"][1]["pieces"]), ("Kg", 3))
+		self.assertIsNone(data["weight"])
+
 	def test_a_unit_without_its_uom_waits(self):
 		data = {"weight": 10, "weight_unit": "_Test No UOM EDI", "stops": []}
 		self.assertIn("isn't set up as a UOM", edi._weight_problems(data)[0]["message"])
@@ -412,6 +439,24 @@ class TestReceiveChecks(EDICase):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
 		self.assertEqual(codes(out), ["WRONG_USAGE"])
 		self.assertFalse(frappe.db.exists("EDI Message", {"partner": self.partner.name}))
+
+	def test_the_receiver_qualifier_counts(self):
+		frappe.db.set_single_value("TMS Settings", "edi_isa_qualifier", "01")
+		frappe.clear_document_cache("TMS Settings", "TMS Settings")
+		self.assertEqual(codes(edi.receive(tender(), dry_run=True)), ["NOT_FOR_US"])
+
+	def test_an_unknown_stop_weight_unit_waits(self):
+		out = self.receive(tender(unit2="X"))
+		msg = frappe.get_doc("EDI Message", out["messages"][0]["name"])
+		self.assertEqual(msg.status, "Error")
+		self.assertIn("weight unit X", msg.error)
+
+	def test_the_interchange_is_stored_once(self):
+		out = self.receive(two_groups(tender(isa=4930)))
+		first, second = (frappe.get_doc("EDI Message", m["name"]) for m in out["messages"])
+		self.assertTrue(first.raw)
+		self.assertFalse(second.raw)
+		self.assertEqual(edi.get(second.name)["raw"], first.raw)
 
 	def test_a_204_without_b2a_creates_nothing(self):
 		out = self.receive(tender(purpose=None))
@@ -546,6 +591,13 @@ class TestRespond(EDICase):
 		self.assertTrue(so.cancel(order, reason="Customer called", dry_run=False)["ok"])
 		self.assertEqual(codes(edi.respond(self.msg, accept=True, dry_run=True)), ["NOT_OPEN"])
 
+	def test_a_997_doesnt_close_a_message_not_yet_sent(self):
+		edi.respond(self.msg, accept=True, dry_run=False)
+		(answer,) = self.out("990")
+		out = self.receive(ack(5006, answer.gs_control, answer.st_control))
+		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Queued")
+
 	def test_a_997_without_ak9_changes_nothing(self):
 		edi.respond(self.msg, accept=True, dry_run=False)
 		(answer,) = self.out("990")
@@ -557,6 +609,7 @@ class TestRespond(EDICase):
 	def test_a_rejecting_997_marks_it_rejected(self):
 		edi.respond(self.msg, accept=True, dry_run=False)
 		(answer,) = self.out("990")
+		edi.mark_sent(answer.name, dry_run=False)
 		self.receive(ack(5002, answer.gs_control, answer.st_control, code="R"))
 		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Rejected")
 

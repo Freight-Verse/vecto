@@ -33,6 +33,7 @@ RESPOND_ROLES = ADMIN_ROLES | {"Dispatcher", "Account Manager"}
 CONNECTOR = "EDI Connector"
 READ_SETS = {"204", "997"}  # what Vecto reads from partners
 MAX_BYTES = 2 * 1024 * 1024
+MAX_SETS = 200
 ATTENTION = ("Needs Response", "Error", "Rejected")
 CONTROL_SEQUENCES = ("EDI Interchange", "EDI Group", "EDI Transaction")
 SEQUENCE_SLUG = "_control_seq"
@@ -216,11 +217,13 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 			_("Add the partner in EDI → Trading Partners."),
 		)
 	me = ours()
-	if ic.receiver[1].upper() != me["isa_id"]:
+	if (ic.receiver[0].upper(), ic.receiver[1].upper()) != (me["qualifier"], me["isa_id"]):
 		return _refuse(
 			result,
 			"NOT_FOR_US",
-			_("The interchange is addressed to {0}, not {1}.").format(ic.receiver[1], me["isa_id"]),
+			_("The interchange is addressed to {0} {1}, not {2} {3}.").format(
+				ic.receiver[0], ic.receiver[1], me["qualifier"], me["isa_id"]
+			),
 		)
 	wrong = _usage_problem(ic, partner)
 	if wrong:
@@ -242,6 +245,15 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 		)
 	if not sets:
 		return _refuse(result, "INVALID", _("The interchange holds no transaction set."))
+	if len(sets) > MAX_SETS:
+		return _refuse(
+			result,
+			"TOO_LARGE",
+			_("The interchange holds {0} transaction sets; Vecto takes up to {1}.").format(
+				len(sets), MAX_SETS
+			),
+			_("Send it in smaller interchanges."),
+		)
 	earlier = _received(partner.name, ic.control)
 	if earlier:
 		result.update(ok=True, duplicate=True, messages=[shape(m) for m in earlier])
@@ -280,7 +292,8 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 					"x12_set": t.set_id if t.set_id in READ_SETS else None,
 					"status": "Received",
 					"channel": channel if channel in ("API", "Upload", "Connector") else "API",
-					"raw": text,
+					# The interchange is kept once, on its first message; the others read it there (raw_of).
+					"raw": text if not messages else None,
 					"isa_control": ic.control,
 					"gs_control": g.control,
 					"st_control": t.control,
@@ -334,6 +347,19 @@ def _usage_problem(ic: x12.Interchange, partner) -> str | None:
 			usage, partner.partner_name, partner.usage or "Production"
 		)
 	return None
+
+
+def raw_of(msg) -> str:
+	"""A message's X12: its own, or for a received set the interchange stored on that interchange's first message."""
+	if msg.raw or msg.direction != "In":
+		return cstr(msg.raw)
+	return cstr(
+		frappe.db.get_value(
+			MESSAGE,
+			{"partner": msg.partner, "direction": "In", "isa_control": msg.isa_control, "raw": ("is", "set")},
+			"raw",
+		)
+	)
 
 
 def _partner_for(sender: tuple[str, str]):
@@ -800,17 +826,21 @@ def _process_997(msg, partner, tx) -> None:
 			"gs_control": data["group_control"],
 			"x12_set": answered_set or "",
 		},
-		fields=["name", "st_control"],
+		fields=["name", "st_control", "status"],
 	)
 	if data["sets"]:
 		ours_ = [row for row in ours_ if row.st_control in data["sets"]]
 	problem = None
+	unsent = [row for row in ours_ if row.status not in ("Sent", "Acknowledged", "Rejected")]
 	if not answered_set:
 		problem = _("The 997 answers functional group {0}, which Vecto doesn't send.").format(
 			data["functional_id"] or "—"
 		)
 	elif not ours_:
 		problem = _("No {0} of ours has group control {1}.").format(answered_set, data["group_control"])
+	elif unsent:
+		# A 997 for something we haven't reported sent can't close it: it would leave the outbox unsent.
+		problem = _("The 997 answers a message Vecto hasn't sent yet.")
 	elif data["group"] not in ("A", "E", "P", "R") or any(
 		code not in ("A", "E", "R", "M", "W", "X") for code in data["sets"].values()
 	):
@@ -991,7 +1021,7 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 	if msg.direction != "In" or msg.x12_set != "204" or msg.status != "Error":
 		return _refuse(result, "NOT_ERROR", _("Only a 204 in Error is reprocessed."))
 	try:
-		ic = x12.parse(msg.raw)
+		ic = x12.parse(raw_of(msg))
 	except x12.X12Error as e:
 		return _refuse(result, "INVALID", str(e))
 	if ic.errors:
@@ -1477,7 +1507,7 @@ def get(ref: str) -> dict:
 	)
 	out = shape(m)
 	out.update(
-		raw=m.raw,
+		raw=raw_of(m),
 		parsed=parsed,
 		checks=json.loads(m.checks or "[]"),
 		error=m.error,

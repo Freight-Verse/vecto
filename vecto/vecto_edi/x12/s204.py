@@ -33,6 +33,23 @@ def _when(date: str, time: str) -> str | None:
 	return f"{date[:4]}-{date[4:6]}-{date[6:8]} {m.group(1)}:{m.group(2)}:{m.group(3) or '00'}"
 
 
+def _unit(out: dict, code: str, where: str) -> str:
+	"""L or K as Vecto's UOM; no code is "" (the tender's unit applies); any other code is a problem, never a guess."""
+	code = (code or "").strip().upper()
+	if not code:
+		return ""
+	if code not in WEIGHT_UNITS:
+		out["problems"].append(
+			{
+				"field": "weight",
+				"message": f"{where}: weight unit {code} isn't L (pounds) or K (kilograms).",
+				"ref": where,
+			}
+		)
+		return ""
+	return WEIGHT_UNITS[code]
+
+
 def read(tx: Transaction) -> dict:
 	"""{shipment_id, purpose, payment, scac, po, references, weight, weight_unit, pieces, commodity, stops: [{sequence,
 	stop_type, reason, weight, weight_unit, pieces, reference, start, end, name, street, city, state, zip, refs}],
@@ -73,7 +90,7 @@ def read(tx: Transaction) -> dict:
 				if seg.get(2) in DELIVERY_REASONS
 				else "",
 				"weight": _number(seg.get(3)),
-				"weight_unit": WEIGHT_UNITS.get(seg.get(4), ""),
+				"weight_unit": _unit(out, seg.get(4), f"S5 {seg.get(1)}"),
 				"pieces": _number(seg.get(5)),
 				"reference": "",
 				"start": None,
@@ -109,10 +126,17 @@ def read(tx: Transaction) -> dict:
 		elif tag == "N4" and stop is not None:
 			stop["city"], stop["state"], stop["zip"] = seg.get(1), seg.get(2), seg.get(3)
 		elif tag == "AT8" and stop is None:
-			out["weight_unit"] = WEIGHT_UNITS.get(seg.get(2), "")
+			out["weight_unit"] = _unit(out, seg.get(2), "AT8")
 			out["weight"] = _number(seg.get(3))
 			out["pieces"] = _number(seg.get(4))
 			out["refs"]["weight"] = "AT8"
+		elif tag == "AT8":
+			# A stop's own AT8 (in its loop) gives its weight and pieces when S5 didn't.
+			if not stop["weight"] and _number(seg.get(3)):
+				stop["weight"] = _number(seg.get(3))
+				stop["weight_unit"] = _unit(out, seg.get(2), f"AT8 at S5 {stop['sequence']}")
+			if not stop["pieces"] and _number(seg.get(4)):
+				stop["pieces"] = _number(seg.get(4))
 		elif tag == "L5" and not out["commodity"]:
 			out["commodity"] = seg.get(2)
 			out["refs"]["commodity"] = "L5"
