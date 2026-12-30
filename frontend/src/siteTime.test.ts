@@ -38,6 +38,15 @@ describe("parseServerTime", () => {
 		)
 	})
 
+	it("finds the first of a repeated hour far east too (Auckland, UTC+13 to +12)", () => {
+		expect(parseServerTime("2027-04-04 02:30:00", "Pacific/Auckland")?.toISOString()).toBe(
+			"2027-04-03T13:30:00.000Z",
+		)
+		expect(parseServerTime("2027-09-26 02:30:00", "Pacific/Auckland")?.toISOString()).toBe(
+			"2027-09-25T14:30:00.000Z",
+		)
+	})
+
 	it("keeps a value's own offset, and is empty for nothing or nonsense", () => {
 		expect(parseServerTime("2026-12-30T10:14:00Z", "America/Chicago")?.toISOString()).toBe(
 			"2026-12-30T10:14:00.000Z",
