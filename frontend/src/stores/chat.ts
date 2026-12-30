@@ -242,7 +242,14 @@ export const useChat = defineStore("chat", {
 			const question = text.trim()
 			// While a chat opens, the question would go to the chat shown before it.
 			// After a chat failed to open, the question would go to the chat shown before it: Try Again or New Chat first.
-			if (!question || this.sending || this.loading || this.failedOpen || this.answering || !this.status?.ready)
+			if (
+				!question ||
+				this.sending ||
+				this.loading ||
+				this.failedOpen ||
+				this.answering ||
+				!this.status?.ready
+			)
 				return false
 			const body =
 				this.pending?.text === question
@@ -375,7 +382,8 @@ export const useChat = defineStore("chat", {
 				state.uncertain = false
 				this.settled(message, index, done.outcome ?? "confirmed")
 			} catch (e) {
-				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
+				const server =
+					e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
 				if (server) this.settled(message, index, server) // decided elsewhere: the server's outcome stands
 				state.uncertain = !refused(e)
 				state.error = state.uncertain
@@ -422,7 +430,8 @@ export const useChat = defineStore("chat", {
 				})
 			} catch (e) {
 				// Decided elsewhere (confirmed there, or its change committed): the card takes the server's outcome.
-				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
+				const server =
+					e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
 				const shown = this.messages.find((m) => m.name === message)
 				if (server && shown) this.settled(shown, index, server)
 				throw e

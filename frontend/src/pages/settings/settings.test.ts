@@ -439,8 +439,13 @@ describe("two sidebars", () => {
 		const { useChat } = await import("@/stores/chat")
 		const status = vi.spyOn(useChat(), "loadStatus").mockResolvedValue()
 		const { default: Page } = await import("./SettingsVecto.vue")
-		const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: Page }] })
-		const w = mount(Page, { global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } } })
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
+		const w = mount(Page, {
+			global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } },
+		})
 		await flushPromises()
 		w.findComponent({ name: "WritePreviewDialog" }).vm.$emit("done", { ok: true })
 		await flushPromises()

@@ -179,7 +179,9 @@ describe("a preview card", () => {
 		const other = message()
 		api.post.mockReset()
 		api.post.mockRejectedValueOnce(
-			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], { ok: false }),
+			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
+				ok: false,
+			}),
 		)
 		chat.cards = {}
 		await chat.confirmCard(other, 0)
@@ -424,7 +426,11 @@ describe("review fixes, round 5", () => {
 	it("after a missed event, a card waits for the answer as saved instead of landing in the wrong place", async () => {
 		chat.stopPolling()
 		chat.show(convo("c1", { messages: [answer([{ type: "text", text: "Checking." }])] }))
-		const saved = [{ type: "text", text: "Checking." }, { type: "step", tool: "a", ok: true, code: null }, card]
+		const saved = [
+			{ type: "text", text: "Checking." },
+			{ type: "step", tool: "a", ok: true, code: null },
+			card,
+		]
 		api.get.mockResolvedValueOnce(convo("c1", { messages: [answer(saved)] }))
 		socket.listener!({ conversation: "c1", message: "a1", type: "part", index: 2, part: card })
 		await new Promise((r) => setTimeout(r, 0))
@@ -591,8 +597,28 @@ describe("review fixes, round 13", () => {
 		chat.show(
 			convo("c1", {
 				messages: [
-					{ name: "a1", role: "assistant", status: "done", content: "", parts: [], error_code: null, model: "m1", time: "", tool_calls: 0 },
-					{ name: "a2", role: "assistant", status: "streaming", content: "", parts: [], error_code: null, model: "m1", time: "", tool_calls: 0 },
+					{
+						name: "a1",
+						role: "assistant",
+						status: "done",
+						content: "",
+						parts: [],
+						error_code: null,
+						model: "m1",
+						time: "",
+						tool_calls: 0,
+					},
+					{
+						name: "a2",
+						role: "assistant",
+						status: "streaming",
+						content: "",
+						parts: [],
+						error_code: null,
+						model: "m1",
+						time: "",
+						tool_calls: 0,
+					},
 				] as never,
 			}),
 		)

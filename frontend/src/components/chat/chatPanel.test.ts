@@ -14,26 +14,40 @@ vi.mock("frappe-ui", async () => {
 		Button: dc({
 			inheritAttrs: false,
 			props: { label: String, disabled: Boolean, loading: Boolean, href: String },
-			setup: (p, { attrs, slots }) => () =>
-				p.href
-					? h("a", { ...attrs, href: p.href }, p.label)
-					: h("button", { ...attrs, disabled: p.disabled || p.loading }, [slots.prefix?.(), p.label]),
+			setup:
+				(p, { attrs, slots }) =>
+				() =>
+					p.href
+						? h("a", { ...attrs, href: p.href }, p.label)
+						: h("button", { ...attrs, disabled: p.disabled || p.loading }, [slots.prefix?.(), p.label]),
 		}),
 		Textarea: dc({
 			inheritAttrs: false,
 			props: { modelValue: String, placeholder: String, disabled: Boolean },
 			emits: ["update:modelValue"],
-			setup: (p, { attrs, emit }) => () =>
-				h("textarea", {
-					...attrs,
-					value: p.modelValue ?? "",
-					placeholder: p.placeholder,
-					disabled: p.disabled,
-					onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLTextAreaElement).value),
-				}),
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					h("textarea", {
+						...attrs,
+						value: p.modelValue ?? "",
+						placeholder: p.placeholder,
+						disabled: p.disabled,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLTextAreaElement).value),
+					}),
 		}),
-		Dropdown: dc({ setup: (_p, { slots }) => () => h("div", slots.default?.()) }),
-		Tooltip: dc({ setup: (_p, { slots }) => () => h("div", slots.default?.()) }),
+		Dropdown: dc({
+			setup:
+				(_p, { slots }) =>
+				() =>
+					h("div", slots.default?.()),
+		}),
+		Tooltip: dc({
+			setup:
+				(_p, { slots }) =>
+				() =>
+					h("div", slots.default?.()),
+		}),
 		toast: { success: vi.fn(), error: vi.fn() },
 	}
 })
@@ -87,7 +101,9 @@ async function panel(status: ChatStatus, open: Conversation | null = null) {
 	api.get.mockImplementation(async (method: string) => {
 		if (method === "vecto.api.chat.status") return status
 		if (method === "vecto.api.chat.conversations")
-			return { items: [{ name: "c9", title: "Late carriers this month", last_message_at: null, model: "m1" }] }
+			return {
+				items: [{ name: "c9", title: "Late carriers this month", last_message_at: null, model: "m1" }],
+			}
 		if (method === "vecto.api.chat.conversation") return open
 		throw new Error(`unexpected ${method}`)
 	})
@@ -121,7 +137,9 @@ beforeEach(() => {
 	useSpace().space = {
 		id: "vecto",
 		pages: [{ id: "loads", slug: "loads", title: "Loads", legacy_path: "/loads", blocks: [] }],
-		navigation: [{ section: "Operations", items: [{ id: "nav-loads", label: "Loads", page: "loads", icon: "loads" }] }],
+		navigation: [
+			{ section: "Operations", items: [{ id: "nav-loads", label: "Loads", page: "loads", icon: "loads" }] },
+		],
 	} as never
 })
 
@@ -183,7 +201,10 @@ describe("the welcome", () => {
 		await w.find('[data-part="vecto.chat.welcome.recent"]').trigger("click")
 		await flushPromises()
 		api.get.mockClear()
-		await w.findAll("button").find((b) => b.text() === "Try Again")!.trigger("click")
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Try Again")!
+			.trigger("click")
 		await flushPromises()
 		expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversation", { name: "c9" })
 		// A chat that can't be opened at all: New Chat leaves it.
@@ -260,7 +281,9 @@ describe("a chat", () => {
 						label: "Tender Load",
 						args: { load: "L-00042", idempotency_key: "k1" },
 						preview: {
-							changes: [{ doctype: "Load Order", name: "L-00042", field: "carrier_cost", from: null, to: 1850 }],
+							changes: [
+								{ doctype: "Load Order", name: "L-00042", field: "carrier_cost", from: null, to: 1850 },
+							],
 							money: { currency: "USD", sell_delta: null, buy_delta: 1850, margin_delta: -1850 },
 							notifications: ["The carrier gets the tender by email."],
 						},

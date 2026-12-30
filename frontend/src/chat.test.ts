@@ -65,7 +65,9 @@ describe("a streamed answer", () => {
 
 	it("ignores an event for an answer it doesn't show, and anything that isn't a chat event", () => {
 		const messages = [answer()]
-		expect(applyEvent(messages, { conversation: "c1", message: "other", type: "text", delta: "x" })).toBe(false)
+		expect(applyEvent(messages, { conversation: "c1", message: "other", type: "text", delta: "x" })).toBe(
+			false,
+		)
 		expect(messages[0].parts).toEqual([])
 		expect(isChatEvent({ conversation: "c1", message: "a1", type: "text" })).toBe(true)
 		expect(isChatEvent({ conversation: "c1", type: "text" })).toBe(false)
@@ -176,8 +178,22 @@ describe("Recent days", () => {
 describe("a card's records", () => {
 	it("groups changes by the record they change, named by number and never by ID", () => {
 		const groups = changesByRecord([
-			{ doctype: "Load Order", name: "u1", field: "status", from: "Open", to: "Tendered", record_title: "L-00042" },
-			{ doctype: "Load Order", name: "u1", field: "carrier_cost", from: null, to: 1850, record_title: "L-00042" },
+			{
+				doctype: "Load Order",
+				name: "u1",
+				field: "status",
+				from: "Open",
+				to: "Tendered",
+				record_title: "L-00042",
+			},
+			{
+				doctype: "Load Order",
+				name: "u1",
+				field: "carrier_cost",
+				from: null,
+				to: 1850,
+				record_title: "L-00042",
+			},
 			{ doctype: "Tender", name: "u2", field: "status", from: null, to: "Sent", record_title: "" },
 		])
 		expect(groups.map((g) => [g.record, g.changes.length])).toEqual([
