@@ -206,7 +206,10 @@
 			:confirm-label="__('Rename')"
 			:disabled="!newTitle.trim()"
 			:label="() => __('Title')"
-			:show="(_f: string, v: unknown) => String(v ?? '—')"
+			:show="
+				(_f: string, _v: unknown, side?: 'from' | 'to') =>
+					side === 'from' ? renaming?.title || '—' : newTitle.trim() || '—'
+			"
 			@done="renamed"
 		>
 			<TextInput
@@ -299,8 +302,16 @@ function shiftCursor(by: number) {
 	if (cursor !== null) cursor = String(Math.max(0, Number(cursor) + by))
 }
 
+let readingMore = false
+/** After a change made here: a list read still on its way was read before it, so it would undo the change (bring a
+ * deleted chat back, or the old title). Drop it and read again, from the cursor as the change left it. */
+function changed() {
+	if (list.loading) void loadList(readingMore)
+}
+
 async function loadList(more = false) {
-	const mine = ++ticket // a later search or refresh wins over a slower earlier one
+	const mine = ++ticket // a later search, refresh or change wins over a slower earlier read
+	readingMore = more
 	list.loading = true
 	list.error = null
 	try {
@@ -337,10 +348,12 @@ function toTop(name: string) {
 		last_message_at: null,
 		model: c.model,
 	}
+	if (!list.rows.some((r) => r.name === name)) shiftCursor(1)
 	list.rows = [
 		{ ...row, title: c.title, last_message_at: siteStamp() },
 		...list.rows.filter((r) => r.name !== name),
 	]
+	changed()
 }
 watch(
 	() => [chat.conversation?.name, chat.answering] as const,
@@ -391,6 +404,7 @@ function renamed() {
 	if (row) for (const r of [...list.rows, ...chat.recent]) if (r.name === row.name) r.title = title
 	// During a search the new title may no longer match: the server decides, so read the search again.
 	if (query.value.trim()) void loadList()
+	else changed()
 }
 function deleted() {
 	const row = deleting.value
@@ -400,6 +414,7 @@ function deleted() {
 		if (list.rows.some((r) => r.name === row.name)) shiftCursor(-1)
 		list.rows = list.rows.filter((r) => r.name !== row.name)
 	}
+	changed()
 }
 
 // --- the chat ----------------------------------------------------------------------------------------------------

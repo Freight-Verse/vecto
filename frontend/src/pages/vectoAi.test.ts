@@ -81,7 +81,14 @@ vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	return {
 		default: dc({
-			props: { open: Boolean, method: String, args: Object, title: String, confirmLabel: String },
+			props: {
+				open: Boolean,
+				method: String,
+				args: Object,
+				title: String,
+				confirmLabel: String,
+				show: Function,
+			},
 			emits: ["done", "update:open"],
 			setup:
 				(p, { emit, slots }) =>
@@ -89,6 +96,12 @@ vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
 					p.open
 						? h("div", { "data-dialog": p.method, "data-args": JSON.stringify(p.args) }, [
 								h("h2", p.title),
+								// What the preview's Now and After Confirm columns would show for a title change.
+								h("p", { "data-preview": "" }, [
+									(p.show as (f: string, v: unknown, s: string) => string)("title", null, "from"),
+									" → ",
+									(p.show as (f: string, v: unknown, s: string) => string)("title", null, "to"),
+								]),
 								slots.default?.(),
 								h(
 									"button",
@@ -364,6 +377,79 @@ describe("the Vecto AI page", () => {
 			expect(chatsList(w)).toEqual([])
 		} finally {
 			ROWS[0].title = "Uncovered pickups this week"
+		}
+		w.unmount()
+	})
+
+	it("shows the old and new titles in the rename preview, which the server leaves out (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.find('[data-menu="Rename"]').trigger("click")
+		await w.find('[data-dialog="vecto.api.chat.rename"] input').setValue("Pickups to cover")
+		expect(w.find("[data-preview]").text()).toBe("Uncovered pickups this week → Pickups to cover")
+		w.unmount()
+	})
+
+	it("moves the cursor when a new chat joins the list, so Show More repeats none (Codex)", async () => {
+		const many = Array.from({ length: 31 }, (_, i) => ({
+			name: `c${i + 1}`,
+			title: `Chat ${i + 1}`,
+			last_message_at: "2026-01-02 10:00:00",
+			model: "m1",
+		}))
+		api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations")
+				return args.cursor
+					? { items: many.slice(Number(args.cursor)), next_cursor: null, has_more: false }
+					: { items: many.slice(0, 30), next_cursor: "30", has_more: true }
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		api.post.mockResolvedValue({ ok: true, conversation: "new1", message: "a1" })
+		await w.find("textarea").setValue("Anything late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		const chat = useChat()
+		expect(chat.conversation?.name).toBe("new1")
+		expect(chatsList(w)).toHaveLength(31)
+		many.unshift({
+			name: "new1",
+			title: "Anything late?",
+			last_message_at: "2026-12-31 09:00:00",
+			model: "m1",
+		})
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Show More")!
+			.trigger("click")
+		await flushPromises()
+		expect(api.get).toHaveBeenLastCalledWith(
+			"vecto.api.chat.conversations",
+			expect.objectContaining({ cursor: "31" }),
+		)
+		expect(chatsList(w)).toHaveLength(32)
+		w.unmount()
+	})
+
+	it("drops a list read sent before a delete, so the deleted chat doesn't come back (Codex)", async () => {
+		const { w } = await mountPage()
+		let release: (v: unknown) => void = () => {}
+		const stale = { items: [...ROWS], next_cursor: null, has_more: false }
+		api.get.mockImplementationOnce(() => new Promise((res) => (release = res)))
+		;(w.vm as unknown as { $: { setupState: { loadList: () => Promise<void> } } }).$.setupState.loadList()
+		await w.findAll('[data-menu="Delete"]')[0].trigger("click")
+		const deleted = ROWS.shift()! // the server deletes it before Confirm reports done
+		try {
+			await w.find("[data-confirm]").trigger("click")
+			await flushPromises()
+			release(stale) // the read sent before the delete, still listing the deleted chat
+			await flushPromises()
+			expect(chatsList(w)).toEqual(["Exceptions and rates"])
+		} finally {
+			ROWS.unshift(deleted)
 		}
 		w.unmount()
 	})
