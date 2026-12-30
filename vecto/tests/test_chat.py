@@ -777,6 +777,65 @@ class TestChat(FrappeTestCase):
 		assistant = [m["content"] for m in history if m["role"] == "assistant"]
 		self.assertTrue(any("Proposed Tender Testchat" in c and "cancelled" in c for c in assistant))
 
+	def test_a_role_removed_during_an_answer_counts_at_the_next_request(self):
+		global stop_on_lookup_impl
+		message = self.ask(user=self.dispatcher, model=ROLE_MODEL)["message"]
+		frappe.get_roles(self.dispatcher)  # cached for the job, as in a worker
+
+		def remove_role(number):
+			frappe.db.delete("Has Role", {"parent": self.dispatcher, "role": "Dispatcher"})
+			return {"number": number}
+
+		def put_back():
+			if not frappe.db.exists("Has Role", {"parent": self.dispatcher, "role": "Dispatcher"}):
+				frappe.get_doc("User", self.dispatcher).add_roles("Dispatcher")
+
+		self.addCleanup(put_back)
+
+		stop_on_lookup_impl = remove_role
+		with patch.object(
+			registry._REGISTRY["vecto_testchat_lookup"], "method", "vecto.tests.test_chat.stop_on_lookup"
+		):
+			doc = self.answer(
+				message, uses(("vecto_testchat_lookup", {"number": "L-1"})), says("Never asked.")
+			)
+		self.assertEqual(self.model.call_count, 1)
+		self.assertEqual(doc.error_code, "NOT_SET_UP")
+
+	def test_a_website_user_cant_chat(self):
+		from vecto.tests.test_spa_page import website_user
+
+		if not frappe.db.exists("Role", "_Test Chat Portal Role"):
+			frappe.get_doc(
+				{"doctype": "Role", "role_name": "_Test Chat Portal Role", "desk_access": 0}
+			).insert()
+		model = frappe.get_doc("Flow Model", ROLE_MODEL)
+		model.append("roles", {"role": "_Test Chat Portal Role"})
+		model.save()
+		user = website_user()
+		frappe.get_doc("User", user).add_roles("_Test Chat Portal Role")
+		self.assertEqual(frappe.db.get_value("User", user, "user_type"), "Website User")
+		frappe.set_user(user)
+		self.assertFalse(chat.state()["ready"])
+		self.assertEqual(chat.send("hi", dry_run=True)["errors"][0]["code"], "NOT_SET_UP")
+
+	def test_a_cancellation_is_audited_only_once_it_is_saved(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-1"})))
+		index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertTrue(audit.call_args.kwargs["enqueue_after_commit"])
+
+	def test_a_call_past_the_limit_isnt_counted(self):
+		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
+		message = self.ask()["message"]
+		doc = self.answer(
+			message,
+			uses(("vecto_testchat_lookup", {"number": "L-1"}), ("vecto_testchat_lookup", {"number": "L-2"})),
+		)
+		self.assertEqual((doc.error_code, doc.tool_calls, len(LOOKUPS)), ("TOO_MANY_STEPS", 1, 1))
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")

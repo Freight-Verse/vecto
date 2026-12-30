@@ -126,6 +126,21 @@ def _consent(values: dict) -> set[str]:
 	return {cstr(d) for d in agreed} if isinstance(agreed, list) else set()
 
 
+def _roles(user: str) -> set:
+	"""The person's roles as stored now, not Frappe's per-job cache: a role removed while an answer runs counts at
+	its next request."""
+	if user == "Administrator":
+		return set(frappe.get_all("Role", pluck="name"))
+	return set(frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")) | {
+		"All"
+	}
+
+
+def _desk_user(user: str) -> bool:
+	"""Chat is for desk users: Vecto AI Conversation and Message are read by the Desk User role."""
+	return user == "Administrator" or frappe.db.get_value("User", user, "user_type") == "System User"
+
+
 def _may_use(model: dict, roles: set) -> bool:
 	return bool(model["roles"] & roles) if model["roles"] else bool(ADMIN_ROLES & roles)
 
@@ -135,7 +150,7 @@ def models_for(user: str | None = None, values: dict | None = None) -> list[dict
 	user = user or frappe.session.user
 	values = values if values is not None else frappe.db.get_singles_dict("TMS Settings")
 	agreed = _consent(values)
-	roles = set(frappe.get_roles(user))
+	roles = _roles(user)
 	if user == "Administrator":
 		roles |= ADMIN_ROLES
 	return [
@@ -150,12 +165,14 @@ def state(user: str | None = None) -> dict:
 	`reason` (None when ready) says what to do; `can_manage` sends a TMS Admin to Settings (board 177)."""
 	user = user or frappe.session.user
 	values = frappe.db.get_singles_dict("TMS Settings")
-	roles = set(frappe.get_roles(user))
+	roles = _roles(user)
 	can_manage = user == "Administrator" or bool(ADMIN_ROLES & roles)
 	models = models_for(user, values) if cint(values.get("chat_sends_data")) else []
 	default = values.get("chat_model") or None
 	reason = None
-	if not default:
+	if not _desk_user(user):
+		models, reason = [], _("Vecto AI chat is for people who use Vecto, not for website users.")
+	elif not default:
 		reason = _("No Chat Model is set. A TMS Admin picks one in Settings → Vecto AI.")
 	elif not cint(values.get("chat_sends_data")):
 		reason = _("Vecto AI chat is off. A TMS Admin turns on Chat Sends Data to the Provider.")
@@ -594,6 +611,7 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 		frappe.enqueue(
 			write_audit,
 			queue="short",
+			enqueue_after_commit=True,  # only a cancellation that was saved is audited
 			row={
 				"tool": card.get("tool"),
 				"method": card.get("method"),
@@ -725,9 +743,9 @@ class Answer:
 				if self._stopped():
 					return self.finish("stopped")
 				if call.name != LOAD_TOOLS:
-					self.steps += 1
-					if self.steps > max_steps:
+					if self.steps >= max_steps:  # only calls that run are counted
 						return self.finish("failed", "TOO_MANY_STEPS")
+					self.steps += 1
 				outcome, ended = self._run_tool(call)
 				messages.append(self._tool_message(call, outcome))
 			self._save_progress()  # the text and steps so far survive a reload or a failure later
