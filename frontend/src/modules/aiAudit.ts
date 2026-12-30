@@ -87,8 +87,13 @@ export type AuditEntry = Omit<AuditRow, "result"> & {
 /** What a call was about: its record's number, or how many a list returned ("12 results"). */
 // A refused call keeps the reference it was given, which can be a record's internal ID: never shown.
 const INTERNAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** The record's number or title, or null when all the audit has is its internal ID. */
+export function readableTitle(record: AuditRecord | null): string | null {
+	const title = record?.title?.trim()
+	return title && !INTERNAL_ID.test(title) ? title : null
+}
 export function recordText(r: Pick<AuditRow, "record" | "result_count">): string {
-	if (r.record?.title) return INTERNAL_ID.test(r.record.title.trim()) ? "—" : r.record.title
+	if (r.record?.title) return readableTitle(r.record) ?? "—"
 	if (r.result_count != null)
 		return r.result_count === 1 ? __("1 result") : __("{0} results", [r.result_count])
 	return "—"
@@ -333,9 +338,10 @@ export function recordPath(record: AuditRecord | null): string | null {
 /** "Load L-00042 · from the confirmed call". */
 export function changesCaption(e: Pick<AuditRow, "record" | "dry_run">): string {
 	const where = e.dry_run ? __("from the preview, nothing saved") : __("from the confirmed call")
-	if (!e.record?.title) return where
-	const kind = e.record.doctype ? __(e.record.doctype) : ""
-	return `${kind ? `${kind} ` : ""}${e.record.title} · ${where}`
+	const title = readableTitle(e.record)
+	if (!title) return where
+	const kind = e.record?.doctype ? __(e.record.doctype) : ""
+	return `${kind ? `${kind} ` : ""}${title} · ${where}`
 }
 
 /** Pages of the whole view for Export Log: at most this many rows. */

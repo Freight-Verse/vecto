@@ -104,6 +104,11 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			...config.searchArgs(layout.state.value.filters),
 			sort: sort.length ? sort : undefined,
 		}
+		// A cursor belongs to the search it came from: a different search (typed, then Next or Refresh) starts over.
+		if (target > 0 && shownSearch.value && JSON.stringify(shownSearch.value) !== JSON.stringify(search)) {
+			cursors.value = [null]
+			target = 0
+		}
 		try {
 			const result = await get<SearchResult<Row> & Record<string, unknown>>(config.method, {
 				...search,

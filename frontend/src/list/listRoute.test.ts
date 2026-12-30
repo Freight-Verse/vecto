@@ -17,7 +17,12 @@ enableAutoUnmount(afterEach)
 const SAVED = [{ field: "city", op: "Is", value: "Dallas" }]
 let searches: Record<string, string>[]
 // What a search answers: rows, or an HTTP failure.
-let answer: { items?: { name: string; amount?: number }[]; fail?: boolean; wait?: Promise<void> }
+let answer: {
+	items?: { name: string; amount?: number }[]
+	fail?: boolean
+	wait?: Promise<void>
+	next?: string
+}
 let saves: { filters: unknown }[]
 const onNew = vi.fn()
 
@@ -38,10 +43,10 @@ beforeEach(() => {
 			return reply({})
 		}
 		searches.push(Object.fromEntries(new URL(url, "http://x").searchParams))
-		const { items = [], fail, wait } = answer
+		const { items = [], fail, wait, next } = answer
 		if (wait) await wait
 		if (fail) return { ok: false, status: 500, json: async () => ({ exc_type: "Boom" }) }
-		return reply({ items, total: items.length, next_cursor: null, has_more: false })
+		return reply({ items, total: items.length, next_cursor: next ?? null, has_more: !!next })
 	})
 })
 afterEach(() => vi.useRealTimers())
@@ -208,4 +213,15 @@ it("a reset that fails can be retried from the first page", async () => {
 	searches = []
 	await api.fetchPage(api.page.value) // Retry
 	expect(searches).toHaveLength(1)
+})
+
+it("a cursor isn't sent with a different search: it starts from page one", async () => {
+	answer = { items: [{ name: "a" }], next: "acme-page-2" }
+	const { api } = await list("/list?q=acme")
+	answer = { items: [{ name: "b" }] }
+	api.query.value = "ridge" // typed, then Next without Enter
+	searches = []
+	await api.fetchPage(1)
+	expect(searches[0].cursor).toBeUndefined()
+	expect(api.page.value).toBe(0)
 })

@@ -4,7 +4,13 @@
 	     see every call, everyone else their own (the server decides). Export Log saves the selection or the view. -->
 	<div class="flex h-full min-h-0 flex-col" data-part="vecto.audit.list">
 		<Teleport defer to="#page-actions">
-			<Button variant="solid" :label="__('Export Log')" :loading="exporting" @click="exportLog" />
+			<Button
+				variant="solid"
+				:label="__('Export Log')"
+				:loading="exporting"
+				:disabled="!!error && !selected.size"
+				@click="exportLog"
+			/>
 		</Teleport>
 		<div
 			role="toolbar"
@@ -331,7 +337,7 @@ async function exportLog() {
 	exporting.value = true
 	try {
 		const args = shownSearch.value // what the table shows, not a search, view or filter still being read
-		if (!args) return
+		if (!args || error.value) return // the view's read failed: the last rows aren't what it asks for
 		const cols = columns.value
 		const { rows: out, capped } = await collectView((cursor) =>
 			get<AuditPage>("vecto.api.tool_audit.search", { ...args, cursor, limit: 50 }),

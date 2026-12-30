@@ -176,3 +176,13 @@ describe("grouping by Who", () => {
 		expect(whoLabel({ user: null as never, user_name: null as never })).toBe("—")
 	})
 })
+
+describe("changesCaption", () => {
+	it("never shows an internal ID", () => {
+		const record = { doctype: "Load Order", name: "x", title: "01a2c6c9-c3f0-7d2a-9b51-6f0e8a4c2d17" }
+		expect(changesCaption({ record, dry_run: false })).toBe("from the confirmed call")
+		expect(changesCaption({ record: { ...record, title: "L-00042" }, dry_run: true })).toBe(
+			"Load Order L-00042 · from the preview, nothing saved",
+		)
+	})
+})
