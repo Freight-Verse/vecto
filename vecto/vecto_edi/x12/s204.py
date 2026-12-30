@@ -226,6 +226,16 @@ def read(tx: Transaction) -> dict:
 			)
 	if not out["shipment_id"]:
 		out["problems"].append({"field": "shipment_id", "message": "No shipment ID (B2-04).", "ref": "B2"})
+	kinds = {s["stop_type"] for s in out["stops"]}
+	if out["purpose"] and out["purpose"] != "Cancel" and not {"Pickup", "Delivery"} <= kinds:
+		# A cancel may name no stops; any other tender needs a route, or the order would be empty.
+		out["problems"].append(
+			{
+				"field": "stops",
+				"message": "The tender needs at least one pickup and one delivery (S5).",
+				"ref": "S5",
+			}
+		)
 	return out
 
 

@@ -1016,6 +1016,37 @@ class TestConnectorAndPermissions(EDICase):
 			self.assertNotIn("ISA*", row["args"] + (row["result_summary"] or ""))
 			self.assertNotIn("NG-4471", row["args"])
 
+	def test_a_tender_without_a_route_is_a_problem_but_a_cancel_needs_none(self):
+		def read(raw):
+			return s204.read(x12.parse(raw).groups[0].transactions[0])["problems"]
+
+		def no_stops(raw):
+			body = raw.split("~")
+			kept, skip = [], False
+			for seg in body:
+				tag = seg.strip().split("*")[0]
+				if tag == "S5":
+					skip = True
+				elif tag in ("L3", "SE"):
+					skip = False
+				if not skip:
+					kept.append(seg)
+			return "~".join(kept)
+
+		def recount(raw):
+			segs = [x for x in raw.split("~") if x.strip()]
+			st = next(i for i, x in enumerate(segs) if x.strip().startswith("ST*"))
+			se = next(i for i, x in enumerate(segs) if x.strip().startswith("SE*"))
+			parts = segs[se].strip().split("*")
+			parts[1] = str(se - st + 1)
+			segs[se] = "*".join(parts)
+			return "~".join(segs) + "~"
+
+		empty = recount(no_stops(tender()))
+		self.assertTrue(any("one pickup and one delivery" in p["message"] for p in read(empty)), read(empty))
+		cancel = recount(no_stops(tender(purpose="01")))
+		self.assertFalse(any("one pickup and one delivery" in p["message"] for p in read(cancel)))
+
 	def test_a_number_that_isnt_one_is_a_problem(self):
 		raw = re.sub(r"S5\*2\*(\w+)\*[\d.]+\*", r"S5*2*\1*12X*", tender(), count=1)
 		self.assertIn("12X", raw)
