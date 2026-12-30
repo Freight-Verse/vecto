@@ -12,6 +12,9 @@ from frappe.utils import flt, sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import freight_bill
 
+# A tool here that takes `name` is about this record (the audit, brief 0048).
+RECORD_DOCTYPE = "Freight Bill"
+
 
 def _list(value) -> list:
 	if isinstance(value, str):

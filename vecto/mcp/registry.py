@@ -109,7 +109,7 @@ def vecto_tool(
 			input_schema=input_schema(fn, doc),
 			signature=inspect.signature(fn),
 			private=tuple(private),
-			record=tuple(record) if record else None,
+			record=tuple(record) if record else _module_record(fn),
 		)
 
 		@functools.wraps(fn)
@@ -121,6 +121,13 @@ def vecto_tool(
 		return wrapper
 
 	return decorator
+
+
+def _module_record(fn: Callable) -> tuple[str, str] | None:
+	"""A tool module whose `name` argument always means one DocType says so with `RECORD_DOCTYPE`; a tool in it that
+	takes `name` is about that record, for the audit. A tool whose `name` means another DocType declares `record=`."""
+	doctype = fn.__globals__.get("RECORD_DOCTYPE")
+	return (doctype, "name") if doctype and "name" in inspect.signature(fn).parameters else None
 
 
 def chat_name(module: str, fn_name: str) -> str:
@@ -294,12 +301,13 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 				out["error_message"] = cstr(errors[0].get("message"))[:500] or None
 		elif isinstance(result, str):
 			out["error_message"] = result[:500] or None
+		# A create is about the record it made, even when the preview also names others (a tender's load).
+		created = _created(changes, result)
 		first = next((c for c in changes if c.get("doctype") and c.get("name")), None)
-		created = _created(changes, result) if not first else None
-		if first:
-			out["record_doctype"], out["record_name"] = first["doctype"], cstr(first["name"])
-		elif created:
+		if created:
 			out["record_doctype"], out["record_name"] = created
+		elif first:
+			out["record_doctype"], out["record_name"] = first["doctype"], cstr(first["name"])
 		elif not _is_list(result):  # a list's `load` is a filter, not the record it is about
 			doctype, arg = spec.record or next(
 				((dt, a) for a, dt in _record_args().items() if a in bound), (None, None)
@@ -328,6 +336,7 @@ def _created(changes: list, result) -> tuple[str, str] | None:
 	if not doctype:
 		return None
 	for value in result.values():
+		value = value.get("name") if isinstance(value, dict) else value  # `claim: {name, …}`
 		if isinstance(value, str) and 0 < len(value) <= 140 and frappe.db.exists(doctype, value):
 			return doctype, value
 	return None

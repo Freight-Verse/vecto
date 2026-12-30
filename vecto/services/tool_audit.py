@@ -188,12 +188,13 @@ def search(
 	if date_from or date_to:
 		start = get_datetime(f"{date_from} 00:00:00") if date_from else None
 		end = get_datetime(f"{date_to} 23:59:59.999999") if date_to else None
+		# The day a call ran, as the log shows it; `creation` only bounds the pages (below).
 		if start and end:
-			filters["creation"] = ("between", [start, end])
+			filters["called_at"] = ("between", [start, end])
 		elif start:
-			filters["creation"] = (">=", start)
+			filters["called_at"] = (">=", start)
 		else:
-			filters["creation"] = ("<=", end)
+			filters["called_at"] = ("<=", end)
 	or_filters = None
 	q = cstr(query).strip()
 	if q:
@@ -221,7 +222,7 @@ def search(
 	]
 	# Reading the log adds rows to it: every page reads the log as it was at the first page, so rows don't shift.
 	start, until = _parse_cursor(cursor)
-	filters["creation"] = _within(filters.get("creation"), until)
+	filters["creation"] = ("<=", until)
 	rows = frappe.get_list(
 		DOCTYPE, filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
 	)
@@ -257,18 +258,6 @@ def _parse_cursor(cursor: str | None) -> tuple[int, str]:
 		raise frappe.ValidationError(
 			_("This page's cursor can't be read; start again from the first page.")
 		) from None
-
-
-def _within(creation_filter, until: str):
-	"""The creation filter, kept to rows made by `until`."""
-	if not creation_filter:
-		return ("<=", until)
-	op, value = creation_filter
-	if op == "between":
-		return ("between", [value[0], min(get_datetime(value[1]), get_datetime(until))])
-	if op == "<=":
-		return ("<=", min(get_datetime(value), get_datetime(until)))
-	return ("between", [value, until])  # >= date_from
 
 
 def resolve(ref: str) -> str | None:

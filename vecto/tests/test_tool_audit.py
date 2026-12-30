@@ -466,6 +466,93 @@ class TestToolAudit(FrappeTestCase):
 		entry = self._ran(self._tool(search, read_only=True), load=self.load)
 		self.assertEqual((entry.record_doctype, entry.record_name, entry.result_count), (None, None, 0))
 
+	def test_a_claim_create_keeps_the_claim_returned_whole(self):
+		from vecto.api import claim as claim_api
+		from vecto.services.status import default_status
+
+		carrier = frappe.get_doc(
+			{"doctype": "Carrier", "carrier_name": "_Test Carrier AUDCL", "status": "Active"}
+		).insert(ignore_permissions=True)
+		load = make_load(po_number="_TAUD-CL")
+		frappe.db.set_value(
+			"Load Order",
+			load.name,
+			{
+				"status": default_status("Delivered"),
+				"assigned_carrier": carrier.name,
+				"delivery_date": "2026-03-31",
+			},
+		)
+		values = {
+			"load": load.name,
+			"claim_type": "Damage",
+			"lines": [{"kind": "Product", "description": "2 pallets", "amount": 500, "source": "Invoice"}],
+		}
+		with CapturedAudit() as audit:
+			out = claim_api.save(values=values, dry_run=False, idempotency_key=frappe.generate_hash())
+		self.assertTrue(out["ok"], out.get("errors"))
+		entry = frappe.get_doc("Vecto Tool Call", registry.write_audit(audit.rows[-1]))
+		self.assertEqual(
+			(entry.record_doctype, entry.record_name, entry.record_title),
+			("Claim", out["claim"]["name"], out["claim"]["claim_number"]),
+		)
+
+	def test_a_create_is_about_what_it_made_not_the_other_records_it_changes(self):
+		todo = frappe.get_doc({"doctype": "ToDo", "description": "_audit made"}).insert()
+
+		def create(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+			"""WRITE: test."""
+			return {
+				"ok": True,
+				"dry_run": False,
+				"todo": todo.name,
+				"preview": preview(
+					changes=[
+						field_change("ToDo", None, "description", None, "_audit made"),
+						field_change("Load Order", self.load, "status", "Covering", "Tendered"),
+					]
+				),
+				"errors": [],
+			}
+
+		entry = self._ran(self._tool(create), dry_run=False, idempotency_key=frappe.generate_hash())
+		self.assertEqual((entry.record_doctype, entry.record_name), ("ToDo", todo.name))
+
+	def test_dates_follow_when_the_call_ran(self):
+		late = row(tool=self.tool, called_at="2026-12-28 23:59:30")  # inserted later, after midnight
+		self.assertEqual(
+			[
+				r["name"]
+				for r in tool_audit.search(tool=self.tool, date_from="2026-12-28", date_to="2026-12-28")[
+					"items"
+				]
+			],
+			[late],
+		)
+		self.assertEqual(
+			tool_audit.search(tool=self.tool, date_from="2026-12-29", date_to="2026-12-29")["items"], []
+		)
+
+	def test_writes_by_name_name_their_record(self):
+		self.assertEqual(registry.get_spec("vecto_claim_file").record, ("Claim", "name"))
+		self.assertEqual(registry.get_spec("vecto_rate_sheet_save_line").record, ("Rate Sheet", "name"))
+		self.assertEqual(registry.get_spec("vecto_edi_partner_save").record, ("EDI Partner", "name"))
+		self.assertEqual(registry.get_spec("vecto_edi_respond").record, ("EDI Message", "name"))
+		self.assertIsNone(registry.get_spec("vecto_load_search").record)
+		# A refused write keeps the reference it was given.
+		entry = frappe.get_doc(
+			"Vecto Tool Call",
+			row(
+				user=self.dispatcher,
+				tool="vecto_claim_file",
+				status="Error",
+				error_code="NOT_PERMITTED",
+				record_doctype="Claim",
+				record_name="CL-0001-NOPE",
+			),
+		)
+		self.assertEqual((entry.mode, entry.record_title), ("Denied", "CL-0001-NOPE"))
+
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")
 
