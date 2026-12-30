@@ -525,12 +525,24 @@ def _allocate_totals(data: dict) -> list[dict]:
 	return problems
 
 
-def _weight_problems(data: dict) -> list[dict]:
-	"""Weight and its unit stay together (AGENTS.md): one known unit for the whole tender, or it waits in Error."""
+def _weighted_units(data: dict) -> set:
+	"""The unit of every weight the tender gives: AT8's, and each stop's (or AT8's when the stop names none)."""
 	units = {data["weight_unit"]} if data["weight"] else set()
 	for s in data["stops"]:
 		if flt(s.get("weight")):
 			units.add(s.get("weight_unit") or data["weight_unit"])
+	return units
+
+
+def _tender_unit(data: dict) -> str:
+	"""The one unit the tender's weights use (_weight_problems has checked there is one), else none."""
+	units = _weighted_units(data)
+	return next(iter(units)) if len(units) == 1 else ""
+
+
+def _weight_problems(data: dict) -> list[dict]:
+	"""Weight and its unit stay together (AGENTS.md): one known unit for the whole tender, or it waits in Error."""
+	units = _weighted_units(data)
 	if "" in units or None in units:
 		return [{"field": "weight", "message": _("A weight has no unit Vecto knows (L or K).")}]
 	missing = [u for u in units if u and not frappe.db.exists("UOM", u)]
@@ -719,7 +731,7 @@ def _order_number(order: str | None) -> str:
 
 
 def _order_values(data: dict, partner, stops: list[dict]) -> dict:
-	unit = data["weight_unit"] or next((s["weight_unit"] for s in stops if s.get("weight_unit")), "")
+	unit = _tender_unit(data)
 	values = {
 		"shipper": partner.shipper,
 		"customer_po": data["po"] or data["shipment_id"],
@@ -1116,7 +1128,7 @@ def _queue_214(doc) -> None:
 	if not codes or not (codes.x12_status_code or codes.x12_status_code_delivery):
 		return
 	stop = (
-		frappe.db.get_value("Load Stop Detail", doc.stop, ["stop_type", "location"], as_dict=True)
+		frappe.db.get_value("Load Stop Detail", doc.stop, ["stop_type", "location", "sequence"], as_dict=True)
 		if doc.stop
 		else None
 	)
@@ -1135,15 +1147,7 @@ def _queue_214(doc) -> None:
 	zone = (place and place.time_zone) or frappe.utils.get_system_timezone()
 	when = to_local(doc.event_time, zone)
 	load = frappe.db.get_value("Load Order", doc.load_order, ["load_number", "shipment_order"], as_dict=True)
-	reference = ""
-	if stop and load.shipment_order:
-		reference = cstr(
-			frappe.db.get_value(
-				"Shipment Order Stop",
-				{"parent": load.shipment_order, "load": doc.load_order, "location": stop.location},
-				"reference",
-			)
-		)
+	reference = _order_stop_reference(load.shipment_order, doc.load_order, stop) if stop else ""
 	body = s214.build(
 		scac=ours()["scac"],
 		load_number=load.load_number,
@@ -1157,6 +1161,26 @@ def _queue_214(doc) -> None:
 		stop_reference=reference,
 	)
 	_outbound(partner, "214", body, load_order=doc.load_order, shipment_order=load.shipment_order)
+
+
+def _order_stop_reference(order: str | None, load: str, stop) -> str:
+	"""The partner's reference for the event's stop. A split load's stops are the order's pickup, then its deliveries in
+	order, so the load's stop n is that place in the order; a load visiting one facility twice still gets the right
+	visit. A load whose stops were changed since (the place no longer matches) gets none."""
+	if not order:
+		return ""
+	rows = frappe.get_all(
+		"Shipment Order Stop",
+		filters={"parent": order, "parenttype": "Shipment Order"},
+		fields=["stop_type", "location", "reference", "load"],
+		order_by="idx asc",
+	)
+	pickups = [r for r in rows if r.stop_type == "Pickup"]
+	visits = pickups[:1] + [r for r in rows if r.stop_type == "Delivery" and r.load == load]
+	index = cint(stop.sequence) - 1
+	if 0 <= index < len(visits) and visits[index].location == stop.location:
+		return cstr(visits[index].reference)
+	return ""
 
 
 def on_sales_invoice_submit(doc, method=None) -> None:
@@ -1211,6 +1235,13 @@ def _queue_210(doc) -> None:
 LEASE_MINUTES = 10
 
 
+def _addressed_to(raw: str) -> tuple[str | None, str | None]:
+	try:
+		return x12.parse(raw).receiver
+	except x12.X12Error:
+		return None, None
+
+
 def outbox(limit: int = 20, *, dry_run=True) -> dict:
 	"""Queued messages, oldest first, with their raw X12 and the partner's IDs. The commit claims them for
 	LEASE_MINUTES so a second connector polling at the same time doesn't get (and send) them too; a claim nobody
@@ -1249,7 +1280,7 @@ def outbox(limit: int = 20, *, dry_run=True) -> dict:
 		for p in frappe.get_all(
 			PARTNER,
 			filters={"name": ("in", list({r.partner for r in rows}) or [""])},
-			fields=["name", "partner_name", "isa_qualifier", "isa_id"],
+			fields=["name", "partner_name"],
 		)
 	}
 	result.update(
@@ -1263,8 +1294,9 @@ def outbox(limit: int = 20, *, dry_run=True) -> dict:
 				"x12_set": r.x12_set,
 				"partner": r.partner,
 				"partner_name": partners[r.partner].partner_name if r.partner in partners else None,
-				"isa_qualifier": partners[r.partner].isa_qualifier if r.partner in partners else None,
-				"isa_id": partners[r.partner].isa_id if r.partner in partners else None,
+				# Where the envelope itself is addressed, even if the partner's IDs changed since it was queued.
+				"isa_qualifier": _addressed_to(r.raw)[0],
+				"isa_id": _addressed_to(r.raw)[1],
 				"attempts": cint(r.attempts),
 				"raw": r.raw,
 			}

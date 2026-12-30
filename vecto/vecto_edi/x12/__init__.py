@@ -188,6 +188,14 @@ def parse(raw: str) -> Interchange:
 		for t in g.transactions:
 			if not t.se:
 				_error(errors, "MISSING_SE", "A transaction set has no SE trailer.", t.st.position)
+			expected = FUNCTIONAL_IDS.get(t.set_id)
+			if expected and g.gs.get(1) != expected:
+				_error(
+					errors,
+					"GROUP_MISMATCH",
+					f"A {t.set_id} is in a {g.gs.get(1)} group; it belongs in {expected}.",
+					t.st.position,
+				)
 	return Interchange(isa, iea, groups, element_sep, component_sep, terminator, errors)
 
 

@@ -390,6 +390,22 @@ class TestEnvelopeDetails(FrappeTestCase):
 		self.assertEqual((data["stops"][1]["weight_unit"], data["stops"][1]["pieces"]), ("Kg", 3))
 		self.assertIsNone(data["weight"])
 
+	def test_the_order_unit_comes_from_the_weighed_stops(self):
+		data = {
+			"weight": None,
+			"weight_unit": "",
+			"stops": [
+				{"stop_type": "Pickup", "weight": None, "weight_unit": "Pound"},
+				{"stop_type": "Delivery", "weight": 500, "weight_unit": "Kg"},
+			],
+		}
+		self.assertEqual(edi._weight_problems(data), [])
+		self.assertEqual(edi._tender_unit(data), "Kg")
+
+	def test_a_set_in_the_wrong_group_is_an_envelope_error(self):
+		raw = tender().replace("GS*SM*", "GS*FA*")
+		self.assertIn("GROUP_MISMATCH", {e["code"] for e in x12.parse(raw).errors})
+
 	def test_a_unit_without_its_uom_waits(self):
 		data = {"weight": 10, "weight_unit": "_Test No UOM EDI", "stops": []}
 		self.assertIn("isn't set up as a UOM", edi._weight_problems(data)[0]["message"])
@@ -457,6 +473,11 @@ class TestReceiveChecks(EDICase):
 		self.assertTrue(first.raw)
 		self.assertFalse(second.raw)
 		self.assertEqual(edi.get(second.name)["raw"], first.raw)
+
+	def test_a_204_in_an_ack_group_creates_nothing(self):
+		out = self.receive(tender(isa=4940).replace("GS*SM*", "GS*FA*"))
+		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
 
 	def test_a_204_without_b2a_creates_nothing(self):
 		out = self.receive(tender(purpose=None))
@@ -647,6 +668,33 @@ class TestOutbound(EDICase):
 		self.assertIn("MS1*Memphis*TN~", status.raw)
 		self.assertIn("L11*REF-2*QN~", status.raw)
 
+	def test_the_214_reference_follows_the_visit_not_the_place(self):
+		order = frappe.get_doc("Shipment Order", self.order)
+		delivery = next(s for s in order.stops if s.load == self.load)
+		self.assertEqual(
+			edi._order_stop_reference(
+				self.order, self.load, frappe._dict(sequence=2, location=delivery.location)
+			),
+			"REF-2",
+		)
+		# The same facility visited again later in the load: its own visit's reference.
+		later = next(s for s in order.stops if s.stop_type == "Delivery" and s.load != self.load)
+		frappe.db.set_value(
+			"Shipment Order Stop", later.name, {"load": self.load, "location": delivery.location}
+		)
+		self.assertEqual(
+			edi._order_stop_reference(
+				self.order, self.load, frappe._dict(sequence=3, location=delivery.location)
+			),
+			later.reference,
+		)
+		self.assertEqual(
+			edi._order_stop_reference(
+				self.order, self.load, frappe._dict(sequence=2, location=self.places[0])
+			),
+			"",
+		)
+
 	def test_no_214_without_a_code_or_when_the_partner_doesnt_want_them(self):
 		frappe.get_doc(
 			{
@@ -738,6 +786,12 @@ class TestConnectorAndPermissions(EDICase):
 		self.assertEqual(codes(edi.mark_sent(name, lease="someone-else", dry_run=True)), ["LEASE_TAKEN"])
 		edi.mark_failed(name, error="Partner offline", lease=first["lease"], dry_run=False)
 		self.assertEqual(len(edi.outbox(dry_run=False)["messages"]), 1)  # a failure frees it
+
+	def test_the_outbox_gives_the_envelopes_own_recipient(self):
+		self.receive(tender())
+		frappe.db.set_value("EDI Partner", self.partner.name, "isa_id", "NEWID")
+		(message,) = edi.outbox(dry_run=True)["messages"]
+		self.assertEqual((message["isa_qualifier"], message["isa_id"]), ("ZZ", "NORTHGATEFDS"))
 
 	def test_a_dispatcher_answers_but_cant_post_or_manage_partners(self):
 		frappe.set_user(self.dispatcher)
