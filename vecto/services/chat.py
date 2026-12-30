@@ -354,8 +354,11 @@ def _titled(changes: list[dict]) -> list[dict]:
 
 
 def _record_title(doctype: str, name: str, number_fields: dict) -> str:
-	"""A record's number or title; a child row (a stop) by its parent's and its place there: L-00042 · Row 2."""
+	"""A record's number or title; a child row (a stop) by its parent's and its place there: L-00042 · Row 2. Only for a
+	record the person may read (a child row by its parent): a tool may change what the person can't open."""
 	meta = frappe.get_meta(doctype)
+	if not meta.istable and not frappe.has_permission(doctype, "read", name):
+		return ""
 	if meta.istable:
 		row = frappe.db.get_value(doctype, name, ["parent", "parenttype", "idx"], as_dict=True)
 		if not row or not row.parenttype:
@@ -433,7 +436,8 @@ def _same_change(card: dict, fresh: dict | None, made=None) -> bool:
 
 
 def _same_to(was, now, made) -> bool:
-	"""Equal, or both times where `now` is later by no more than the time since the card was made (and a minute)."""
+	"""Equal, or a time that was now when the card was made (a default, such as a check call's time), later now by no
+	more than the time since then (and a minute). Any other time (an ETA, an appointment) must be the same."""
 	if was == now:
 		return True
 	if not (made and isinstance(was, str) and isinstance(now, str)):
@@ -444,8 +448,11 @@ def _same_to(was, now, made) -> bool:
 		return False
 	if not (was_at and now_at) or len(was) < 16:  # a date alone is no "now"
 		return False
+	made_at = get_datetime(made)
+	if abs(time_diff_in_seconds(was_at, made_at)) > 120:  # not "now" when the card was made: not a default
+		return False
 	gap = time_diff_in_seconds(now_at, was_at)
-	return 0 <= gap <= time_diff_in_seconds(now_datetime(), get_datetime(made)) + 60
+	return 0 <= gap <= time_diff_in_seconds(now_datetime(), made_at) + 60
 
 
 def _committed(cards: list[dict], person: str) -> set:

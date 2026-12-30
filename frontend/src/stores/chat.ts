@@ -137,6 +137,8 @@ export const useChat = defineStore("chat", {
 				})
 		},
 		answered() {
+			// A late "done" of an earlier answer: the one still being written keeps its watch.
+			if (this.messages.some((m) => m.status === "streaming")) return
 			this.stopPolling()
 			void this.loadStatus(true)
 			void this.loadRecent()

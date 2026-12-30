@@ -523,7 +523,10 @@ class TestChat(FrappeTestCase):
 		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
 
 	def test_only_a_time_that_is_now_may_move_between_preview_and_confirm(self):
-		made = frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-60)
+		from frappe.utils import add_to_date, now_datetime
+
+		made = add_to_date(now_datetime(), seconds=-60)
+		at = lambda seconds: str(add_to_date(made, seconds=seconds))  # noqa: E731
 
 		def card(to):
 			return {
@@ -532,19 +535,31 @@ class TestChat(FrappeTestCase):
 				]
 			}
 
-		self.assertTrue(
-			chat._same_change(card("2026-12-30 18:00:00"), card("2026-12-30 18:00:40"), made=made)
-		)
+		self.assertTrue(chat._same_change(card(at(0)), card(at(40)), made=made))  # now then, now now
 		self.assertFalse(
-			chat._same_change(card("2026-12-30 18:00:00"), card("2026-12-30 18:30:00"), made=made)
-		)
-		self.assertFalse(
-			chat._same_change(card("2026-12-30 18:00:40"), card("2026-12-30 18:00:00"), made=made)
-		)
+			chat._same_change(card(at(0)), card(at(1800)), made=made)
+		)  # moved more than time passed
+		self.assertFalse(chat._same_change(card(at(40)), card(at(0)), made=made))  # moved back
+		eta = at(-7200)  # an ETA hours before the card: not a default, so it must be the same
+		self.assertFalse(chat._same_change(card(eta), card(at(-7180)), made=made))
 		self.assertFalse(
 			chat._same_change(card("Draft"), card("Submit"), made=made)
 		)  # a setting changed since
 		self.assertFalse(chat._same_change(card("2026-12-30"), card("2026-12-31"), made=made))
+
+	def test_a_card_doesnt_show_a_record_the_person_cant_read(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		frappe.set_user(user_with("TMS Finance"))
+		try:
+			with patch("vecto.services.chat.frappe.has_permission", return_value=False):
+				(change,) = chat._titled(
+					[{"doctype": "Load Order", "name": load.name, "field": "status", "from": None, "to": "x"}]
+				)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(change["record_title"], "")
 
 	def test_a_card_whose_new_value_changed_isnt_committed(self):
 		message, index, card = self.card_answer()

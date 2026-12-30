@@ -585,3 +585,20 @@ describe("review fixes, round 12", () => {
 		expect(chat.sendError).toBeNull()
 	})
 })
+
+describe("review fixes, round 13", () => {
+	it("a late 'done' of an earlier answer doesn't stop the watch for the one being written", () => {
+		chat.show(
+			convo("c1", {
+				messages: [
+					{ name: "a1", role: "assistant", status: "done", content: "", parts: [], error_code: null, model: "m1", time: "", tool_calls: 0 },
+					{ name: "a2", role: "assistant", status: "streaming", content: "", parts: [], error_code: null, model: "m1", time: "", tool_calls: 0 },
+				] as never,
+			}),
+		)
+		const stop = vi.spyOn(chat, "stopPolling")
+		socket.listener!({ conversation: "c1", message: "a1", type: "done", status: "done" })
+		expect(stop).not.toHaveBeenCalled()
+		chat.stopPolling()
+	})
+})
