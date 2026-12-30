@@ -409,6 +409,121 @@ def complete_json(
 	return answer
 
 
+@dataclass
+class ToolCall:
+	id: str
+	name: str
+	arguments: str  # JSON text, as the model wrote it
+
+
+@dataclass
+class ChatTurn:
+	"""One model reply in a chat: its text, the tools it asked for, its token counts and why it stopped."""
+
+	text: str = ""
+	tool_calls: list[ToolCall] = field(default_factory=list)
+	input_tokens: int = 0
+	output_tokens: int = 0
+	finish_reason: str | None = None
+	stopped: bool = False  # the person pressed Stop while it streamed
+
+
+def chat_turn(
+	model: str,
+	messages: list[dict],
+	*,
+	tools: list[dict] | None = None,
+	max_tokens: int = MAX_TOKENS,
+	agreed: set[str] | frozenset[str] = frozenset(),
+	on_text=None,
+	should_stop=None,
+) -> ChatTurn:
+	"""One streamed request to a Flow Model in a chat (brief 0049): OpenAI-style `messages` and `tools`. `on_text`
+	gets each piece of text as it arrives; `should_stop()` is asked between pieces. The request goes only to a
+	destination in `agreed` (TMS Settings `chat_consent`). Never logged or cached. Raises VectoError: AI_NOT_SET_UP,
+	AI_TIMEOUT, AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED."""
+	if not model_ready(model):
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} isn't available.").format(model or "''"),
+			_("A System Manager turns it on in Settings → Models, or a TMS Admin picks another one."),
+		)
+	try:
+		model_id, api_base, config = _route(model)
+	except VectoError:
+		raise
+	except Exception:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0} can't be used: its provider isn't set up.").format(model),
+			_("A System Manager checks the provider in Settings → Models."),
+		) from None
+	if _fingerprint(model_id, api_base) not in agreed:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s provider or endpoint isn't one chat was turned on for.").format(model),
+			_("A TMS Admin turns Chat Sends Data to the Provider off and on again in Vecto Settings."),
+		)
+	params = {
+		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
+		"model": model_id,
+		"messages": messages,
+		"tools": tools or None,
+		"api_key": config.get("api_key") or (NO_KEY if api_base else None),
+		"api_base": api_base,
+		"timeout": TIMEOUT_SECONDS,
+		"max_tokens": max_tokens,
+		"num_retries": 0,
+		"stream": True,
+		"stream_options": {"include_usage": True},
+		"no-log": True,
+		"cache": {"no-cache": True, "no-store": True},
+	}
+	turn = ChatTurn()
+	calls: dict[int, dict] = {}
+	try:
+		import litellm
+
+		stream = litellm.completion(**{k: v for k, v in params.items() if v is not None})
+		for chunk in stream:
+			usage = getattr(chunk, "usage", None)
+			if usage:
+				turn.input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+				turn.output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+			for choice in getattr(chunk, "choices", None) or ():
+				delta = getattr(choice, "delta", None)
+				if getattr(choice, "finish_reason", None):
+					turn.finish_reason = choice.finish_reason
+				if not delta:
+					continue
+				if getattr(delta, "content", None):
+					turn.text += delta.content
+					if on_text:
+						on_text(delta.content)
+				for call in getattr(delta, "tool_calls", None) or ():
+					slot = calls.setdefault(
+						int(getattr(call, "index", 0) or 0), {"id": "", "name": "", "arguments": ""}
+					)
+					slot["id"] = getattr(call, "id", None) or slot["id"]
+					fn = getattr(call, "function", None)
+					if fn is not None:
+						slot["name"] = getattr(fn, "name", None) or slot["name"]
+						slot["arguments"] += getattr(fn, "arguments", None) or ""
+			if should_stop and should_stop():
+				turn.stopped = True
+				break
+	except VectoError:
+		raise
+	except Exception as e:
+		raise _error_for(e) from None
+	turn.tool_calls = [
+		ToolCall(c["id"] or f"call_{i}", c["name"], c["arguments"])
+		for i, c in sorted(calls.items())
+		if c["name"]
+	]
+	return turn
+
+
 def check_attachment(attachment: Attachment) -> None:
 	"""Raises AI_FILE_TYPE for a file the model can't read (before any call is made)."""
 	if attachment.content_type != PDF_TYPE and attachment.content_type not in IMAGE_TYPES:

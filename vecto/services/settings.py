@@ -71,7 +71,14 @@ SECTIONS = {
 		"scorecard_watch_from",
 	),
 	"claims": ("claim_file_within_months", "claim_acknowledge_within_days", "claim_decide_within_days"),
-	"ai": ("intake_model", "intake_reads_documents"),
+	"ai": (
+		"intake_model",
+		"intake_reads_documents",
+		"chat_model",
+		"chat_sends_data",
+		"chat_max_tool_calls",
+		"chat_max_tokens",
+	),
 	"edi": ("edi_isa_qualifier", "edi_isa_id", "edi_gs_id", "edi_scac"),
 }
 FIELDS = tuple(f for fields in SECTIONS.values() for f in fields)
@@ -97,6 +104,8 @@ RANGES = {
 	"claim_file_within_months": (1, 120),
 	"claim_acknowledge_within_days": (1, 365),
 	"claim_decide_within_days": (1, 730),
+	"chat_max_tool_calls": (1, 50),
+	"chat_max_tokens": (500, 64000),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}
@@ -131,7 +140,15 @@ def overview() -> dict:
 		"intake_model_ready": _intake_model_ready(values.get("intake_model")),
 		# Why reading is on but Intake still reads nothing (a provider or endpoint changed since), else None.
 		"intake_paused": _intake_paused(doc),
+		# Where chats would go if chat were turned on now, for the admin to agree to (brief 0049, decision 3).
+		"chat_destinations": _chat_destinations() if can_manage() else None,
 	}
+
+
+def _chat_destinations() -> list[dict]:
+	from vecto.services import chat
+
+	return chat.destinations()
 
 
 def _intake_paused(doc) -> str | None:
@@ -243,6 +260,8 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 	changes = dict(changes or {})
 	# Where documents would go, as the screen showed it (llm.describe): turning reading on agrees to exactly that.
 	shown_destination = changes.pop("intake_destination", None)
+	# Where chats would go, as the screen showed it (chat.destinations): turning chat on agrees to exactly those.
+	shown_chat = changes.pop("chat_destinations", None)
 	_fill_defaults(doc)
 	errors = _check(doc, changes)
 	if errors:
@@ -280,6 +299,30 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 				where["provider"], where["endpoint"] or _("its own endpoint")
 			)
 		)
+	if cint(changes.get("chat_sends_data")) and not cint(doc.chat_sends_data):
+		from vecto.services import chat
+
+		now = chat.destinations()
+		if not isinstance(shown_chat, list) or sorted(map(str, shown_chat)) != sorted(
+			d["destination"] for d in now
+		):
+			result["errors"] = [
+				_error(
+					"DESTINATION_CHANGED",
+					_("Where chats would go isn't what you were shown."),
+					_(
+						"Reload Settings and turn chat on again. Tools send chat_destinations from chat_destinations."
+					),
+					field="chat_sends_data",
+				)
+			]
+			return result
+		for d in now:
+			notifications.append(
+				_("Chats with {0} will be sent to {1} ({2}).").format(
+					", ".join(d["models"]), d["provider"], d["endpoint"] or _("its own endpoint")
+				)
+			)
 	diff = _apply(doc, changes)
 	if not diff:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
@@ -287,6 +330,8 @@ def update(changes: dict, *, modified: str | None = None, dry_run: bool = True) 
 	result["preview"] = preview(changes=diff, notifications=notifications)
 	mark = realtime_mark()
 	frappe.db.savepoint("settings_update")
+	if shown_chat is not None:
+		doc.flags.chat_destinations = [str(d) for d in shown_chat]
 	if shown_destination:
 		doc.flags.intake_destination = (
 			shown_destination  # validate_settings records it only if it still holds

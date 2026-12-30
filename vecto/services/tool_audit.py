@@ -17,7 +17,7 @@ from frappe.utils import cint, cstr, get_datetime, now_datetime
 from vecto.services.numbering import next_number
 
 DOCTYPE = "Vecto Tool Call"
-MODES = ("Read", "Preview", "Confirmed", "Denied", "Error")
+MODES = ("Read", "Preview", "Confirmed", "Denied", "Error", "Cancelled")
 DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
 CHAIN_LIMIT = 20  # a chain is a preview, a confirm and its replays; past this, the entry itself is added
 VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error", "log_reads": None}
@@ -113,7 +113,10 @@ def with_record(row: dict) -> dict:
 
 
 def mode_for(tool: str | None, status: str | None, error_code: str | None, dry_run) -> str:
-	"""Read, Preview, Confirmed, Denied or Error. Fixed: it follows the call itself, not a business's words."""
+	"""Read, Preview, Confirmed, Denied, Error or Cancelled. Fixed: it follows the call itself, not a business's words.
+	Cancelled: a person turned down a Vecto AI preview (brief 0049)."""
+	if status == "Cancelled":
+		return "Cancelled"
 	if status == "Error":
 		return "Denied" if error_code in DENIED_CODES else "Error"
 	if cint(dry_run):

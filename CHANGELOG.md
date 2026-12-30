@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Vecto AI chat, part 1 (backend): people ask Vecto AI questions about their freight. It looks things up with
+  Vecto's own tools, as the person and within their permissions, and proposes changes only as previews the person
+  confirms or cancels (Cancelled now shows in the AI Audit Log). Chat is off until a TMS Admin picks a Chat Model
+  and turns on Chat Sends Data to the Provider, which shows where chats will go first. Who may use which model
+  follows the Flow Model's roles. Answers stream as they are written, can be stopped, and stop at Max Tool Calls or
+  Max Tokens per Answer. Chats are private: only the person who started one can read it. The screens follow.
 - AI Audit Log: a Log Reads view shows who searched the log or opened an entry. The other views leave those reads
   out, so they show the calls people and AI clients made. The sidebar item shows only for TMS roles.
 - AI Audit Log, part 2 (screens): Admin → AI Audit Log lists every call to a Vecto tool (All Calls, Changes, Denied,

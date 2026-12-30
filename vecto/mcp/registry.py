@@ -273,6 +273,12 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"args": redact(bound, private=spec.private),
 				"result_summary": _summarise(_masked_result(summary, spec.private)),
 				**_captured(spec, bound, summary),
+				# Calls a Vecto AI answer made (brief 0049): its chat and answer, for the entry's Conversation Context.
+				**{
+					k: v
+					for k, v in (frappe.flags.get("vecto_chat") or {}).items()
+					if k in ("conversation", "chat_message")
+				},
 			}
 		)
 
