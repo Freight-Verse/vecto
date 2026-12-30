@@ -88,9 +88,11 @@ describe("ApproveMatchedDialog", () => {
 		expect(text()).toContain("Will Approve · 2")
 		expect(row("FB-0413")).toBe("Ridgeline Freight · $1,850.00")
 		expect(row("FB-0412")).toBe("Needs review on the bill")
+		const previewKey = (vi.mocked(post).mock.calls[0][1] as Record<string, unknown>).idempotency_key
+		expect(previewKey).toBeTruthy()
 		expect(vi.mocked(post).mock.calls[0]).toEqual([
 			"vecto.api.freight_bill.approve_matched",
-			{ bills: ["a", "b", "c"], dry_run: true },
+			{ bills: ["a", "b", "c"], dry_run: true, idempotency_key: previewKey },
 		])
 		await w
 			.findAll("button")
@@ -101,7 +103,7 @@ describe("ApproveMatchedDialog", () => {
 		expect(commit).toMatchObject({ bills: ["a", "b"], dry_run: false }) // c, skipped, is never sent
 		expect(commit).toMatchObject({ versions: { a: "m-a", b: "m-b" } }) // each bill as it was previewed
 		expect(commit).toMatchObject({ amounts: { a: 1850, b: 2950 } }) // and at the amounts it showed
-		expect(commit.idempotency_key).toBeTruthy()
+		expect(commit.idempotency_key).toBe(previewKey) // the preview's key, so the audit links them
 		expect(text()).toContain("1 approved, 2 skipped")
 		expect(row("FB-0413")).toBe("Ridgeline Freight · $1,850.00 · PINV-0288")
 		expect(text()).toContain("ERPNext refused it")

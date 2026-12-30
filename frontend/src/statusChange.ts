@@ -37,6 +37,8 @@ export function createStatusChange(load: string, send: Send = post) {
 		state.error = null
 		state.conflict = ""
 		try {
+			// The preview carries the key its confirm will use, so the audit can show them as one (brief 0048).
+			const key = newKey()
 			state.preview = await send<TransitionResult>("vecto.api.load.transition", {
 				load,
 				to_status: toStatus,
@@ -44,8 +46,9 @@ export function createStatusChange(load: string, send: Send = post) {
 				modified,
 				override_reason: overrideReason,
 				dry_run: true,
+				idempotency_key: key,
 			})
-			state.key = newKey()
+			state.key = key
 			state.step = "preview"
 		} catch (e) {
 			fail(e)

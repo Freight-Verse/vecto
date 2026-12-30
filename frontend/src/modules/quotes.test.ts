@@ -257,12 +257,24 @@ describe("quote draft and save", () => {
 		await save.runPreview({ quoted_sell_rate: 1720 }, "m1")
 		await save.confirm("m1")
 		const calls = vi.mocked(post).mock.calls
+		const key = (calls[0][1] as Record<string, unknown>).idempotency_key
+		expect(key).toBeTruthy()
 		expect(calls[0]).toEqual([
 			"vecto.api.quote.save",
-			{ name: "Q-1191", values: { quoted_sell_rate: 1720 }, modified: "m1", dry_run: true },
+			{
+				name: "Q-1191",
+				values: { quoted_sell_rate: 1720 },
+				modified: "m1",
+				dry_run: true,
+				idempotency_key: key,
+			},
 		])
-		expect(calls[1][1]).toMatchObject({ name: "Q-1191", values: { quoted_sell_rate: 1720 }, dry_run: false })
-		expect((calls[1][1] as Record<string, unknown>).idempotency_key).toBeTruthy()
+		expect(calls[1][1]).toMatchObject({
+			name: "Q-1191",
+			values: { quoted_sell_rate: 1720 },
+			dry_run: false,
+			idempotency_key: key,
+		})
 	})
 
 	it("shows the server's actions as buttons, the primary one last; the decision is Reject and Approve", () => {

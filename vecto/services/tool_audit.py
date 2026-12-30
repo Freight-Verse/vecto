@@ -1,0 +1,323 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""The AI Audit Log (brief 0048): every Vecto tool call, what it touched and how its preview led to its confirm.
+
+Vecto Tool Call rows are written by the tool registry (`vecto/mcp/registry.py`) and are insert-only. This module
+works out what each row shows (its mode, number and record) and reads the log. TMS Admins and System Managers read
+every call; everyone else reads only their own (the DocType's permission hooks).
+"""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import cint, cstr, get_datetime
+
+from vecto.services.numbering import next_number
+
+DOCTYPE = "Vecto Tool Call"
+MODES = ("Read", "Preview", "Confirmed", "Denied", "Error")
+DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
+VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error"}
+# The field people read as a record's number; other DocTypes show their title field.
+NUMBER_FIELDS = {
+	"Load Order": "load_number",
+	"Tender": "tender_number",
+	"Trip": "trip_number",
+	"Freight Bill": "bill_number",
+	"Rate Sheet": "rate_sheet_number",
+	"Quote": "quote_number",
+	"Load Exception": "exception_number",
+	"Claim": "claim_number",
+	"Shipment Order": "shipment_number",
+	"EDI Message": "message_number",
+	DOCTYPE: "audit_number",
+}
+# Arguments that name one record when a tool doesn't declare its own (`@vecto_tool(record=…)`).
+RECORD_ARGS = {"load": "Load Order"}
+ROW_FIELDS = (
+	"name",
+	"audit_number",
+	"creation",
+	"mode",
+	"replayed",
+	"dry_run",
+	"tool",
+	"method",
+	"source",
+	"user",
+	"status",
+	"error_code",
+	"error_message",
+	"record_doctype",
+	"record_name",
+	"record_title",
+	"result_count",
+	"duration_ms",
+	"idempotency_key",
+)
+SORTS = {
+	"time": "creation",
+	"audit_number": "creation",  # numbers follow creation; their text may change with the format
+	"tool": "tool",
+	"mode": "mode",
+	"user": "user",
+	"source": "source",
+	"record": "record_title",
+	"duration": "duration_ms",
+}
+
+
+# --- writing a row: called by the DocType's controller ------------------------------------------------
+
+
+def prepare(doc) -> None:
+	"""Before a row is inserted: its number and its mode."""
+	doc.audit_number = doc.audit_number or next_number(DOCTYPE)
+	# Always worked out: a new row's Select already holds its first option.
+	doc.mode = mode_for(doc.tool, doc.status, doc.error_code, doc.dry_run)
+
+
+def with_record(row: dict) -> dict:
+	"""The row with its record's ID and number, from the ID or number the call gave. Runs before the insert: Frappe
+	checks links before `before_insert`. A record that doesn't exist keeps what was asked, as text, with no link."""
+	doctype, value = row.get("record_doctype"), row.get("record_name")
+	if not (doctype and value):
+		return row
+	row = dict(row)
+	name = resolve_record(doctype, value)
+	if name:
+		row["record_name"] = name
+		row["record_title"] = row.get("record_title") or record_title(doctype, name)
+	else:
+		row["record_title"] = row.get("record_title") or cstr(value)[:140]
+		row["record_doctype"] = row["record_name"] = None
+	return row
+
+
+def mode_for(tool: str | None, status: str | None, error_code: str | None, dry_run) -> str:
+	"""Read, Preview, Confirmed, Denied or Error. Fixed: it follows the call itself, not a business's words."""
+	if status == "Error":
+		return "Denied" if error_code in DENIED_CODES else "Error"
+	if cint(dry_run):
+		return "Preview"
+	return "Read" if _read_only(tool) else "Confirmed"
+
+
+def _read_only(tool: str | None) -> bool:
+	from vecto.mcp import registry
+
+	spec = registry.get_spec(tool) if tool else None
+	# Not a registered tool (a model call Vecto made, brief 0046): nothing in Vecto changed.
+	return spec is None or spec.read_only
+
+
+def resolve_record(doctype: str, value) -> str | None:
+	"""The record's ID from an ID or its number (L-00042)."""
+	value = cstr(value).strip()
+	if not value or not frappe.db.exists("DocType", doctype):
+		return None
+	if frappe.db.exists(doctype, value):
+		return value
+	field = NUMBER_FIELDS.get(doctype)
+	return frappe.db.get_value(doctype, {field: value}, "name") if field else None
+
+
+def record_title(doctype: str, name: str) -> str:
+	"""What people read for the record: its number, else its title field, else its ID."""
+	field = NUMBER_FIELDS.get(doctype) or frappe.get_meta(doctype).title_field
+	title = frappe.db.get_value(doctype, name, field) if field else None
+	return cstr(title or name)[:140]
+
+
+# --- reading the log ----------------------------------------------------------------------------------
+
+
+def can_read() -> bool:
+	return bool(frappe.has_permission(DOCTYPE, "read"))
+
+
+def search(
+	*,
+	view: str = "all",
+	query: str | None = None,
+	tool: str | None = None,
+	user: str | None = None,
+	source: str | None = None,
+	mode: str | None = None,
+	date_from: str | None = None,
+	date_to: str | None = None,
+	sort: list | None = None,
+	cursor: str | None = None,
+	limit: int = 30,
+) -> dict:
+	"""Calls this user may read, newest first: {items, total, next_cursor, has_more}. Views: all, changes
+	(Confirmed), denied, errors."""
+	if not can_read():
+		raise frappe.PermissionError(_("You can't read the AI Audit Log."))
+	if view not in VIEWS:
+		raise frappe.ValidationError(_("Unknown view {0}").format(view))
+	filters: dict = {}
+	if VIEWS[view]:
+		filters["mode"] = VIEWS[view]
+	if mode:
+		if mode not in MODES:
+			raise frappe.ValidationError(_("Unknown mode {0}").format(mode))
+		# Within the view: another view's mode finds nothing there.
+		filters["mode"] = mode if not VIEWS[view] or VIEWS[view] == mode else ""
+	if tool:
+		filters["tool"] = tool
+	if user:
+		filters["user"] = user
+	if source:
+		filters["source"] = source
+	if date_from or date_to:
+		start = get_datetime(f"{date_from} 00:00:00") if date_from else None
+		end = get_datetime(f"{date_to} 23:59:59.999999") if date_to else None
+		if start and end:
+			filters["creation"] = ("between", [start, end])
+		elif start:
+			filters["creation"] = (">=", start)
+		else:
+			filters["creation"] = ("<=", end)
+	or_filters = None
+	q = cstr(query).strip()
+	if q:
+		like = f"%{q}%"
+		or_filters = {
+			"audit_number": ("like", like),
+			"tool": ("like", like),
+			"record_title": ("like", like),
+			"user": ("like", like),
+		}
+	if sort and (not isinstance(sort, list) or not all(isinstance(s, dict) for s in sort)):
+		raise frappe.ValidationError(_("Sort is a list of {field, dir}."))
+	order = []
+	for s in sort or []:
+		field = SORTS.get(cstr(s.get("field")))
+		if not field:
+			raise frappe.ValidationError(_("Can't sort the AI Audit Log by {0}").format(cstr(s.get("field"))))
+		way = "asc" if cstr(s.get("dir")).lower() == "asc" else "desc"
+		order.append(f"`tab{DOCTYPE}`.`{field}` {way}")
+	# Ties keep one order across pages.
+	order += [f"`tab{DOCTYPE}`.`creation` desc", f"`tab{DOCTYPE}`.`name` desc"]
+	rows = frappe.get_list(
+		DOCTYPE, filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
+	)
+	total = cint((rows or [{}])[0].get("total"))
+	start = cint(cursor) if cursor else 0
+	size = max(1, min(cint(limit) or 30, 50))
+	rows = frappe.get_list(
+		DOCTYPE,
+		filters=filters,
+		or_filters=or_filters,
+		fields=list(ROW_FIELDS),
+		order_by=", ".join(order),
+		limit_start=start,
+		limit_page_length=size,
+	)
+	items = shape_rows(rows)
+	more = start + len(items) < total
+	return {
+		"items": items,
+		"total": total,
+		"next_cursor": str(start + len(items)) if more else None,
+		"has_more": more,
+	}
+
+
+def resolve(ref: str) -> str | None:
+	ref = cstr(ref).strip()
+	if not ref:
+		return None
+	if frappe.db.exists(DOCTYPE, ref):
+		return ref
+	return frappe.db.get_value(DOCTYPE, {"audit_number": ref}, "name")
+
+
+def get(ref: str) -> dict:
+	"""One call: its arguments and result as stored (secrets masked, private fields withheld), What Changed, the
+	record, and the chain: every call this user made to this tool with the same idempotency key, in time order."""
+	if not can_read():
+		raise frappe.PermissionError(_("You can't read the AI Audit Log."))
+	name = resolve(ref)
+	if not name:
+		raise frappe.DoesNotExistError(_("Audit entry {0} not found").format(ref))
+	doc = frappe.get_doc(DOCTYPE, name)
+	frappe.has_permission(DOCTYPE, "read", doc, throw=True)
+	chain = [doc.as_dict()]
+	if doc.idempotency_key:
+		chain = frappe.get_list(
+			DOCTYPE,
+			filters={"user": doc.user, "tool": doc.tool, "idempotency_key": doc.idempotency_key},
+			fields=list(ROW_FIELDS),
+			order_by=f"`tab{DOCTYPE}`.`creation` asc, `tab{DOCTYPE}`.`name` asc",
+			limit_page_length=20,
+		)
+	out = shape_rows([doc.as_dict()])[0]
+	out.update(
+		args=_json(doc.args),
+		result=_json(doc.result_summary),
+		changes=_json(doc.changes) or [],
+		chain=shape_rows(chain),
+	)
+	return out
+
+
+def shape_rows(rows: list) -> list[dict]:
+	users = {r.get("user") for r in rows if r.get("user")}
+	names = (
+		dict(
+			frappe.get_all(
+				"User", filters={"name": ("in", list(users))}, fields=["name", "full_name"], as_list=True
+			)
+		)
+		if users
+		else {}
+	)
+	out = []
+	for r in rows:
+		ok = r.get("status") != "Error"
+		number = r.get("audit_number")
+		out.append(
+			{
+				"name": r.get("name"),
+				"audit_number": number,
+				"time": str(r.get("creation")) if r.get("creation") else None,
+				"mode": r.get("mode"),
+				"replayed": bool(cint(r.get("replayed"))),
+				"dry_run": bool(cint(r.get("dry_run"))),
+				"tool": r.get("tool"),
+				"method": r.get("method"),
+				"source": r.get("source"),
+				"user": r.get("user"),
+				"user_name": names.get(r.get("user")) or r.get("user"),
+				"status": r.get("status"),
+				"error_code": r.get("error_code"),
+				"result": _("OK") if ok else (r.get("error_message") or r.get("error_code") or _("Error")),
+				"record": {
+					"doctype": r.get("record_doctype"),
+					"name": r.get("record_name"),
+					"title": r.get("record_title"),
+				}
+				if r.get("record_title")
+				else None,
+				"result_count": r.get("result_count"),
+				"duration_ms": cint(r.get("duration_ms")),
+				"has_key": bool(r.get("idempotency_key")),
+				"url": f"/vecto/ai-audit-log/{number or r.get('name')}",
+			}
+		)
+	return out
+
+
+def _json(text):
+	if not text:
+		return None
+	if not isinstance(text, str):
+		return text
+	try:
+		return json.loads(text)
+	except ValueError:
+		return text  # a result cut to its summary isn't whole JSON: show it as text

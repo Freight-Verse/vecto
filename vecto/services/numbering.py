@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Record IDs (UUIDv7) and human document numbers (Load, Tender, Trip, Freight Bill, Rate Sheet, Quote, Load Exception, Claim, Shipment Order, EDI Message) from database sequences (ADR-0008).
+"""Record IDs (UUIDv7) and human document numbers (Load, Tender, Trip, Freight Bill, Rate Sheet, Quote, Load Exception, Claim, Shipment Order, EDI Message, Vecto Tool Call) from database sequences (ADR-0008).
 
 Records use a UUID as their ID. The number people read comes from a MariaDB SEQUENCE: `nextval` holds no
 row lock until commit, unlike Frappe's naming series (`tabSeries ... FOR UPDATE`), so concurrent inserts
@@ -27,6 +27,7 @@ DEFAULT_FORMATS = {
 	"Claim": {"prefix": "CL-", "digits": 4, "suffix": ""},
 	"Shipment Order": {"prefix": "SO-", "digits": 4, "suffix": ""},
 	"EDI Message": {"prefix": "EDI-", "digits": 5, "suffix": ""},
+	"Vecto Tool Call": {"prefix": "A-", "digits": 5, "suffix": ""},
 }
 
 

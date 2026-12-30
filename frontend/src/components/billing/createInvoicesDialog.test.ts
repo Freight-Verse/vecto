@@ -94,9 +94,11 @@ describe("CreateInvoicesDialog", () => {
 		expect(row("L-00110")).toBe("Acme Retail · $1,090.00 · new draft Sales Invoice")
 		expect(text()).toContain("Will Skip · 1")
 		expect(row("L-00086")).toBe("No POD received")
+		const previewKey = (vi.mocked(post).mock.calls[0][1] as Record<string, unknown>).idempotency_key
+		expect(previewKey).toBeTruthy()
 		expect(vi.mocked(post).mock.calls[0]).toEqual([
 			"vecto.api.billing.create_invoices",
-			{ loads: ["a", "b", "c"], dry_run: true },
+			{ loads: ["a", "b", "c"], dry_run: true, idempotency_key: previewKey },
 		])
 		await w
 			.findAll("button")
@@ -113,7 +115,7 @@ describe("CreateInvoicesDialog", () => {
 			},
 			dry_run: false,
 		}) // only what the preview will create
-		expect(commit.idempotency_key).toBeTruthy()
+		expect(commit.idempotency_key).toBe(previewKey) // the preview's key, so the audit links them
 		expect(text()).toContain("1 created, 2 skipped")
 		expect(row("L-00110")).toBe("Acme Retail · $1,090.00 · SINV-0413 Draft")
 		expect(text()).toContain("Couldn't Create · 1")

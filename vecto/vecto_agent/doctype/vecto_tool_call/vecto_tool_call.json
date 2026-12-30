@@ -9,16 +9,25 @@
  "sort_field": "creation",
  "sort_order": "DESC",
  "title_field": "tool",
- "search_fields": "tool,user,status",
+ "search_fields": "audit_number,tool,user,status",
  "description": "Audit of every Vecto tool call (chat, /api/v2/mcp, REST). Insert-only.",
  "field_order": [
+  "audit_number",
   "tool",
   "method",
   "source",
   "column_break_1",
   "user",
   "status",
+  "mode",
   "error_code",
+  "error_message",
+  "record_section",
+  "record_doctype",
+  "record_name",
+  "column_break_3",
+  "record_title",
+  "result_count",
   "call_section",
   "dry_run",
   "idempotency_key",
@@ -27,9 +36,20 @@
   "duration_ms",
   "payload_section",
   "args",
-  "result_summary"
+  "result_summary",
+  "changes"
  ],
  "fields": [
+  {
+   "fieldname": "audit_number",
+   "fieldtype": "Data",
+   "label": "Audit Number",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "search_index": 1,
+   "description": "A-00001…: a TMS Number Format (ADR-0008)."
+  },
   {
    "fieldname": "tool",
    "fieldtype": "Data",
@@ -49,11 +69,11 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "chat\nmcp\napi\nai",
+   "options": "chat\nmcp\napi\napp\nai",
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "ai: a call Vecto made to an AI model (brief 0046); args hold the provider, model and token counts, never the content."
+   "description": "app: Vecto's own screens (X-Vecto-Source header, a label only). ai: a call Vecto made to an AI model (brief 0046); args hold the provider, model and token counts, never the content."
   },
   {
    "fieldname": "column_break_1",
@@ -79,9 +99,61 @@
    "in_standard_filter": 1
   },
   {
+   "fieldname": "mode",
+   "fieldtype": "Select",
+   "label": "Mode",
+   "options": "Read\nPreview\nConfirmed\nDenied\nError",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Fixed: worked out from the call (brief 0048), not configurable vocabulary."
+  },
+  {
    "fieldname": "error_code",
    "fieldtype": "Data",
    "label": "Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record_section",
+   "fieldtype": "Section Break",
+   "label": "Record"
+  },
+  {
+   "fieldname": "record_doctype",
+   "fieldtype": "Link",
+   "label": "Record Type",
+   "options": "DocType",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Record",
+   "options": "record_doctype",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "record_title",
+   "fieldtype": "Data",
+   "label": "Record Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result_count",
+   "fieldtype": "Int",
+   "label": "Records Returned",
    "read_only": 1
   },
   {
@@ -134,6 +206,13 @@
    "fieldtype": "Small Text",
    "label": "Result Summary",
    "read_only": 1
+  },
+  {
+   "fieldname": "changes",
+   "fieldtype": "JSON",
+   "label": "What Changed",
+   "read_only": 1,
+   "description": "The preview's field changes; secrets masked and private fields withheld."
   }
  ],
  "permissions": [
@@ -162,7 +241,7 @@
  "istable": 0,
  "issingle": 0,
  "creation": "2026-12-12 01:29:20.000000",
- "modified": "2026-12-30 10:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator"
 }

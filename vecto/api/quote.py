@@ -56,7 +56,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Quote", "name"))
 def get(name: str) -> dict:
 	"""READ: one quote with its lane, freight, rates, fuel, charges, totals, margin against the minimum and target, and
 	the lane's last 90 days.

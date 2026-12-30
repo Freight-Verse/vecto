@@ -160,12 +160,10 @@ async function create() {
 	const args = Object.fromEntries(Object.entries(values).filter(([, v]) => v))
 	try {
 		// A refused check or commit throws ApiError with the field errors.
-		await post<Result>(props.method, { values: args, dry_run: true })
-		const done = await post<Result>(props.method, {
-			values: args,
-			dry_run: false,
-			idempotency_key: keyFor(JSON.stringify(args)),
-		})
+		// The check and the commit share one key, so the audit shows them as one (brief 0048).
+		const key = keyFor(JSON.stringify(args))
+		await post<Result>(props.method, { values: args, dry_run: true, idempotency_key: key })
+		const done = await post<Result>(props.method, { values: args, dry_run: false, idempotency_key: key })
 		pending = null
 		open.value = false
 		emit(

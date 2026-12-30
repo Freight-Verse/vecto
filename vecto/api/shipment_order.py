@@ -66,7 +66,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Shipment Order", "name"))
 def get(name: str) -> dict:
 	"""READ: one shipment order with its stops, its loads, totals, progress and activity.
 

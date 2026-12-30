@@ -52,7 +52,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Load Exception", "exception"))
 def get(exception: str) -> dict:
 	"""READ: one exception with its load's recent events (its timeline), the customer contacts a resolve email can go
 	to, the reasons to resolve with and the actions this user has.

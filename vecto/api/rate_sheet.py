@@ -69,7 +69,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Rate Sheet", "name"))
 def get(name: str) -> dict:
 	"""READ: one rate sheet with its lines, how many loads each line priced in the last 90 days, the party's other
 	sheets and the history.

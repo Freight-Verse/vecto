@@ -73,7 +73,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, record=("Claim", "name"))
 def get(name: str) -> dict:
 	"""READ: one claim with what happened, its lines and amounts, who pays, payments, progress and deadlines.
 

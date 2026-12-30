@@ -26,13 +26,22 @@ export function get<T>(method: string, args: Args = {}, signal?: AbortSignal): P
 		if (value === undefined || value === null || value === "") continue
 		query.set(key, typeof value === "string" ? value : JSON.stringify(value))
 	}
-	return send<T>(`/api/method/${method}?${query}`, { method: "GET", ...(signal && { signal }) })
+	// Marks calls from Vecto's own screens in the audit (source "app"); a label only, never a permission.
+	return send<T>(`/api/method/${method}?${query}`, {
+		method: "GET",
+		headers: { "X-Vecto-Source": "app" },
+		...(signal && { signal }),
+	})
 }
 
 export function post<T>(method: string, args: Args = {}): Promise<T> {
 	return send<T>(`/api/method/${method}`, {
 		method: "POST",
-		headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": window.csrf_token || "" },
+		headers: {
+			"Content-Type": "application/json",
+			"X-Frappe-CSRF-Token": window.csrf_token || "",
+			"X-Vecto-Source": "app",
+		},
 		body: JSON.stringify(args),
 	})
 }

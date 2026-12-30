@@ -42,6 +42,17 @@ describe("get and post", () => {
 		expect(url).toBe("/api/method/vecto.api.load.search?query=L-1&limit=25")
 	})
 
+	it("marks reads and writes from Vecto's screens for the audit (source app)", async () => {
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: { ok: true } }) })
+		vi.stubGlobal("fetch", fetchMock)
+		vi.stubGlobal("window", { csrf_token: "t" })
+		await get("vecto.api.load.search", {})
+		await post("vecto.api.load.transition", { dry_run: true })
+		for (const [, init] of fetchMock.mock.calls)
+			expect((init as RequestInit).headers).toMatchObject({ "X-Vecto-Source": "app" })
+		vi.unstubAllGlobals()
+	})
+
 	it("turns {ok: false, errors} into an ApiError", async () => {
 		const errors = [{ code: "CATEGORY_GUARD", message: "Not allowed", hint: "Follow the order" }]
 		vi.stubGlobal(

@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- AI Audit Log, part 1 (backend): every Vecto tool call now has an audit number (A-00001…), a mode (Read, Preview,
+  Confirmed, Denied, Error), the record it was about with its number, how many records a list returned, the error's
+  message and What Changed, field by field. Calls from Vecto's own screens show as App, apart from other API
+  callers, and a screen's preview and its confirm share one key, so the log can show them together. Two new read
+  tools, `vecto_tool_audit_search` and `vecto_tool_audit_get`: TMS Admins see every call, everyone else their own.
+  Existing calls are numbered in the order they were made.
 - EDI, part 2 (screens): Admin → EDI lists messages with trading partners (Needs Attention, All, Inbound,
   Outbound) with their status, partner, type, order or load and acknowledgement. A message shows its raw X12 beside
   what Vecto read, each field with its segment (pick one to mark its lines), the checks with the failing segment
@@ -153,6 +159,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   too. POD Received can now also be set in Desk and through the REST API.
 
 ### Fixed
+- The tool-call audit no longer keeps a secret's new value from a preview's changes in its result summary (for
+  example a map API key saved in Settings): it is masked as in the arguments.
 - Shell, customer, carrier, compliance and freight bill screens:
   - A write whose outcome is unknown (a lost answer, a gateway error, a server error) keeps its key in the open
     dialog, through Back and new previews, until the server answers for it, so Confirm again replays it instead of

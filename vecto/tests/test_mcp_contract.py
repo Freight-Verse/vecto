@@ -999,6 +999,52 @@ class TestVectoToolsOverMcp(McpTestCase):
 			frappe.delete_doc("Claim", made["name"], force=True, ignore_permissions=True)
 			frappe.db.commit()  # nosemgrep
 
+	def test_tool_audit_tools(self):
+		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
+		name = registry.write_audit(
+			{
+				"tool": "vecto_load_get",
+				"method": "vecto.api.load.get",
+				"source": "mcp",
+				"user": self.user,
+				"status": "Success",
+				"args": "{}",
+			}
+		)
+		frappe.db.commit()  # nosemgrep
+		self.addCleanup(self._drop_audit_row, name)
+		page = self.call("vecto.api.tool_audit.search", view="all", limit=5)
+		self.assertLessEqual({"items", "total", "next_cursor", "has_more"}, set(page))
+		row = page["items"][0]
+		self.assertLessEqual(
+			{
+				"name",
+				"audit_number",
+				"time",
+				"mode",
+				"tool",
+				"source",
+				"user",
+				"user_name",
+				"result",
+				"record",
+				"duration_ms",
+				"url",
+			},
+			set(row),
+		)
+		number = frappe.db.get_value("Vecto Tool Call", name, "audit_number")
+		entry = self.call("vecto.api.tool_audit.get", ref=number)
+		self.assertEqual((entry["name"], entry["mode"]), (name, "Read"))
+		self.assertLessEqual({"args", "result", "changes", "chain"}, set(entry))
+		self.assertEqual([c["name"] for c in entry["chain"]], [name])
+
+	def _drop_audit_row(self, name):
+		frappe.db.delete(
+			"Vecto Tool Call", {"name": name}
+		)  # insert-only for people; a test cleans its own row
+		frappe.db.commit()  # nosemgrep
+
 	def test_edi_tools(self):
 		got = self.call("vecto.api.edi.search", view="all")
 		self.assertEqual(set(got), {"items", "total", "next_cursor", "has_more", "attention_count"})

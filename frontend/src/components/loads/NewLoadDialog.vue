@@ -248,12 +248,14 @@ async function create(openForm: boolean) {
 	const args = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== ""))
 	const mine = attempt
 	try {
-		await post<CreateResult>("vecto.api.load.create", { ...args, dry_run: true })
+		// The check and the commit share one key, so the audit shows them as one (brief 0048).
+		const key = keyFor(JSON.stringify(args))
+		await post<CreateResult>("vecto.api.load.create", { ...args, dry_run: true, idempotency_key: key })
 		if (mine !== attempt) return // cancelled while the preview ran: nothing is created
 		const created = await post<CreateResult>("vecto.api.load.create", {
 			...args,
 			dry_run: false,
-			idempotency_key: keyFor(JSON.stringify(args)),
+			idempotency_key: key,
 		})
 		pending = null
 		if (mine !== attempt) {

@@ -70,7 +70,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, record=("EDI Message", "name"))
 def get(name: str) -> dict:
 	"""READ: one EDI message: the raw X12, what Vecto read from it with each value's segment, the checks, the trading
 	partner, and the 990 and 997s that answer it.
