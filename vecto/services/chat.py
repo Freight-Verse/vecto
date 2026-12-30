@@ -33,6 +33,7 @@ RESULT_CHARS = 6000  # a tool result as the model sees it
 TITLE_CHARS = 60
 STOP_KEY = "vecto_chat_stop:{}"
 JOB_TIMEOUT = 900
+STOP_KEEP = 7 * 24 * 3600  # seconds a Stop is kept for an answer whose job hasn't run yet
 ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job state is trusted
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
@@ -323,8 +324,10 @@ def rename(name: str, title: str, *, dry_run: bool = True) -> dict:
 				"doctype": "Vecto AI Conversation",
 				"name": doc.name,
 				"field": "title",
-				"from": doc.title,
-				"to": title,
+				# Not the titles: the person's own words, and a commit's result is kept for replays (Vecto
+				# Idempotency Key), where admins can read it. The screen shows the title it sent.
+				"from": None,
+				"to": None,
 			}
 		]
 	)
@@ -530,7 +533,8 @@ def stop(message: str, *, dry_run: bool = True) -> dict:
 		return result
 	result["preview"] = preview(changes=[], notifications=[_("Vecto AI stops writing this answer.")])
 	if not dry_run:
-		frappe.cache.set_value(STOP_KEY.format(message), 1, expires_in_sec=900)
+		# Kept until the answer's job reads it, even when the queue is slow to start it (the job deletes it).
+		frappe.cache.set_value(STOP_KEY.format(message), 1, expires_in_sec=STOP_KEEP)
 	result["ok"] = True
 	return result
 
@@ -651,6 +655,14 @@ class Answer:
 				return self.finish("failed", "TOO_MANY_STEPS")
 			if self._stopped():
 				return self.finish("stopped")  # nothing more goes to the provider
+			if turns > 1:
+				# Settings may have changed while tools ran: chat turned off, the model's roles, the destinations.
+				now = state(self.doc.person)
+				if not now["ready"] or not any(m["name"] == model for m in now["models"]):
+					return self.fail(
+						"NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model)
+					)
+				agreed = _consent(frappe.db.get_singles_dict("TMS Settings"))
 			try:
 				turn = llm.chat_turn(
 					model,

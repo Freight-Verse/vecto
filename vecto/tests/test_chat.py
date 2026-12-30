@@ -591,6 +591,37 @@ class TestChat(FrappeTestCase):
 		doc = self.answer(message, broken())
 		self.assertEqual((doc.status, doc.content), ("failed", "The load is "))
 
+	def test_a_renames_result_carries_no_title(self):
+		name = self.ask("My secret question")["conversation"]
+		result = chat.rename(name, "Another private title", dry_run=False)
+		self.assertTrue(result["ok"])
+		self.assertNotIn("secret", json.dumps(result))
+		self.assertNotIn("Another private", json.dumps(result))
+
+	def test_chat_turned_off_mid_answer_sends_nothing_more(self):
+		global stop_on_lookup_impl
+		message = self.ask()["message"]
+
+		def turn_off(number):
+			frappe.db.set_single_value("TMS Settings", "chat_sends_data", 0)
+			return {"number": number}
+
+		stop_on_lookup_impl = turn_off
+		with patch.object(
+			registry._REGISTRY["vecto_testchat_lookup"], "method", "vecto.tests.test_chat.stop_on_lookup"
+		):
+			doc = self.answer(
+				message, uses(("vecto_testchat_lookup", {"number": "L-1"})), says("Never asked.")
+			)
+		self.assertEqual(self.model.call_count, 1)
+		self.assertEqual((doc.status, doc.error_code), ("failed", "NOT_SET_UP"))
+
+	def test_a_stop_lasts_until_a_late_job_reads_it(self):
+		message = self.ask()["message"]
+		with patch("vecto.services.chat.frappe.cache.set_value") as kept:
+			chat.stop(message, dry_run=False)
+		self.assertGreaterEqual(kept.call_args.kwargs["expires_in_sec"], 24 * 3600)
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")
