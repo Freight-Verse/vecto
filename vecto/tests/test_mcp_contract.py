@@ -1036,7 +1036,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		number = frappe.db.get_value("Vecto Tool Call", name, "audit_number")
 		entry = self.call("vecto.api.tool_audit.get", ref=number)
 		self.assertEqual((entry["name"], entry["mode"]), (name, "Read"))
-		self.assertLessEqual({"args", "result", "changes", "chain"}, set(entry))
+		self.assertLessEqual({"outcome", "args", "result", "changes", "chain"}, set(entry))
 		self.assertEqual([c["name"] for c in entry["chain"]], [name])
 
 	def _drop_audit_row(self, name):

@@ -288,9 +288,9 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 			if isinstance(preview, dict) and isinstance(preview.get("changes"), list):
 				changes = [c for c in preview["changes"] if isinstance(c, dict)]
 			if isinstance(result.get("total"), int):
-				out["result_count"] = result["total"]
+				out["result_count"] = str(result["total"])  # text, so "no count" stays empty
 			elif isinstance(result.get("items"), list):
-				out["result_count"] = len(result["items"])
+				out["result_count"] = str(len(result["items"]))
 			errors = result.get("errors")
 			if (
 				result.get("ok") is False

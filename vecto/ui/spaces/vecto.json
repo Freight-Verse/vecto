@@ -137,6 +137,12 @@
      "page": "edi"
     },
     {
+     "id": "vecto.nav.ai_audit_log",
+     "label": "AI Audit Log",
+     "icon": "auditLog",
+     "page": "ai-audit-log"
+    },
+    {
      "id": "vecto.nav.settings",
      "label": "Settings",
      "icon": "settings",
@@ -720,6 +726,24 @@
     {
      "instance": "3cb27885-67f0-43ca-96db-f5f1bcd8beeb",
      "component": "vecto.edi.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "ai-audit-log",
+   "slug": "ai-audit-log",
+   "title": "AI Audit Log",
+   "legacy_path": "/ai-audit-log",
+   "blocks": [
+    {
+     "instance": "1a7081ab-fa66-4b16-8bf1-db3320729a87",
+     "component": "vecto.audit.list",
      "version": "^1.0",
      "layout": {
       "x": 0,

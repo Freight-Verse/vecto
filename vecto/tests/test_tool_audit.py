@@ -206,7 +206,8 @@ class TestToolAudit(FrappeTestCase):
 			"""READ: test."""
 			return {"items": [{}, {}], "total": 12, "next_cursor": "2", "has_more": True}
 
-		self.assertEqual(self._ran(self._tool(search, read_only=True)).result_count, 12)
+		entry = self._ran(self._tool(search, read_only=True))
+		self.assertEqual(tool_audit.shape_rows([entry])[0]["result_count"], 12)
 
 		def write(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
 			"""WRITE: test."""
@@ -221,6 +222,9 @@ class TestToolAudit(FrappeTestCase):
 			("Denied", "NOT_PERMITTED", "Role cannot approve"),
 		)
 		self.assertEqual(tool_audit.shape_rows([entry])[0]["result"], "Role cannot approve")
+		got = tool_audit.get(entry.name)
+		self.assertEqual(got["outcome"], "Role cannot approve")  # the entry's `result` is the call's own
+		self.assertEqual(got["result"]["errors"][0]["code"], "NOT_PERMITTED")
 
 	def test_a_dry_run_with_a_key_is_never_replayed(self):
 		calls = []
@@ -464,7 +468,16 @@ class TestToolAudit(FrappeTestCase):
 			return {"items": [], "total": 0, "next_cursor": None, "has_more": False}
 
 		entry = self._ran(self._tool(search, read_only=True), load=self.load)
-		self.assertEqual((entry.record_doctype, entry.record_name, entry.result_count), (None, None, 0))
+		self.assertEqual((entry.record_doctype, entry.record_name), (None, None))
+		self.assertEqual(tool_audit.shape_rows([entry])[0]["result_count"], 0)  # an empty list counts 0
+
+	def test_a_call_that_returns_no_list_has_no_count(self):
+		def get(name: str) -> dict:
+			"""READ: test."""
+			return {"name": name, "title": "x"}
+
+		entry = self._ran(self._tool(get, read_only=True), name="x")
+		self.assertIsNone(tool_audit.shape_rows([entry])[0]["result_count"])  # not "0 results"
 
 	def test_a_claim_create_keeps_the_claim_returned_whole(self):
 		from vecto.api import claim as claim_api
@@ -569,6 +582,38 @@ class TestToolAudit(FrappeTestCase):
 
 		entry = self._ran(self._tool(create), dry_run=False, idempotency_key=frappe.generate_hash())
 		self.assertEqual((entry.record_doctype, entry.record_name), ("ToDo", todo.name))
+
+	def test_the_count_patch_clears_the_zeros_a_number_stored(self):
+		from vecto.patches.v0_2 import tool_call_counts
+
+		zero = row(tool=self.tool, result_count="0")
+		twelve = row(tool=self.tool, result_count="12")
+		tool_call_counts.execute()
+		self.assertIsNone(frappe.db.get_value("Vecto Tool Call", zero, "result_count"))
+		self.assertEqual(frappe.db.get_value("Vecto Tool Call", twelve, "result_count"), "12")
+
+	def test_rows_look_up_each_tool_once(self):
+		from unittest.mock import patch
+
+		rows = [
+			frappe.get_doc("Vecto Tool Call", row(tool=t)).as_dict()
+			for t in ["vecto_load_get"] * 3 + ["vecto_load_update"]
+		]
+		with patch.object(tool_audit, "_read_only", wraps=tool_audit._read_only) as looked_up:
+			tool_audit.shape_rows(rows)
+		self.assertEqual(looked_up.call_count, 2)  # not 4
+
+	def test_a_refused_read_is_still_a_read(self):
+		denied = row(tool="vecto_load_search", status="Error", error_code="NOT_PERMITTED")
+		write = row(tool="vecto_load_update", status="Error", error_code="NOT_PERMITTED")
+		rows = {
+			r["name"]: r
+			for r in tool_audit.shape_rows(
+				[frappe.get_doc("Vecto Tool Call", n).as_dict() for n in (denied, write)]
+			)
+		}
+		self.assertEqual((rows[denied]["mode"], rows[denied]["read_only"]), ("Denied", True))
+		self.assertEqual((rows[write]["mode"], rows[write]["read_only"]), ("Denied", False))
 
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")

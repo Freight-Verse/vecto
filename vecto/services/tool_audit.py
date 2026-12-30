@@ -300,6 +300,7 @@ def get(ref: str) -> dict:
 	if isinstance(changes, list) and changes and isinstance(changes[-1], dict) and "omitted" in changes[-1]:
 		omitted = cint(changes.pop()["omitted"])
 	out.update(
+		outcome=out["result"],  # the row's short result ("OK", the error); `result` is the call's own
 		args=_json(doc.args),
 		result=_json(doc.result_summary),
 		changes=changes,
@@ -311,6 +312,8 @@ def get(ref: str) -> dict:
 
 
 def shape_rows(rows: list) -> list[dict]:
+	# Once per tool, not per row: a page or an export repeats a handful of tools.
+	read_only = {t: _read_only(t) for t in {r.get("tool") for r in rows}}
 	users = {r.get("user") for r in rows if r.get("user")}
 	names = (
 		dict(
@@ -331,6 +334,7 @@ def shape_rows(rows: list) -> list[dict]:
 				"audit_number": number,
 				"time": str(r.get("called_at") or r.get("creation") or "") or None,
 				"mode": r.get("mode"),
+				"read_only": read_only[r.get("tool")],  # what the tool does, whatever the outcome
 				"replayed": bool(cint(r.get("replayed"))),
 				"dry_run": bool(cint(r.get("dry_run"))),
 				"tool": r.get("tool"),
@@ -348,7 +352,7 @@ def shape_rows(rows: list) -> list[dict]:
 				}
 				if r.get("record_title")
 				else None,
-				"result_count": r.get("result_count"),
+				"result_count": cint(r["result_count"]) if cstr(r.get("result_count")).strip() else None,
 				"duration_ms": cint(r.get("duration_ms")),
 				"has_key": bool(r.get("idempotency_key")),
 				"url": f"/vecto/ai-audit-log/{number or r.get('name')}",

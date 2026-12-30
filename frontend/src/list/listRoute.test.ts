@@ -17,7 +17,12 @@ enableAutoUnmount(afterEach)
 const SAVED = [{ field: "city", op: "Is", value: "Dallas" }]
 let searches: Record<string, string>[]
 // What a search answers: rows, or an HTTP failure.
-let answer: { items?: { name: string; amount?: number }[]; fail?: boolean; wait?: Promise<void> }
+let answer: {
+	items?: { name: string; amount?: number }[]
+	fail?: boolean
+	wait?: Promise<void>
+	next?: string
+}
 let saves: { filters: unknown }[]
 const onNew = vi.fn()
 
@@ -38,10 +43,10 @@ beforeEach(() => {
 			return reply({})
 		}
 		searches.push(Object.fromEntries(new URL(url, "http://x").searchParams))
-		const { items = [], fail, wait } = answer
+		const { items = [], fail, wait, next } = answer
 		if (wait) await wait
 		if (fail) return { ok: false, status: 500, json: async () => ({ exc_type: "Boom" }) }
-		return reply({ items, total: items.length, next_cursor: null, has_more: false })
+		return reply({ items, total: items.length, next_cursor: next ?? null, has_more: !!next })
 	})
 })
 afterEach(() => vi.useRealTimers())
@@ -181,4 +186,57 @@ it("a quiet read that replaced a foreground one still ends its loading", async (
 	release()
 	await foreground
 	expect(api.loading.value).toBe(false)
+})
+
+it("shownSearch is what the rows on screen were read with", async () => {
+	const { api } = await list("/list?q=acme")
+	expect(api.shownSearch.value).toEqual({ query: "acme", city: "Dallas", sort: undefined })
+	api.query.value = "ridge" // typed, not read yet
+	expect(api.shownSearch.value?.query).toBe("acme")
+	await api.fetchPage(0) // paging or a refresh reads what is typed
+	expect(api.shownSearch.value?.query).toBe("ridge")
+	answer = { fail: true }
+	api.query.value = "zzz"
+	await api.fetchPage(0)
+	expect(api.shownSearch.value?.query).toBe("ridge") // a failed read leaves the rows, and what they were read with
+})
+
+it("a reset that fails can be retried from the first page", async () => {
+	const { api } = await list("/list")
+	answer = { items: [{ name: "a" }] }
+	api.page.value = 2 // as if on page three
+	answer = { fail: true }
+	api.reload()
+	await flushPromises()
+	expect(api.page.value).toBe(0)
+	answer = { items: [{ name: "b" }] }
+	searches = []
+	await api.fetchPage(api.page.value) // Retry
+	expect(searches).toHaveLength(1)
+})
+
+it("a cursor isn't sent with a different search: it starts from page one", async () => {
+	answer = { items: [{ name: "a" }], next: "acme-page-2" }
+	const { api } = await list("/list?q=acme")
+	answer = { items: [{ name: "b" }] }
+	api.query.value = "ridge" // typed, then Next without Enter
+	searches = []
+	await api.fetchPage(1)
+	expect(searches[0].cursor).toBeUndefined()
+	expect(api.page.value).toBe(0)
+})
+
+it("a different search that fails can be retried", async () => {
+	answer = { items: [{ name: "a" }], next: "acme-page-2" }
+	const { api } = await list("/list?q=acme")
+	await api.fetchPage(1) // on page two
+	expect(api.page.value).toBe(1)
+	answer = { fail: true }
+	api.query.value = "ridge" // typed, then Next without Enter
+	await api.fetchPage(1)
+	expect(api.page.value).toBe(0)
+	answer = { items: [{ name: "b" }] }
+	searches = []
+	await api.fetchPage(api.page.value) // Retry
+	expect(searches).toHaveLength(1)
 })
