@@ -25,8 +25,13 @@
 					<th scope="col">{{ __("After") }}</th>
 				</tr>
 			</thead>
-			<tbody>
-				<tr v-for="(c, i) in part.preview.changes" :key="i">
+			<tbody v-for="g in groups" :key="g.key">
+				<tr data-part="vecto.chat.preview.record">
+					<th colspan="3" scope="colgroup" class="px-3 pb-0.5 pt-2 text-left text-meta font-medium">
+						{{ g.record }}
+					</th>
+				</tr>
+				<tr v-for="(c, i) in g.changes" :key="i">
 					<th scope="row" class="px-3 py-1 align-top font-normal text-vecto-ink-muted">
 						{{ fieldLabel(c.field) }}
 					</th>
@@ -77,12 +82,13 @@
 import { computed } from "vue"
 import { Button } from "frappe-ui"
 import { changeValue, fieldLabel } from "@/modules/aiAudit"
-import type { PreviewPart } from "@/chat"
+import { changesByRecord, type PreviewPart } from "@/chat"
 import type { CardState } from "@/stores/chat"
 import { __ } from "@/translate"
 
 const props = defineProps<{ part: PreviewPart; state: CardState }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
+const groups = computed(() => changesByRecord(props.part.preview.changes))
 const heading = computed(() =>
 	props.part.outcome === "confirmed"
 		? __("Done")

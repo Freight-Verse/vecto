@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
 	applyEvent,
+	changesByRecord,
 	blocks,
 	isChatEvent,
 	pageContext,
@@ -169,5 +170,19 @@ describe("Recent days", () => {
 		expect(recentDay("2026-12-29 08:00:00", now, "America/Chicago")).toBe("Yesterday")
 		expect(recentDay("2026-12-01 08:00:00", now, "America/Chicago")).toBe("2026-12-01")
 		expect(recentDay(null, now, "America/Chicago")).toBe("")
+	})
+})
+
+describe("a card's records", () => {
+	it("groups changes by the record they change, named by number and never by ID", () => {
+		const groups = changesByRecord([
+			{ doctype: "Load Order", name: "u1", field: "status", from: "Open", to: "Tendered", record_title: "L-00042" },
+			{ doctype: "Load Order", name: "u1", field: "carrier_cost", from: null, to: 1850, record_title: "L-00042" },
+			{ doctype: "Tender", name: "u2", field: "status", from: null, to: "Sent", record_title: "" },
+		])
+		expect(groups.map((g) => [g.record, g.changes.length])).toEqual([
+			["Load Order L-00042", 2],
+			["Tender", 1],
+		])
 	})
 })

@@ -24,32 +24,28 @@ const POLL_MS = 4000
 const LIVE_CHECK_EVERY = 8 // polls, about 30 s
 
 /** Where a preview card stands in this tab: busy, or the error its last try met. */
-export type CardState = { busy: boolean; error: string | null; uncertain: boolean }
+export type CardState = {
+	busy: boolean
+	error: string | null
+	uncertain: boolean
+	outcome?: "confirmed" | "cancelled" // settled here: kept until the server's copy says so too
+}
 
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
+let asked = 0 // a background read that started before a new question would drop it
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let polls = 0
 
 /**
  * A chat read while its answer is on screen. A read from just before the stream finished must not put an answer back
- * to streaming; with realtime live, an answer still streaming keeps the text received since its last save; and a card
- * settled here keeps its outcome until the server's copy has it.
+ * to streaming, and with realtime live an answer still streaming keeps the text received since its last save.
  */
 export function reconcile(local: ChatMessage[], incoming: ChatMessage[], live: boolean): ChatMessage[] {
 	const mine = new Map(local.map((m) => [m.name, m]))
 	return incoming.map((m) => {
 		const here = mine.get(m.name)
 		if (!here || m.status !== "streaming") return m
-		if (here.status !== "streaming" || live) return here
-		return {
-			...m,
-			parts: m.parts.map((p, i) => {
-				const was = here.parts[i]
-				return p.type === "preview" && !p.outcome && was?.type === "preview" && was.outcome
-					? { ...p, outcome: was.outcome }
-					: p
-			}),
-		}
+		return here.status !== "streaming" || live ? here : m
 	})
 }
 
@@ -108,7 +104,18 @@ export const useChat = defineStore("chat", {
 				if (this.sending) this.early.push(data)
 				return
 			}
-			if (data.type === "done") this.answered()
+			if (data.type === "done") {
+				this.keepOutcomes()
+				this.answered()
+			}
+		},
+		/** Cards settled here keep their outcome when a read or a "done" replaces their message. */
+		keepOutcomes() {
+			for (const m of this.messages)
+				m.parts.forEach((p, i) => {
+					const outcome = this.cards[`${m.name}:${i}`]?.outcome
+					if (p.type === "preview" && !p.outcome && outcome) p.outcome = outcome
+				})
 		},
 		answered() {
 			this.stopPolling()
@@ -153,7 +160,7 @@ export const useChat = defineStore("chat", {
 			try {
 				const convo = await get<Conversation>("vecto.api.chat.conversation", { name })
 				if (mine !== opened) return
-				this.show(convo)
+				this.show(convo, true)
 			} catch (e) {
 				if (mine !== opened) return
 				this.error = e instanceof Error ? e.message : String(e)
@@ -164,11 +171,12 @@ export const useChat = defineStore("chat", {
 		async reload() {
 			if (!this.conversation) return
 			const mine = opened
+			const before = asked
 			try {
 				const convo = await get<Conversation>("vecto.api.chat.conversation", {
 					name: this.conversation.name,
 				})
-				if (mine !== opened || convo.name !== this.conversation?.name) return
+				if (mine !== opened || before !== asked || convo.name !== this.conversation?.name) return
 				const wasAnswering = this.answering
 				this.show({
 					...convo,
@@ -179,11 +187,14 @@ export const useChat = defineStore("chat", {
 				// The next poll or the realtime stream tries again.
 			}
 		},
-		show(convo: Conversation) {
+		/** `opening`: the person opened this chat, so its model becomes the choice; a background read keeps theirs. */
+		show(convo: Conversation, opening = false) {
 			const { messages, ...rest } = convo
 			this.conversation = rest
 			this.messages = messages
-			if (convo.model && this.status?.models.some((m) => m.name === convo.model)) this.model = convo.model
+			this.keepOutcomes()
+			if (opening && convo.model && this.status?.models.some((m) => m.name === convo.model))
+				this.model = convo.model
 			if (this.answering) this.watchAnswer()
 			else this.stopPolling()
 		},
@@ -247,6 +258,7 @@ export const useChat = defineStore("chat", {
 			}
 		},
 		async afterSend(conversation: string, message: string, question: string) {
+			asked++
 			const now = new Date().toISOString()
 			const early = this.early
 			this.early = []
@@ -348,6 +360,7 @@ export const useChat = defineStore("chat", {
 		settled(message: ChatMessage, index: number, outcome: "confirmed" | "cancelled") {
 			const part = (this.messages.find((m) => m.name === message.name) ?? message).parts[index]
 			if (part?.type === "preview") part.outcome = outcome
+			this.card(message.name, index).outcome = outcome
 		},
 		async settle(message: string, part: number, outcome: "confirmed" | "cancelled") {
 			try {

@@ -390,6 +390,54 @@ class TestChat(FrappeTestCase):
 			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
 		self.assertEqual(cancel["errors"][0]["code"], "NO_CHANGE")
 		audit.assert_not_called()  # no Cancelled row for a change that happened
+		saved = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts"))[index]
+		self.assertEqual(saved["outcome"], "confirmed")
+
+	def test_recording_a_card_confirmed_after_its_commit_succeeds(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		key = frappe.get_doc(
+			{
+				"doctype": "Vecto Idempotency Key",
+				"user": doc.person,
+				"scope": card["method"],
+				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
+			}
+		)
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
+		result = chat.settle_preview(message, index, "confirmed", dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+
+	def test_a_card_names_the_record_each_change_is_on_by_its_number(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		changes = chat._titled(
+			[
+				{
+					"doctype": "Load Order",
+					"name": load.name,
+					"field": "status",
+					"from": "Open",
+					"to": "Tendered",
+				},
+				{
+					"doctype": "Load Order",
+					"name": load.name,
+					"field": "carrier_cost",
+					"from": None,
+					"to": 1850,
+				},
+				{"doctype": "Load Order", "name": "missing", "field": "status", "from": None, "to": "x"},
+			]
+		)
+		self.assertEqual([c["record_title"] for c in changes], [load.load_number, load.load_number, ""])
+		self.assertTrue(load.load_number)
 
 	def test_too_many_steps_stops_with_what_was_said(self):
 		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)

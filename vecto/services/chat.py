@@ -337,6 +337,23 @@ def conversation(name: str) -> dict:
 	}
 
 
+def _titled(changes: list[dict]) -> list[dict]:
+	"""Each change with the record it changes, by its number or title (L-00042), never its ID: the person checks which
+	record a card changes before confirming it. One read per record."""
+	from vecto.services.tool_audit import NUMBER_FIELDS
+
+	titles: dict[tuple, str] = {}
+	for c in changes:
+		ref = (c.get("doctype"), c.get("name"))
+		if ref in titles or not all(ref) or not frappe.db.exists(*ref):
+			titles.setdefault(ref, "")
+			continue
+		meta = frappe.get_meta(ref[0])
+		field = NUMBER_FIELDS.get(ref[0]) or meta.title_field
+		titles[ref] = cstr(frappe.db.get_value(*ref, field) if field else "") or ""
+	return [{**c, "record_title": titles.get((c.get("doctype"), c.get("name"))) or ""} for c in changes]
+
+
 def _committed(cards: list[dict], person: str) -> set:
 	"""The keys of these preview cards whose change the chat's person committed. The idempotency record is saved in the
 	same transaction as the change (the audit row comes later, from a job), so it is checked first; the audit's
@@ -659,8 +676,9 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 	if not card or card.get("type") != "preview":
 		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
 		return result
-	if not card.get("outcome") and _committed([card], doc.person):
-		card["outcome"] = "confirmed"  # its change was committed; only the record of it was missing
+	if not card.get("outcome") and outcome == "cancelled" and _committed([card], doc.person):
+		# Its change was committed (the card's button ran it): it can't be cancelled, and it is recorded as confirmed.
+		card["outcome"] = "confirmed"
 		if not dry_run:
 			doc.parts = json.dumps(parts)
 			_save(doc)
@@ -956,7 +974,10 @@ class Answer:
 					"method": spec.method,
 					"label": _action_label(call.name),
 					"args": card_args,
-					"preview": result["preview"],
+					"preview": {
+						**result["preview"],
+						"changes": _titled(result["preview"].get("changes") or []),
+					},
 					"outcome": None,
 				},
 				save_first=True,

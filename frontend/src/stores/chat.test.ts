@@ -328,3 +328,57 @@ describe("review fixes, round 3", () => {
 		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirmed")
 	})
 })
+
+describe("review fixes, round 4", () => {
+	const msg = (name: string, status: "streaming" | "done", parts: unknown[] = []) => ({
+		name,
+		role: "assistant" as const,
+		status,
+		content: "",
+		parts: parts as never,
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	})
+	const card = {
+		type: "preview" as const,
+		tool: "t",
+		method: "vecto.api.x.y",
+		label: "Do It",
+		args: { idempotency_key: "k1" },
+		preview: { changes: [], notifications: [] },
+		outcome: null,
+	}
+
+	it("a read that started before the next question doesn't drop it", async () => {
+		chat.show(convo("c1", { messages: [msg("a1", "streaming")] }))
+		let read!: (v: unknown) => void
+		api.get.mockReturnValueOnce(new Promise((r) => (read = r)))
+		const reading = chat.reload()
+		socket.listener!({ conversation: "c1", message: "a1", type: "done", status: "done", parts: [] })
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a2" })
+		api.get.mockResolvedValue({ items: [] })
+		await chat.send("And now?", {})
+		read(convo("c1", { messages: [msg("a1", "streaming")] }))
+		await reading
+		expect(chat.messages.map((m) => m.name)).toContain("a2")
+		chat.stopPolling()
+	})
+
+	it("a card settled here stays settled when a late read or 'done' brings it back pending", async () => {
+		chat.show(convo("c1", { messages: [msg("a1", "done", [structuredClone(card)])] }))
+		api.post.mockResolvedValue({ ok: true })
+		await chat.cancelCard(chat.messages[0], 0)
+		chat.show(convo("c1", { messages: [msg("a1", "done", [structuredClone(card)])] }))
+		expect((chat.messages[0].parts[0] as typeof card).outcome).toBe("cancelled")
+	})
+
+	it("a background read keeps the model the person picked for the next question", async () => {
+		chat.show(convo("c1", { model: "m1", messages: [msg("a1", "streaming")] }), true)
+		chat.model = "m2"
+		api.get.mockResolvedValueOnce(convo("c1", { model: "m1", messages: [msg("a1", "done")] }))
+		await chat.reload()
+		expect(chat.model).toBe("m2")
+	})
+})

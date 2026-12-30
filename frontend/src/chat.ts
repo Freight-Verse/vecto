@@ -25,7 +25,8 @@ export type PreviewPart = {
 	method: string
 	label: string
 	args: Record<string, unknown>
-	preview: { changes: PreviewChange[]; notifications?: string[] }
+	// record_title: the record's number or title (L-00042), added by the chat so the card says what it changes.
+	preview: { changes: (PreviewChange & { record_title?: string })[]; notifications?: string[] }
 	outcome: "confirmed" | "cancelled" | null
 }
 export type ProblemPart = { type: "problem"; code: string; message: string }
@@ -297,4 +298,21 @@ export function recentDay(
 	if (day === siteDay(now)) return __("Today")
 	if (day === siteDay(new Date(now.getTime() - 86_400_000))) return __("Yesterday")
 	return day
+}
+
+/** A card's changes grouped by the record each one changes, in their order: the person checks the targets first. */
+export function changesByRecord(changes: PreviewPart["preview"]["changes"]) {
+	const groups: { key: string; record: string; changes: typeof changes }[] = []
+	for (const c of changes) {
+		const key = `${c.doctype}\u0000${c.name}`
+		let group = groups.find((g) => g.key === key)
+		if (!group) {
+			// Never the ID: a record with no number shows its kind only.
+			const kind = __(c.doctype ?? "")
+			group = { key, record: c.record_title ? `${kind} ${c.record_title}` : kind, changes: [] }
+			groups.push(group)
+		}
+		group.changes.push(c)
+	}
+	return groups
 }
