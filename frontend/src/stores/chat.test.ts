@@ -572,3 +572,16 @@ describe("review fixes, round 11", () => {
 		chat.stopPolling()
 	})
 })
+
+describe("review fixes, round 12", () => {
+	it("a send that fails after the person started a new chat says nothing there", async () => {
+		chat.status = { ready: true, models: [], default: "m1" } as never
+		let fail!: (e: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((_r, f) => (fail = f)))
+		const sent = chat.send("Late loads?", {})
+		chat.newChat()
+		fail(new Error("Failed to fetch"))
+		expect(await sent).toBe(false)
+		expect(chat.sendError).toBeNull()
+	})
+})

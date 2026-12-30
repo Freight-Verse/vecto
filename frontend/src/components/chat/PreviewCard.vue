@@ -12,6 +12,12 @@
 		>
 			<span class="size-1.5 shrink-0 rounded-full" :class="dot" aria-hidden="true" />
 			<span class="text-vecto-ink-secondary">{{ heading }}</span>
+			<span
+				v-if="part.about"
+				class="ml-auto truncate font-medium"
+				data-part="vecto.chat.preview.about"
+				>{{ __("On {0}", [`${part.about.doctype} ${part.about.title}`]) }}</span
+			>
 		</header>
 		<table v-if="part.preview.changes.length" class="w-full text-left text-meta">
 			<caption class="sr-only">

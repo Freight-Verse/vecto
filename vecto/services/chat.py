@@ -19,7 +19,7 @@ import uuid
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, getdate, now_datetime, time_diff_in_seconds
+from frappe.utils import cint, cstr, get_datetime, getdate, now_datetime, time_diff_in_seconds
 
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
@@ -370,26 +370,82 @@ def _record_title(doctype: str, name: str, number_fields: dict) -> str:
 	return cstr(frappe.db.get_value(doctype, name, field) if field else "") or ""
 
 
-def _same_change(card: dict, fresh: dict | None) -> bool:
-	"""Whether a fresh preview still shows what the card showed: the same records and fields, each as it is now (its
-	`from`), the same money and the same notifications (who is told, where documents go). Not the new values: a
-	default such as now (a check call's time) differs on every preview, and it is what the commit uses anyway."""
+PREVIEW_KEYS = {"changes", "money", "notifications"}
+
+
+def _card_shaped(p) -> bool:
+	"""A preview a card can show whole: field changes, money and notifications, and something in them."""
+	return (
+		isinstance(p, dict)
+		and set(p) <= PREVIEW_KEYS
+		and isinstance(p.get("changes") or [], list)
+		and bool(p.get("changes") or p.get("notifications") or p.get("money"))
+	)
+
+
+def _about(spec, args: dict, changes: list) -> dict | None:
+	"""The existing record a card's change is on, by its number, when none of its changes names one: the tool's
+	record argument (a comment's load). Only a record the person may read."""
+	from vecto.mcp.registry import _named
+	from vecto.services.tool_audit import RECORD_ARGS, record_title, resolve_record
+
+	if any(c.get("doctype") and _named(c) for c in changes):
+		return None
+	doctype, arg = spec.record or next(((dt, a) for a, dt in RECORD_ARGS.items() if a in args), (None, None))
+	value = args.get(arg) if arg else None
+	if not (doctype and isinstance(value, str) and value.strip()):
+		return None
+	name = resolve_record(doctype, value.strip())
+	if not name or not frappe.has_permission(doctype, "read", name):
+		return None
+	return {"doctype": doctype, "title": record_title(doctype, name)}
+
+
+def _same_change(card: dict, fresh: dict | None, made=None) -> bool:
+	"""Whether a fresh preview still shows what the card showed: the same changes (each field as it is now and what it
+	becomes), the same money and the same notifications (who is told, where documents go). One allowance: a time that
+	defaults to now (a check call's) may have moved on by the time since the card was made, `made`."""
 
 	def plain(value):
 		return json.loads(frappe.as_json(value))  # dates and decimals as the saved card has them
 
 	def changes(p):
-		return sorted(
-			json.dumps([c.get("doctype"), c.get("name"), c.get("field"), c.get("from")], sort_keys=True)
+		rows = [
+			(
+				json.dumps([c.get("doctype"), c.get("name"), c.get("field"), c.get("from")], sort_keys=True),
+				c.get("to"),
+			)
 			for c in plain((p or {}).get("changes") or [])
-		)
+		]
+		return sorted(
+			rows, key=lambda t: t[0]
+		)  # by the change alone: new values of mixed types don't compare
 
 	card, fresh = card or {}, fresh or {}
-	return (
-		changes(card) == changes(fresh)
-		and plain(card.get("money")) == plain(fresh.get("money"))
-		and plain(card.get("notifications") or []) == plain(fresh.get("notifications") or [])
-	)
+	before, now = changes(card), changes(fresh)
+	if len(before) != len(now) or any(
+		a[0] != b[0] or not _same_to(a[1], b[1], made) for a, b in zip(before, now, strict=True)
+	):
+		return False
+	return plain(card.get("money")) == plain(fresh.get("money")) and plain(
+		card.get("notifications") or []
+	) == plain(fresh.get("notifications") or [])
+
+
+def _same_to(was, now, made) -> bool:
+	"""Equal, or both times where `now` is later by no more than the time since the card was made (and a minute)."""
+	if was == now:
+		return True
+	if not (made and isinstance(was, str) and isinstance(now, str)):
+		return False
+	try:
+		was_at, now_at = get_datetime(was), get_datetime(now)
+	except Exception:
+		return False
+	if not (was_at and now_at) or len(was) < 16:  # a date alone is no "now"
+		return False
+	gap = time_diff_in_seconds(now_at, was_at)
+	return 0 <= gap <= time_diff_in_seconds(now_datetime(), get_datetime(made)) + 60
 
 
 def _committed(cards: list[dict], person: str) -> set:
@@ -749,7 +805,7 @@ def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
 		fresh = registry.call_tool(card.get("tool"), {**args, "dry_run": True})
 		if not (isinstance(fresh, dict) and fresh.get("ok") is True):
 			done = fresh
-		elif not _same_change(card.get("preview"), fresh.get("preview")):
+		elif not _same_change(card.get("preview"), fresh.get("preview"), made=doc.creation):
 			done = {
 				"ok": False,
 				"errors": [
@@ -1083,8 +1139,16 @@ class Answer:
 			frappe.flags.vecto_chat = None
 		ok = not (isinstance(result, dict) and result.get("ok") is False)
 		code = (result.get("errors") or [{}])[0].get("code") if isinstance(result, dict) and not ok else None
+		proposed = write and ok and isinstance(result, dict) and result.get("preview") is not None
+		if proposed and not _card_shaped(result["preview"]):
+			# A preview the card can't show (a batch's lists of what it creates and skips): never confirmable from a
+			# card that shows nothing of it.
+			self._add_part({"type": "step", "tool": call.name, "ok": False, "code": "NO_PREVIEW"})
+			return {
+				"error": "NO_PREVIEW: this change can't be shown in chat; the person does it on its own page."
+			}, False
 		self._add_part({"type": "step", "tool": call.name, "ok": ok, "code": code})
-		if write and ok and isinstance(result, dict) and result.get("preview") is not None:
+		if proposed:
 			card_args = {k: v for k, v in args.items() if k != "dry_run"}
 			# Saved before it is shown: the person may act on it at once, and settle_preview reads the saved card.
 			self._add_part(
@@ -1098,6 +1162,8 @@ class Answer:
 						**result["preview"],
 						"changes": _titled(result["preview"].get("changes") or []),
 					},
+					# The record a change is on when no change names one (a new comment on a load).
+					"about": _about(spec, card_args, result["preview"].get("changes") or []),
 					"outcome": None,
 				},
 				save_first=True,

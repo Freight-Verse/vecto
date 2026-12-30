@@ -79,6 +79,38 @@ def tender(number: str, dry_run: bool = True, idempotency_key: str | None = None
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testchat_batch")
+def batch(dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: a batch whose preview lists what it creates and skips.
+
+	Args:
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	return {
+		"ok": True,
+		"dry_run": True,
+		"replayed": False,
+		"preview": {"create": [{"load": "L-1"}], "skip": []},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testchat_comment")
+def comment(load: str, text: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: comment on a load.
+
+	Args:
+		load: The load's ID or number.
+		text: The comment.
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	change = {"doctype": "Comment", "name": None, "field": "content", "from": None, "to": text}
+	return {"ok": True, "dry_run": True, "replayed": False, "preview": {"changes": [change]}, "errors": []}
+
+
 def chunk(text=None, calls=None, finish=None, usage=None):
 	delta = SimpleNamespace(content=text, tool_calls=calls)
 	return SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=finish)], usage=usage)
@@ -134,7 +166,13 @@ class TestChat(FrappeTestCase):
 
 	@classmethod
 	def tearDownClass(cls):
-		for name in ("vecto_testchat_lookup", "vecto_testchat_tender", "vecto_testchat_missing"):
+		for name in (
+			"vecto_testchat_lookup",
+			"vecto_testchat_tender",
+			"vecto_testchat_missing",
+			"vecto_testchat_batch",
+			"vecto_testchat_comment",
+		):
 			registry._REGISTRY.pop(name, None)
 		super().tearDownClass()
 
@@ -484,21 +522,57 @@ class TestChat(FrappeTestCase):
 			result = chat.confirm_preview(message, index, dry_run=False)
 		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
 
-	def test_a_new_value_that_is_now_doesnt_make_a_card_stale(self):
+	def test_only_a_time_that_is_now_may_move_between_preview_and_confirm(self):
+		made = frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-60)
+
+		def card(to):
+			return {
+				"changes": [
+					{"doctype": "Load Event", "name": "new", "field": "event_time", "from": None, "to": to}
+				]
+			}
+
+		self.assertTrue(
+			chat._same_change(card("2026-12-30 18:00:00"), card("2026-12-30 18:00:40"), made=made)
+		)
+		self.assertFalse(
+			chat._same_change(card("2026-12-30 18:00:00"), card("2026-12-30 18:30:00"), made=made)
+		)
+		self.assertFalse(
+			chat._same_change(card("2026-12-30 18:00:40"), card("2026-12-30 18:00:00"), made=made)
+		)
+		self.assertFalse(
+			chat._same_change(card("Draft"), card("Submit"), made=made)
+		)  # a setting changed since
+		self.assertFalse(chat._same_change(card("2026-12-30"), card("2026-12-31"), made=made))
+
+	def test_a_card_whose_new_value_changed_isnt_committed(self):
 		message, index, card = self.card_answer()
-		later = {
-			**card["preview"],
-			"changes": [{**card["preview"]["changes"][0], "to": "2026-12-30 18:05:00"}],
-		}
-		done = {"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
+		other = {**card["preview"], "changes": [{**card["preview"]["changes"][0], "to": "Posted"}]}
 		with patch(
 			"vecto.mcp.registry.call_tool",
-			side_effect=lambda n, a: (
-				{"ok": True, "dry_run": True, "preview": later, "errors": []} if a["dry_run"] else done
-			),
+			side_effect=lambda n, a: {"ok": True, "dry_run": True, "preview": other, "errors": []},
 		):
 			result = chat.confirm_preview(message, index, dry_run=False)
-		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_a_preview_a_card_cant_show_isnt_offered_for_confirming(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_batch", {})))
+		parts = json.loads(doc.parts)
+		self.assertNotIn("preview", [p["type"] for p in parts])
+		self.assertEqual([p.get("code") for p in parts if p["type"] == "step"], ["NO_PREVIEW"])
+
+	def test_a_card_for_a_new_record_names_the_record_it_is_on(self):
+		from vecto.tests.test_load_lifecycle import make_load
+
+		load = make_load()
+		message = self.ask()["message"]
+		doc = self.answer(
+			message, uses(("vecto_testchat_comment", {"load": load.load_number, "text": "Call me"}))
+		)
+		card = next(p for p in json.loads(doc.parts) if p["type"] == "preview")
+		self.assertEqual(card["about"], {"doctype": "Load Order", "title": load.load_number})
 
 	def test_a_tool_refused_after_writing_leaves_nothing_written(self):
 		message, index, card = self.card_answer()

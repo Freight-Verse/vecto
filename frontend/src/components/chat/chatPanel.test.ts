@@ -264,6 +264,7 @@ describe("a chat", () => {
 							money: { currency: "USD", sell_delta: null, buy_delta: 1850, margin_delta: -1850 },
 							notifications: ["The carrier gets the tender by email."],
 						},
+						about: { doctype: "Load Order", title: "L-00042" },
 						outcome: null,
 					},
 				],
@@ -293,6 +294,7 @@ describe("a chat", () => {
 		expect(money).toContain("+$1,850")
 		expect(money).toContain("−$1,850")
 		expect(money).not.toContain("Sell")
+		expect(card.find('[data-part="vecto.chat.preview.about"]').text()).toBe("On Load Order L-00042")
 		expect(w.text()).toContain("Model One · 2 tools")
 
 		api.post.mockResolvedValue({ ok: true, outcome: "confirmed" })

@@ -32,6 +32,8 @@ export type PreviewPart = {
 		money?: PreviewMoney | null
 		notifications?: string[]
 	}
+	// the record the change is on, when no change names one (a new comment on a load)
+	about?: { doctype: string; title: string } | null
 	outcome: "confirmed" | "cancelled" | null
 }
 export type PreviewMoney = {

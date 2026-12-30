@@ -276,6 +276,8 @@ export const useChat = defineStore("chat", {
 				await this.afterSend(result.conversation, result.message, question, body.model as string | null)
 				return true
 			} catch (e) {
+				// The person moved to another chat meanwhile: this question's retry belongs to the chat it left.
+				if (mine !== opened) return false
 				if (refused(e)) this.pending = null
 				this.sendError = refused(e)
 					? (e as ApiError).message
