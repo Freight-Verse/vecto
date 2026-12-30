@@ -265,11 +265,14 @@ export function segments(raw: string | null): string[] {
  * reference marks the first line with that tag at or after the stop it names (S5 n), or anywhere without one. */
 export function linesFor(ref: string | null, lines: string[]): number[] {
 	if (!ref || ref === "—") return []
-	const tagOf = (line: string) => line.split(/[*~]/)[0].trim()
+	// The ISA's fourth character is the element separator; "*" is only the usual one.
+	const sep = lines[0]?.startsWith("ISA") && lines[0].length > 3 ? lines[0][3] : "*"
+	const parts = (line: string) => line.trimEnd().slice(0, -1).split(sep)
+	const tagOf = (line: string) => parts(line)[0].trim()
 	let from = 0
 	const stop = ref.match(/S5\s+(\S+)/)
 	if (stop) {
-		const at = lines.findIndex((l) => tagOf(l) === "S5" && l.split("*")[1] === stop[1])
+		const at = lines.findIndex((l) => tagOf(l) === "S5" && parts(l)[1] === stop[1])
 		if (at < 0) return []
 		from = at
 		if (/^S5\s/.test(ref.trim())) return [at]
@@ -332,6 +335,23 @@ export function respondArgs(
 	const out: Record<string, unknown> = { name: m.name, modified: m.modified, accept }
 	if (!accept) out.reason = reason.trim()
 	return out
+}
+
+/** What Respond With 990 does. A test partner's 204 made no Shipment Order, so its 990 changes none. */
+export function respondText(test: boolean, accept: boolean, order: string | null): string {
+	const queued = __("The 990 is queued, then marked sent when the connector sends it.")
+	if (test)
+		return (
+			__(
+				"This is a test tender: the 990 goes back marked test and no Shipment Order is made, kept or cancelled.",
+			) +
+			" " +
+			queued
+		)
+	const what = accept
+		? __("Accepting keeps Shipment Order {0}.", [order || "—"])
+		: __("Declining cancels Shipment Order {0}.", [order || "—"])
+	return `${what} ${queued} ${__("A 204 gets one 990.")}`
 }
 
 // --- Trading Partners ---------------------------------------------------------------------------------------------

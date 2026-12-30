@@ -270,7 +270,7 @@
 				<label v-if="!accept" class="flex flex-col gap-1">
 					<span class="text-meta text-vecto-ink-muted">{{ __("Reason") }} *</span>
 					<Textarea v-model="reason" :rows="2" />
-					<span class="text-label text-vecto-ink-muted">
+					<span v-if="!isTest" class="text-label text-vecto-ink-muted">
 						{{ __("Declining cancels the Shipment Order the 204 made.") }}
 					</span>
 				</label>
@@ -305,6 +305,7 @@ import {
 	linesFor,
 	outcomeText,
 	respondArgs,
+	respondText,
 	segments,
 	statusLine,
 	type EdiMessage,
@@ -431,16 +432,10 @@ const respondBlocked = computed(() => {
 	if (m.status !== "Needs Response") return __("This 204 has been answered")
 	return __("You can't answer load tenders")
 })
+// A test partner's 204 makes no Shipment Order: the 990 only certifies the exchange (DECISION_LOG 2026-12-30).
+const isTest = computed(() => msg.value?.partner_detail?.usage === "Test")
 const respondSubtitle = computed(() =>
-	accept.value
-		? __(
-				"Accepting keeps Shipment Order {0}. The 990 is queued, then marked sent when the connector sends it. A 204 gets one 990.",
-				[msg.value?.shipment_number || "—"],
-			)
-		: __(
-				"Declining cancels Shipment Order {0}. The 990 is queued, then marked sent when the connector sends it. A 204 gets one 990.",
-				[msg.value?.shipment_number || "—"],
-			),
+	respondText(isTest.value, accept.value, msg.value?.shipment_number ?? null),
 )
 const LABELS: Record<string, string> = {
 	status: __("Status"),

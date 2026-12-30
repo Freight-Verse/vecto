@@ -9,6 +9,7 @@ import {
 	partnerValues,
 	recordOf,
 	respondArgs,
+	respondText,
 	segments,
 	statusLine,
 	type EdiPartner,
@@ -49,6 +50,13 @@ describe("linesFor", () => {
 	it("marks each tag of a combined reference, and ISA06 as ISA", () => {
 		expect(linesFor("N1/N4", lines).map(tag)).toEqual(["N1", "N4"])
 		expect(linesFor("ISA06", lines).map(tag)).toEqual(["ISA"])
+	})
+	it("reads the separator the interchange declares", () => {
+		// ISA is fixed width: swap "*" for "|" in every segment.
+		const piped = segments(RAW.replace(/\*/g, "|"))
+		const at = (ref: string) => linesFor(ref, piped).map((i) => piped[i])
+		expect(at("S5 2")).toEqual(["S5|2|UL|40000|L|22|PL~"])
+		expect(at("N4 at S5 2")).toEqual(["N4|MEMPHIS|TN|3811~"])
 	})
 	it("marks nothing for no reference or an unknown stop", () => {
 		expect(linesFor("", lines)).toEqual([])
@@ -110,6 +118,11 @@ describe("respond", () => {
 	const m = { name: "m1", modified: "2026-12-14 08:12:00" }
 	it("accepts without a reason", () => {
 		expect(respondArgs(m, true, "ignored")).toEqual({ name: "m1", modified: m.modified, accept: true })
+	})
+	it("says a test tender's 990 changes no order", () => {
+		expect(respondText(true, false, null)).not.toContain("cancels")
+		expect(respondText(true, true, null)).toContain("no Shipment Order")
+		expect(respondText(false, false, "SO-2330")).toContain("cancels Shipment Order SO-2330")
 	})
 	it("declines with the trimmed reason", () => {
 		expect(respondArgs(m, false, "  No capacity ")).toMatchObject({ accept: false, reason: "No capacity" })

@@ -1148,6 +1148,28 @@ class TestConnectorAndPermissions(EDICase):
 			self.assertLess(first["items"][0]["message_number"], second["items"][0]["message_number"])
 		with self.assertRaises(frappe.ValidationError):
 			edi.search(view="all", sort=[{"field": "raw"}])
+		# Partner sorts by the name the list shows, not the partner's ID.
+		other = frappe.get_doc(
+			{
+				"doctype": "EDI Partner",
+				"partner_name": "_Test Aardvark Foods EDI",
+				"shipper": self.shipper,
+				"isa_qualifier": "ZZ",
+				"isa_id": "AARDVARKEDI",
+				"gs_id": "AARDVARKEDI",
+			}
+		).insert(ignore_permissions=True)
+		# Made after Northgate, so its ID sorts after it; its name sorts first.
+		self.assertGreater(other.name, self.partner.name)
+		newest = edi.search(view="all", query="NG-8501")["items"][0]
+		frappe.db.set_value("EDI Message", newest["name"], "partner", other.name, update_modified=False)
+		# "Test" finds both test partners by name and leaves the site's other partners out.
+		rows = edi.search(view="all", query="Test", sort=[{"field": "partner", "dir": "asc"}], limit=50)[
+			"items"
+		]
+		names = [r["partner_name"] for r in rows]
+		self.assertEqual(names[0], "_Test Aardvark Foods EDI")
+		self.assertEqual(set(names[1:]), {"_Test Northgate EDI"})
 		named = edi.search(view="all", query="Northgate")
 		self.assertTrue(named["items"])
 

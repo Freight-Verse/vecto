@@ -1669,7 +1669,7 @@ STATUSES = ("Received", "Parsed", "Needs Response", "Error", "Queued", "Sent", "
 SORTS = {
 	"message_number": "message_number",
 	"status": "status",
-	"partner": "partner",
+	"partner": "partner_sort",  # the partner's name, as the list shows it, not its ID
 	"x12_set": "x12_set",
 	"direction": "direction",
 	"creation": "creation",
@@ -1715,14 +1715,22 @@ def search(
 		if partners:
 			or_filters["partner"] = ("in", partners)
 	order = []
+	fields = list(ROW_FIELDS)
 	for s in sort or []:
 		field = SORTS.get(cstr((s or {}).get("field")))
 		if not field:
 			raise frappe.ValidationError(
 				_("Can't sort EDI messages by {0}").format(cstr((s or {}).get("field")))
 			)
-		order.append(f"`tab{MESSAGE}`.`{field}` {'asc' if cstr(s.get('dir')).lower() == 'asc' else 'desc'}")
-	order.append(f"`tab{MESSAGE}`.`creation` desc")
+		way = "asc" if cstr(s.get("dir")).lower() == "asc" else "desc"
+		if field == "partner_sort":
+			if "partner.partner_name as partner_sort" not in fields:
+				fields.append("partner.partner_name as partner_sort")
+			order.append(f"partner_sort {way}")
+		else:
+			order.append(f"`tab{MESSAGE}`.`{field}` {way}")
+	# Ties keep one order across pages.
+	order += [f"`tab{MESSAGE}`.`creation` desc", f"`tab{MESSAGE}`.`name` desc"]
 	total = _count(filters, or_filters)
 	start = cint(cursor) if cursor else 0
 	size = max(1, min(cint(limit) or 30, 50))
@@ -1730,7 +1738,7 @@ def search(
 		MESSAGE,
 		filters=filters,
 		or_filters=or_filters,
-		fields=list(ROW_FIELDS),
+		fields=fields,
 		order_by=", ".join(order),
 		limit_start=start,
 		limit_page_length=size,
