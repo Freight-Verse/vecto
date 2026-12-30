@@ -35,10 +35,10 @@ def codes(result: dict) -> list[str]:
 	return [e["code"] for e in result["errors"]]
 
 
-def stop_body(seq, reason, place, date, time, weight=40000, pieces=22, zip_code=None, name=None):
+def stop_body(seq, reason, place, date, time, weight=40000, pieces=22, zip_code=None, name=None, unit="L"):
 	n, street, city, state, z = place
 	return [
-		["S5", seq, reason, weight, "L", pieces, "PL"],
+		["S5", seq, reason, weight, unit, pieces, "PL"],
 		["L11", f"REF-{seq}", "QN"],
 		["G62", "37" if reason == "LD" else "38", date, "Y", time],
 		["N1", "SH" if reason == "LD" else "CN", name or n],
@@ -53,7 +53,15 @@ def bad_count(raw: str) -> str:
 
 
 def tender(
-	isa=4471, shipment="NG-4471", purpose="00", zip2=None, place3=None, sender="NORTHGATEFDS", weights=None
+	isa=4471,
+	shipment="NG-4471",
+	purpose="00",
+	zip2=None,
+	place3=None,
+	sender="NORTHGATEFDS",
+	weights=None,
+	usage="Production",
+	unit2="L",
 ):
 	weights = weights or (40000, 36000, 44000)
 	body = [
@@ -62,7 +70,7 @@ def tender(
 		["L11", "NG-77120", "PO"],
 		["AT8", "G", "L", sum(weights), 66],
 		*stop_body(1, "LD", PLACES[0], "20270121", "0600", weight=sum(weights), pieces=66),
-		*stop_body(2, "UL", PLACES[1], "20270122", "0800", weight=weights[0], zip_code=zip2),
+		*stop_body(2, "UL", PLACES[1], "20270122", "0800", weight=weights[0], zip_code=zip2, unit=unit2),
 		*stop_body(3, "UL", place3 or PLACES[2], "20270122", "1300", weight=weights[1]),
 		*stop_body(4, "UL", PLACES[3], "20270123", "0700", weight=weights[2]),
 	]
@@ -71,7 +79,7 @@ def tender(
 		receiver=("ZZ", "YOURCOLOG"),
 		gs_sender=sender,
 		gs_receiver="YOURCOLOG",
-		usage="Production",
+		usage=usage,
 		isa_control=isa,
 		gs_control=isa,
 		set_id="204",
@@ -293,6 +301,73 @@ class TestReceive(EDICase):
 		self.assertEqual(frappe.db.count("Shipment Order", {"shipper": self.shipper}), 1)
 
 
+def two_groups(raw: str) -> str:
+	"""The interchange's functional group twice, the second with group control 9001."""
+	segs = raw.replace("~\n", "~").split("~")
+	start = next(i for i, s in enumerate(segs) if s.startswith("GS*"))
+	end = next(i for i, s in enumerate(segs) if s.startswith("GE*"))
+	second = [s for s in segs[start : end + 1]]
+	gs = second[0].split("*")
+	gs[6] = "9001"
+	second[0] = "*".join(gs)
+	second[-1] = second[-1].rsplit("*", 1)[0] + "*9001"
+	out = segs[: end + 1] + second + segs[end + 1 :]
+	return "~".join(out).replace("IEA*1*", "IEA*2*")
+
+
+class TestReceiveChecks(EDICase):
+	def test_a_test_interchange_never_reaches_a_production_partner(self):
+		out = edi.receive(tender(usage="Test"), dry_run=False)
+		self.assertEqual(codes(out), ["WRONG_USAGE"])
+		self.assertFalse(frappe.db.exists("EDI Message", {"partner": self.partner.name}))
+
+	def test_an_unknown_purpose_creates_nothing(self):
+		out = self.receive(tender(purpose="99"))
+		self.assertEqual(out["messages"][0]["status"], "Error")
+		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+
+	def test_weights_in_two_units_wait_in_error(self):
+		out = self.receive(tender(unit2="K"))
+		msg = frappe.get_doc("EDI Message", out["messages"][0]["name"])
+		self.assertEqual(msg.status, "Error")
+		self.assertIn("more than one unit", msg.error)
+
+	def test_a_canadian_postal_code_matches_with_or_without_its_space(self):
+		toronto = self.place("_Test Toronto EDI", "100 King St W", "Toronto", "ON", "M5V 3A8")
+		stops = [{"sequence": 1, "zip": "M5V3A8", "name": "_Test Toronto EDI", "street": ""}]
+		matched, count = edi._match_stops(stops, self.partner)
+		self.assertEqual((matched[0].get("location"), count), (toronto, 1))
+
+	def test_sets_vecto_doesnt_read_are_kept_once(self):
+		raw = x12.envelope(
+			sender=("ZZ", "NORTHGATEFDS"),
+			receiver=("ZZ", "YOURCOLOG"),
+			gs_sender="NORTHGATEFDS",
+			gs_receiver="YOURCOLOG",
+			usage="Production",
+			isa_control=4700,
+			gs_control=4700,
+			set_id="990",
+			transactions=[(1, [["B1", "XXXX", "1", "20261214", "A"]])],
+			now=datetime(2026, 12, 14, 9, 0),
+		)
+		first = self.receive(raw)
+		self.assertEqual(first["messages"][0]["status"], "Error")
+		self.assertTrue(self.receive(raw)["duplicate"])
+		(only,) = self.out("997")
+		self.assertIn("AK5*R~", only.raw)
+
+	def test_a_997_marks_only_the_group_it_answers(self):
+		out = self.receive(two_groups(tender(isa=4800)))
+		first, second = (frappe.get_doc("EDI Message", m["name"]) for m in out["messages"])
+		self.assertEqual((first.gs_control, second.gs_control), ("4800", "9001"))
+		acks = self.out("997")
+		self.assertEqual(len(acks), 2)
+		edi.mark_sent(next(a.name for a in acks if a.replies_to == first.name), dry_run=False)
+		self.assertEqual(frappe.db.get_value("EDI Message", first.name, "ack_status"), "997 sent")
+		self.assertEqual(frappe.db.get_value("EDI Message", second.name, "ack_status"), "997 queued")
+
+
 class TestRespond(EDICase):
 	def setUp(self):
 		super().setUp()
@@ -332,6 +407,27 @@ class TestRespond(EDICase):
 		self.receive(ack(5001, answer.gs_control, answer.st_control))
 		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Acknowledged")
 		self.assertEqual(len(self.out("997")), 1)  # a 997 isn't acknowledged
+
+	def test_a_997_for_another_set_or_transaction_changes_nothing(self):
+		edi.respond(self.msg, accept=True, dry_run=False)
+		(answer,) = self.out("990")
+		edi.mark_sent(answer.name, dry_run=False)
+		wrong_set = self.receive(ack(5003, answer.gs_control, answer.st_control, code="R", fid="QM"))
+		self.assertEqual(wrong_set["messages"][0]["status"], "Error")
+		other_tx = self.receive(ack(5004, answer.gs_control, "9999", code="R"))
+		self.assertEqual(other_tx["messages"][0]["status"], "Error")
+		self.assertEqual(frappe.db.get_value("EDI Message", answer.name, "status"), "Sent")
+
+	def test_a_change_or_cancel_closes_the_earlier_tender(self):
+		changed = self.receive(tender(isa=4482, purpose="04"))["messages"][0]["name"]
+		self.assertEqual(codes(edi.respond(self.msg, accept=True, dry_run=True)), ["NOT_OPEN"])
+		self.receive(tender(isa=4483, purpose="01"))
+		self.assertEqual(codes(edi.respond(changed, accept=True, dry_run=True)), ["NOT_OPEN"])
+
+	def test_no_answer_once_the_order_is_cancelled_in_vecto(self):
+		order = frappe.db.get_value("EDI Message", self.msg, "shipment_order")
+		self.assertTrue(so.cancel(order, reason="Customer called", dry_run=False)["ok"])
+		self.assertEqual(codes(edi.respond(self.msg, accept=True, dry_run=True)), ["NOT_OPEN"])
 
 	def test_a_rejecting_997_marks_it_rejected(self):
 		edi.respond(self.msg, accept=True, dry_run=False)

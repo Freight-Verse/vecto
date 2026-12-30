@@ -189,7 +189,7 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 	"""Take an interchange from a partner. Each transaction set becomes a message; a 204 creates its Shipment Order
 	and a 997 closes ours. Every functional group but a 997 gets a 997 back. The same interchange again creates
 	nothing and returns the first messages (`duplicate`). Codes: NOT_PERMITTED, NOT_SET_UP, TOO_LARGE, INVALID,
-	UNKNOWN_PARTNER, NOT_FOR_US."""
+	UNKNOWN_PARTNER, NOT_FOR_US, WRONG_USAGE."""
 	result = _result(dry_run)
 	if not (can_manage() or is_connector()):
 		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector can post X12."))
@@ -219,6 +219,17 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 			result,
 			"NOT_FOR_US",
 			_("The interchange is addressed to {0}, not {1}.").format(ic.receiver[1], me["isa_id"]),
+		)
+	usage = "Test" if ic.isa.get(15).upper() == "T" else "Production"
+	if usage != (partner.usage or "Production"):
+		# A test file must never change a real order, nor a production one land on a test partner.
+		return _refuse(
+			result,
+			"WRONG_USAGE",
+			_("The interchange is marked {0} (ISA15), but {1} is set up for {2}.").format(
+				usage, partner.partner_name, partner.usage or "Production"
+			),
+			_("Ask the partner to resend it, or change the partner's Usage."),
 		)
 	sets = [(g, t) for g in ic.groups for t in g.transactions]
 	if not sets:
@@ -253,14 +264,12 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 	frappe.db.savepoint("vecto_edi_receive")
 	try:
 		for g, t in sets:
-			if t.set_id not in READ_SETS:
-				continue
 			msg = frappe.new_doc(MESSAGE)
 			msg.update(
 				{
 					"partner": partner.name,
 					"direction": "In",
-					"x12_set": t.set_id,
+					"x12_set": t.set_id if t.set_id in READ_SETS else None,
 					"status": "Received",
 					"channel": channel if channel in ("API", "Upload", "Connector") else "API",
 					"raw": text,
@@ -270,7 +279,11 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 					"error": "\n".join(e["message"] for e in ic.errors) or None,
 				}
 			)
-			if ic.errors:
+			if t.set_id not in READ_SETS:
+				# Kept so the same interchange again is a duplicate, and the list shows what came.
+				msg.status = "Error"
+				msg.error = _("Vecto doesn't read {0} transaction sets; the 997 rejects it.").format(t.set_id)
+			elif ic.errors:
 				msg.status = "Error"
 				msg.checks = json.dumps(
 					[{"name": "envelope", "ok": False, "text": "; ".join(e["message"] for e in ic.errors)}]
@@ -285,7 +298,7 @@ def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
 		result.update(ok=True, duplicate=True, messages=[shape(m) for m in earlier])
 		return result
 	for msg in messages:
-		if msg.status == "Error":
+		if msg.status == "Error" or not msg.x12_set:
 			continue
 		tx = _transaction(ic, msg)
 		if msg.x12_set == "204":
@@ -339,6 +352,14 @@ def _process_204(msg, partner, tx, ic) -> None:
 		problems.append(
 			{"field": "partner", "message": _("{0} isn't set to send 204s.").format(partner.partner_name)}
 		)
+	if data["purpose"] not in ("Original", "Change", "Replace", "Cancel"):
+		problems.append(
+			{
+				"field": "purpose",
+				"message": _("Vecto doesn't handle B2A purpose {0}.").format(data["purpose"] or "—"),
+			}
+		)
+	problems += _weight_problems(data)
 	stops, matched = _match_stops(data["stops"], partner)
 	address_problems = [p for p in problems if p["field"] == "address"] + [
 		{"field": "address", "message": s["problem"]} for s in stops if s.get("problem")
@@ -402,12 +423,58 @@ def _process_204(msg, partner, tx, ic) -> None:
 		return
 	msg.shipment_order = outcome.get("order") or existing
 	msg.error = None
+	if purpose != "Original":
+		_close_earlier(msg)
 	if purpose == "Cancel":
 		msg.status = "Parsed"
 	else:
 		msg.status = "Needs Response"
 		msg.due_at = add_to_date(now_datetime(), hours=cint(partner.respond_within_hours) or 0)
 	_save(msg)
+
+
+def _weight_problems(data: dict) -> list[dict]:
+	"""Weight and its unit stay together (AGENTS.md): one known unit for the whole tender, or it waits in Error."""
+	units = {data["weight_unit"]} if data["weight"] else set()
+	for s in data["stops"]:
+		if flt(s.get("weight")):
+			units.add(s.get("weight_unit") or data["weight_unit"])
+	if "" in units or None in units:
+		return [{"field": "weight", "message": _("A weight has no unit Vecto knows (L or K).")}]
+	if len(units) > 1:
+		return [
+			{
+				"field": "weight",
+				"message": _("Weights come in more than one unit ({0}).").format(", ".join(sorted(units))),
+			}
+		]
+	return []
+
+
+def _close_earlier(msg) -> None:
+	"""A change or cancel supersedes the earlier 204s for the shipment still waiting for a 990: they can't be answered
+	any more."""
+	for name in frappe.get_all(
+		MESSAGE,
+		filters={
+			"partner": msg.partner,
+			"direction": "In",
+			"x12_set": "204",
+			"shipment_id": msg.shipment_id,
+			"status": "Needs Response",
+			"name": ("!=", msg.name),
+		},
+		pluck="name",
+	):
+		old = frappe.get_doc(MESSAGE, name)
+		old.status = "Parsed"
+		old.due_at = None
+		old.error = _("Superseded by {0}.").format(msg.message_number)
+		_save(old)
+
+
+def _norm_zip(value) -> str:
+	return cstr(value).replace(" ", "").replace("-", "").upper()
 
 
 def _match_stops(stops: list[dict], partner) -> tuple[list[dict], int]:
@@ -420,12 +487,16 @@ def _match_stops(stops: list[dict], partner) -> tuple[list[dict], int]:
 		if not s204.ZIP.match(zip_code):
 			out.append(s)  # read() already reported the ZIP
 			continue
-		key = zip_code[:5] if zip_code[:5].isdigit() else zip_code.replace(" ", "").upper()
+		us = zip_code[:5].isdigit()
+		# US: the first five digits. Canada: the whole postal code, with or without its space on either side.
+		key = zip_code[:5] if us else _norm_zip(zip_code)
 		rows = frappe.get_all(
 			"TMS Location",
-			filters={"zip_code": ("like", f"{key}%")},
+			filters={"zip_code": ("like", f"{key if us else key[:3]}%")},
 			fields=["name", "location_name", "address_line_1", "zip_code", "shipper", "city", "state"],
 		)
+		if not us:
+			rows = [row for row in rows if _norm_zip(row.zip_code) == key]
 		name, street = cstr(s.get("name")).strip().lower(), cstr(s.get("street")).strip().lower()
 		hits = [
 			r
@@ -633,14 +704,31 @@ def _process_997(msg, partner, tx) -> None:
 			{"key": "result", "label": "Result", "value": data["group"], "ref": "AK9"},
 		]
 	)
+	answered_set = s997.set_for(data["functional_id"])
 	ours_ = frappe.get_all(
 		MESSAGE,
-		filters={"partner": partner.name, "direction": "Out", "gs_control": data["group_control"]},
+		filters={
+			"partner": partner.name,
+			"direction": "Out",
+			"gs_control": data["group_control"],
+			"x12_set": answered_set or "",
+		},
 		fields=["name", "st_control"],
 	)
-	if not ours_:
+	if data["sets"]:
+		ours_ = [row for row in ours_ if row.st_control in data["sets"]]
+	problem = None
+	if not answered_set:
+		problem = _("The 997 answers functional group {0}, which Vecto doesn't send.").format(
+			data["functional_id"] or "—"
+		)
+	elif not ours_:
+		problem = _("No {0} of ours has group control {1}.").format(answered_set, data["group_control"])
+	elif data["group"] not in ("A", "E", "P", "R") and not data["sets"]:
+		problem = _("The 997 has no result (AK9).")
+	if problem:
 		msg.status = "Error"
-		msg.error = _("No message of ours has group control {0}.").format(data["group_control"])
+		msg.error = problem
 		_save(msg)
 		return
 	for row in ours_:
@@ -739,6 +827,13 @@ def respond(
 		return _refuse(result, "NOT_OPEN", _("{0} doesn't wait for a 990.").format(msg.message_number))
 	if frappe.db.exists(MESSAGE, {"replies_to": msg.name, "x12_set": "990"}):
 		return _refuse(result, "ALREADY_ANSWERED", _("{0} was answered already.").format(msg.message_number))
+	if msg.shipment_order:
+		from vecto.services.shipment_order import category_of
+
+		if category_of(frappe.db.get_value("Shipment Order", msg.shipment_order, "status")) == "Cancelled":
+			return _refuse(
+				result, "NOT_OPEN", _("{0} is cancelled.").format(_order_number(msg.shipment_order))
+			)
 	reason = cstr(reason).strip()
 	if not accept and not reason:
 		return _refuse(result, "REASON_REQUIRED", _("Say why you decline."), field="reason")
@@ -1030,7 +1125,7 @@ def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
 	if msg.x12_set == "997":
 		for m in frappe.get_all(
 			MESSAGE,
-			filters={"partner": msg.partner, "direction": "In", "isa_control": _answered_isa(msg)},
+			filters={"partner": msg.partner, "direction": "In", **_answered_group(msg)},
 			pluck="name",
 		):
 			frappe.db.set_value(MESSAGE, m, "ack_status", "997 sent", update_modified=False)
@@ -1038,8 +1133,14 @@ def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
 	return result
 
 
-def _answered_isa(ack) -> str:
-	return cstr(frappe.db.get_value(MESSAGE, ack.replies_to, "isa_control")) if ack.replies_to else ""
+def _answered_group(ack) -> dict:
+	"""The interchange and functional group a 997 of ours answers."""
+	row = (
+		frappe.db.get_value(MESSAGE, ack.replies_to, ["isa_control", "gs_control"], as_dict=True)
+		if ack.replies_to
+		else None
+	)
+	return {"isa_control": row.isa_control, "gs_control": row.gs_control} if row else {"name": ""}
 
 
 def mark_failed(name: str, *, error: str, dry_run=True) -> dict:
