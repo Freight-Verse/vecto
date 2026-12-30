@@ -493,8 +493,13 @@ def _match_load(doc, text: str):
 	return ("Load Order", load, _("Matched {0}: {1}.").format(number, why))
 
 
+def _sender(doc) -> str:
+	"""Who sent the email. An upload's from_address is the person who uploaded it, not where it came from."""
+	return cstr(doc.from_address).lower() if doc.source == "Email" else ""
+
+
 def _match_shipper(doc):
-	sender = cstr(doc.from_address).lower()
+	sender = _sender(doc)
 	if sender:
 		shippers = set(frappe.get_all("Shipper", filters={"email": sender}, pluck="name"))
 		shippers |= set(
@@ -533,17 +538,17 @@ def _match_carrier(doc):
 		names = [
 			r.name
 			for r in frappe.get_all(
-				"Carrier", filters={field: ["like", f"%{number}%"]}, fields=["name", field], limit=20
+				"Carrier", filters={field: ["like", f"%{number}%"]}, fields=["name", field]
 			)
 			if _digits(r[field]) == number
-		]
+		]  # no limit before the exact check: a shared substring mustn't push the real one out
 		if len(names) == 1:
 			return (
 				"Carrier",
 				names[0],
 				_("Matched {0}: {1} number {2}.").format(_title("Carrier", names[0]), label, number),
 			)
-	sender = cstr(doc.from_address).lower()
+	sender = _sender(doc)
 	if sender and doc.document_type in ("Carrier Packet", None, ""):
 		names = frappe.get_all("Carrier", filters={"email": sender}, pluck="name", limit=2)
 		if len(names) == 1:
@@ -608,6 +613,8 @@ def edit(
 			]
 			return result
 		changes.append(field_change(DOCTYPE, doc.name, "document_type", doc.document_type, document_type))
+		if _declined(doc) and MATCH_TARGET.get(doc.document_type) != MATCH_TARGET.get(document_type):
+			doc.match_reason = doc.match_decision = None  # "not this load" says nothing about a customer
 		doc.document_type = document_type
 		keep = set(ai_extract.TYPE_FIELDS.get(document_type) or ())
 		for f in read_fields(doc):
@@ -952,13 +959,17 @@ def _names_another_tender(doc, accepted: str) -> bool:
 	"""Whether the whole email (not the capped text matching reads), its file names or its read fields name a tender
 	other than the `accepted` one (by name, so the database's case rules apply alike). Checked in chunks; which
 	tenders they are isn't said."""
+	from frappe.utils import strip_html_tags
+
 	content = (
 		cstr(frappe.db.get_value("Communication", doc.communication, "content")) if doc.communication else ""
 	)
+	text = strip_html_tags(content) if content else ""  # as the person sees it: TND-<b>123</b> reads TND-123
 	files = [cstr(r.file_name) for r in doc.files]
 	parts = [
 		cstr(doc.subject),
 		content,
+		text,
 		*files,
 		*(f.rsplit(".", 1)[0] for f in files),
 	]  # TND-1.pdf names TND-1

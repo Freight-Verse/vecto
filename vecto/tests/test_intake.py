@@ -1001,6 +1001,63 @@ class TestIntake(FrappeTestCase):
 			got = intake.dismiss(name, dry_run=True)
 		self.assertEqual(got["errors"][0]["code"], "NOT_PERMITTED")
 
+	def test_an_old_tender_split_by_html_tags_is_found(self):
+		from vecto.services import tendering
+
+		load = make_load(po_number="_TIN-RC11", sell_rate=2000)
+		frappe.set_user("Administrator")
+		old = tendering.create_tender(load.name, self.carrier, 1700, dry_run=False)["tender"]
+		old_number = frappe.db.get_value("Tender", old, "tender_number")
+		self.assertTrue(tendering.cancel_tender(old, dry_run=False)["ok"])
+		new = tendering.create_tender(load.name, self.carrier, 1750, dry_run=False)["tender"]
+		tendering.respond(new, "accept", dry_run=False)
+		head, tail = old_number[:2], old_number[2:]
+		name = received("Signed RC", content=f"<p>Tender {head}<b>{tail}</b></p>", files=["rc11.pdf"])
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="Rate Confirmation", dry_run=False)
+		intake.match(name, record=load.name, dry_run=False)
+		self.assertEqual(intake.confirm(name, dry_run=True)["errors"][0]["code"], "TENDER_MISMATCH")
+
+	def test_an_upload_isnt_matched_by_the_uploader(self):
+		frappe.db.set_value(
+			"Carrier", self.carrier, "email", frappe.db.get_value("User", self.dispatcher, "email")
+		)
+		self.addCleanup(
+			lambda: frappe.db.set_value("Carrier", self.carrier, "email", "ops@carrier-intake.example.com")
+		)
+		mine = staged("packet.pdf", self.dispatcher)
+		frappe.set_user(self.dispatcher)
+		done = intake.upload([mine], dry_run=False)
+		frappe.set_user("Administrator")
+		doc = item(done["item"]["name"])
+		intake.process(doc.name)
+		self.assertNotEqual(item(doc.name).match_name, self.carrier)
+
+	def test_a_declined_load_doesnt_block_a_customer(self):
+		shipper = ensure("Shipper", "_Test Shipper Intake D", {"shipper_name": "_Test Shipper Intake D"})
+		frappe.db.set_value("Shipper", shipper.name, "email", "buyer@shipper-d.example.com")
+		load = self.delivered("_TIN-DQ")
+		name = received(f"Quote please {load.load_number}", sender="buyer@shipper-d.example.com")
+		frappe.set_user(self.dispatcher)
+		intake.edit(name, document_type="POD", dry_run=False)
+		self.assertEqual(item(name).match_name, load.name)
+		intake.match(name, record=None, doctype="Load Order", dry_run=False)
+		self.assertEqual(item(name).match_decision, "Declined")
+		intake.edit(name, document_type="Quote Request", dry_run=False)
+		self.assertEqual(item(name).match_name, shipper.name)
+
+	def test_a_carrier_number_shared_by_many_still_matches(self):
+		target = carrier("_Test Carrier MC exact")
+		frappe.db.set_value("Carrier", target, "mc_number", "MC-5566", update_modified=False)
+		frappe.db.set_value("Carrier", target, "modified", "2000-01-01 00:00:00", update_modified=False)
+		for i in range(25):
+			c = carrier(f"_Test Carrier MC {i}")
+			frappe.db.set_value("Carrier", c, "mc_number", f"MC-{i}5566{i}")
+		doc = item(received("Packet", sender="nobody@else.example.com"))
+		doc.document_type = "Carrier Packet"
+		doc.fields = '[{"key": "mc_number", "value": "5566"}]'
+		self.assertEqual(intake._match_carrier(doc)[1], target)
+
 	def test_tokens_scan_long_text_quickly(self):
 		import time
 
