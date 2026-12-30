@@ -74,7 +74,7 @@ export const useChat = defineStore("chat", {
 		gaps: [] as string[], // answers that missed an event: the next read replaces them whole
 		failedOpen: null as string | null, // the chat that failed to open, for Try Again
 		// The last question the server took (its chat and saved title), for lists of chats to follow.
-		lastSent: null as { conversation: string; title: string; count: number } | null,
+		lastSent: null as { conversation: string; count: number } | null,
 		pending: null as { text: string; key: string; body: Record<string, unknown> } | null,
 		cards: {} as Record<string, CardState>,
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
@@ -277,12 +277,9 @@ export const useChat = defineStore("chat", {
 				// Only a clear answer clears the key: anything else may have been taken, and a retry must replay it.
 				if (result?.ok !== true || !result.conversation || !result.message) throw new Error("unclear answer")
 				this.pending = null
-				// Every question the server took, also one whose chat is no longer open: lists of chats follow it.
-				this.lastSent = {
-					conversation: result.conversation,
-					title: result.title || question,
-					count: (this.lastSent?.count ?? 0) + 1,
-				}
+				// The question's chat, also one no longer open: lists of chats follow it. Its title isn't in this
+				// answer (the answer is kept for replays, which TMS Admins can read): a list reads it as its owner.
+				this.lastSent = { conversation: result.conversation, count: (this.lastSent?.count ?? 0) + 1 }
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
 				// A replay: the server took this question before and its events may be long gone, so read the chat.
 				if (result.replayed) {
@@ -295,7 +292,7 @@ export const useChat = defineStore("chat", {
 					result.message,
 					question,
 					body.model as string | null,
-					result.title || undefined,
+					body.page_context as Record<string, unknown> | null,
 				)
 				return true
 			} catch (e) {
@@ -316,7 +313,7 @@ export const useChat = defineStore("chat", {
 			message: string,
 			question: string,
 			sentWith?: string | null,
-			title?: string,
+			sentFrom?: Record<string, unknown> | null,
 		) {
 			const model = sentWith === undefined ? this.chosenModel : sentWith
 			asked++
@@ -325,7 +322,8 @@ export const useChat = defineStore("chat", {
 			this.early = []
 			if (this.conversation?.name !== conversation) {
 				// A new chat: show the question and the answer being written while the chat itself is read.
-				this.conversation = { name: conversation, title: title ?? question, model, page_context: {} }
+				// The page it was asked on, as the server saved it (none from the Vecto AI page).
+				this.conversation = { name: conversation, title: question, model, page_context: sentFrom ?? {} }
 				this.messages = []
 			}
 			if (!this.messages.some((m) => m.name === message)) {

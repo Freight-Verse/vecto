@@ -1021,7 +1021,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(set(listed), {"items", "next_cursor", "has_more"})
 		sent = self.call("vecto.api.chat.send", text="", dry_run=True)
 		self.assertEqual(
-			set(sent), {"ok", "dry_run", "replayed", "conversation", "message", "title", "preview", "errors"}
+			set(sent), {"ok", "dry_run", "replayed", "conversation", "message", "preview", "errors"}
 		)
 		self.assertEqual(set(sent["errors"][0]), {"code", "message", "hint", "field"})
 		self.assertEqual(sent["errors"][0]["code"], "INVALID_VALUE")

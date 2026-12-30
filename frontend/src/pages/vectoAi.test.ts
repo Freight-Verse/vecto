@@ -488,20 +488,22 @@ describe("the Vecto AI page", () => {
 		w.unmount()
 	})
 
-	it("names a new chat with the title the server saved (Codex)", async () => {
+	it("names a new chat with the title the server saved, read from the owner's list (Codex)", async () => {
 		const { w } = await mountPage()
 		const long = "Which loads pick up today and still have no carrier, and which of those are reefer loads?"
-		api.post.mockResolvedValue({
-			ok: true,
-			conversation: "new1",
-			message: "a1",
-			title: "Which loads pick up today…",
-		})
-		await w.find("textarea").setValue(long)
-		await w.find("textarea").trigger("keydown", { key: "Enter" })
-		await flushPromises()
-		expect(chatsList(w)[0]).toBe("Which loads pick up today…")
-		expect(useChat().conversation?.title).toBe("Which loads pick up today…")
+		ROWS.unshift({ name: "new1", title: "Which loads pick up today…", last_message_at: today, model: "m1" })
+		try {
+			// The send's answer carries no title: it's kept for replays, which TMS Admins can read.
+			api.post.mockResolvedValue({ ok: true, conversation: "new1", message: "a1" })
+			await w.find("textarea").setValue(long)
+			await w.find("textarea").trigger("keydown", { key: "Enter" })
+			await flushPromises()
+			expect(api.get).toHaveBeenCalledWith("vecto.api.chat.conversations", { limit: 1 })
+			expect(chatsList(w)[0]).toBe("Which loads pick up today…")
+			expect(useChat().conversation?.title).toBe("Which loads pick up today…")
+		} finally {
+			ROWS.shift()
+		}
 		w.unmount()
 	})
 
@@ -514,10 +516,30 @@ describe("the Vecto AI page", () => {
 		await flushPromises()
 		await w.findAll('[data-part="vecto.ai.chat"] button')[0].trigger("click") // opens c1 meanwhile
 		await flushPromises()
-		answer({ ok: true, conversation: "new1", message: "a1", title: "Anything late?" })
+		ROWS.unshift({ name: "new1", title: "Anything late?", last_message_at: today, model: "m1" })
+		try {
+			answer({ ok: true, conversation: "new1", message: "a1" })
+			await flushPromises()
+			expect(useChat().conversation?.name).toBe("c1")
+			expect(chatsList(w)[0]).toBe("Anything late?")
+		} finally {
+			ROWS.shift()
+		}
+		w.unmount()
+	})
+
+	it("Working On shows the page a new chat was asked on (Codex)", async () => {
+		const { w } = await mountPage()
+		// As the panel does on a load's page: the question goes with that page.
+		api.post.mockResolvedValue({ ok: true, conversation: "new1", message: "a1" })
+		await useChat().send("Where is it?", {
+			route: "load",
+			label: "L-00042",
+			doctype: "Load Order",
+			record: "L-00042",
+		})
 		await flushPromises()
-		expect(useChat().conversation?.name).toBe("c1")
-		expect(chatsList(w)[0]).toBe("Anything late?")
+		expect(w.find('[data-part="vecto.ai.working_on.page"]').text()).toContain("L-00042")
 		w.unmount()
 	})
 

@@ -341,27 +341,32 @@ watch(query, () => {
 // A question the server took moves its chat to the top (a new chat joins the list), and so does a chat whose answer
 // just finished: here, rather than by reading page one again, which would drop the pages loaded with Show More. This
 // follows every send, also one that finished after the person opened another chat. Opening a chat changes nothing.
-function toTop(name: string, title?: string) {
+function toTop(name: string) {
 	// A search shows what the server matched, in its order: read it again rather than guess.
 	if (query.value.trim()) return void loadList()
 	const known = list.rows.find((r) => r.name === name)
 	const c = chat.conversation?.name === name ? chat.conversation : null
-	const row = known ?? {
-		name,
-		title: title ?? c?.title ?? "",
-		last_message_at: null,
-		model: c?.model ?? null,
-	}
+	const row = known ?? { name, title: c?.title ?? "", last_message_at: null, model: c?.model ?? null }
 	if (!known) shiftCursor(1)
-	list.rows = [
-		{ ...row, title: title ?? row.title, last_message_at: siteStamp() },
-		...list.rows.filter((r) => r.name !== name),
-	]
+	list.rows = [{ ...row, last_message_at: siteStamp() }, ...list.rows.filter((r) => r.name !== name)]
 	changed()
+	if (!known) void savedTitle(name)
+}
+/** A new chat's title as the server saved it (shortened from the question), read as its owner: the newest chat. */
+async function savedTitle(name: string) {
+	try {
+		const page = await get<{ items: ConversationRow[] }>("vecto.api.chat.conversations", { limit: 1 })
+		const saved = page.items[0]
+		if (saved?.name !== name) return
+		for (const r of list.rows) if (r.name === name) r.title = saved.title
+		if (chat.conversation?.name === name) chat.conversation.title = saved.title
+	} catch {
+		// The question's text stays as its title until the list is read again.
+	}
 }
 watch(
 	() => chat.lastSent?.count,
-	() => chat.lastSent && toTop(chat.lastSent.conversation, chat.lastSent.title),
+	() => chat.lastSent && toTop(chat.lastSent.conversation),
 )
 watch(
 	() => [chat.conversation?.name, chat.answering] as const,
