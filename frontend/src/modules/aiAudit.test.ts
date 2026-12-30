@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
 	auditSearchArgs,
+	exportArgs,
+	whoLabel,
+	AUDIT_GROUPS,
 	collectView,
 	exportSort,
 	changeValue,
@@ -175,5 +178,26 @@ describe("recordPath for masters", () => {
 		expect(recordPath({ doctype: "Shipper", name: id, title: "Acme" })).toBe(`/customers/${id}`)
 		expect(recordPath({ doctype: "TMS Location", name: id, title: "Dock 4" })).toBe(`/facilities/${id}`)
 		expect(recordPath({ doctype: "Carrier", name: null, title: "Swift Haul" })).toBeNull()
+	})
+})
+
+describe("grouping by Who", () => {
+	it("keeps two accounts with one full name apart", () => {
+		const who = AUDIT_GROUPS.find((g) => g.key === "user")!
+		const a = who.value({ user: "a@x.com", user_name: "Sam Lee" } as never)
+		const b = who.value({ user: "b@x.com", user_name: "Sam Lee" } as never)
+		expect(a).not.toBe(b)
+		expect(whoLabel({ user: "Guest", user_name: "Guest" })).toBe("Guest")
+		expect(whoLabel({ user: null as never, user_name: null as never })).toBe("—")
+	})
+})
+
+describe("exportArgs", () => {
+	it("uses the applied search and the grouped order", () => {
+		const args = exportArgs({ applied: "load", view: "errors", filters: [], groupField: "mode", sort: [] })
+		expect(args).toMatchObject({ query: "load", view: "errors", sort: [{ field: "mode", dir: "asc" }] })
+		expect(
+			exportArgs({ applied: undefined, view: "all", filters: [], groupField: undefined, sort: [] }),
+		).toMatchObject({ query: "", sort: undefined })
 	})
 })

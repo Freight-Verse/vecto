@@ -241,11 +241,16 @@ export const AUDIT_SORTS: { field: string; label: string }[] = [
 	{ field: "source", label: __("Source") },
 	{ field: "duration", label: __("Time Taken") },
 ]
+export function whoLabel(r: Pick<AuditRow, "user" | "user_name">): string {
+	if (!r.user) return r.user_name || "—"
+	return r.user_name && r.user_name !== r.user ? `${r.user_name} · ${r.user}` : r.user
+}
 export type AuditGroup = { key: string; label: string; field: string; value: (r: AuditRow) => string }
 export const AUDIT_GROUPS: AuditGroup[] = [
 	{ key: "mode", label: __("Mode"), field: "mode", value: (r) => (r.mode ? __(r.mode) : "—") },
 	{ key: "tool", label: __("Tool"), field: "tool", value: (r) => r.tool },
-	{ key: "user", label: __("Who"), field: "user", value: (r) => r.user_name || r.user || "—" },
+	// The account too: two people can share a full name.
+	{ key: "user", label: __("Who"), field: "user", value: (r) => whoLabel(r) },
 	{ key: "source", label: __("Source"), field: "source", value: (r) => sourceLabel(r.source) },
 ]
 
@@ -345,6 +350,22 @@ export function exportSort(
 		...(groupField ? [{ field: groupField, dir: "asc" }] : []),
 		...sort.filter((s) => s.field !== groupField),
 	]
+}
+
+/** Export Log's search: the one the table shows (the link's `q`, set on Enter), not text typed since. */
+export function exportArgs(o: {
+	applied: unknown
+	view: AuditView
+	filters: Condition[]
+	groupField: string | undefined
+	sort: { field: string; dir: string }[]
+}): Record<string, unknown> {
+	const sort = exportSort(o.groupField, o.sort)
+	return {
+		query: typeof o.applied === "string" ? o.applied : "",
+		...auditSearchArgs(o.view, o.filters),
+		sort: sort.length ? sort : undefined,
+	}
 }
 
 export type AuditPage = { items: AuditRow[]; next_cursor: string | null; has_more: boolean }

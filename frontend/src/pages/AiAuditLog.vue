@@ -225,7 +225,7 @@ import {
 	EXPORT_CAP,
 	auditColumns,
 	collectView,
-	exportSort,
+	exportArgs,
 	auditFilterFields,
 	auditSearchArgs,
 	parseView,
@@ -330,12 +330,13 @@ async function exportLog() {
 	if (selected.value.size) return exportSelected()
 	exporting.value = true
 	try {
-		const sort = exportSort(group.value?.field, layout.state.value.sort)
-		const args = {
-			query: query.value,
-			...auditSearchArgs(view.value, layout.state.value.filters),
-			sort: sort.length ? sort : undefined,
-		}
+		const args = exportArgs({
+			applied: route.query.q,
+			view: view.value,
+			filters: layout.state.value.filters,
+			groupField: group.value?.field,
+			sort: layout.state.value.sort,
+		})
 		const cols = columns.value
 		const { rows: out, capped } = await collectView((cursor) =>
 			get<AuditPage>("vecto.api.tool_audit.search", { ...args, cursor, limit: 50 }),
