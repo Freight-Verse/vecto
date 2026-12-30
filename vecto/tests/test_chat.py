@@ -474,6 +474,32 @@ class TestChat(FrappeTestCase):
 		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("RECORD_CHANGED", None))
 		self.assertEqual(calls, [True])  # never committed
 
+	def test_a_fresh_preview_must_tell_the_same_people(self):
+		message, index, card = self.card_answer()
+		elsewhere = {**card["preview"], "notifications": ["The documents go to another provider."]}
+		with patch(
+			"vecto.mcp.registry.call_tool",
+			side_effect=lambda n, a: {"ok": True, "dry_run": True, "preview": elsewhere, "errors": []},
+		):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_a_new_value_that_is_now_doesnt_make_a_card_stale(self):
+		message, index, card = self.card_answer()
+		later = {
+			**card["preview"],
+			"changes": [{**card["preview"]["changes"][0], "to": "2026-12-30 18:05:00"}],
+		}
+		done = {"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
+		with patch(
+			"vecto.mcp.registry.call_tool",
+			side_effect=lambda n, a: (
+				{"ok": True, "dry_run": True, "preview": later, "errors": []} if a["dry_run"] else done
+			),
+		):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+
 	def test_a_tool_refused_after_writing_leaves_nothing_written(self):
 		message, index, card = self.card_answer()
 		marker = "Vecto chat confirm rollback test"

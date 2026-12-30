@@ -326,8 +326,10 @@ export const useChat = defineStore("chat", {
 			let done = false
 			for (const event of early) {
 				if (event.conversation !== conversation) continue
-				if (applyEvent(this.messages, event) === "gap") this.gaps.push(event.message)
-				if (event.type === "done") done = true
+				const applied = applyEvent(this.messages, event)
+				if (applied === "gap") this.gaps.push(event.message)
+				// Only this answer's end: an earlier answer of the same chat may finish meanwhile.
+				if (event.type === "done" && event.message === message && applied === true) done = true
 			}
 			if (done) this.answered()
 			else this.watchAnswer()

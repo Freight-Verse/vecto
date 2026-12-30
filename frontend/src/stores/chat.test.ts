@@ -558,3 +558,17 @@ describe("review fixes, round 9", () => {
 		chat.stopPolling()
 	})
 })
+
+describe("review fixes, round 11", () => {
+	it("an earlier answer finishing doesn't end the watch for the one just sent", async () => {
+		chat.stopPolling()
+		chat.show(convo("c1"))
+		const answered = vi.spyOn(chat, "answered")
+		const watch = vi.spyOn(chat, "watchAnswer").mockImplementation(() => {})
+		chat.early = [{ conversation: "c1", message: "a0", type: "done", status: "done" }] as never
+		await chat.afterSend("c1", "a2", "Next?")
+		expect(answered).not.toHaveBeenCalled()
+		expect(watch).toHaveBeenCalled()
+		chat.stopPolling()
+	})
+})

@@ -371,21 +371,24 @@ def _record_title(doctype: str, name: str, number_fields: dict) -> str:
 
 
 def _same_change(card: dict, fresh: dict | None) -> bool:
-	"""Whether a fresh preview still shows what the card showed: the same field changes and the same money."""
+	"""Whether a fresh preview still shows what the card showed: the same records and fields, each as it is now (its
+	`from`), the same money and the same notifications (who is told, where documents go). Not the new values: a
+	default such as now (a check call's time) differs on every preview, and it is what the commit uses anyway."""
 
 	def plain(value):
 		return json.loads(frappe.as_json(value))  # dates and decimals as the saved card has them
 
 	def changes(p):
 		return sorted(
-			json.dumps(
-				[c.get("doctype"), c.get("name"), c.get("field"), c.get("from"), c.get("to")], sort_keys=True
-			)
+			json.dumps([c.get("doctype"), c.get("name"), c.get("field"), c.get("from")], sort_keys=True)
 			for c in plain((p or {}).get("changes") or [])
 		)
 
-	return changes(card) == changes(fresh) and plain((card or {}).get("money")) == plain(
-		(fresh or {}).get("money")
+	card, fresh = card or {}, fresh or {}
+	return (
+		changes(card) == changes(fresh)
+		and plain(card.get("money")) == plain(fresh.get("money"))
+		and plain(card.get("notifications") or []) == plain(fresh.get("notifications") or [])
 	)
 
 
