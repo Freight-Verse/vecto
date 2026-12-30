@@ -1,7 +1,8 @@
 # Copyright (c) 2026, Freightverse and contributors
 # For license information, please see license.txt
 
-"""Brief 0048: every existing Vecto Tool Call gets its audit number (A-00001…, in creation order) and its mode. Their
+"""Brief 0048: every existing Vecto Tool Call gets its audit number (A-00001…, in creation order), its mode and its
+call time (its creation). Their
 record and What Changed stay empty: earlier calls didn't keep them."""
 
 import frappe
@@ -38,3 +39,7 @@ def execute():
 				update_modified=False,
 			)
 		frappe.db.commit()
+	# Their call time is their creation: earlier rows were inserted right after the call.
+	call = frappe.qb.DocType("Vecto Tool Call")
+	frappe.qb.update(call).set(call.called_at, call.creation).where(call.called_at.isnull()).run()
+	frappe.db.commit()

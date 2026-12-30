@@ -228,6 +228,7 @@ def _load_api_modules():
 
 def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 	started = time.monotonic()
+	called_at = str(frappe.utils.now_datetime())
 	source = current_source()
 	bound = _bound_args(spec, args, kwargs)
 	status, error_code, summary = "Success", None, None
@@ -252,6 +253,7 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 			{
 				"tool": spec.name,
 				"method": spec.method,
+				"called_at": called_at,
 				"source": source,
 				"user": frappe.session.user,
 				"status": status,
@@ -298,7 +300,7 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 			out["record_doctype"], out["record_name"] = first["doctype"], cstr(first["name"])
 		elif created:
 			out["record_doctype"], out["record_name"] = created
-		else:
+		elif not _is_list(result):  # a list's `load` is a filter, not the record it is about
 			doctype, arg = spec.record or next(
 				((dt, a) for a, dt in _record_args().items() if a in bound), (None, None)
 			)
@@ -306,6 +308,11 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 				out["record_doctype"], out["record_name"] = doctype, bound[arg].strip()
 		if changes:
 			out["changes"] = _changes_text(changes, spec.private)
+		# Looked up now, in the call's own transaction: the audit job may run before a new record is committed.
+		from vecto.services.tool_audit import with_record
+
+		out = with_record({**out, "user": frappe.session.user})
+		out.pop("user")
 		return out
 	except Exception:
 		frappe.logger("vecto").error(f"Vecto Tool Call details not read: {spec.name}", exc_info=True)
@@ -324,6 +331,10 @@ def _created(changes: list, result) -> tuple[str, str] | None:
 		if isinstance(value, str) and 0 < len(value) <= 140 and frappe.db.exists(doctype, value):
 			return doctype, value
 	return None
+
+
+def _is_list(result) -> bool:
+	return isinstance(result, dict) and (isinstance(result.get("items"), list) or "total" in result)
 
 
 def _record_args() -> dict:
@@ -514,7 +525,9 @@ def write_audit(row: dict) -> str:
 	# ignore_permissions: Vecto Tool Call is insert-only and no role may create it by hand (ADR-0007 §6).
 	from vecto.services.tool_audit import with_record
 
-	doc = frappe.get_doc({"doctype": "Vecto Tool Call", **with_record(row)}).insert(ignore_permissions=True)
+	# The registry looks the record up during the call; rows from elsewhere are looked up here.
+	row = row if row.get("record_title") else with_record(row)
+	doc = frappe.get_doc({"doctype": "Vecto Tool Call", **row}).insert(ignore_permissions=True)
 	return doc.name
 
 

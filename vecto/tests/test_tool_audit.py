@@ -382,6 +382,8 @@ class TestToolAudit(FrappeTestCase):
 			load_api.create(**args, dry_run=True)
 			created = load_api.create(**args, dry_run=False, idempotency_key=frappe.generate_hash())
 		self.assertTrue(created["ok"], created.get("errors"))
+		# The audit job may run before the request commits and so not see the new load: the call looked it up.
+		frappe.db.delete("Load Order", {"name": created["load"]})
 		preview_row, commit_row = (
 			frappe.get_doc("Vecto Tool Call", registry.write_audit(r)) for r in audit.rows
 		)
@@ -437,6 +439,33 @@ class TestToolAudit(FrappeTestCase):
 			(len(got["changes"]), got["changes_omitted"]), (len(stored) - 1, 40 - (len(stored) - 1))
 		)
 
+	def test_the_chain_follows_when_calls_ran_not_when_rows_were_inserted(self):
+		key = frappe.generate_hash()
+		commit_row = row(
+			user=self.dispatcher,
+			tool="vecto_load_transition",
+			idempotency_key=key,
+			called_at="2026-12-30 10:00:05",
+		)
+		preview_row = row(
+			user=self.dispatcher,
+			tool="vecto_load_transition",
+			dry_run=1,
+			idempotency_key=key,
+			called_at="2026-12-30 10:00:01",
+		)
+		chain = tool_audit.get(commit_row)["chain"]
+		self.assertEqual([c["name"] for c in chain], [preview_row, commit_row])
+		self.assertEqual(chain[0]["time"], "2026-12-30 10:00:01")
+
+	def test_a_list_filtered_by_load_is_not_about_that_load(self):
+		def search(load: str | None = None) -> dict:
+			"""READ: test."""
+			return {"items": [], "total": 0, "next_cursor": None, "has_more": False}
+
+		entry = self._ran(self._tool(search, read_only=True), load=self.load)
+		self.assertEqual((entry.record_doctype, entry.record_name, entry.result_count), (None, None, 0))
+
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")
 
@@ -448,7 +477,10 @@ class TestToolAudit(FrappeTestCase):
 		old = [row(tool="vecto_load_transition", dry_run=1), row(tool="vecto_load_transition")]
 		for name in old:
 			frappe.db.set_value(
-				"Vecto Tool Call", name, {"audit_number": None, "mode": None}, update_modified=False
+				"Vecto Tool Call",
+				name,
+				{"audit_number": None, "mode": None, "called_at": None},
+				update_modified=False,
 			)
 		# The patch commits each batch and creates sequences (DDL commits too); the test must do neither.
 		with (
@@ -460,3 +492,6 @@ class TestToolAudit(FrappeTestCase):
 		got = [frappe.db.get_value("Vecto Tool Call", n, ["audit_number", "mode"]) for n in old]
 		self.assertEqual([g[1] for g in got], ["Preview", "Confirmed"])
 		self.assertLess(int(got[0][0][2:]), int(got[1][0][2:]))
+		for name in old:  # their call time is their creation
+			called, created = frappe.db.get_value("Vecto Tool Call", name, ["called_at", "creation"])
+			self.assertEqual(called, created)

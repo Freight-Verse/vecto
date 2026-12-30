@@ -47,6 +47,7 @@ RECORD_ARGS = {
 ROW_FIELDS = (
 	"name",
 	"audit_number",
+	"called_at",
 	"creation",
 	"mode",
 	"replayed",
@@ -66,7 +67,7 @@ ROW_FIELDS = (
 	"idempotency_key",
 )
 SORTS = {
-	"time": "creation",
+	"time": "called_at",
 	"audit_number": "creation",  # numbers follow creation; their text may change with the format
 	"tool": "tool",
 	"mode": "mode",
@@ -83,6 +84,7 @@ SORTS = {
 def prepare(doc) -> None:
 	"""Before a row is inserted: its number and its mode."""
 	doc.audit_number = doc.audit_number or next_number(DOCTYPE)
+	doc.called_at = doc.called_at or now_datetime()
 	# Always worked out: a new row's Select already holds its first option.
 	doc.mode = mode_for(doc.tool, doc.status, doc.error_code, doc.dry_run)
 
@@ -211,8 +213,12 @@ def search(
 			raise frappe.ValidationError(_("Can't sort the AI Audit Log by {0}").format(cstr(s.get("field"))))
 		way = "asc" if cstr(s.get("dir")).lower() == "asc" else "desc"
 		order.append(f"`tab{DOCTYPE}`.`{field}` {way}")
-	# Ties keep one order across pages.
-	order += [f"`tab{DOCTYPE}`.`creation` desc", f"`tab{DOCTYPE}`.`name` desc"]
+	# Newest call first; ties keep one order across pages.
+	order += [
+		f"`tab{DOCTYPE}`.`called_at` desc",
+		f"`tab{DOCTYPE}`.`creation` desc",
+		f"`tab{DOCTYPE}`.`name` desc",
+	]
 	# Reading the log adds rows to it: every page reads the log as it was at the first page, so rows don't shift.
 	start, until = _parse_cursor(cursor)
 	filters["creation"] = _within(filters.get("creation"), until)
@@ -291,7 +297,8 @@ def get(ref: str) -> dict:
 			DOCTYPE,
 			filters=same,
 			fields=list(ROW_FIELDS),
-			order_by=f"`tab{DOCTYPE}`.`creation` asc, `tab{DOCTYPE}`.`name` asc",
+			# By when each call ran: workers may insert a confirm's row before its preview's.
+			order_by=f"`tab{DOCTYPE}`.`called_at` asc, `tab{DOCTYPE}`.`creation` asc, `tab{DOCTYPE}`.`name` asc",
 			limit_page_length=CHAIN_LIMIT,
 		)
 		counted = frappe.get_list(DOCTYPE, filters=same, fields=[{"COUNT": "name", "as": "total"}])
@@ -333,7 +340,7 @@ def shape_rows(rows: list) -> list[dict]:
 			{
 				"name": r.get("name"),
 				"audit_number": number,
-				"time": str(r.get("creation")) if r.get("creation") else None,
+				"time": str(r.get("called_at") or r.get("creation") or "") or None,
 				"mode": r.get("mode"),
 				"replayed": bool(cint(r.get("replayed"))),
 				"dry_run": bool(cint(r.get("dry_run"))),
