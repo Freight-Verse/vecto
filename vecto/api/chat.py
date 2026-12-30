@@ -119,29 +119,56 @@ def stop(message: str, dry_run: bool | str = True, idempotency_key: str | None =
 
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
-def settle_preview(
+def confirm_preview(
 	message: str,
 	part: int,
-	outcome: Literal["confirming", "confirmed", "open", "cancelled"],
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: Record what the person does with a preview card in a Vecto AI answer, one step at a time.
+	"""WRITE: Commit the change a Vecto AI preview card shows: the card's own button.
 
-	The card's button first claims the card (confirming), then commits the change through its tool with the card's
-	key, then records confirmed; a refused commit releases the claim (open). cancelled turns it down (the AI Audit
-	Log shows it as Cancelled); a card being confirmed, or whose change was committed, can't be cancelled.
+	Runs the card's tool with its arguments and its own idempotency key, as this person, and records the card as
+	confirmed, all at once, so a cancel from another window can't land in between. A refused change leaves the card
+	open and returns the tool's errors. A card already confirmed returns ok.
 
 	Args:
 		message: The answer's ID.
 		part: The card's index in the answer's parts.
-		outcome: confirming, confirmed, open or cancelled.
+		dry_run: Preview only: returns the card's preview. Defaults to true.
+		idempotency_key: Required when dry_run is false.
+
+	Returns:
+		{ok, dry_run, replayed, preview, outcome (the card's outcome after this), errors}. Codes: NOT_FOUND,
+		NO_CHANGE (cancelled), NOT_PERMITTED, FAILED, and the card tool's own codes.
+	"""
+	return chat.confirm_preview(message, int(part), dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def settle_preview(
+	message: str,
+	part: int,
+	outcome: Literal["confirmed", "cancelled"],
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: Record what the person did with a preview card in a Vecto AI answer.
+
+	cancelled turns it down (the AI Audit Log shows it as Cancelled); a card whose change was committed can't be
+	cancelled and reads as confirmed. confirmed is for a client that committed the change through the card's tool
+	itself; Vecto's own button uses confirm_preview.
+
+	Args:
+		message: The answer's ID.
+		part: The card's index in the answer's parts.
+		outcome: confirmed or cancelled.
 		dry_run: Preview only. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
 		{ok, dry_run, replayed, preview, outcome (the card's outcome after this), errors}. Codes: INVALID_VALUE,
-		NOT_FOUND, NO_CHANGE (the card is past this step; `outcome` says where it is).
+		NOT_FOUND, NO_CHANGE (already decided; `outcome` says how).
 	"""
 	return chat.settle_preview(message, int(part), outcome, dry_run=sbool(dry_run))
 

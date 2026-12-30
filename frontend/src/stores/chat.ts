@@ -4,7 +4,6 @@ import {
 	CHAT_EVENT,
 	applyEvent,
 	isChatEvent,
-	isSettled,
 	type ChatEvent,
 	type ChatMessage,
 	type ChatStatus,
@@ -30,6 +29,7 @@ export type CardState = {
 	error: string | null
 	uncertain: boolean
 	outcome?: PreviewPart["outcome"] // set here: kept until the server's copy says so too
+	key?: string // the confirm request's key, kept for a retry after a lost answer
 }
 
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
@@ -50,8 +50,10 @@ export function reconcile(
 	const mine = new Map(local.map((m) => [m.name, m]))
 	return incoming.map((m) => {
 		const here = mine.get(m.name)
-		if (!here || m.status !== "streaming" || gaps.includes(m.name)) return m
-		return here.status !== "streaming" || live ? here : m
+		if (!here || m.status !== "streaming") return m
+		// Finished here (its "done" came after this read started): the finished answer stays.
+		if (here.status !== "streaming") return here
+		return live && !gaps.includes(m.name) ? here : m
 	})
 }
 
@@ -131,8 +133,7 @@ export const useChat = defineStore("chat", {
 			for (const m of this.messages)
 				m.parts.forEach((p, i) => {
 					const outcome = this.cards[`${m.name}:${i}`]?.outcome
-					if (p.type === "preview" && !isSettled(p.outcome) && outcome && outcome !== p.outcome)
-						p.outcome = outcome
+					if (p.type === "preview" && !p.outcome && outcome) p.outcome = outcome
 				})
 		},
 		answered() {
@@ -343,50 +344,38 @@ export const useChat = defineStore("chat", {
 		/** The card's button: commits the change through its own tool with the preview's key, so a second try after a
 		 * lost answer replays instead of acting twice; then records the card as confirmed. */
 		/**
-		 * The card's button, in three steps: claim the card on the server (another window can't cancel it meanwhile, and
-		 * nothing is committed if the claim fails), commit the change through its own tool with the card's key, then
-		 * record it as confirmed. A refused commit releases the claim; a lost answer keeps it, to finish with the same key.
+		 * The card's button: the server commits the change through the card's own tool and records it confirmed in one
+		 * step, under the answer's lock, so a cancel from another window can't land in between. A lost answer is
+		 * retried with the same key: the server replays it, and the card's tool its own key.
 		 */
 		async confirmCard(message: ChatMessage, index: number) {
 			const part = message.parts[index] as PreviewPart | undefined
 			const state = this.card(message.name, index)
-			if (!part || part.type !== "preview" || isSettled(part.outcome) || state.busy) return
+			if (!part || part.type !== "preview" || part.outcome || state.busy) return
 			state.busy = true
 			state.error = null
+			state.key ??= key()
 			try {
-				try {
-					await this.settle(message.name, index, "confirming")
-				} catch (e) {
-					state.error =
-						e instanceof ApiError
-							? e.message
-							: __("Vecto couldn't check this card, so nothing was changed. Try again.")
-					return
-				}
-				this.settled(message, index, "confirming")
-				try {
-					const done = await post<WriteResult>(part.method, { ...part.args, dry_run: false })
-					// Only an explicit ok is a done change: any other answer may or may not have saved it.
-					if (done?.ok !== true) throw new Error("unclear answer")
-				} catch (e) {
-					state.uncertain = !refused(e)
-					if (state.uncertain) {
-						state.error = __(
+				const done = await post<WriteResult & { outcome?: PreviewPart["outcome"] }>(
+					"vecto.api.chat.confirm_preview",
+					{ message: message.name, part: index, dry_run: false, idempotency_key: state.key },
+				)
+				// Only an explicit ok is a done change: any other answer may or may not have saved it.
+				if (done?.ok !== true) throw new Error("unclear answer")
+				state.uncertain = false
+				this.settled(message, index, done.outcome ?? "confirmed")
+			} catch (e) {
+				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
+				if (server) this.settled(message, index, server) // decided elsewhere: the server's outcome stands
+				state.uncertain = !refused(e)
+				state.error = state.uncertain
+					? __(
 							"No clear answer came from the server, so it may have been saved. Press the button again to finish it: it won't be done twice.",
 						)
-						return
-					}
-					state.error =
-						e instanceof ApiError ? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ") : String(e)
-					// Released only when the server says so: another window may have finished it, and then its outcome stays.
-					if (await this.settle(message.name, index, "open").then(() => true, () => false))
-						this.settled(message, index, null)
-					return
-				}
-				state.uncertain = false
-				this.settled(message, index, "confirmed")
-				// The change is done; if only this record fails, the next read shows it confirmed (its key was committed).
-				await this.settle(message.name, index, "confirmed").catch(() => undefined)
+					: e instanceof ApiError
+						? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ")
+						: String(e)
+				if (!state.uncertain) state.key = undefined // refused: a new try is a new request
 			} finally {
 				state.busy = false
 			}
@@ -412,24 +401,20 @@ export const useChat = defineStore("chat", {
 			if (part?.type === "preview") part.outcome = outcome
 			this.card(message.name, index).outcome = outcome
 		},
-		/**
-		 * One step on the server's card. When the card is already past it (another window decided it, or its change was
-		 * committed), the card here takes the server's outcome and the step throws with the server's words.
-		 */
-		async settle(message: string, index: number, outcome: "confirming" | "confirmed" | "open" | "cancelled") {
+		async settle(message: string, index: number, outcome: "cancelled") {
 			try {
-				const step = await post<WriteResult>("vecto.api.chat.settle_preview", {
+				await post("vecto.api.chat.settle_preview", {
 					message,
 					part: index,
 					outcome,
 					dry_run: false,
 					idempotency_key: key(),
 				})
-				if (step?.ok !== true) throw new Error(__("Vecto couldn't check this card, so nothing was changed. Try again."))
 			} catch (e) {
+				// Decided elsewhere (confirmed there, or its change committed): the card takes the server's outcome.
 				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
 				const shown = this.messages.find((m) => m.name === message)
-				if (server !== undefined && shown) this.settled(shown, index, server)
+				if (server && shown) this.settled(shown, index, server)
 				throw e
 			}
 		},

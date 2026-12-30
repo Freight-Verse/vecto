@@ -261,6 +261,7 @@ describe("a chat", () => {
 						args: { load: "L-00042", idempotency_key: "k1" },
 						preview: {
 							changes: [{ doctype: "Load Order", name: "L-00042", field: "carrier_cost", from: null, to: 1850 }],
+							money: { currency: "USD", sell_delta: null, buy_delta: 1850, margin_delta: -1850 },
 							notifications: ["The carrier gets the tender by email."],
 						},
 						outcome: null,
@@ -287,14 +288,18 @@ describe("a chat", () => {
 		expect(card.text()).toContain("Carrier Cost")
 		expect(card.text()).toContain("1850")
 		expect(card.text()).toContain("The carrier gets the tender by email.")
+		const money = card.find('[data-part="vecto.chat.preview.money"]').text()
+		expect(money).toContain("Buy")
+		expect(money).toContain("+$1,850")
+		expect(money).toContain("−$1,850")
+		expect(money).not.toContain("Sell")
 		expect(w.text()).toContain("Model One · 2 tools")
 
-		api.post.mockResolvedValue({ ok: true })
+		api.post.mockResolvedValue({ ok: true, outcome: "confirmed" })
 		await card.find('[data-part="vecto.chat.preview.confirm"]').trigger("click")
 		await flushPromises()
-		expect(api.post.mock.calls.find((c) => c[0] === "vecto.api.tender.create")?.[1]).toEqual({
-			load: "L-00042",
-			idempotency_key: "k1",
+		expect(api.post.mock.calls.find((c) => c[0] === "vecto.api.chat.confirm_preview")?.[1]).toMatchObject({
+			part: 3,
 			dry_run: false,
 		})
 		expect(w.find('[data-part="vecto.chat.preview"]').text()).toContain("Done")

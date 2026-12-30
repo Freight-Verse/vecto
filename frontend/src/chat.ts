@@ -26,16 +26,37 @@ export type PreviewPart = {
 	label: string
 	args: Record<string, unknown>
 	// record_title: the record's number or title (L-00042), added by the chat so the card says what it changes.
-	preview: { changes: (PreviewChange & { record_title?: string })[]; notifications?: string[] }
-	// confirming: claimed by the card's button, its commit not yet known to be done
-	outcome: "confirming" | "confirmed" | "cancelled" | null
+	preview: {
+		changes: (PreviewChange & { record_title?: string })[]
+		// when totals change: how much, in the record's currency
+		money?: PreviewMoney | null
+		notifications?: string[]
+	}
+	outcome: "confirmed" | "cancelled" | null
 }
-
-/** Whether a card is decided: nothing more can be done with it. */
-export function isSettled(outcome: PreviewPart["outcome"] | undefined): boolean {
-	return outcome === "confirmed" || outcome === "cancelled"
+export type PreviewMoney = {
+	currency: string | null
+	sell_delta?: number | null
+	buy_delta?: number | null
+	margin_delta?: number | null
 }
 export type ProblemPart = { type: "problem"; code: string; message: string }
+
+/** A card's money lines: each total that changes, signed, in its currency. */
+export function moneyLines(
+	money: PreviewMoney | null | undefined,
+	format: (v: number, currency: string | null) => string,
+): { label: string; value: string }[] {
+	if (!money) return []
+	const rows: [string, number | null | undefined][] = [
+		[__("Sell"), money.sell_delta],
+		[__("Buy"), money.buy_delta],
+		[__("Margin"), money.margin_delta],
+	]
+	return rows
+		.filter(([, v]) => v != null && v !== 0)
+		.map(([label, v]) => ({ label, value: `${v! > 0 ? "+" : "−"}${format(Math.abs(v!), money.currency)}` }))
+}
 export type Part = TextPart | StepPart | PreviewPart | ProblemPart
 
 export type ChatMessage = {
@@ -105,7 +126,11 @@ export function applyEvent(messages: ChatMessage[], event: ChatEvent): boolean |
 		if (at < message.parts.length) message.parts[at] = event.part
 		else message.parts.push(event.part)
 	} else if (event.type === "done") {
-		if (Array.isArray(event.parts)) message.parts = event.parts
+		if (Array.isArray(event.parts)) {
+			message.parts = event.parts
+			// The saved answer's text is all its text parts: deltas missed on the way are in them.
+			message.content = event.parts.map((p) => (p.type === "text" ? p.text : "")).join("")
+		}
 		message.status = event.status ?? "done"
 		message.error_code = event.error_code ?? null
 	}

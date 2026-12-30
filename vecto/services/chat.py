@@ -662,53 +662,93 @@ def stop(message: str, *, dry_run: bool = True) -> dict:
 SETTLED = ("confirmed", "cancelled")
 
 
-def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = True) -> dict:
-	"""What the person does with a preview card, one step at a time under the message's lock, so two windows can't
-	both act on it: confirming (the card's button claims it before committing the change through its tool), confirmed
-	(after the commit), open (the commit was refused: the claim is released) or cancelled (the AI Audit Log keeps it as
-	Cancelled). A card being confirmed can't be cancelled, and one whose change was committed reads as confirmed."""
-	result = _result(dry_run)
-	if outcome not in ("confirming", "confirmed", "open", "cancelled"):
-		result["errors"] = [
-			_error(
-				"INVALID_VALUE", _("Outcome is confirming, confirmed, open or cancelled."), field="outcome"
-			)
-		]
-		return result
+def _card(message: str, part: int, *, lock: bool):
+	"""This person's answer and its preview card at `part`, the answer locked for a commit (the answer's job, another
+	window and the other card actions lock it too, so one action on a card happens at a time)."""
 	if not frappe.db.exists("Vecto AI Message", message):
-		result["errors"] = [_error("NOT_FOUND", _("Answer not found."))]
-		return result
-	# Locked on a commit: the answer's job and another window may be saving the same message (they lock it too).
-	doc = frappe.get_doc("Vecto AI Message", message, for_update=not dry_run)
+		return None, None, None
+	doc = frappe.get_doc("Vecto AI Message", message, for_update=lock)
 	parts = _json(doc.parts, [])
 	card = parts[part] if doc.person == frappe.session.user and 0 <= cint(part) < len(parts) else None
 	if not card or card.get("type") != "preview":
-		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
-		return result
-	now = card.get("outcome")
-	if now not in SETTLED and outcome != "confirmed" and _committed([card], doc.person):
-		# Its change was committed (from this card's button, perhaps in another window): it is confirmed.
-		card["outcome"] = now = "confirmed"
+		return doc, parts, None
+	return doc, parts, card
+
+
+def _settle_committed(doc, parts, card, dry_run: bool) -> None:
+	"""A card whose change was committed (perhaps from another window, or long ago) is confirmed."""
+	if card.get("outcome") not in SETTLED and _committed([card], doc.person):
+		card["outcome"] = "confirmed"
 		if not dry_run:
 			doc.parts = json.dumps(parts)
 			_save(doc)
-	allowed = {
-		"confirming": (None, "confirming"),  # again: a retry, or another window finishing the same commit
-		"confirmed": (None, "confirming"),
-		"open": ("confirming",),
-		"cancelled": (None,),
-	}[outcome]
-	if now not in allowed:
-		message_text = (
-			_("This change is being confirmed.")
-			if now == "confirming"
-			else _("This preview was already {0}.").format(now or _("open"))
-		)
-		result["errors"] = [_error("NO_CHANGE", message_text)]
-		result["outcome"] = now
+
+
+def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
+	"""The card's button: commits the change it shows through the card's own tool, as the person, with the card's
+	idempotency key, and records it confirmed, all while the answer is locked, so a cancel from another window waits
+	and then finds it confirmed. A refused commit leaves the card open with the tool's errors. The model never calls
+	this; Vecto AI isn't offered it."""
+	result = _result(dry_run)
+	doc, parts, card = _card(message, part, lock=not dry_run)
+	if not card:
+		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
+		return result
+	_settle_committed(doc, parts, card, dry_run)
+	result["outcome"] = card.get("outcome")
+	if card.get("outcome") == "confirmed":
+		result["ok"] = True  # already done: this click, a retry or another window
+		return result
+	if card.get("outcome"):
+		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
+		return result
+	result["preview"] = card.get("preview")
+	if dry_run:
+		result["ok"] = True
+		return result
+	from vecto.mcp import registry
+
+	frappe.flags.vecto_chat = {"conversation": doc.conversation, "chat_message": doc.name}
+	try:
+		done = registry.call_tool(card.get("tool"), {**(card.get("args") or {}), "dry_run": False})
+	except frappe.PermissionError:
+		frappe.clear_last_message()
+		result["errors"] = [_error("NOT_PERMITTED", _("You may not make this change."))]
+		return result
+	finally:
+		frappe.flags.vecto_chat = None
+	if not (isinstance(done, dict) and done.get("ok") is True):
+		result["errors"] = (done.get("errors") if isinstance(done, dict) else None) or [
+			_error("FAILED", _("The change wasn't made."))
+		]
+		return result
+	card["outcome"] = result["outcome"] = "confirmed"
+	doc.parts = json.dumps(parts)
+	_save(doc)
+	result["ok"] = True
+	return result
+
+
+def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = True) -> dict:
+	"""Records what the person did with a preview card: confirmed (for a client that committed it through the card's
+	tool itself) or cancelled (the AI Audit Log keeps it as Cancelled). Under the answer's lock: a card being
+	confirmed in another window is cancelled only after, and then found confirmed."""
+	result = _result(dry_run)
+	if outcome not in SETTLED:
+		result["errors"] = [_error("INVALID_VALUE", _("Outcome is confirmed or cancelled."), field="outcome")]
+		return result
+	doc, parts, card = _card(message, part, lock=not dry_run)
+	if not card:
+		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
+		return result
+	if outcome == "cancelled":
+		_settle_committed(doc, parts, card, dry_run)
+	if card.get("outcome"):
+		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
+		result["outcome"] = card["outcome"]
 		return result
 	result["preview"] = preview(changes=[], notifications=[])
-	result["outcome"] = None if outcome == "open" else outcome
+	result["outcome"] = outcome
 	if dry_run:
 		result["ok"] = True
 		return result
@@ -884,9 +924,7 @@ class Answer:
 				# What became of each change it proposed, so the model doesn't propose it again or misreport it.
 				for part in _json(row.parts, []):
 					if isinstance(part, dict) and part.get("type") == "preview":
-						outcome = {None: "not decided yet", "confirming": "being confirmed"}.get(
-							part.get("outcome"), part.get("outcome")
-						)
+						outcome = part.get("outcome") or "not decided yet"
 						text += f"\n[Proposed {cstr(part.get('label'))[:60]} ({part.get('tool')}): {outcome}]"
 			if text.strip():
 				out.append({"role": row.role, "content": text.strip()})

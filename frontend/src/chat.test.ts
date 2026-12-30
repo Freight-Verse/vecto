@@ -186,3 +186,31 @@ describe("a card's records", () => {
 		])
 	})
 })
+
+describe("the saved answer", () => {
+	it("a done event's parts rebuild the answer's text, deltas missed on the way included", () => {
+		const m = {
+			name: "a1",
+			role: "assistant" as const,
+			status: "streaming" as const,
+			content: "Two",
+			parts: [{ type: "text" as const, text: "Two" }],
+			error_code: null,
+			model: "m1",
+			time: "",
+			tool_calls: 0,
+		}
+		applyEvent([m], {
+			conversation: "c1",
+			message: "a1",
+			type: "done",
+			status: "done",
+			parts: [
+				{ type: "text", text: "Two loads. " },
+				{ type: "step", tool: "t", ok: true, code: null },
+				{ type: "text", text: "Both late." },
+			],
+		} as never)
+		expect(m.content).toBe("Two loads. Both late.")
+	})
+})

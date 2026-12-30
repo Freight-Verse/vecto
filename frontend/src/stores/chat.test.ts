@@ -24,7 +24,7 @@ vi.mock("@/realtime/socket", async () => {
 	}
 })
 
-import { useChat } from "./chat"
+import { reconcile, useChat } from "./chat"
 
 const READY: ChatStatus = {
 	ready: true,
@@ -154,56 +154,37 @@ describe("a preview card", () => {
 		tool_calls: 1,
 	})
 
-	it("claims the card, commits through its own tool with the preview's key, then records it as confirmed", async () => {
+	it("asks the server to commit it through its own tool, and shows it as confirmed", async () => {
 		const m = message()
-		api.post.mockResolvedValue({ ok: true })
+		api.post.mockResolvedValue({ ok: true, outcome: "confirmed" })
 		await chat.confirmCard(m, 0)
-		const steps = api.post.mock.calls.map((c) =>
-			c[0] === "vecto.api.chat.settle_preview" ? (c[1] as { outcome: string }).outcome : c[0],
-		)
-		expect(steps).toEqual(["confirming", "vecto.api.tender.create", "confirmed"])
-		expect(api.post.mock.calls[1][1]).toEqual({ load: "L-00042", idempotency_key: "k-preview", dry_run: false })
+		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.confirm_preview"])
+		expect(api.post.mock.calls[0][1]).toMatchObject({ message: "a1", part: 0, dry_run: false })
 		expect(m.parts[0].outcome).toBe("confirmed")
 	})
 
-	it("after a lost answer, the button tries again with the same key; a refusal says why and releases the card", async () => {
+	it("after a lost answer, the button tries again with the same key; a refusal says why", async () => {
 		const m = message()
-		api.post.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("Failed to fetch"))
+		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
 		await chat.confirmCard(m, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: true })
-		expect(m.parts[0].outcome).toBe("confirming")
-		api.post.mockResolvedValue({ ok: true })
+		expect(m.parts[0].outcome).toBeNull()
+		api.post.mockResolvedValue({ ok: true, outcome: "confirmed" })
 		await chat.confirmCard(m, 0)
-		const commits = api.post.mock.calls.filter((c) => c[0] === "vecto.api.tender.create")
-		expect(commits.map((c) => (c[1] as { idempotency_key: string }).idempotency_key)).toEqual([
-			"k-preview",
-			"k-preview",
-		])
+		const keys = api.post.mock.calls.map((c) => (c[1] as { idempotency_key: string }).idempotency_key)
+		expect(keys[0]).toBeTruthy()
+		expect(keys[1]).toBe(keys[0])
 		expect(m.parts[0].outcome).toBe("confirmed")
 
 		const other = message()
 		api.post.mockReset()
-		api.post
-			.mockResolvedValueOnce({ ok: true })
-			.mockRejectedValueOnce(
-				new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], {
-					ok: false,
-				}),
-			)
-			.mockResolvedValueOnce({ ok: true })
+		api.post.mockRejectedValueOnce(
+			new ApiError([{ code: "RECORD_CHANGED", message: "Someone changed it.", hint: "Ask again." }], { ok: false }),
+		)
 		chat.cards = {}
 		await chat.confirmCard(other, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: false, error: "Someone changed it. Ask again." })
-		expect(api.post.mock.calls.at(-1)?.[1]).toMatchObject({ outcome: "open" }) // the claim is released
 		expect(other.parts[0].outcome).toBeNull()
-	})
-
-	it("nothing is committed when the card can't be claimed: cancelled elsewhere, or no answer", async () => {
-		const m = message()
-		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
-		await chat.confirmCard(m, 0)
-		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.settle_preview"])
-		expect(chat.card("a1", 0).error).toContain("nothing was changed")
 	})
 
 	it("Cancel records it as cancelled and changes nothing else", async () => {
@@ -427,18 +408,15 @@ describe("review fixes, round 5", () => {
 		tool_calls: 0,
 	})
 
-	it("a card cancelled in another window isn't committed here", async () => {
+	it("a card cancelled in another window takes the server's outcome", async () => {
 		chat.show(convo("c1", { messages: [answer([structuredClone(card)], "done")] }))
 		api.post.mockRejectedValueOnce(
 			new ApiError([{ code: "NO_CHANGE", message: "This preview was already cancelled.", hint: null }], {
 				ok: false,
 				outcome: "cancelled",
-				errors: [{ code: "NO_CHANGE", message: "This preview was already cancelled." }],
 			}),
 		)
-		api.get.mockResolvedValue(convo("c1", { messages: [answer([{ ...card, outcome: "cancelled" }], "done")] }))
 		await chat.confirmCard(chat.messages[0], 0)
-		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.settle_preview"])
 		expect(chat.card("a1", 0).error).toBe("This preview was already cancelled.")
 		expect((chat.messages[0].parts[0] as typeof card).outcome).toBe("cancelled")
 	})
@@ -494,25 +472,21 @@ describe("review fixes, round 7", () => {
 
 	it("an answer without ok isn't taken as a done change", async () => {
 		chat.show(convo("c1", { messages: [done([card()])] }))
-		api.post.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({})
+		api.post.mockResolvedValueOnce({})
 		await chat.confirmCard(chat.messages[0], 0)
 		expect(chat.card("a1", 0).uncertain).toBe(true)
-		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirming")
-		expect(api.post).toHaveBeenCalledTimes(2) // not recorded as confirmed
+		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBeNull()
 	})
 
-	it("a release the server refuses keeps the server's outcome", async () => {
+	it("a cancel refused because the change was committed shows the card confirmed", async () => {
 		chat.show(convo("c1", { messages: [done([card()])] }))
-		api.post
-			.mockResolvedValueOnce({ ok: true })
-			.mockRejectedValueOnce(new ApiError([{ code: "RECORD_CHANGED", message: "Changed.", hint: null }], { ok: false }))
-			.mockRejectedValueOnce(
-				new ApiError([{ code: "NO_CHANGE", message: "This preview was already confirmed.", hint: null }], {
-					ok: false,
-					outcome: "confirmed",
-				}),
-			)
-		await chat.confirmCard(chat.messages[0], 0)
+		api.post.mockRejectedValueOnce(
+			new ApiError([{ code: "NO_CHANGE", message: "This preview was already confirmed.", hint: null }], {
+				ok: false,
+				outcome: "confirmed",
+			}),
+		)
+		await chat.cancelCard(chat.messages[0], 0)
 		expect((chat.messages[0].parts[0] as { outcome: string | null }).outcome).toBe("confirmed")
 	})
 })
@@ -537,5 +511,23 @@ describe("reconnecting", () => {
 		await new Promise((r) => setTimeout(r, 0))
 		expect(chat.messages[0].content).toBe("Checking carriers. Two match.")
 		chat.stopPolling()
+	})
+})
+
+describe("review fixes, round 8", () => {
+	it("a read that started before an answer finished doesn't bring it back as streaming", () => {
+		const m = (status: "streaming" | "done", content: string) => ({
+			name: "a1",
+			role: "assistant" as const,
+			status,
+			content,
+			parts: [{ type: "text" as const, text: content }],
+			error_code: null,
+			model: "m1",
+			time: "",
+			tool_calls: 0,
+		})
+		const kept = reconcile([m("done", "All done.")], [m("streaming", "All")], true, ["a1"])
+		expect(kept[0]).toMatchObject({ status: "done", content: "All done." })
 	})
 })

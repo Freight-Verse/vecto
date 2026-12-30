@@ -413,44 +413,79 @@ class TestChat(FrappeTestCase):
 		result = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertTrue(result["ok"], result["errors"])
 
-	def test_a_card_is_claimed_before_its_commit_and_then_cant_be_cancelled(self):
-		message = self.ask()["message"]
-		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
-		index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
-		claim = chat.settle_preview(message, index, "confirming", dry_run=False)
-		self.assertEqual((claim["ok"], claim["outcome"]), (True, "confirming"))
-		again = chat.settle_preview(message, index, "confirming", dry_run=False)
-		self.assertTrue(again["ok"], again["errors"])  # a retry, or another window finishing the same commit
-		with patch("vecto.services.chat.frappe.enqueue") as audit:
-			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
-		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirming"))
-		audit.assert_not_called()
-		released = chat.settle_preview(message, index, "open", dry_run=False)  # the commit was refused
-		self.assertEqual((released["ok"], released["outcome"]), (True, None))
-		cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
-		self.assertTrue(cancel["ok"], cancel["errors"])
-		late = chat.settle_preview(message, index, "confirming", dry_run=False)
-		self.assertEqual((late["errors"][0]["code"], late["outcome"]), ("NO_CHANGE", "cancelled"))
-
-	def test_claiming_a_card_whose_change_was_committed_says_it_is_confirmed(self):
+	def card_answer(self):
 		message = self.ask()["message"]
 		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
 		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		return message, index, card
+
+	def test_confirming_a_card_commits_its_tool_and_records_it_in_one_step(self):
+		message, index, card = self.card_answer()
+		done = {"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
+		with patch("vecto.mcp.registry.call_tool", return_value=done) as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+			self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"), result["errors"])
+			tool.assert_called_once_with(card["tool"], {**card["args"], "dry_run": False})
+			again = chat.confirm_preview(message, index, dry_run=False)  # a retry, or another window
+			self.assertEqual((again["ok"], again["outcome"]), (True, "confirmed"))
+			tool.assert_called_once()
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirmed"))
+		audit.assert_not_called()
+
+	def test_a_refused_commit_leaves_the_card_open_with_the_tools_errors(self):
+		message, index, _card = self.card_answer()
+		refused = {"ok": False, "errors": [{"code": "RECORD_CHANGED", "message": "Changed.", "hint": None}]}
+		with patch("vecto.mcp.registry.call_tool", return_value=refused):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(
+			(result["ok"], result["errors"][0]["code"], result["outcome"]), (False, "RECORD_CHANGED", None)
+		)
+		with patch("vecto.mcp.registry.call_tool", return_value={}):  # no clear answer: not taken as done
+			self.assertEqual(
+				chat.confirm_preview(message, index, dry_run=False)["errors"][0]["code"], "FAILED"
+			)
+		self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
+
+	def test_a_cancelled_card_isnt_committed(self):
+		message, index, _card = self.card_answer()
+		chat.settle_preview(message, index, "cancelled", dry_run=False)
+		with patch("vecto.mcp.registry.call_tool") as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("NO_CHANGE", "cancelled"))
+		tool.assert_not_called()
+
+	def test_confirming_a_card_whose_change_was_committed_long_ago_doesnt_commit_again(self):
+		message, index, card = self.card_answer()
 		registry.write_audit(
 			{
 				"tool": card["tool"],
 				"method": card["method"],
 				"source": "chat",
-				"user": doc.person,
+				"user": frappe.session.user,
 				"status": "Success",
 				"mode": "Confirmed",
 				"dry_run": 0,
 				"args": "{}",
 				"idempotency_key": card["args"]["idempotency_key"],
 			}
-		)  # committed long ago: its idempotency record has expired, the audit keeps it
-		claim = chat.settle_preview(message, index, "confirming", dry_run=False)
-		self.assertEqual((claim["errors"][0]["code"], claim["outcome"]), ("NO_CHANGE", "confirmed"))
+		)  # its idempotency record has expired; the audit keeps it
+		with patch("vecto.mcp.registry.call_tool") as tool:
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"))
+		tool.assert_not_called()
+
+	def test_only_the_person_confirms_their_card(self):
+		message, index, _card = self.card_answer()
+		frappe.set_user(user_with("TMS Admin"))
+		try:
+			with patch("vecto.mcp.registry.call_tool") as tool:
+				result = chat.confirm_preview(message, index, dry_run=False)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(result["errors"][0]["code"], "NOT_FOUND")
+		tool.assert_not_called()
 
 	def test_the_model_hears_a_card_committed_from_its_button_was_confirmed(self):
 		first = self.ask()

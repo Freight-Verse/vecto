@@ -1,6 +1,7 @@
 <template>
 	<!-- A change Vecto AI proposes (board 21): nothing changes until the person presses the button that names it.
-	The button commits through the tool itself with the preview's key; Cancel is recorded in the AI Audit Log. -->
+	The button asks the server to commit it through the card's own tool with the preview's key; Cancel is recorded in
+	the AI Audit Log. -->
 	<section
 		class="overflow-hidden rounded-4 border border-vecto-line bg-vecto-raised"
 		:aria-label="__('Preview: {0}', [part.label])"
@@ -44,6 +45,16 @@
 				</tr>
 			</tbody>
 		</table>
+		<dl
+			v-if="money.length"
+			class="flex flex-wrap gap-x-4 gap-y-0.5 border-t border-vecto-line px-3 py-2 text-meta"
+			data-part="vecto.chat.preview.money"
+		>
+			<div v-for="m in money" :key="m.label" class="flex gap-1.5">
+				<dt class="text-vecto-ink-muted">{{ m.label }}</dt>
+				<dd class="font-medium tabular-nums">{{ m.value }}</dd>
+			</div>
+		</dl>
 		<ul
 			v-if="part.preview.notifications?.length"
 			class="flex flex-col gap-0.5 border-t border-vecto-line px-3 py-2 text-meta text-vecto-ink-secondary"
@@ -58,11 +69,10 @@
 			{{ state.error }}
 		</p>
 		<footer
-			v-if="!isSettled(part.outcome)"
+			v-if="!part.outcome"
 			class="flex items-center justify-end gap-2 border-t border-vecto-line px-3 py-2"
 		>
 			<Button
-				v-if="part.outcome !== 'confirming'"
 				:label="__('Cancel')"
 				:disabled="state.busy || state.uncertain"
 				data-part="vecto.chat.preview.cancel"
@@ -83,21 +93,21 @@
 import { computed } from "vue"
 import { Button } from "frappe-ui"
 import { changeValue, fieldLabel } from "@/modules/aiAudit"
-import { changesByRecord, isSettled, type PreviewPart } from "@/chat"
+import { changesByRecord, moneyLines, type PreviewPart } from "@/chat"
+import { formatMoney } from "@/list/format"
 import type { CardState } from "@/stores/chat"
 import { __ } from "@/translate"
 
 const props = defineProps<{ part: PreviewPart; state: CardState }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const groups = computed(() => changesByRecord(props.part.preview.changes))
+const money = computed(() => moneyLines(props.part.preview.money, formatMoney))
 const heading = computed(() =>
 	props.part.outcome === "confirmed"
 		? __("Done")
 		: props.part.outcome === "cancelled"
 			? __("Cancelled · nothing changed")
-			: props.part.outcome === "confirming"
-				? __("Being confirmed · press {0} to finish", [props.part.label])
-				: __("Preview · nothing has changed yet"),
+			: __("Preview · nothing has changed yet"),
 )
 const dot = computed(() =>
 	props.part.outcome === "confirmed"

@@ -1027,6 +1027,10 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(sent["errors"][0]["code"], "INVALID_VALUE")
 		gone = self.call("vecto.api.chat.rename", name="no-such-chat", title="x", dry_run=True)
 		self.assertEqual(gone["errors"][0]["code"], "NOT_FOUND")
+		card = self.call("vecto.api.chat.confirm_preview", message="no-such-answer", part=0, dry_run=True)
+		self.assertEqual(set(card), {"ok", "dry_run", "replayed", "preview", "errors"})
+		self.assertEqual(set(card["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(card["errors"][0]["code"], "NOT_FOUND")
 
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
