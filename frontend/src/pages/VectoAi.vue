@@ -294,6 +294,11 @@ let cursor: string | null = null
 let ticket = 0
 const groups = computed(() => chatGroups(list.rows))
 
+/** The list's offset cursor moves with rows added or removed here, so Show More neither skips nor repeats a chat. */
+function shiftCursor(by: number) {
+	if (cursor !== null) cursor = String(Math.max(0, Number(cursor) + by))
+}
+
 async function loadList(more = false) {
 	const mine = ++ticket // a later search or refresh wins over a slower earlier one
 	list.loading = true
@@ -384,12 +389,15 @@ function renamed() {
 	const title = newTitle.value.trim()
 	if (row && chat.conversation?.name === row.name) chat.conversation.title = title
 	if (row) for (const r of [...list.rows, ...chat.recent]) if (r.name === row.name) r.title = title
+	// During a search the new title may no longer match: the server decides, so read the search again.
+	if (query.value.trim()) void loadList()
 }
 function deleted() {
 	const row = deleting.value
 	if (row && chat.conversation?.name === row.name) chat.newChat()
 	if (row) {
 		chat.recent = chat.recent.filter((r) => r.name !== row.name)
+		if (list.rows.some((r) => r.name === row.name)) shiftCursor(-1)
 		list.rows = list.rows.filter((r) => r.name !== row.name)
 	}
 }

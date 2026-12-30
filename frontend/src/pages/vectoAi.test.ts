@@ -311,6 +311,63 @@ describe("the Vecto AI page", () => {
 		w.unmount()
 	})
 
+	it("moves the Show More cursor when a loaded chat is deleted, so none is skipped (Codex)", async () => {
+		const many = Array.from({ length: 31 }, (_, i) => ({
+			name: `c${i + 1}`,
+			title: `Chat ${i + 1}`,
+			last_message_at: "2026-01-02 10:00:00",
+			model: "m1",
+		}))
+		api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations")
+				return args.cursor
+					? { items: many.slice(Number(args.cursor)), next_cursor: null, has_more: false }
+					: { items: many.slice(0, 30), next_cursor: "30", has_more: true }
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		await w.findAll('[data-menu="Delete"]')[0].trigger("click")
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		many.shift() // deleted on the server too: the 31st chat is now at offset 29
+		await w
+			.findAll("button")
+			.find((b) => b.text() === "Show More")!
+			.trigger("click")
+		await flushPromises()
+		expect(api.get).toHaveBeenLastCalledWith(
+			"vecto.api.chat.conversations",
+			expect.objectContaining({ cursor: "29" }),
+		)
+		expect(chatsList(w)).toHaveLength(30)
+		expect(chatsList(w)).toContain("Chat 31")
+		w.unmount()
+	})
+
+	it("reads the search again after a rename, so a chat that no longer matches goes (Codex)", async () => {
+		vi.useFakeTimers()
+		const { w } = await mountPage()
+		await w.find('input[type="search"]').setValue("pickups")
+		await vi.advanceTimersByTimeAsync(300)
+		await flushPromises()
+		expect(chatsList(w)).toEqual(["Uncovered pickups this week"])
+		ROWS[0].title = "Invoices" // what the server now has
+		try {
+			await w.find('[data-menu="Rename"]').trigger("click")
+			await w.find('[data-dialog="vecto.api.chat.rename"] input').setValue("Invoices")
+			await w.find("[data-confirm]").trigger("click")
+			await flushPromises()
+			expect(chatsList(w)).toEqual([])
+		} finally {
+			ROWS[0].title = "Uncovered pickups this week"
+		}
+		w.unmount()
+	})
+
 	it("opens the chats as a drawer below the md width, closed again when a chat opens", async () => {
 		const { w } = await mountPage()
 		const rail = () => w.find('[data-part="vecto.ai.chats"]')
