@@ -18,6 +18,8 @@ export default createRouter({
 		{ path: "/reports", name: "reports", component: SpacePage, props: { legacyPath: "/reports" } },
 		// Intake: incoming email and uploads, read by Vecto AI and filed with one Confirm (brief 0046 part 3).
 		{ path: "/intake", name: "intake", component: SpacePage, props: { legacyPath: "/intake" } },
+		// Vecto AI on its own page: chats, the chat and what it's working on (brief 0049 part 3).
+		{ path: "/ai", name: "ai", component: SpacePage, props: { legacyPath: "/ai" } },
 		// Admin: EDI messages with trading partners (brief 0047 part 2).
 		{ path: "/edi", name: "edi", component: SpacePage, props: { legacyPath: "/edi" } },
 		// Admin: every call to a Vecto tool, by people and AI clients (brief 0048 part 2).

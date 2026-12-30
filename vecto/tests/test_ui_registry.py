@@ -181,6 +181,7 @@ class TestSpaces(FrappeTestCase):
 			[
 				"home",
 				"intake",
+				"ai",
 				"shipments",
 				"loads",
 				"dispatch",
@@ -208,6 +209,7 @@ class TestSpaces(FrappeTestCase):
 			[
 				"home",
 				"intake",
+				"ai",
 				"shipments",
 				"loads",
 				"dispatch",
@@ -258,6 +260,7 @@ class TestSpaces(FrappeTestCase):
 			{
 				"home": "no_access",
 				"intake": "no_access",
+				"ai": "ok",
 				"loads": "no_access",
 				"dispatch": "no_access",
 				"exceptions": "no_access",
@@ -310,8 +313,8 @@ class TestSpaces(FrappeTestCase):
 		self.assertEqual(ids, sorted(ids))
 		self.assertIn("vecto.customer.list", ids)
 		frappe.set_user(user_with("Desk User"))
-		# Only the AI Audit Log: everyone may read their own calls (brief 0048).
-		self.assertEqual([c["id"] for c in ui_api.registry()], ["vecto.audit.list"])
+		# Only their own chats and calls: everyone may read their own (briefs 0048 and 0049).
+		self.assertEqual([c["id"] for c in ui_api.registry()], ["vecto.ai.page", "vecto.audit.list"])
 		json.dumps(ui_api.space())  # plain data only
 
 

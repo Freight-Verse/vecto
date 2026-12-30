@@ -429,6 +429,21 @@
    ]
   },
   {
+   "id": "vecto.ai.page",
+   "version": "1.0.0",
+   "title": "Vecto AI",
+   "description": "Vecto AI on its own page (board 21): the person's chats by day with search, rename and delete, the chat itself, and what it is working on with the tools it used. The same chat as the panel.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto AI Conversation",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.audit.list",
    "version": "1.0.0",
    "title": "AI Audit Log",

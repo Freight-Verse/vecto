@@ -92,6 +92,7 @@ function makeRouter(path = "/") {
 			{ path: "/loads", name: "loads", component: page },
 			{ path: "/loads/:loadRef", name: "load", component: page },
 			{ path: "/customers", name: "customers", component: page },
+			{ path: "/ai", name: "ai", component: page },
 			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 		],
 	})
@@ -273,8 +274,8 @@ describe("AppShell keyboard", () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ message: 0 }) }))
 	})
 
-	async function shell() {
-		const router = makeRouter("/loads")
+	async function shell(path = "/loads") {
+		const router = makeRouter(path)
 		await router.isReady()
 		useSession().boot = {
 			user: "d@example.com",
@@ -296,6 +297,20 @@ describe("AppShell keyboard", () => {
 		press("Escape")
 		await flushPromises()
 		expect(w.find("#chat").exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("on the Vecto AI page the panel and its header button stay hidden, and ⌘J does nothing", async () => {
+		const w = await shell("/ai")
+		const layout = useLayout()
+		layout.$patch({ chat: { open: true, fullScreen: false, width: 384 } })
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(false)
+		expect(w.find('header [aria-keyshortcuts="Meta+J"]').exists()).toBe(false)
+		press("j", { metaKey: true })
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(false)
+		expect(layout.chat.open).toBe(true) // the saved choice is kept for the other pages
 		w.unmount()
 	})
 

@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Vecto AI page (sidebar → Vecto AI, `/vecto/ai`): your chats by day (Today, Yesterday, Earlier) with search, and
+  Rename or Delete from each chat's menu, each with a preview first. The chat in the middle is the same as the
+  panel's; on the right, Working On shows the page a chat started from and the tools it used (Read, or Confirm for
+  a change). New Chat in the header. The panel stays hidden on this page.
 - Vecto AI chat, part 2 (the panel, ⌘J): a welcome with what Vecto AI can do, questions for the page you're on and
   your recent chats; answers stream in with the tools used (each links to the AI Audit Log) and changes as preview
   cards with a button named for the action and Cancel. Problems (a failed key, a busy provider, too many steps)

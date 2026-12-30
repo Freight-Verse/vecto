@@ -238,7 +238,8 @@ export const useChat = defineStore("chat", {
 			if (pollTimer) clearInterval(pollTimer)
 			pollTimer = null
 		},
-		async send(text: string, pageContext: Record<string, unknown>) {
+		/** `pageContext`: the page the question was asked on; null keeps the chat's own (the Vecto AI page). */
+		async send(text: string, pageContext: Record<string, unknown> | null) {
 			const question = text.trim()
 			// While a chat opens, the question would go to the chat shown before it.
 			// After a chat failed to open, the question would go to the chat shown before it: Try Again or New Chat first.

@@ -1,0 +1,361 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { flushPromises, mount } from "@vue/test-utils"
+import { createPinia, setActivePinia } from "pinia"
+import { createMemoryHistory, createRouter } from "vue-router"
+import { defineComponent, h } from "vue"
+import type { ChatStatus, Conversation, ConversationRow } from "@/chat"
+import { chatGroups, toolsUsed } from "@/chat"
+
+// Frappe UI's source doesn't load under Vitest: stand-ins that keep the labels, inputs and menu items.
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	const passthrough = dc({
+		setup:
+			(_p, { slots }) =>
+			() =>
+				h("div", slots.default?.()),
+	})
+	return {
+		Button: dc({
+			inheritAttrs: false,
+			props: { label: String, disabled: Boolean, loading: Boolean },
+			setup:
+				(p, { attrs }) =>
+				() =>
+					h("button", { ...attrs, disabled: p.disabled || p.loading }, p.label),
+		}),
+		TextInput: dc({
+			inheritAttrs: false,
+			props: { modelValue: String, placeholder: String },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					h("input", {
+						...attrs,
+						value: p.modelValue ?? "",
+						placeholder: p.placeholder,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
+					}),
+		}),
+		Textarea: dc({
+			inheritAttrs: false,
+			props: { modelValue: String, disabled: Boolean },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { attrs, emit }) =>
+				() =>
+					h("textarea", {
+						...attrs,
+						value: p.modelValue ?? "",
+						disabled: p.disabled,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLTextAreaElement).value),
+					}),
+		}),
+		// The menu's items render as buttons, so a test can pick Rename or Delete.
+		Dropdown: dc({
+			props: { options: Array },
+			setup:
+				(p, { slots }) =>
+				() =>
+					h("div", [
+						slots.default?.(),
+						...((p.options ?? []) as { label: string; onClick: () => void }[]).map((o) =>
+							h("button", { "data-menu": o.label, onClick: o.onClick }, o.label),
+						),
+					]),
+		}),
+		Tooltip: passthrough,
+		toast: { success: vi.fn(), error: vi.fn() },
+	}
+})
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
+vi.mock("@/realtime/socket", async () => {
+	const { ref } = await import("vue")
+	return { status: ref("live"), onEvent: () => () => {}, onConnect: () => () => {} }
+})
+// The shared preview dialog has its own tests: here it shows what it would send, and Confirm reports done.
+vi.mock("@/components/loads/WritePreviewDialog.vue", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	return {
+		default: dc({
+			props: { open: Boolean, method: String, args: Object, title: String, confirmLabel: String },
+			emits: ["done", "update:open"],
+			setup:
+				(p, { emit, slots }) =>
+				() =>
+					p.open
+						? h("div", { "data-dialog": p.method, "data-args": JSON.stringify(p.args) }, [
+								h("h2", p.title),
+								slots.default?.(),
+								h(
+									"button",
+									{
+										"data-confirm": "",
+										onClick: () => {
+											emit("update:open", false)
+											emit("done", { ok: true })
+										},
+									},
+									p.confirmLabel,
+								),
+							])
+						: null,
+		}),
+	}
+})
+
+import VectoAi from "@/pages/VectoAi.vue"
+import { useChat } from "@/stores/chat"
+import { useSession } from "@/stores/session"
+
+const READY: ChatStatus = {
+	ready: true,
+	reason: null,
+	models: [{ name: "m1", title: "Model One", provider: "anthropic" }],
+	default: "m1",
+	can_manage: false,
+	max_tool_calls: 10,
+	max_tokens: 8000,
+	tokens_today: 0,
+}
+const today = `${new Intl.DateTimeFormat("en-CA").format(new Date())} 09:00:00`
+const ROWS: ConversationRow[] = [
+	{ name: "c1", title: "Uncovered pickups this week", last_message_at: today, model: "m1" },
+	{ name: "c2", title: "Exceptions and rates", last_message_at: "2026-01-02 10:00:00", model: "m1" },
+]
+const CHAT: Conversation = {
+	name: "c1",
+	title: "Uncovered pickups this week",
+	model: "m1",
+	page_context: { route: "loads", label: "Loads", doctype: "Load Order" },
+	messages: [
+		{
+			name: "u1",
+			role: "user",
+			content: "Which pickups are uncovered?",
+			status: "done",
+			model: "m1",
+			error_code: null,
+			parts: [],
+		},
+		{
+			name: "a1",
+			role: "assistant",
+			content: "Two loads.",
+			status: "done",
+			model: "m1",
+			error_code: null,
+			parts: [
+				{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+				{ type: "text", text: "Two loads." },
+				{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+			],
+		},
+	] as never,
+}
+
+function makeRouter() {
+	const page = defineComponent({ render: () => h("div") })
+	return createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: "/ai", name: "ai", component: page },
+			{ path: "/settings/vecto", component: page },
+			{ path: "/ai-audit-log", name: "ai-audit-log", component: page },
+		],
+	})
+}
+
+async function mountPage(rows = ROWS, status = READY) {
+	api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+		if (method === "vecto.api.chat.status") return status
+		if (method === "vecto.api.chat.conversations") {
+			const q = String(args.query ?? "").toLowerCase()
+			const items = rows.filter((r) => r.title.toLowerCase().includes(q))
+			return { items, next_cursor: null, has_more: false }
+		}
+		if (method === "vecto.api.chat.conversation") return CHAT
+		throw new Error(`unexpected ${method}`)
+	})
+	const router = makeRouter()
+	await router.push("/ai")
+	document.body.innerHTML = '<div id="page-actions"></div>'
+	const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+	await flushPromises()
+	return { w, router }
+}
+const chatsList = (w: ReturnType<typeof mount>) =>
+	w.findAll('[data-part="vecto.ai.chat"]').map((r) => r.find("button").text())
+
+beforeEach(() => {
+	setActivePinia(createPinia())
+	api.get.mockReset()
+	api.post.mockReset()
+	useSession().boot = { full_name: "Anupam Kumar" } as never
+	vi.useRealTimers()
+})
+
+describe("chat helpers", () => {
+	it("groups chats by day: Today, Yesterday, Earlier", () => {
+		const now = new Date("2026-12-31T12:00:00Z")
+		const rows = [
+			{ name: "a", title: "A", last_message_at: "2026-12-31 09:00:00", model: null },
+			{ name: "b", title: "B", last_message_at: "2026-12-30 09:00:00", model: null },
+			{ name: "c", title: "C", last_message_at: "2026-12-01 09:00:00", model: null },
+			{ name: "d", title: "D", last_message_at: null, model: null },
+		]
+		expect(chatGroups(rows, now, "UTC").map((g) => [g.label, g.rows.map((r) => r.name)])).toEqual([
+			["Today", ["a"]],
+			["Yesterday", ["b"]],
+			["Earlier", ["c", "d"]],
+		])
+	})
+
+	it("lists each tool once, Confirm for one that proposed a change", () => {
+		const messages = [
+			{
+				parts: [
+					{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+					{ type: "step", tool: "vecto_load_tender", ok: true, code: null },
+					{ type: "preview", tool: "vecto_load_tender" },
+					{ type: "step", tool: "vecto_load_search", ok: true, code: null },
+				],
+			},
+		] as never
+		expect(toolsUsed(messages)).toEqual([
+			{ tool: "vecto_load_search", write: false },
+			{ tool: "vecto_load_tender", write: true },
+		])
+	})
+})
+
+describe("the Vecto AI page", () => {
+	it("lists the person's chats by day and opens one with what it is working on and its tools", async () => {
+		const { w } = await mountPage()
+		const groups = w.findAll('[data-part="vecto.ai.chats"] h3').map((g) => g.text())
+		expect(groups).toEqual(["Today", "Earlier"])
+		expect(chatsList(w)).toEqual(["Uncovered pickups this week", "Exceptions and rates"])
+
+		await w.findAll('[data-part="vecto.ai.chat"] button')[0].trigger("click")
+		await flushPromises()
+		expect(w.find('[data-part="vecto.chat.thread"]').text()).toContain("Which pickups are uncovered?")
+		expect(w.find('[aria-current="page"]').text()).toBe("Uncovered pickups this week")
+		expect(w.find('[data-part="vecto.ai.working_on.page"]').text()).toContain("Loads")
+		const tools = w.find('[data-part="vecto.ai.working_on.tools"]')
+		expect(tools.findAll("li").map((l) => l.text())).toEqual(["vecto_load_searchRead"])
+		w.unmount()
+	})
+
+	it("searches chats by title", async () => {
+		vi.useFakeTimers()
+		const { w } = await mountPage()
+		await w.find('input[type="search"]').setValue("rates")
+		await vi.advanceTimersByTimeAsync(300)
+		await flushPromises()
+		expect(api.get).toHaveBeenCalledWith(
+			"vecto.api.chat.conversations",
+			expect.objectContaining({ query: "rates" }),
+		)
+		expect(chatsList(w)).toEqual(["Exceptions and rates"])
+		w.unmount()
+	})
+
+	it("says when no chat matches, and when there are none", async () => {
+		const { w } = await mountPage([])
+		expect(w.find('[data-part="vecto.ai.chats.empty"]').text()).toContain("No chats yet")
+		w.unmount()
+	})
+
+	it("shows an error with Try Again when the chats can't be read", async () => {
+		let fail = true
+		api.get.mockImplementation(async (method: string) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations") {
+				if (fail) throw new Error("Failed to fetch")
+				return { items: ROWS, next_cursor: null, has_more: false }
+			}
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		const rail = w.find('[data-part="vecto.ai.chats"]')
+		expect(rail.find('[role="alert"]').text()).toContain("Failed to fetch")
+		fail = false
+		await rail
+			.findAll("button")
+			.find((b) => b.text() === "Try Again")!
+			.trigger("click")
+		await flushPromises()
+		expect(chatsList(w)).toEqual(["Uncovered pickups this week", "Exceptions and rates"])
+		w.unmount()
+	})
+
+	it("renames a chat through the preview, with the new title", async () => {
+		const { w } = await mountPage()
+		await w.find('[data-menu="Rename"]').trigger("click")
+		const dialog = w.find('[data-dialog="vecto.api.chat.rename"]')
+		expect(dialog.exists()).toBe(true)
+		await dialog.find("input").setValue("Pickups to cover")
+		expect(JSON.parse(w.find('[data-dialog="vecto.api.chat.rename"]').attributes("data-args")!)).toEqual({
+			name: "c1",
+			title: "Pickups to cover",
+		})
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		expect(chatsList(w)[0]).toBe("Pickups to cover")
+		w.unmount()
+	})
+
+	it("deletes a chat through the preview; deleting the open one starts a new chat", async () => {
+		const { w } = await mountPage()
+		await useChat().open("c1")
+		await flushPromises()
+		await w.find('[data-menu="Delete"]').trigger("click")
+		expect(JSON.parse(w.find('[data-dialog="vecto.api.chat.delete"]').attributes("data-args")!)).toEqual({
+			name: "c1",
+		})
+		await w.find("[data-confirm]").trigger("click")
+		await flushPromises()
+		expect(useChat().conversation).toBeNull()
+		w.unmount()
+	})
+
+	it("asks without replacing the chat's page context", async () => {
+		const { w } = await mountPage()
+		await useChat().open("c1")
+		await flushPromises()
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a2" })
+		await w.find("textarea").setValue("And next week?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ text: "And next week?", conversation: "c1" }),
+		)
+		const sent = api.post.mock.calls.find((c) => c[0] === "vecto.api.chat.send")![1]
+		expect(sent.page_context ?? null).toBeNull()
+		w.unmount()
+	})
+
+	it("New Chat starts a chat; it's off until Vecto AI is set up", async () => {
+		const { w } = await mountPage()
+		await useChat().open("c1")
+		await flushPromises()
+		const button = () => document.querySelector('[data-part="vecto.ai.new"]') as HTMLButtonElement
+		button().click()
+		await flushPromises()
+		expect(useChat().conversation).toBeNull()
+		expect(w.find('[data-part="vecto.chat.welcome"]').exists()).toBe(true)
+		w.unmount()
+
+		const off = await mountPage(ROWS, { ...READY, ready: false, reason: "Off." })
+		expect(button().disabled).toBe(true)
+		expect(off.w.find('[data-part="vecto.chat.not-set-up"]').exists()).toBe(true)
+		off.w.unmount()
+	})
+})

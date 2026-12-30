@@ -1,0 +1,388 @@
+<template>
+	<!-- Vecto AI on its own page (board 21): the person's chats by day, the chat, and what it is working on. The same
+	chat as the panel (one store); conversation actions are Rename and Delete only (board 129, brief 0049). -->
+	<div class="flex h-full min-h-0 text-shell" data-part="vecto.ai.page">
+		<Teleport defer to="#page-actions">
+			<Button
+				variant="solid"
+				:label="__('New Chat')"
+				:disabled="!chat.status?.ready"
+				data-part="vecto.ai.new"
+				@click="newChat"
+			/>
+		</Teleport>
+
+		<nav
+			class="hidden w-60 shrink-0 flex-col border-r border-vecto-line md:flex"
+			:aria-label="__('Chats')"
+			data-part="vecto.ai.chats"
+		>
+			<div class="p-2.5">
+				<TextInput
+					v-model="query"
+					type="search"
+					:placeholder="__('Search Conversations')"
+					:aria-label="__('Search Conversations')"
+				>
+					<template #prefix><VIcon name="search" :size="14" /></template>
+				</TextInput>
+			</div>
+			<div class="min-h-0 flex-1 overflow-auto px-2 pb-2">
+				<div
+					v-if="list.loading && !list.rows.length"
+					class="flex flex-col gap-2 px-2 pt-2"
+					aria-busy="true"
+				>
+					<div v-for="i in 5" :key="i" class="h-5 animate-pulse rounded-2 bg-vecto-hover" />
+				</div>
+				<div v-else-if="list.error" class="flex flex-col gap-2 px-2 pt-2">
+					<p role="alert" class="text-meta text-vecto-danger-ink">{{ list.error }}</p>
+					<div><Button :label="__('Try Again')" @click="loadList()" /></div>
+				</div>
+				<p
+					v-else-if="!list.rows.length"
+					class="px-2 pt-2 text-meta text-vecto-ink-muted"
+					data-part="vecto.ai.chats.empty"
+				>
+					{{ query.trim() ? __("No chats match.") : __("No chats yet. Ask Vecto AI anything.") }}
+				</p>
+				<section v-for="g in groups" :key="g.label" :aria-label="g.label">
+					<h3 class="px-2 pb-1 pt-3 text-meta text-vecto-ink-muted">{{ g.label }}</h3>
+					<div
+						v-for="row in g.rows"
+						:key="row.name"
+						class="group relative flex items-center rounded-4 hover:bg-vecto-hover"
+						:class="row.name === chat.conversation?.name ? 'bg-vecto-hover' : ''"
+						data-part="vecto.ai.chat"
+					>
+						<span
+							v-if="row.name === chat.conversation?.name"
+							class="absolute -left-2 inset-y-1 w-0.5 rounded-full bg-vecto-signal"
+							aria-hidden="true"
+						/>
+						<button
+							type="button"
+							class="min-w-0 flex-1 truncate rounded-4 px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+							:aria-current="row.name === chat.conversation?.name ? 'page' : undefined"
+							@click="chat.open(row.name)"
+						>
+							{{ row.title }}
+						</button>
+						<Dropdown :options="menu(row)" align="end">
+							<IconButton
+								:label="__('Actions for {0}', [row.title])"
+								:tooltip="__('Chat Actions')"
+								side="left"
+								class="!size-6 shrink-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+								data-part="vecto.ai.chat.actions"
+							>
+								<VIcon name="more" :size="14" :stroke-width="3" />
+							</IconButton>
+						</Dropdown>
+					</div>
+				</section>
+				<div v-if="list.more" class="px-2 pt-2">
+					<Button
+						variant="ghost"
+						:label="__('Show More')"
+						:loading="list.loading"
+						@click="loadList(true)"
+					/>
+				</div>
+			</div>
+		</nav>
+
+		<section class="flex min-w-0 flex-1 flex-col" :aria-label="__('Chat')">
+			<div class="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+				<div v-if="screen === 'loading'" class="flex-1 px-3.5 py-6" aria-busy="true">
+					<div class="mx-auto size-20 animate-pulse rounded-full bg-vecto-hover" />
+					<div class="mx-auto mt-4 h-4 w-40 animate-pulse rounded-2 bg-vecto-hover" />
+				</div>
+				<div v-else-if="screen === 'error'" class="flex flex-1 flex-col gap-3 px-3.5 py-6">
+					<ErrorState :error="loadError" />
+					<div class="flex gap-2">
+						<Button :label="__('Try Again')" @click="retryLoad" />
+						<Button v-if="chat.failedOpen" :label="__('New Chat')" @click="newChat" />
+					</div>
+				</div>
+				<ChatNotSetUp
+					v-else-if="screen === 'not-set-up'"
+					:reason="chat.status?.reason || ''"
+					:can-manage="!!chat.status?.can_manage"
+					@settings="openSettings"
+				/>
+				<ChatThread v-else-if="screen === 'thread'" @retry="ask" @settings="openSettings" />
+				<ChatWelcome
+					v-else
+					:prompts="[]"
+					:page-label="null"
+					@ask="ask"
+					@start="(t) => composer?.fill(t)"
+				/>
+				<ChatInput ref="composer" @send="ask" />
+			</div>
+		</section>
+
+		<aside
+			class="hidden w-64 shrink-0 flex-col gap-5 overflow-auto border-l border-vecto-line p-3.5 xl:flex"
+			:aria-label="__('Working On')"
+			data-part="vecto.ai.working_on"
+		>
+			<section>
+				<h2 class="pb-2 font-semibold">{{ __("Working On") }}</h2>
+				<div
+					class="rounded-4 border border-vecto-line px-3 py-2"
+					data-part="vecto.ai.working_on.page"
+				>
+					<template v-if="working">
+						<div class="truncate font-medium">{{ working.label }}</div>
+						<div v-if="working.detail" class="truncate text-meta text-vecto-ink-muted">
+							{{ working.detail }}
+						</div>
+					</template>
+					<div v-else class="text-meta text-vecto-ink-muted">
+						{{
+							chat.conversation
+								? __("Asked here, on the Vecto AI page.")
+								: __("Open a chat, or ask Vecto AI about any page.")
+						}}
+					</div>
+				</div>
+			</section>
+			<section v-if="tools.length" data-part="vecto.ai.working_on.tools">
+				<h2 class="pb-2 font-semibold">{{ __("Tools") }}</h2>
+				<ul class="flex flex-col gap-1.5">
+					<li v-for="t in tools" :key="t.tool" class="flex items-center gap-2">
+						<code class="min-w-0 flex-1 truncate text-meta text-vecto-ink-secondary">{{
+							t.tool
+						}}</code>
+						<span
+							class="shrink-0 rounded-3 border px-1.5 text-label"
+							:class="
+								t.write
+									? 'border-vecto-warning bg-vecto-warning-soft text-vecto-warning-ink'
+									: 'border-vecto-line text-vecto-ink-secondary'
+							"
+						>
+							{{ t.write ? __("Confirm") : __("Read") }}
+						</span>
+					</li>
+				</ul>
+			</section>
+			<p class="text-meta text-vecto-ink-muted">
+				{{ __("You see a preview before anything changes. Every action is in the AI Audit Log.") }}
+			</p>
+		</aside>
+
+		<WritePreviewDialog
+			v-if="renaming"
+			v-model:open="renameOpen"
+			method="vecto.api.chat.rename"
+			:args="{ name: renaming.name, title: newTitle.trim() }"
+			:title="__('Rename Chat')"
+			:confirm-label="__('Rename')"
+			:disabled="!newTitle.trim()"
+			:label="() => __('Title')"
+			:show="(_f: string, v: unknown) => String(v ?? '—')"
+			@done="renamed"
+		>
+			<TextInput
+				v-model="newTitle"
+				:aria-label="__('Title')"
+				:placeholder="__('Title')"
+				maxlength="140"
+			/>
+		</WritePreviewDialog>
+		<WritePreviewDialog
+			v-if="deleting"
+			v-model:open="deleteOpen"
+			method="vecto.api.chat.delete"
+			:args="{ name: deleting.name }"
+			:title="__('Delete Chat')"
+			:subtitle="deleting.title"
+			:confirm-label="__('Delete Chat')"
+			:label="(f: string) => (f === 'title' ? __('Title') : f)"
+			:show="(_f: string, v: unknown) => String(v ?? '—')"
+			@done="deleted"
+		>
+			<template #preview>
+				<p class="text-meta text-vecto-ink-secondary">
+					{{
+						__(
+							"The chat and its messages are deleted for good. The AI Audit Log keeps its tool calls.",
+						)
+					}}
+				</p>
+			</template>
+		</WritePreviewDialog>
+	</div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from "vue"
+import { useRouter } from "vue-router"
+import { Button, Dropdown, TextInput } from "frappe-ui"
+import ErrorState from "@/components/ErrorState.vue"
+import IconButton from "@/components/IconButton.vue"
+import VIcon from "@/components/VIcon.vue"
+import ChatInput from "@/components/chat/ChatInput.vue"
+import ChatNotSetUp from "@/components/chat/ChatNotSetUp.vue"
+import ChatThread from "@/components/chat/ChatThread.vue"
+import ChatWelcome from "@/components/chat/ChatWelcome.vue"
+import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
+import { ApiError, get } from "@/api"
+import { chatGroups, toolsUsed, type ConversationRow } from "@/chat"
+import { useRecordTitle } from "@/recordTitle"
+import { useChat } from "@/stores/chat"
+import { __ } from "@/translate"
+
+const router = useRouter()
+const chat = useChat()
+const composer = ref<InstanceType<typeof ChatInput> | null>(null)
+
+const screen = computed(() => {
+	if (!chat.status) return chat.statusError ? "error" : "loading"
+	if (!chat.status.ready) return "not-set-up"
+	if (chat.error) return "error"
+	if (chat.conversation || chat.loading) return "thread"
+	return "welcome"
+})
+const loadError = computed(
+	() =>
+		new ApiError([
+			{ code: "LOAD_FAILED", message: chat.statusError || chat.error || __("Couldn't load Vecto AI.") },
+		]),
+)
+// The breadcrumb: Vecto AI / the open chat's title (board 21).
+useRecordTitle(
+	computed(() => chat.conversation?.title),
+	() => "/ai",
+)
+
+// --- the chats ---------------------------------------------------------------------------------------------------
+const query = ref("")
+const list = reactive({
+	rows: [] as ConversationRow[],
+	loading: false,
+	error: null as string | null,
+	more: false,
+})
+let cursor: string | null = null
+let ticket = 0
+const groups = computed(() => chatGroups(list.rows))
+
+async function loadList(more = false) {
+	const mine = ++ticket // a later search or refresh wins over a slower earlier one
+	list.loading = true
+	list.error = null
+	try {
+		const page = await get<{ items: ConversationRow[]; next_cursor: string | null; has_more: boolean }>(
+			"vecto.api.chat.conversations",
+			{ query: query.value.trim() || undefined, cursor: more ? cursor : undefined, limit: 30 },
+		)
+		if (mine !== ticket) return
+		list.rows = more
+			? [...list.rows, ...page.items.filter((r) => !list.rows.some((x) => x.name === r.name))]
+			: page.items
+		cursor = page.next_cursor
+		list.more = page.has_more
+	} catch (e) {
+		if (mine === ticket) list.error = e instanceof Error ? e.message : String(e)
+	} finally {
+		if (mine === ticket) list.loading = false
+	}
+}
+
+let typing: ReturnType<typeof setTimeout> | undefined
+watch(query, () => {
+	clearTimeout(typing)
+	typing = setTimeout(() => void loadList(), 250)
+})
+// A new chat, a renamed one, or an answer that finished moves it to the top: read the list again.
+watch(
+	() => [chat.conversation?.name, chat.conversation?.title, chat.answering] as const,
+	(now, before) => {
+		if (now[0] !== before?.[0] || now[1] !== before?.[1] || (before?.[2] && !now[2])) void loadList()
+	},
+)
+
+function menu(row: ConversationRow) {
+	return [
+		{ label: __("Rename"), icon: "lucide-pencil", onClick: () => startRename(row) },
+		{
+			label: __("Delete"),
+			icon: "lucide-trash-2",
+			theme: "red" as const,
+			onClick: () => startDelete(row),
+		},
+	]
+}
+
+// --- rename and delete (each with a preview, board 129) ----------------------------------------------------------
+const renaming = ref<ConversationRow | null>(null)
+const renameOpen = ref(false)
+const newTitle = ref("")
+const deleting = ref<ConversationRow | null>(null)
+const deleteOpen = ref(false)
+
+function startRename(row: ConversationRow) {
+	renaming.value = row
+	newTitle.value = row.title
+	renameOpen.value = true
+}
+function startDelete(row: ConversationRow) {
+	deleting.value = row
+	deleteOpen.value = true
+}
+function renamed() {
+	const row = renaming.value
+	const title = newTitle.value.trim()
+	if (row && chat.conversation?.name === row.name) chat.conversation.title = title
+	if (row) for (const r of [...list.rows, ...chat.recent]) if (r.name === row.name) r.title = title
+	void loadList()
+}
+function deleted() {
+	const row = deleting.value
+	if (row && chat.conversation?.name === row.name) chat.newChat()
+	if (row) chat.recent = chat.recent.filter((r) => r.name !== row.name)
+	void loadList()
+}
+
+// --- the chat ----------------------------------------------------------------------------------------------------
+const working = computed(() => {
+	const page = (chat.conversation?.page_context ?? {}) as Record<string, unknown>
+	const label = typeof page.label === "string" ? page.label : ""
+	if (!label) return null
+	return { label, detail: typeof page.doctype === "string" ? page.doctype : "" }
+})
+const tools = computed(() => toolsUsed(chat.messages))
+
+onMounted(() => {
+	chat.start()
+	void chat.loadStatus()
+	void chat.loadRecent()
+	void loadList()
+})
+
+function newChat() {
+	chat.newChat()
+	composer.value?.clear()
+}
+
+function retryLoad() {
+	const failed = chat.failedOpen ?? chat.conversation?.name
+	if (chat.error && failed) void chat.open(failed)
+	else if (chat.error) chat.newChat()
+	else void chat.loadStatus()
+}
+
+async function ask(question: string) {
+	// No page context from here: a chat started on a page keeps the page it was about.
+	if ((await chat.send(question, null)) && composer.value?.text().trim() === question.trim())
+		composer.value?.clear()
+}
+
+function openSettings() {
+	void router.push("/settings/vecto")
+}
+</script>

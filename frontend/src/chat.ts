@@ -352,3 +352,31 @@ export function changesByRecord(changes: PreviewPart["preview"]["changes"]) {
 	}
 	return groups
 }
+
+/** A person's chats by day for the Vecto AI page (board 21): Today, Yesterday, then Earlier; newest first within. */
+export function chatGroups(
+	rows: ConversationRow[],
+	now: Date = new Date(),
+	zone?: string | null,
+): { label: string; rows: ConversationRow[] }[] {
+	const groups: { label: string; rows: ConversationRow[] }[] = []
+	for (const row of rows) {
+		const day = recentDay(row.last_message_at, now, zone)
+		const label = day === __("Today") || day === __("Yesterday") ? day : __("Earlier")
+		const last = groups[groups.length - 1]
+		if (last?.label === label) last.rows.push(row)
+		else groups.push({ label, rows: [row] })
+	}
+	return groups
+}
+
+/** The tools a chat used, in the order first used: Confirm for one that proposed a change, else Read. */
+export function toolsUsed(messages: ChatMessage[]): { tool: string; write: boolean }[] {
+	const seen = new Map<string, boolean>()
+	for (const m of messages)
+		for (const p of m.parts) {
+			if (p.type === "step" && !seen.has(p.tool)) seen.set(p.tool, false)
+			if (p.type === "preview") seen.set(p.tool, true)
+		}
+	return [...seen].map(([tool, write]) => ({ tool, write }))
+}
