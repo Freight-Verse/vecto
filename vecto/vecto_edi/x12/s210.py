@@ -30,7 +30,9 @@ def build(
 ) -> list[list]:
 	"""B3, C3 (currency), N9 (PO), N1 (bill to), an LX/L1 per invoice line, L3 totals. `lines`: [{description, amount}]."""
 	day = date.replace("-", "")[:8]
-	code = {"PP": "PP", "Prepaid": "PP", "Collect": "CC", "Third Party": "TP"}.get(payment, "PP")
+	code = {"PP": "PP", "CC": "CC", "TP": "TP", "Prepaid": "PP", "Collect": "CC", "Third Party": "TP"}.get(
+		payment, "PP"
+	)
 	body: list[list] = [["B3", "", invoice, shipment_id, code, "", day, cents(total), "", "", "", scac, day]]
 	body.append(["C3", currency])
 	if po:

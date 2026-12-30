@@ -23,13 +23,14 @@ def build(group: Group, rejected: set[str]) -> list[list]:
 
 def read(tx: Transaction) -> dict:
 	"""{group_control, functional_id, sets: {st_control: "A"|"R"|"E"}, group: "A"|"R"|"P"|"E"}."""
-	out: dict = {"group_control": "", "functional_id": "", "sets": {}, "group": ""}
+	out: dict = {"group_control": "", "functional_id": "", "sets": {}, "set_ids": {}, "group": ""}
 	current = None
 	for seg in tx.segments:
 		if seg.tag == "AK1":
 			out["functional_id"], out["group_control"] = seg.get(1), seg.get(2)
 		elif seg.tag == "AK2":
 			current = seg.get(2)
+			out["set_ids"][current] = seg.get(1)
 		elif seg.tag == "AK5" and current is not None:
 			out["sets"][current] = seg.get(1)
 			current = None

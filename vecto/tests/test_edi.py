@@ -406,6 +406,19 @@ class TestEnvelopeDetails(FrappeTestCase):
 		raw = tender().replace("GS*SM*", "GS*FA*")
 		self.assertIn("GROUP_MISMATCH", {e["code"] for e in x12.parse(raw).errors})
 
+	def test_g62_times_in_another_zone_or_an_unknown_code(self):
+		zoned = s204.read(x12.parse(tender().replace("*Y*0800~", "*Y*1400*UT~")).groups[0].transactions[0])
+		stop = zoned["stops"][1]
+		self.assertEqual(
+			(stop["start"], stop["start_zone"], stop["end_zone"]), ("2027-01-22 14:00:00", "UTC", "UTC")
+		)
+		odd = s204.read(x12.parse(tender().replace("*Y*0800~", "*Y*0800*ZZ~")).groups[0].transactions[0])
+		self.assertTrue(any("G62" in p["message"] for p in odd["problems"]))
+
+	def test_the_997_names_the_set_it_answers(self):
+		ic = x12.parse(ack(1, "7", "0001"))
+		self.assertEqual(s997.read(ic.groups[0].transactions[0])["set_ids"], {"0001": "990"})
+
 	def test_a_unit_without_its_uom_waits(self):
 		data = {"weight": 10, "weight_unit": "_Test No UOM EDI", "stops": []}
 		self.assertIn("isn't set up as a UOM", edi._weight_problems(data)[0]["message"])
@@ -478,6 +491,16 @@ class TestReceiveChecks(EDICase):
 		out = self.receive(tender(isa=4940).replace("GS*SM*", "GS*FA*"))
 		self.assertEqual(out["messages"][0]["status"], "Error")
 		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+
+	def test_a_utc_appointment_is_saved_on_the_facilitys_clock(self):
+		frappe.db.set_value("TMS Location", self.places[1], "time_zone", "America/Chicago")
+		out = self.receive(tender(isa=4950).replace("*Y*0800~", "*Y*1400*UT~"))
+		order = frappe.get_doc("Shipment Order", out["messages"][0]["shipment_order"])
+		stop = order.stops[1]
+		from vecto.services.time_zones import to_local
+
+		# 14:00 UTC is 08:00 in Chicago in January.
+		self.assertEqual(str(to_local(stop.window_start, "America/Chicago"))[:16], "2027-01-22 08:00")
 
 	def test_a_204_without_b2a_creates_nothing(self):
 		out = self.receive(tender(purpose=None))
@@ -694,6 +717,88 @@ class TestOutbound(EDICase):
 			),
 			"",
 		)
+
+	def test_the_210_uses_the_latest_tenders_payment(self):
+		later = frappe.get_doc(
+			{
+				"doctype": "EDI Message",
+				"partner": self.partner.name,
+				"direction": "In",
+				"x12_set": "204",
+				"status": "Parsed",
+				"shipment_id": "NG-4471",
+				"shipment_order": self.order,
+				"parsed": json.dumps([{"key": "payment", "value": "CC"}]),
+			}
+		)
+		edi._save(later)
+		frappe.db.set_value(
+			"EDI Message", later.name, "creation", "2099-01-01 00:00:00", update_modified=False
+		)
+		invoice = frappe._dict(
+			name="_TEST-SINV-EDI3",
+			vecto_load_order=self.load,
+			posting_date="2027-01-25",
+			grand_total=100,
+			currency="USD",
+			customer=self.shipper,
+			customer_name=SHIPPER,
+			items=[frappe._dict(description="Line haul", item_name="Freight", amount=100)],
+		)
+		with patch.object(edi, "_outbound") as outbound:
+			edi._queue_210(invoice)
+		body = outbound.call_args[0][2]
+		self.assertEqual(next(seg for seg in body if seg[0] == "B3")[4], "CC")
+
+	def test_a_cancelled_invoice_keeps_its_210_unsent(self):
+		invoice = frappe._dict(name="_TEST-SINV-EDI2")
+		msg = frappe.get_doc(
+			{
+				"doctype": "EDI Message",
+				"partner": self.partner.name,
+				"direction": "Out",
+				"x12_set": "210",
+				"status": "Queued",
+			}
+		)
+		edi._save(msg)
+		frappe.db.set_value("EDI Message", msg.name, "sales_invoice", invoice.name, update_modified=False)
+		edi.on_sales_invoice_cancel(invoice)
+		self.assertEqual(frappe.db.get_value("EDI Message", msg.name, "status"), "Error")
+		self.assertNotIn(msg.name, [m["name"] for m in edi.outbox(dry_run=True)["messages"]])
+
+	def test_a_997_for_another_set_id_changes_nothing(self):
+		frappe.get_doc(
+			{
+				"doctype": "Load Event",
+				"load_order": self.load,
+				"event_type": "Check Call",
+				"event_time": "2026-12-22 09:05:00",
+				"location_text": "Memphis, TN",
+			}
+		).insert(ignore_permissions=True)
+		(status,) = self.out("214")
+		edi.mark_sent(status.name, dry_run=False)
+		body = [
+			["AK1", "QM", status.gs_control],
+			["AK2", "210", status.st_control],
+			["AK5", "R"],
+			["AK9", "R", 1, 1, 0],
+		]
+		raw = x12.envelope(
+			sender=("ZZ", "NORTHGATEFDS"),
+			receiver=("ZZ", "YOURCOLOG"),
+			gs_sender="NORTHGATEFDS",
+			gs_receiver="YOURCOLOG",
+			usage="Production",
+			isa_control=5100,
+			gs_control=5100,
+			set_id="997",
+			transactions=[(1, body)],
+			now=datetime(2026, 12, 14, 9, 0),
+		)
+		self.assertEqual(self.receive(raw)["messages"][0]["status"], "Error")
+		self.assertEqual(frappe.db.get_value("EDI Message", status.name, "status"), "Sent")
 
 	def test_no_214_without_a_code_or_when_the_partner_doesnt_want_them(self):
 		frappe.get_doc(

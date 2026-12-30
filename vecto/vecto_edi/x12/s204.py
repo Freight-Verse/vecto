@@ -17,6 +17,23 @@ WEIGHT_UNITS = {"L": "Pound", "K": "Kg"}
 ZIP = re.compile(r"^(\d{5}(-?\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$", re.IGNORECASE)
 
 
+# G62-05 time codes: LT (or none) is the facility's own clock; these name another zone.
+TIME_CODES = {
+	"UT": "UTC",
+	"GM": "UTC",
+	"ET": "America/New_York",
+	"CT": "America/Chicago",
+	"MT": "America/Denver",
+	"PT": "America/Los_Angeles",
+	"ES": "-05:00",
+	"ED": "-04:00",
+	"CS": "-06:00",
+	"CD": "-05:00",
+	"MS": "-07:00",
+	"MD": "-06:00",
+	"PS": "-08:00",
+	"PD": "-07:00",
+}
 TIME = re.compile(r"^([01]\d|2[0-3])([0-5]\d)(?:([0-5]\d)\d{0,2})?$")
 
 
@@ -113,12 +130,17 @@ def read(tx: Transaction) -> dict:
 				stop["reference"] = seg.get(1)
 		elif tag == "G62" and stop is not None:
 			when = _when(seg.get(2), seg.get(4))
+			code = (seg.get(5) or "").strip().upper()
 			if not when:
 				stop.setdefault("bad_dates", []).append(f"{seg.get(2)} {seg.get(4)}".strip())
-			if when and not stop["start"]:
-				stop["start"] = when
-			elif when:
-				stop["end"] = when
+			elif code and code != "LT" and code not in TIME_CODES:
+				stop.setdefault("bad_dates", []).append(f"{seg.get(2)} {seg.get(4)} {code}")
+				when = None
+			key = "start" if not stop["start"] else "end"
+			if when:
+				stop[key] = when
+				# A time given in another zone (G62-05) is turned into the facility's clock once its facility is known.
+				stop[f"{key}_zone"] = TIME_CODES.get(code)
 		elif tag == "N1" and stop is not None:
 			stop["name"] = seg.get(2)
 		elif tag == "N3" and stop is not None and not stop["street"]:
@@ -141,7 +163,8 @@ def read(tx: Transaction) -> dict:
 			out["commodity"] = seg.get(2)
 			out["refs"]["commodity"] = "L5"
 	for s in out["stops"]:
-		s["end"] = s["end"] or s["start"]
+		if not s["end"]:
+			s["end"], s["end_zone"] = s["start"], s.get("start_zone")
 		if not s["stop_type"]:
 			out["problems"].append(
 				{
@@ -154,7 +177,7 @@ def read(tx: Transaction) -> dict:
 			out["problems"].append(
 				{
 					"field": "stops",
-					"message": f'Stop {s["sequence"]}: G62 "{bad}" isn\'t a date (CCYYMMDD) and time (HHMM).',
+					"message": f'Stop {s["sequence"]}: G62 "{bad}" isn\'t a date (CCYYMMDD), time (HHMM) and time code Vecto knows.',
 					"ref": s["ref"],
 				}
 			)

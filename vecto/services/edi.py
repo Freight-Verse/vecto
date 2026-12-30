@@ -416,6 +416,7 @@ def _process_204(msg, partner, tx, ic) -> None:
 	problems += _allocate_totals(data)
 	problems += _weight_problems(data)
 	stops, matched = _match_stops(data["stops"], partner)
+	problems += _to_facility_clock(stops)
 	address_problems = [p for p in problems if p["field"] == "address"] + [
 		{"field": "address", "message": s["problem"]} for s in stops if s.get("problem")
 	]
@@ -578,6 +579,41 @@ def _close_earlier(msg) -> None:
 		old.due_at = None
 		old.error = _("Superseded by {0}.").format(msg.message_number)
 		_save(old)
+
+
+def _to_facility_clock(stops: list[dict]) -> list[dict]:
+	"""Times the partner gave in another zone (G62-05) as the facility's wall clock, which the order stores."""
+	from datetime import datetime, timedelta, timezone
+	from zoneinfo import ZoneInfo
+
+	problems = []
+	for s in stops:
+		for key in ("start", "end"):
+			source = s.pop(f"{key}_zone", None)
+			if not source or not s.get(key):
+				continue
+			if not s.get("location"):
+				continue  # unmatched: already a problem
+			zone = (
+				frappe.db.get_value("TMS Location", s["location"], "time_zone")
+				or frappe.utils.get_system_timezone()
+			)
+			if source[0] in "+-":
+				sign = -1 if source[0] == "-" else 1
+				hours, minutes = source[1:].split(":")
+				tz = timezone(sign * timedelta(hours=int(hours), minutes=int(minutes)))
+			else:
+				tz = ZoneInfo(source)
+			at = datetime.strptime(s[key], "%Y-%m-%d %H:%M:%S").replace(tzinfo=tz)
+			s[key] = at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S")
+		if s.get("end") and s.get("start") and s["end"] < s["start"]:
+			problems.append(
+				{
+					"field": "stops",
+					"message": _("Stop {0}: the window ends before it starts.").format(s["sequence"]),
+				}
+			)
+	return problems
 
 
 def _norm_zip(value) -> str:
@@ -841,7 +877,11 @@ def _process_997(msg, partner, tx) -> None:
 		fields=["name", "st_control", "status"],
 	)
 	if data["sets"]:
-		ours_ = [row for row in ours_ if row.st_control in data["sets"]]
+		ours_ = [
+			row
+			for row in ours_
+			if row.st_control in data["sets"] and data["set_ids"].get(row.st_control) == answered_set
+		]
 	problem = None
 	unsent = [row for row in ours_ if row.status not in ("Sent", "Acknowledged", "Rejected")]
 	if not answered_set:
@@ -1183,6 +1223,23 @@ def _order_stop_reference(order: str | None, load: str, stop) -> str:
 	return ""
 
 
+def on_sales_invoice_cancel(doc, method=None) -> None:
+	"""Sales Invoice on_cancel: a 210 for it that hasn't gone out never will (a cancelling 210 is out of scope)."""
+	for name in frappe.get_all(
+		MESSAGE, filters={"sales_invoice": doc.name, "direction": "Out", "status": "Queued"}, pluck="name"
+	):
+		frappe.db.set_value(
+			MESSAGE,
+			name,
+			{
+				"status": "Error",
+				"leased_until": None,
+				"lease_token": None,
+				"error": _("Not sent: invoice {0} was cancelled.").format(doc.name),
+			},
+		)
+
+
 def on_sales_invoice_submit(doc, method=None) -> None:
 	"""Sales Invoice on_submit: a 210 for a load that came from a partner's 204. Never blocks the invoice; logged."""
 	try:
@@ -1204,10 +1261,14 @@ def _queue_210(doc) -> None:
 		"Load Order", load_name, ["po_number", "weight", "weight_uom", "shipment_order"], as_dict=True
 	)
 	payment = ""
-	parsed = frappe.db.get_value(
-		MESSAGE, {"direction": "In", "x12_set": "204", "shipment_order": load.shipment_order}, "parsed"
-	)
-	for row in json.loads(parsed or "[]"):
+	latest = frappe.get_all(
+		MESSAGE,
+		filters={"direction": "In", "x12_set": "204", "shipment_order": load.shipment_order},
+		pluck="parsed",
+		order_by="creation desc",
+		limit=1,
+	)  # the tender as last changed
+	for row in json.loads((latest[0] if latest else None) or "[]"):
 		if row.get("key") == "payment":
 			payment = row.get("value") or ""
 	body = s210.build(

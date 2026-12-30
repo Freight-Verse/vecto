@@ -111,6 +111,7 @@ doc_events = {
 		"on_cancel": [
 			"vecto.services.billing.release_main_key",
 			"vecto.services.billing.on_sales_invoice_gone",
+			"vecto.services.edi.on_sales_invoice_cancel",  # an unsent 210 stays unsent (brief 0047)
 		],
 		"on_trash": [
 			"vecto.services.billing.release_main_key",
