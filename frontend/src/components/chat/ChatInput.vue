@@ -45,7 +45,7 @@
 					v-else
 					variant="solid"
 					:label="__('Send')"
-					:disabled="!ready || !text.trim() || chat.sending || chat.loading"
+					:disabled="!ready || !text.trim() || chat.sending || chat.loading || !!chat.failedOpen"
 					:loading="chat.sending"
 					data-part="vecto.chat.send"
 					@click="submit"

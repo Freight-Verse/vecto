@@ -389,7 +389,7 @@ def _mark_committed(messages, person: str) -> None:
 	cards = []
 	for m in messages:
 		m.parts = _json(m.parts, [])
-		cards += [p for p in m.parts if p.get("type") == "preview" and not p.get("outcome")]
+		cards += [p for p in m.parts if p.get("type") == "preview" and p.get("outcome") not in SETTLED]
 	done = _committed(cards, person)
 	for p in cards:
 		if (p.get("args") or {}).get("idempotency_key") in done:
@@ -659,37 +659,60 @@ def stop(message: str, *, dry_run: bool = True) -> dict:
 	return result
 
 
+SETTLED = ("confirmed", "cancelled")
+
+
 def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = True) -> dict:
-	"""Records what the person did with a preview card: confirmed (they committed it from the card) or cancelled
-	(the AI Audit Log keeps it as Cancelled)."""
+	"""What the person does with a preview card, one step at a time under the message's lock, so two windows can't
+	both act on it: confirming (the card's button claims it before committing the change through its tool), confirmed
+	(after the commit), open (the commit was refused: the claim is released) or cancelled (the AI Audit Log keeps it as
+	Cancelled). A card being confirmed can't be cancelled, and one whose change was committed reads as confirmed."""
 	result = _result(dry_run)
-	if outcome not in ("confirmed", "cancelled"):
-		result["errors"] = [_error("INVALID_VALUE", _("Outcome is confirmed or cancelled."), field="outcome")]
+	if outcome not in ("confirming", "confirmed", "open", "cancelled"):
+		result["errors"] = [
+			_error(
+				"INVALID_VALUE", _("Outcome is confirming, confirmed, open or cancelled."), field="outcome"
+			)
+		]
 		return result
 	if not frappe.db.exists("Vecto AI Message", message):
 		result["errors"] = [_error("NOT_FOUND", _("Answer not found."))]
 		return result
-	# Locked on a commit: the answer's job may be saving the same message (it locks it too).
+	# Locked on a commit: the answer's job and another window may be saving the same message (they lock it too).
 	doc = frappe.get_doc("Vecto AI Message", message, for_update=not dry_run)
 	parts = _json(doc.parts, [])
 	card = parts[part] if doc.person == frappe.session.user and 0 <= cint(part) < len(parts) else None
 	if not card or card.get("type") != "preview":
 		result["errors"] = [_error("NOT_FOUND", _("Preview not found."))]
 		return result
-	if not card.get("outcome") and outcome == "cancelled" and _committed([card], doc.person):
-		# Its change was committed (the card's button ran it): it can't be cancelled, and it is recorded as confirmed.
-		card["outcome"] = "confirmed"
+	now = card.get("outcome")
+	if now not in SETTLED and outcome != "confirmed" and _committed([card], doc.person):
+		# Its change was committed (from this card's button, perhaps in another window): it is confirmed.
+		card["outcome"] = now = "confirmed"
 		if not dry_run:
 			doc.parts = json.dumps(parts)
 			_save(doc)
-	if card.get("outcome"):
-		result["errors"] = [_error("NO_CHANGE", _("This preview was already {0}.").format(card["outcome"]))]
+	allowed = {
+		"confirming": (None, "confirming"),  # again: a retry, or another window finishing the same commit
+		"confirmed": (None, "confirming"),
+		"open": ("confirming",),
+		"cancelled": (None,),
+	}[outcome]
+	if now not in allowed:
+		message_text = (
+			_("This change is being confirmed.")
+			if now == "confirming"
+			else _("This preview was already {0}.").format(now or _("open"))
+		)
+		result["errors"] = [_error("NO_CHANGE", message_text)]
+		result["outcome"] = now
 		return result
 	result["preview"] = preview(changes=[], notifications=[])
+	result["outcome"] = None if outcome == "open" else outcome
 	if dry_run:
 		result["ok"] = True
 		return result
-	card["outcome"] = outcome
+	card["outcome"] = result["outcome"]
 	doc.parts = json.dumps(parts)
 	_save(doc)
 	if outcome == "cancelled":
@@ -861,7 +884,9 @@ class Answer:
 				# What became of each change it proposed, so the model doesn't propose it again or misreport it.
 				for part in _json(row.parts, []):
 					if isinstance(part, dict) and part.get("type") == "preview":
-						outcome = part.get("outcome") or "not decided yet"
+						outcome = {None: "not decided yet", "confirming": "being confirmed"}.get(
+							part.get("outcome"), part.get("outcome")
+						)
 						text += f"\n[Proposed {cstr(part.get('label'))[:60]} ({part.get('tool')}): {outcome}]"
 			if text.strip():
 				out.append({"role": row.role, "content": text.strip()})

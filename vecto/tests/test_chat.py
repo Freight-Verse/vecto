@@ -413,6 +413,45 @@ class TestChat(FrappeTestCase):
 		result = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertTrue(result["ok"], result["errors"])
 
+	def test_a_card_is_claimed_before_its_commit_and_then_cant_be_cancelled(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		claim = chat.settle_preview(message, index, "confirming", dry_run=False)
+		self.assertEqual((claim["ok"], claim["outcome"]), (True, "confirming"))
+		again = chat.settle_preview(message, index, "confirming", dry_run=False)
+		self.assertTrue(again["ok"], again["errors"])  # a retry, or another window finishing the same commit
+		with patch("vecto.services.chat.frappe.enqueue") as audit:
+			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirming"))
+		audit.assert_not_called()
+		released = chat.settle_preview(message, index, "open", dry_run=False)  # the commit was refused
+		self.assertEqual((released["ok"], released["outcome"]), (True, None))
+		cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertTrue(cancel["ok"], cancel["errors"])
+		late = chat.settle_preview(message, index, "confirming", dry_run=False)
+		self.assertEqual((late["errors"][0]["code"], late["outcome"]), ("NO_CHANGE", "cancelled"))
+
+	def test_claiming_a_card_whose_change_was_committed_says_it_is_confirmed(self):
+		message = self.ask()["message"]
+		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
+		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		registry.write_audit(
+			{
+				"tool": card["tool"],
+				"method": card["method"],
+				"source": "chat",
+				"user": doc.person,
+				"status": "Success",
+				"mode": "Confirmed",
+				"dry_run": 0,
+				"args": "{}",
+				"idempotency_key": card["args"]["idempotency_key"],
+			}
+		)  # committed long ago: its idempotency record has expired, the audit keeps it
+		claim = chat.settle_preview(message, index, "confirming", dry_run=False)
+		self.assertEqual((claim["errors"][0]["code"], claim["outcome"]), ("NO_CHANGE", "confirmed"))
+
 	def test_the_model_hears_a_card_committed_from_its_button_was_confirmed(self):
 		first = self.ask()
 		doc = self.answer(first["message"], uses(("vecto_testchat_tender", {"number": "L-00042"})))

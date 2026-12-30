@@ -58,10 +58,11 @@
 			{{ state.error }}
 		</p>
 		<footer
-			v-if="!part.outcome"
+			v-if="!isSettled(part.outcome)"
 			class="flex items-center justify-end gap-2 border-t border-vecto-line px-3 py-2"
 		>
 			<Button
+				v-if="part.outcome !== 'confirming'"
 				:label="__('Cancel')"
 				:disabled="state.busy || state.uncertain"
 				data-part="vecto.chat.preview.cancel"
@@ -82,7 +83,7 @@
 import { computed } from "vue"
 import { Button } from "frappe-ui"
 import { changeValue, fieldLabel } from "@/modules/aiAudit"
-import { changesByRecord, type PreviewPart } from "@/chat"
+import { changesByRecord, isSettled, type PreviewPart } from "@/chat"
 import type { CardState } from "@/stores/chat"
 import { __ } from "@/translate"
 
@@ -94,7 +95,9 @@ const heading = computed(() =>
 		? __("Done")
 		: props.part.outcome === "cancelled"
 			? __("Cancelled · nothing changed")
-			: __("Preview · nothing has changed yet"),
+			: props.part.outcome === "confirming"
+				? __("Being confirmed · press {0} to finish", [props.part.label])
+				: __("Preview · nothing has changed yet"),
 )
 const dot = computed(() =>
 	props.part.outcome === "confirmed"

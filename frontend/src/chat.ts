@@ -27,7 +27,13 @@ export type PreviewPart = {
 	args: Record<string, unknown>
 	// record_title: the record's number or title (L-00042), added by the chat so the card says what it changes.
 	preview: { changes: (PreviewChange & { record_title?: string })[]; notifications?: string[] }
-	outcome: "confirmed" | "cancelled" | null
+	// confirming: claimed by the card's button, its commit not yet known to be done
+	outcome: "confirming" | "confirmed" | "cancelled" | null
+}
+
+/** Whether a card is decided: nothing more can be done with it. */
+export function isSettled(outcome: PreviewPart["outcome"] | undefined): boolean {
+	return outcome === "confirmed" || outcome === "cancelled"
 }
 export type ProblemPart = { type: "problem"; code: string; message: string }
 export type Part = TextPart | StepPart | PreviewPart | ProblemPart

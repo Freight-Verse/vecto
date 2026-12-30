@@ -122,24 +122,26 @@ def stop(message: str, dry_run: bool | str = True, idempotency_key: str | None =
 def settle_preview(
 	message: str,
 	part: int,
-	outcome: Literal["confirmed", "cancelled"],
+	outcome: Literal["confirming", "confirmed", "open", "cancelled"],
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
-	"""WRITE: Record what the person did with a preview card in a Vecto AI answer.
+	"""WRITE: Record what the person does with a preview card in a Vecto AI answer, one step at a time.
 
-	The card's own button commits the change through its tool; call this after, with confirmed, or with cancelled
-	when the person turns it down (the AI Audit Log shows it as Cancelled).
+	The card's button first claims the card (confirming), then commits the change through its tool with the card's
+	key, then records confirmed; a refused commit releases the claim (open). cancelled turns it down (the AI Audit
+	Log shows it as Cancelled); a card being confirmed, or whose change was committed, can't be cancelled.
 
 	Args:
 		message: The answer's ID.
 		part: The card's index in the answer's parts.
-		outcome: confirmed or cancelled.
+		outcome: confirming, confirmed, open or cancelled.
 		dry_run: Preview only. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, preview, errors}. Codes: INVALID_VALUE, NOT_FOUND, NO_CHANGE.
+		{ok, dry_run, replayed, preview, outcome (the card's outcome after this), errors}. Codes: INVALID_VALUE,
+		NOT_FOUND, NO_CHANGE (the card is past this step; `outcome` says where it is).
 	"""
 	return chat.settle_preview(message, int(part), outcome, dry_run=sbool(dry_run))
 

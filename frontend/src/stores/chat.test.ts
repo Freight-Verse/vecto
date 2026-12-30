@@ -148,26 +148,24 @@ describe("a preview card", () => {
 		tool_calls: 1,
 	})
 
-	it("commits through its own tool with the preview's key, then records it as confirmed", async () => {
+	it("claims the card, commits through its own tool with the preview's key, then records it as confirmed", async () => {
 		const m = message()
 		api.post.mockResolvedValue({ ok: true })
 		await chat.confirmCard(m, 0)
-		expect(api.post.mock.calls.map((c) => [c[0], (c[1] as { dry_run: boolean }).dry_run])).toEqual([
-			["vecto.api.chat.settle_preview", true], // still undecided on the server?
-			["vecto.api.tender.create", false],
-			["vecto.api.chat.settle_preview", false],
-		])
+		const steps = api.post.mock.calls.map((c) =>
+			c[0] === "vecto.api.chat.settle_preview" ? (c[1] as { outcome: string }).outcome : c[0],
+		)
+		expect(steps).toEqual(["confirming", "vecto.api.tender.create", "confirmed"])
 		expect(api.post.mock.calls[1][1]).toEqual({ load: "L-00042", idempotency_key: "k-preview", dry_run: false })
-		expect(api.post.mock.calls[2][1]).toMatchObject({ message: "a1", part: 0, outcome: "confirmed" })
 		expect(m.parts[0].outcome).toBe("confirmed")
 	})
 
-	it("after a lost answer, the button tries again with the same key; a refusal says why", async () => {
+	it("after a lost answer, the button tries again with the same key; a refusal says why and releases the card", async () => {
 		const m = message()
 		api.post.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("Failed to fetch"))
 		await chat.confirmCard(m, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: true })
-		expect(m.parts[0].outcome).toBeNull()
+		expect(m.parts[0].outcome).toBe("confirming")
 		api.post.mockResolvedValue({ ok: true })
 		await chat.confirmCard(m, 0)
 		const commits = api.post.mock.calls.filter((c) => c[0] === "vecto.api.tender.create")
@@ -187,6 +185,16 @@ describe("a preview card", () => {
 		chat.cards = {}
 		await chat.confirmCard(other, 0)
 		expect(chat.card("a1", 0)).toMatchObject({ uncertain: false, error: "Someone changed it. Ask again." })
+		expect(api.post.mock.calls.at(-1)?.[1]).toMatchObject({ outcome: "open" }) // the claim is released
+		expect(other.parts[0].outcome).toBeNull()
+	})
+
+	it("nothing is committed when the card can't be claimed: cancelled elsewhere, or no answer", async () => {
+		const m = message()
+		api.post.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await chat.confirmCard(m, 0)
+		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.settle_preview"])
+		expect(chat.card("a1", 0).error).toContain("nothing was changed")
 	})
 
 	it("Cancel records it as cancelled and changes nothing else", async () => {
@@ -415,6 +423,7 @@ describe("review fixes, round 5", () => {
 		api.post.mockRejectedValueOnce(
 			new ApiError([{ code: "NO_CHANGE", message: "This preview was already cancelled.", hint: null }], {
 				ok: false,
+				outcome: "cancelled",
 				errors: [{ code: "NO_CHANGE", message: "This preview was already cancelled." }],
 			}),
 		)
@@ -422,6 +431,7 @@ describe("review fixes, round 5", () => {
 		await chat.confirmCard(chat.messages[0], 0)
 		expect(api.post.mock.calls.map((c) => c[0])).toEqual(["vecto.api.chat.settle_preview"])
 		expect(chat.card("a1", 0).error).toBe("This preview was already cancelled.")
+		expect((chat.messages[0].parts[0] as typeof card).outcome).toBe("cancelled")
 	})
 
 	it("after a missed event, a card waits for the answer as saved instead of landing in the wrong place", async () => {
@@ -432,6 +442,21 @@ describe("review fixes, round 5", () => {
 		socket.listener!({ conversation: "c1", message: "a1", type: "part", index: 2, part: card })
 		await new Promise((r) => setTimeout(r, 0))
 		expect(chat.messages[0].parts.map((p) => p.type)).toEqual(["text", "step", "preview"])
+		chat.stopPolling()
+	})
+})
+
+describe("review fixes, round 6", () => {
+	it("after a chat fails to open, a question isn't sent to the chat shown before it", async () => {
+		chat.show(convo("c1"))
+		api.get.mockRejectedValueOnce(new Error("Failed to fetch"))
+		await chat.open("c9")
+		expect(await chat.send("Hi", {})).toBe(false)
+		expect(api.post).not.toHaveBeenCalled()
+		chat.newChat()
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c2", message: "a2" })
+		api.get.mockResolvedValue({ items: [] })
+		expect(await chat.send("Hi", {})).toBe(true)
 		chat.stopPolling()
 	})
 })

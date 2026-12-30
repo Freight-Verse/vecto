@@ -4,6 +4,7 @@ import {
 	CHAT_EVENT,
 	applyEvent,
 	isChatEvent,
+	isSettled,
 	type ChatEvent,
 	type ChatMessage,
 	type ChatStatus,
@@ -28,7 +29,7 @@ export type CardState = {
 	busy: boolean
 	error: string | null
 	uncertain: boolean
-	outcome?: "confirmed" | "cancelled" // settled here: kept until the server's copy says so too
+	outcome?: PreviewPart["outcome"] // set here: kept until the server's copy says so too
 }
 
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
@@ -127,7 +128,8 @@ export const useChat = defineStore("chat", {
 			for (const m of this.messages)
 				m.parts.forEach((p, i) => {
 					const outcome = this.cards[`${m.name}:${i}`]?.outcome
-					if (p.type === "preview" && !p.outcome && outcome) p.outcome = outcome
+					if (p.type === "preview" && !isSettled(p.outcome) && outcome && outcome !== p.outcome)
+						p.outcome = outcome
 				})
 		},
 		answered() {
@@ -233,7 +235,9 @@ export const useChat = defineStore("chat", {
 		async send(text: string, pageContext: Record<string, unknown>) {
 			const question = text.trim()
 			// While a chat opens, the question would go to the chat shown before it.
-			if (!question || this.sending || this.loading || this.answering || !this.status?.ready) return false
+			// After a chat failed to open, the question would go to the chat shown before it: Try Again or New Chat first.
+			if (!question || this.sending || this.loading || this.failedOpen || this.answering || !this.status?.ready)
+				return false
 			const body =
 				this.pending?.text === question
 					? this.pending.body
@@ -335,39 +339,48 @@ export const useChat = defineStore("chat", {
 		},
 		/** The card's button: commits the change through its own tool with the preview's key, so a second try after a
 		 * lost answer replays instead of acting twice; then records the card as confirmed. */
+		/**
+		 * The card's button, in three steps: claim the card on the server (another window can't cancel it meanwhile, and
+		 * nothing is committed if the claim fails), commit the change through its own tool with the card's key, then
+		 * record it as confirmed. A refused commit releases the claim; a lost answer keeps it, to finish with the same key.
+		 */
 		async confirmCard(message: ChatMessage, index: number) {
 			const part = message.parts[index] as PreviewPart | undefined
 			const state = this.card(message.name, index)
-			if (!part || part.type !== "preview" || part.outcome || state.busy) return
+			if (!part || part.type !== "preview" || isSettled(part.outcome) || state.busy) return
 			state.busy = true
 			state.error = null
 			try {
-				// Decided in another window (cancelled there)? The server's card says so; then nothing is committed here.
-				const check = await post<WriteResult>("vecto.api.chat.settle_preview", {
-					message: message.name,
-					part: index,
-					outcome: "confirmed",
-					dry_run: true,
-				}).catch((e) => (e instanceof ApiError && e.result ? (e.result as WriteResult) : null))
-				const decided = (check?.errors as { code: string; message: string }[] | undefined)?.[0]
-				if (decided?.code === "NO_CHANGE") {
-					state.error = decided.message
-					void this.reload()
+				try {
+					await this.settle(message.name, index, "confirming")
+				} catch (e) {
+					state.error =
+						e instanceof ApiError
+							? e.message
+							: __("Vecto couldn't check this card, so nothing was changed. Try again.")
 					return
 				}
-				await post<WriteResult>(part.method, { ...part.args, dry_run: false })
-				state.uncertain = false
-				this.settled(message, index, "confirmed")
-				await this.settle(message.name, index, "confirmed")
-			} catch (e) {
-				state.uncertain = !refused(e)
-				state.error = state.uncertain
-					? __(
+				this.settled(message, index, "confirming")
+				try {
+					await post<WriteResult>(part.method, { ...part.args, dry_run: false })
+				} catch (e) {
+					state.uncertain = !refused(e)
+					if (state.uncertain) {
+						state.error = __(
 							"No clear answer came from the server, so it may have been saved. Press the button again to finish it: it won't be done twice.",
 						)
-					: e instanceof ApiError
-						? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ")
-						: String(e)
+						return
+					}
+					state.error =
+						e instanceof ApiError ? [e.message, e.errors[0]?.hint].filter(Boolean).join(" ") : String(e)
+					await this.settle(message.name, index, "open").catch(() => undefined)
+					this.settled(message, index, null)
+					return
+				}
+				state.uncertain = false
+				this.settled(message, index, "confirmed")
+				// The change is done; if only this record fails, the next read shows it confirmed (its key was committed).
+				await this.settle(message.name, index, "confirmed").catch(() => undefined)
 			} finally {
 				state.busy = false
 			}
@@ -388,23 +401,29 @@ export const useChat = defineStore("chat", {
 			}
 		},
 		/** The outcome on the card as it is now: a realtime "done" or a read may have replaced the message meanwhile. */
-		settled(message: ChatMessage, index: number, outcome: "confirmed" | "cancelled") {
+		settled(message: ChatMessage, index: number, outcome: PreviewPart["outcome"]) {
 			const part = (this.messages.find((m) => m.name === message.name) ?? message).parts[index]
 			if (part?.type === "preview") part.outcome = outcome
 			this.card(message.name, index).outcome = outcome
 		},
-		async settle(message: string, part: number, outcome: "confirmed" | "cancelled") {
+		/**
+		 * One step on the server's card. When the card is already past it (another window decided it, or its change was
+		 * committed), the card here takes the server's outcome and the step throws with the server's words.
+		 */
+		async settle(message: string, index: number, outcome: "confirming" | "confirmed" | "open" | "cancelled") {
 			try {
 				await post("vecto.api.chat.settle_preview", {
 					message,
-					part,
+					part: index,
 					outcome,
 					dry_run: false,
 					idempotency_key: key(),
 				})
 			} catch (e) {
-				// Confirmed: the change itself is done; only the card's record failed, and it says so on the next read.
-				if (outcome === "cancelled") throw e
+				const server = e instanceof ApiError ? (e.result?.outcome as PreviewPart["outcome"] | undefined) : undefined
+				const shown = this.messages.find((m) => m.name === message)
+				if (server !== undefined && shown) this.settled(shown, index, server)
+				throw e
 			}
 		},
 	},
