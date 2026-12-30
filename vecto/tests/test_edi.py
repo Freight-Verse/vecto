@@ -483,6 +483,20 @@ class TestReceiveChecks(EDICase):
 		self.assertEqual(codes(edi.reprocess(name, dry_run=False)), ["NOT_SET_UP"])
 		self.assertFalse(frappe.db.get_value("EDI Message", name, "shipment_order"))
 
+	def test_a_test_partners_204_is_answered_but_makes_no_order(self):
+		frappe.db.set_value("EDI Partner", self.partner.name, "usage", "Test")
+		self.partner.reload()
+		out = self.receive(tender(usage="Test", isa=7000))
+		msg = out["messages"][0]
+		self.assertEqual(msg["status"], "Needs Response")
+		self.assertFalse(msg["shipment_order"])
+		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+		self.assertTrue(edi.respond(msg["name"], accept=False, reason="Test", dry_run=False)["ok"])
+		(answer,) = self.out("990")
+		self.assertIn("*T*>~", answer.raw)  # the answer is marked test too
+		self.receive(tender(usage="Test", isa=7001, purpose="01"))
+		self.assertFalse(frappe.db.exists("Shipment Order", {"shipper": self.shipper}))
+
 	def test_a_test_interchange_never_reaches_a_production_partner(self):
 		out = edi.receive(tender(usage="Test"), dry_run=False)
 		self.assertEqual(codes(out), ["WRONG_USAGE"])

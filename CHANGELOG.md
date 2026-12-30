@@ -13,7 +13,7 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   check calls and stop times send 214s for event types with an X12 code (filled in for the defaults); a submitted
   invoice sends a 210; every group gets a 997, and the partner's 997s mark ours Acknowledged or Rejected. Outgoing
   messages wait in an outbox a connector (VAN or AS2 gateway) collects through the API, with a new EDI Connector
-  role. Settings → EDI holds your ISA ID and SCAC. Eleven new tools (`vecto_edi_*`).
+  role. A test partner's 204s are read and answered but make no order. Settings → EDI holds your ISA ID and SCAC. Eleven new tools (`vecto_edi_*`).
 - Times (received, filed, added, due, "5 min ago") now show the right moment when your browser is in another time
   zone than the site: Vecto reads the server's times in the site's zone (System Settings) on every screen.
 - Vecto AI reads documents (Intake, part 1): Settings → Vecto Settings → Vecto AI picks the Intake Model, one of the

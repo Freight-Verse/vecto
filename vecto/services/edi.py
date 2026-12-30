@@ -480,6 +480,16 @@ def _process_204(msg, partner, tx, ic) -> None:
 		msg.error = "; ".join(c["text"] for c in failed)
 		_save(msg)
 		return
+	if (partner.usage or "Production") == "Test":
+		# A test tender is read, checked and answered (997, 990) so the partner can certify the exchange, but it never
+		# creates, changes or cancels a Shipment Order (maintainer, 2026-12-30).
+		checks.append(_check("order", True, _("Test interchange: no Shipment Order is made.")))
+		msg.checks = json.dumps(checks)
+		msg.error = None
+		if purpose != "Original":
+			_close_earlier(msg)
+		_wait_or_close(msg, partner, purpose)
+		return
 	if purpose == "Cancel":
 		outcome = _cancel_order(existing, data["shipment_id"])
 	elif purpose in ("Change", "Replace") and existing:
@@ -501,6 +511,11 @@ def _process_204(msg, partner, tx, ic) -> None:
 	msg.error = None
 	if purpose != "Original":
 		_close_earlier(msg)
+	_wait_or_close(msg, partner, purpose)
+
+
+def _wait_or_close(msg, partner, purpose: str) -> None:
+	"""A cancel needs no answer; any other 204 waits for its 990 within the partner's hours."""
 	if purpose == "Cancel":
 		msg.status = "Parsed"
 	else:
