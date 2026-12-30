@@ -1110,6 +1110,8 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 	if not frappe.db.exists(MESSAGE, name):
 		return _refuse(result, "NOT_FOUND", _("EDI Message {0} not found.").format(name))
 	msg = frappe.get_doc(MESSAGE, name, for_update=True)
+	if not frappe.has_permission(MESSAGE, "read", msg):
+		return _refuse(result, "NOT_PERMITTED", _("You can't read this message."))
 	if modified and get_datetime(modified) != get_datetime(msg.modified):
 		return _refuse(
 			result, "RECORD_CHANGED", _("Someone changed this message since you opened it."), _("Reload.")

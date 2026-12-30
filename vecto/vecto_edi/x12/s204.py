@@ -114,9 +114,9 @@ def read(tx: Transaction) -> dict:
 				else "Delivery"
 				if seg.get(2) in DELIVERY_REASONS
 				else "",
-				"weight": _number(seg.get(3)),
+				"weight": _number(seg.get(3), out, f"S5 {seg.get(1)} weight"),
 				"weight_unit": _unit(out, seg.get(4), f"S5 {seg.get(1)}"),
-				"pieces": _number(seg.get(5)),
+				"pieces": _number(seg.get(5), out, f"S5 {seg.get(1)} pieces"),
 				"reference": "",
 				"start": None,
 				"end": None,
@@ -165,16 +165,21 @@ def read(tx: Transaction) -> dict:
 			stop["city"], stop["state"], stop["zip"] = seg.get(1), seg.get(2), seg.get(3)
 		elif tag == "AT8" and stop is None:
 			out["weight_unit"] = _unit(out, seg.get(2), "AT8")
-			out["weight"] = _number(seg.get(3))
-			out["pieces"] = _number(seg.get(4))
+			out["weight"] = _number(seg.get(3), out, "AT8 weight")
+			out["pieces"] = _number(seg.get(4), out, "AT8 pieces")
 			out["refs"]["weight"] = "AT8"
 		elif tag == "AT8":
 			# A stop's own AT8 (in its loop) gives its weight and pieces when S5 didn't.
-			if not stop["weight"] and _number(seg.get(3)):
-				stop["weight"] = _number(seg.get(3))
-				stop["weight_unit"] = _unit(out, seg.get(2), f"AT8 at S5 {stop['sequence']}")
-			if not stop["pieces"] and _number(seg.get(4)):
-				stop["pieces"] = _number(seg.get(4))
+			where = f"AT8 at S5 {stop['sequence']}"
+			weight, pieces = (
+				_number(seg.get(3), out, f"{where} weight"),
+				_number(seg.get(4), out, f"{where} pieces"),
+			)
+			if not stop["weight"] and weight:
+				stop["weight"] = weight
+				stop["weight_unit"] = _unit(out, seg.get(2), where)
+			if not stop["pieces"] and pieces:
+				stop["pieces"] = pieces
 		elif tag == "L5" and not out["commodity"]:
 			out["commodity"] = seg.get(2)
 			out["refs"]["commodity"] = "L5"
@@ -224,8 +229,13 @@ def read(tx: Transaction) -> dict:
 	return out
 
 
-def _number(value: str) -> float | None:
+def _number(value: str, out: dict | None = None, where: str = "") -> float | None:
+	"""A number, or None when the element is empty. A value that isn't a number is a problem, never a silent 0."""
 	try:
 		return float(value) if value else None
 	except ValueError:
+		if out is not None:
+			out["problems"].append(
+				{"field": "weight", "message": f"{where}: {value} isn't a number.", "ref": where}
+			)
 		return None

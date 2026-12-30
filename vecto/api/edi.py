@@ -12,9 +12,12 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import edi
 
+# X12 is customer data: the tool-call audit keeps only message numbers (brief 0047).
+PRIVATE = ("raw", "parsed")
+
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, private=PRIVATE)
 def search(
 	view: Literal["attention", "all", "in", "out"] = "attention",
 	query: str | None = None,
@@ -48,7 +51,7 @@ def search(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, private=PRIVATE)
 def get(name: str) -> dict:
 	"""READ: one EDI message: the raw X12, what Vecto read from it with each value's segment, the checks, the trading
 	partner, and the 990 and 997s that answer it.
@@ -69,7 +72,7 @@ def get(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def receive(
 	raw: str,
 	channel: Literal["API", "Upload", "Connector"] = "API",
@@ -99,7 +102,7 @@ def receive(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def respond(
 	name: str,
 	accept: bool | str,
@@ -138,7 +141,7 @@ def respond(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def reprocess(
 	name: str,
 	modified: str | None = None,
@@ -166,7 +169,7 @@ def reprocess(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def outbox(
 	limit: int = 20,
 	dry_run: bool | str = True,
@@ -193,7 +196,7 @@ def outbox(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def mark_sent(
 	name: str,
 	channel: Literal["Connector", "Download"] = "Connector",
@@ -221,7 +224,7 @@ def mark_sent(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def mark_failed(
 	name: str,
 	error: str,
@@ -249,7 +252,7 @@ def mark_failed(
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, private=PRIVATE)
 def partner_list() -> dict:
 	"""READ: EDI trading partners: the customer each tenders for, its X12 IDs and the documents it exchanges.
 
@@ -264,7 +267,7 @@ def partner_list() -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, private=PRIVATE)
 def partner_get(name: str) -> dict:
 	"""READ: one EDI trading partner.
 
@@ -279,7 +282,7 @@ def partner_get(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def partner_save(
 	values: dict | str,
 	name: str | None = None,

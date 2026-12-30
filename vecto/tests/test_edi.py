@@ -973,6 +973,55 @@ class TestConnectorAndPermissions(EDICase):
 			frappe.db.get_value("EDI Message", out["messages"][0]["name"], "ack_status"), "997 sent"
 		)
 
+	def test_reprocess_checks_the_users_permission_on_the_message(self):
+		bad = self.receive(tender(zip2="3811", isa=8100))["messages"][0]["name"]
+		other = frappe.get_doc(
+			{
+				"doctype": "EDI Partner",
+				"partner_name": "_Test Other EDI",
+				"shipper": self.shipper,
+				"isa_qualifier": "ZZ",
+				"isa_id": "OTHERPARTNER",
+				"is_active": 0,
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": self.dispatcher,
+				"allow": "EDI Partner",
+				"for_value": other.name,
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(self.dispatcher)
+		try:
+			self.assertEqual(codes(edi.reprocess(bad, dry_run=True)), ["NOT_PERMITTED"])
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_audit_keeps_no_x12(self):
+		from vecto.api import edi as api
+		from vecto.mcp import registry
+
+		raw = tender(isa=8200)
+		with patch.object(registry, "_audit") as audit:
+			api.receive(raw=raw, dry_run=True)
+			api.receive(raw=raw, dry_run=False, idempotency_key="edi-audit-8200")
+			name = frappe.get_all("EDI Message", filters={"isa_control": "000008200"}, pluck="name", limit=1)[
+				0
+			]
+			api.get(name)
+		for call in audit.call_args_list:
+			row = call.args[0]
+			self.assertNotIn("ISA*", row["args"] + (row["result_summary"] or ""))
+			self.assertNotIn("NG-4471", row["args"])
+
+	def test_a_number_that_isnt_one_is_a_problem(self):
+		raw = re.sub(r"S5\*2\*(\w+)\*[\d.]+\*", r"S5*2*\1*12X*", tender(), count=1)
+		self.assertIn("12X", raw)
+		data = s204.read(x12.parse(raw).groups[0].transactions[0])
+		self.assertTrue(any("isn't a number" in p["message"] for p in data["problems"]), data["problems"])
+
 	def test_one_active_partner_per_isa_id_in_the_database(self):
 		other = frappe.get_doc(
 			{
