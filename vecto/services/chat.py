@@ -504,7 +504,7 @@ def send(
 	else:
 		doc.model = model
 		doc.last_message_at = now_datetime()
-		if page_context:
+		if page_context is not None:  # {} from a page with no record clears the last one
 			doc.page_context = json.dumps(page_context)
 		_save(doc)
 	_message(doc.name, "user", content=text, status="done")
@@ -567,7 +567,8 @@ def settle_preview(message: str, part: int, outcome: str, *, dry_run: bool = Tru
 	if not frappe.db.exists("Vecto AI Message", message):
 		result["errors"] = [_error("NOT_FOUND", _("Answer not found."))]
 		return result
-	doc = frappe.get_doc("Vecto AI Message", message)
+	# Locked on a commit: the answer's job may be saving the same message (it locks it too).
+	doc = frappe.get_doc("Vecto AI Message", message, for_update=not dry_run)
 	parts = _json(doc.parts, [])
 	card = parts[part] if doc.person == frappe.session.user and 0 <= cint(part) < len(parts) else None
 	if not card or card.get("type") != "preview":
@@ -739,11 +740,22 @@ class Answer:
 		rows = frappe.get_all(
 			"Vecto AI Message",
 			filters={"conversation": self.doc.conversation, "name": ("!=", self.doc.name)},
-			fields=["role", "content"],
+			fields=["role", "content", "parts"],
 			order_by="creation desc, name desc",
 			limit_page_length=HISTORY,
 		)
-		return [{"role": r.role, "content": r.content or ""} for r in reversed(rows) if r.content]
+		out = []
+		for row in reversed(rows):
+			text = row.content or ""
+			if row.role == "assistant":
+				# What became of each change it proposed, so the model doesn't propose it again or misreport it.
+				for part in _json(row.parts, []):
+					if isinstance(part, dict) and part.get("type") == "preview":
+						outcome = part.get("outcome") or "not decided yet"
+						text += f"\n[Proposed {cstr(part.get('label'))[:60]} ({part.get('tool')}): {outcome}]"
+			if text.strip():
+				out.append({"role": row.role, "content": text.strip()})
+		return out
 
 	def _tools(self) -> list[dict]:
 		from vecto.mcp import registry
@@ -889,7 +901,8 @@ class Answer:
 				part["outcome"] = saved["outcome"]
 
 	def _save_progress(self) -> None:
-		doc = frappe.get_doc("Vecto AI Message", self.doc.name)
+		# Locked: settle_preview may save the same message at this moment (it locks it too).
+		doc = frappe.get_doc("Vecto AI Message", self.doc.name, for_update=True)
 		self._keep_outcomes(doc)
 		doc.update({"content": self.text, "parts": json.dumps(self.parts), "tool_calls": self.steps})
 		_save(doc)
@@ -900,7 +913,8 @@ class Answer:
 		self.finish("failed", code)
 
 	def finish(self, status: str, code: str | None = None) -> None:
-		doc = frappe.get_doc("Vecto AI Message", self.doc.name)  # fresh: the job may have committed steps
+		# Fresh and locked: the job committed steps, and settle_preview may save the message now.
+		doc = frappe.get_doc("Vecto AI Message", self.doc.name, for_update=True)
 		self._keep_outcomes(doc)
 		if code and code not in {p.get("code") for p in self.parts if p["type"] == "problem"}:
 			self.parts.append({"type": "problem", "code": code, "message": _problem_text(code)})

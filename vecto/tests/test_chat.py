@@ -739,6 +739,44 @@ class TestChat(FrappeTestCase):
 		sent = json.dumps(self.model.call_args_list[1].kwargs["messages"])
 		self.assertNotIn("hunter2", sent)
 
+	def test_saves_of_an_answer_and_its_card_lock_the_message(self):
+		message = self.ask()["message"]
+		real = frappe.get_doc
+		locked = []
+
+		def get_doc(*args, **kwargs):
+			if args[:1] == ("Vecto AI Message",) and len(args) > 1:
+				locked.append(bool(kwargs.get("for_update")))
+			return real(*args, **kwargs)
+
+		with patch("vecto.services.chat.frappe.get_doc", side_effect=get_doc):
+			doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-1"})))
+			index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+			worker = sum(locked)  # the progress save and the finish lock it; plain reads don't save
+			locked.clear()
+			with patch("vecto.services.chat.frappe.enqueue"):
+				chat.settle_preview(message, index, "cancelled", dry_run=False)
+		self.assertGreaterEqual(worker, 2)
+		self.assertTrue(locked and all(locked))
+
+	def test_an_empty_page_context_clears_the_last_record(self):
+		result = self.ask(page_context={"label": "Load", "record": "L-00042"})
+		self.answer(result["message"], says("OK."))
+		self.ask("And now?", conversation=result["conversation"], page_context={})
+		self.assertEqual(chat.conversation(result["conversation"])["page_context"], {})
+
+	def test_the_next_question_knows_what_became_of_a_proposal(self):
+		result = self.ask("Tender L-1")
+		doc = self.answer(result["message"], uses(("vecto_testchat_tender", {"number": "L-1"})))
+		index = next(i for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
+		with patch("vecto.services.chat.frappe.enqueue"):
+			chat.settle_preview(result["message"], index, "cancelled", dry_run=False)
+		second = self.ask("Why not?", conversation=result["conversation"])
+		self.answer(second["message"], says("You cancelled it."))
+		history = self.model.call_args.kwargs["messages"]
+		assistant = [m["content"] for m in history if m["role"] == "assistant"]
+		self.assertTrue(any("Proposed Tender Testchat" in c and "cancelled" in c for c in assistant))
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")
