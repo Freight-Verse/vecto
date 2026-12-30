@@ -127,18 +127,18 @@
   },
   {
    "fieldname": "record_doctype",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "label": "Record Type",
-   "options": "DocType",
-   "read_only": 1
+   "read_only": 1,
+   "description": "Text, not a Link: an audit row must never stop a DocType or record being deleted."
   },
   {
    "fieldname": "record_name",
-   "fieldtype": "Dynamic Link",
+   "fieldtype": "Data",
    "label": "Record",
-   "options": "record_doctype",
    "read_only": 1,
-   "search_index": 1
+   "search_index": 1,
+   "description": "The record's ID as text, not a Dynamic Link: Frappe refuses to delete a record a link points to, and audit rows are permanent."
   },
   {
    "fieldname": "column_break_3",

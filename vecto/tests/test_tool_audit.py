@@ -308,6 +308,62 @@ class TestToolAudit(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort=[{"field": "args"}])
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort="time")
 
+	def test_a_record_the_caller_cant_read_stays_as_they_gave_it(self):
+		theirs = row(user=self.other, tool=self.tool)
+		number = frappe.db.get_value("Vecto Tool Call", theirs, "audit_number")
+		# A Dispatcher asks for someone else's entry by number: refused, and their own entry names only that number.
+		entry = frappe.get_doc(
+			"Vecto Tool Call",
+			row(
+				user=self.dispatcher,
+				tool="vecto_tool_audit_get",
+				status="Error",
+				error_code="PermissionError",
+				record_doctype="Vecto Tool Call",
+				record_name=number,
+			),
+		)
+		self.assertEqual((entry.record_doctype, entry.record_name, entry.record_title), (None, None, number))
+		# An admin asking the same is told the record.
+		entry = frappe.get_doc(
+			"Vecto Tool Call",
+			row(
+				user=self.admin,
+				tool="vecto_tool_audit_get",
+				record_doctype="Vecto Tool Call",
+				record_name=number,
+			),
+		)
+		self.assertEqual((entry.record_name, entry.record_title), (theirs, number))
+
+	def test_an_audited_record_can_still_be_deleted(self):
+		todo = frappe.get_doc({"doctype": "ToDo", "description": "_audit delete"}).insert()
+		entry = row(tool=self.tool, record_doctype="ToDo", record_name=todo.name)
+		self.assertEqual(frappe.db.get_value("Vecto Tool Call", entry, "record_name"), todo.name)
+		frappe.delete_doc("ToDo", todo.name)  # an audit row is history, not a link that holds the record
+		self.assertFalse(frappe.db.exists("ToDo", todo.name))
+		self.assertEqual(
+			frappe.db.get_value("Vecto Tool Call", entry, "record_title"), "_audit delete"
+		)  # its title
+
+	def test_later_pages_read_the_log_as_it_was_at_the_first(self):
+		old = [row(tool=self.tool), row(tool=self.tool)]
+		first = tool_audit.search(tool=self.tool, limit=1)
+		row(tool=self.tool)  # reading the log adds a row before the next page is fetched
+		second = tool_audit.search(tool=self.tool, limit=1, cursor=first["next_cursor"])
+		self.assertEqual([first["items"][0]["name"], second["items"][0]["name"]], [old[1], old[0]])
+		self.assertEqual((first["total"], second["total"], second["has_more"]), (2, 2, False))
+		self.assertRaises(frappe.ValidationError, tool_audit.search, cursor="1@not a time")
+
+	def test_a_long_chain_still_shows_the_entry(self):
+		key = frappe.generate_hash()
+		names = [
+			row(tool=self.tool, idempotency_key=key, dry_run=1) for _ in range(tool_audit.CHAIN_LIMIT + 2)
+		]
+		entry = tool_audit.get(names[-1])
+		self.assertEqual(entry["chain_total"], tool_audit.CHAIN_LIMIT + 2)
+		self.assertEqual([c["name"] for c in entry["chain"]], [*names[: tool_audit.CHAIN_LIMIT], names[-1]])
+
 	def test_unknown_entry(self):
 		self.assertRaises(frappe.DoesNotExistError, tool_audit.get, "A-99999999")
 

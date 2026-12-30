@@ -47,7 +47,7 @@ def search(
 		date_from: First day, YYYY-MM-DD, in the site's time zone.
 		date_to: Last day, YYYY-MM-DD.
 		sort: List of {field, dir}; fields time, audit_number, tool, mode, user, source, record, duration.
-		cursor: next_cursor from the previous page.
+		cursor: next_cursor from the previous page. Every page reads the log as it was at the first page.
 		limit: Rows per page, at most 50.
 
 	Returns:
@@ -77,15 +77,17 @@ def search(
 def get(ref: str) -> dict:
 	"""READ: One AI Audit Log entry: the call's arguments and result, What Changed, its record and its chain.
 
-	The chain is every call the same user made to the same tool with the same idempotency key, in time order: the
-	preview, then the confirm (and any replays). Secrets are masked and private fields (EDI's raw X12) withheld, as
+	The chain is the calls the same user made to the same tool with the same idempotency key, in time order: the
+	preview, then the confirm (and any replays). It holds the first 20, plus this entry if it comes later;
+	chain_total says how many there are. Secrets are masked and private fields (EDI's raw X12) withheld, as
 	stored. TMS Admins and System Managers read any entry; others only their own.
 
 	Args:
 		ref: The entry's audit number (A-02318) or ID.
 
 	Returns:
-		The search row's fields plus {args, result, changes: [{doctype, name, field, from, to}], chain: [rows]}.
+		The search row's fields plus {args, result, changes: [{doctype, name, field, from, to}], chain: [rows],
+		chain_total}.
 		Raises not found for an unknown ref and a permission error for someone else's entry.
 	"""
 	return tool_audit.get(ref)

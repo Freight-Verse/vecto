@@ -12,13 +12,14 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import cint, cstr, get_datetime
+from frappe.utils import cint, cstr, get_datetime, now_datetime
 
 from vecto.services.numbering import next_number
 
 DOCTYPE = "Vecto Tool Call"
 MODES = ("Read", "Preview", "Confirmed", "Denied", "Error")
 DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
+CHAIN_LIMIT = 20  # a chain is a preview, a confirm and its replays; past this, the entry itself is added
 VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error"}
 # The field people read as a record's number; other DocTypes show their title field.
 NUMBER_FIELDS = {
@@ -80,13 +81,16 @@ def prepare(doc) -> None:
 
 
 def with_record(row: dict) -> dict:
-	"""The row with its record's ID and number, from the ID or number the call gave. Runs before the insert: Frappe
-	checks links before `before_insert`. A record that doesn't exist keeps what was asked, as text, with no link."""
+	"""The row with its record's ID and number, from the ID or number the call gave. A record that doesn't exist, or
+	that the caller can't read, keeps only what the call gave, as text."""
 	doctype, value = row.get("record_doctype"), row.get("record_name")
 	if not (doctype and value):
 		return row
 	row = dict(row)
 	name = resolve_record(doctype, value)
+	# Only what the caller may read: their own entry must not tell them a record's ID or number they were refused.
+	if name and not frappe.has_permission(doctype, "read", name, user=row.get("user") or frappe.session.user):
+		name = None
 	if name:
 		row["record_name"] = name
 		row["record_title"] = row.get("record_title") or record_title(doctype, name)
@@ -202,11 +206,13 @@ def search(
 		order.append(f"`tab{DOCTYPE}`.`{field}` {way}")
 	# Ties keep one order across pages.
 	order += [f"`tab{DOCTYPE}`.`creation` desc", f"`tab{DOCTYPE}`.`name` desc"]
+	# Reading the log adds rows to it: every page reads the log as it was at the first page, so rows don't shift.
+	start, until = _parse_cursor(cursor)
+	filters["creation"] = _within(filters.get("creation"), until)
 	rows = frappe.get_list(
 		DOCTYPE, filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
 	)
 	total = cint((rows or [{}])[0].get("total"))
-	start = cint(cursor) if cursor else 0
 	size = max(1, min(cint(limit) or 30, 50))
 	rows = frappe.get_list(
 		DOCTYPE,
@@ -222,9 +228,34 @@ def search(
 	return {
 		"items": items,
 		"total": total,
-		"next_cursor": str(start + len(items)) if more else None,
+		"next_cursor": f"{start + len(items)}@{until}" if more else None,
 		"has_more": more,
 	}
+
+
+def _parse_cursor(cursor: str | None) -> tuple[int, str]:
+	"""(offset, the first page's time) from `"<offset>@<time>"`; a first page starts now."""
+	if not cursor:
+		return 0, str(now_datetime())
+	offset, _sep, until = cstr(cursor).partition("@")
+	try:
+		return max(cint(offset), 0), str(get_datetime(until)) if until else str(now_datetime())
+	except Exception:
+		raise frappe.ValidationError(
+			_("This page's cursor can't be read; start again from the first page.")
+		) from None
+
+
+def _within(creation_filter, until: str):
+	"""The creation filter, kept to rows made by `until`."""
+	if not creation_filter:
+		return ("<=", until)
+	op, value = creation_filter
+	if op == "between":
+		return ("between", [value[0], min(get_datetime(value[1]), get_datetime(until))])
+	if op == "<=":
+		return ("<=", min(get_datetime(value), get_datetime(until)))
+	return ("between", [value, until])  # >= date_from
 
 
 def resolve(ref: str) -> str | None:
@@ -246,21 +277,27 @@ def get(ref: str) -> dict:
 		raise frappe.DoesNotExistError(_("Audit entry {0} not found").format(ref))
 	doc = frappe.get_doc(DOCTYPE, name)
 	frappe.has_permission(DOCTYPE, "read", doc, throw=True)
-	chain = [doc.as_dict()]
+	chain, chain_total = [doc.as_dict()], 1
 	if doc.idempotency_key:
+		same = {"user": doc.user, "tool": doc.tool, "idempotency_key": doc.idempotency_key}
 		chain = frappe.get_list(
 			DOCTYPE,
-			filters={"user": doc.user, "tool": doc.tool, "idempotency_key": doc.idempotency_key},
+			filters=same,
 			fields=list(ROW_FIELDS),
 			order_by=f"`tab{DOCTYPE}`.`creation` asc, `tab{DOCTYPE}`.`name` asc",
-			limit_page_length=20,
+			limit_page_length=CHAIN_LIMIT,
 		)
+		counted = frappe.get_list(DOCTYPE, filters=same, fields=[{"COUNT": "name", "as": "total"}])
+		chain_total = cint((counted or [{}])[0].get("total"))
+		if doc.name not in {c.name for c in chain}:  # a long run of retries: the entry itself still shows
+			chain.append(doc.as_dict())
 	out = shape_rows([doc.as_dict()])[0]
 	out.update(
 		args=_json(doc.args),
 		result=_json(doc.result_summary),
 		changes=_json(doc.changes) or [],
 		chain=shape_rows(chain),
+		chain_total=chain_total,
 	)
 	return out
 
