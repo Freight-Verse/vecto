@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-30 · brief 0045 (Shipments) is done (#287); brief 0046 (Intake) part 1 is done (#288), part 2 (backend) is done (#289), part 3 (screen) is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-30 · brief 0046 (Intake) is done (#288–#290); brief 0047 (EDI) part 1 is done (#292), part 2 (screens) is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -37,12 +37,13 @@ three fixes, released on 2026-12-19.
     (Settings → Vecto Settings → Vecto AI; off by default). Vecto's minimum Frappe is now 16.61.0 (#288). Part 2 is the
     Intake backend (#289). Part 3 is the Intake screen (#290); brief 0046 is done. Site time zone on every screen (#291).
 15. EDI (brief 0047, two PRs): part 1, the backend (Vecto EDI module, X12 reader and writer, 204 → Shipment Order,
-    990, 214, 210, 997, the connector outbox), is in review. Part 2 is the EDI screens (boards 90–93) and a Trading
-    Partners page.
+    990, 214, 210, 997, the connector outbox), is merged (#292). Part 2, the EDI screens (boards 90–93) and
+    Settings → Trading Partners, is in review; it finishes brief 0047.
 
 ## Recently completed (merged to `develop`)
 | PR | What |
 |---|---|
+| #292 | EDI backend (0047 part 1): Vecto EDI module, X12 204 in → Shipment Order, 990, 214, 210, 997, connector outbox |
 | #285, #286 | Claims (0044): the Vecto Claims module, deadlines, filing by email, payments; the Claims list and claim page |
 | #259 | Block states (0039): updated, couldn't load, Report Problem, not installed, no access |
 | #258 | Billing screens (0038 part 2): two rates per charge, the Billing tab, Charges to Approve, Charge Codes |

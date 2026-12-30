@@ -18,6 +18,8 @@ export default createRouter({
 		{ path: "/reports", name: "reports", component: SpacePage, props: { legacyPath: "/reports" } },
 		// Intake: incoming email and uploads, read by Vecto AI and filed with one Confirm (brief 0046 part 3).
 		{ path: "/intake", name: "intake", component: SpacePage, props: { legacyPath: "/intake" } },
+		// Admin: EDI messages with trading partners (brief 0047 part 2).
+		{ path: "/edi", name: "edi", component: SpacePage, props: { legacyPath: "/edi" } },
 		// Operations: OS&D and cargo claims (brief 0044 part 2).
 		{ path: "/claims", name: "claims", component: SpacePage, props: { legacyPath: "/claims" } },
 		// Operations: customer orders split into loads (brief 0045).
@@ -82,6 +84,12 @@ export default createRouter({
 			name: "settings-shipment-order-statuses",
 			component: SpacePage,
 			props: { legacyPath: "/settings/shipment-order-statuses" },
+		},
+		{
+			path: "/settings/trading-partners",
+			name: "settings-trading-partners",
+			component: SpacePage,
+			props: { legacyPath: "/settings/trading-partners" },
 		},
 		{
 			path: "/settings/claim-statuses",
@@ -158,6 +166,13 @@ export default createRouter({
 			path: "/shipments/:orderRef",
 			name: "shipment",
 			component: () => import("@/pages/ShipmentOrderPage.vue"),
+			props: true,
+		},
+		// An EDI message: raw X12 beside what Vecto read, its checks, Reprocess and the 990 (brief 0047 part 2).
+		{
+			path: "/edi/:messageRef",
+			name: "edi-message",
+			component: () => import("@/pages/EdiMessagePage.vue"),
 			props: true,
 		},
 		// A Claim: amounts, evidence, who pays, filing with the carrier and payments (brief 0044 part 2).

@@ -1658,16 +1658,37 @@ def set_labels() -> dict:
 	}
 
 
+def _count(filters: dict, or_filters: dict | None = None) -> int:
+	rows = frappe.get_list(
+		MESSAGE, filters=filters, or_filters=or_filters, fields=[{"COUNT": "name", "as": "total"}]
+	)
+	return cint((rows or [{}])[0].get("total"))
+
+
+STATUSES = ("Received", "Parsed", "Needs Response", "Error", "Queued", "Sent", "Acknowledged", "Rejected")
+SORTS = {
+	"message_number": "message_number",
+	"status": "status",
+	"partner": "partner",
+	"x12_set": "x12_set",
+	"direction": "direction",
+	"creation": "creation",
+}
+
+
 def search(
 	*,
 	view: str = "attention",
 	query: str | None = None,
 	partner: str | None = None,
 	x12_set: str | None = None,
+	status: str | None = None,
+	sort: list | None = None,
+	cursor: str | None = None,
 	limit: int = 30,
-	start: int = 0,
 ) -> dict:
-	"""Messages, newest first. Views: attention (Needs Response, Error, Rejected), all, in, out."""
+	"""Messages, newest first: {items, total, next_cursor, has_more, attention_count}. Views: attention (Needs
+	Response, Error, Rejected), all, in, out."""
 	if not can_read():
 		raise frappe.PermissionError(_("You can't read EDI messages."))
 	filters: dict = {}
@@ -1675,6 +1696,12 @@ def search(
 		filters["status"] = ("in", ATTENTION)
 	elif view in ("in", "out"):
 		filters["direction"] = view.capitalize()
+	if status:
+		if status not in STATUSES:
+			raise frappe.ValidationError(_("Unknown EDI message status {0}").format(status))
+		# Within the view: a status outside Needs Attention finds nothing there, as the toolbar says.
+		keep = [status] if view != "attention" or status in ATTENTION else []
+		filters["status"] = ("in", keep or [""])
 	if partner:
 		filters["partner"] = partner
 	if x12_set:
@@ -1684,23 +1711,38 @@ def search(
 	if q:
 		like = f"%{q}%"
 		or_filters = {"message_number": ("like", like), "shipment_id": ("like", like)}
-	limit = max(1, min(cint(limit) or 30, 50))
+		partners = frappe.get_list(PARTNER, filters={"partner_name": ("like", like)}, pluck="name")
+		if partners:
+			or_filters["partner"] = ("in", partners)
+	order = []
+	for s in sort or []:
+		field = SORTS.get(cstr((s or {}).get("field")))
+		if not field:
+			raise frappe.ValidationError(
+				_("Can't sort EDI messages by {0}").format(cstr((s or {}).get("field")))
+			)
+		order.append(f"`tab{MESSAGE}`.`{field}` {'asc' if cstr(s.get('dir')).lower() == 'asc' else 'desc'}")
+	order.append(f"`tab{MESSAGE}`.`creation` desc")
+	total = _count(filters, or_filters)
+	start = cint(cursor) if cursor else 0
+	size = max(1, min(cint(limit) or 30, 50))
 	rows = frappe.get_list(
 		MESSAGE,
 		filters=filters,
 		or_filters=or_filters,
 		fields=list(ROW_FIELDS),
-		order_by="creation desc",
-		limit_start=cint(start),
-		limit_page_length=limit + 1,
+		order_by=", ".join(order),
+		limit_start=start,
+		limit_page_length=size,
 	)
-	items = shape_rows(rows[:limit])
-	attention = frappe.db.count(MESSAGE, {"status": ("in", ATTENTION)})
+	items = shape_rows(rows)
+	more = start + len(items) < total
 	return {
 		"items": items,
-		"has_more": len(rows) > limit,
-		"next_start": cint(start) + limit if len(rows) > limit else None,
-		"attention_count": attention,
+		"total": total,
+		"next_cursor": str(start + len(items)) if more else None,
+		"has_more": more,
+		"attention_count": _count({"status": ("in", ATTENTION)}),  # what this user may read
 	}
 
 

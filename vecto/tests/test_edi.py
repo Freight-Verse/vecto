@@ -1131,6 +1131,26 @@ class TestConnectorAndPermissions(EDICase):
 		(message,) = edi.outbox(dry_run=True)["messages"]
 		self.assertEqual((message["isa_qualifier"], message["isa_id"]), ("ZZ", "NORTHGATEFDS"))
 
+	def test_search_pages_sorts_and_finds_a_partner_by_name(self):
+		self.receive(tender(isa=8500, shipment="NG-8500"))
+		self.receive(tender(isa=8501, shipment="NG-8501"))
+		# The shared list's contract: a total, a cursor and a sort.
+		first = edi.search(view="all", limit=1, sort=[{"field": "message_number", "dir": "asc"}])
+		self.assertEqual(len(first["items"]), 1)
+		self.assertGreaterEqual(first["total"], 1)
+		if first["has_more"]:
+			second = edi.search(
+				view="all",
+				limit=1,
+				cursor=first["next_cursor"],
+				sort=[{"field": "message_number", "dir": "asc"}],
+			)
+			self.assertLess(first["items"][0]["message_number"], second["items"][0]["message_number"])
+		with self.assertRaises(frappe.ValidationError):
+			edi.search(view="all", sort=[{"field": "raw"}])
+		named = edi.search(view="all", query="Northgate")
+		self.assertTrue(named["items"])
+
 	def test_a_dispatcher_answers_but_cant_post_or_manage_partners(self):
 		frappe.set_user(self.dispatcher)
 		self.assertEqual(codes(edi.receive(tender(), dry_run=True)), ["NOT_PERMITTED"])

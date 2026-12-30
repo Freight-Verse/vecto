@@ -131,6 +131,12 @@
    "section": "Admin",
    "items": [
     {
+     "id": "vecto.nav.edi",
+     "label": "EDI",
+     "icon": "edi",
+     "page": "edi"
+    },
+    {
      "id": "vecto.nav.settings",
      "label": "Settings",
      "icon": "settings",
@@ -696,6 +702,42 @@
     {
      "instance": "1dbc740f-91c1-4d60-9617-61dca83965bb",
      "component": "vecto.settings.exception_reasons",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "edi",
+   "slug": "edi",
+   "title": "EDI Messages",
+   "legacy_path": "/edi",
+   "blocks": [
+    {
+     "instance": "3cb27885-67f0-43ca-96db-f5f1bcd8beeb",
+     "component": "vecto.edi.list",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-trading-partners",
+   "slug": "settings-trading-partners",
+   "title": "Trading Partners",
+   "legacy_path": "/settings/trading-partners",
+   "blocks": [
+    {
+     "instance": "a0d26f9e-aab1-4811-a579-90da26634126",
+     "component": "vecto.settings.trading_partners",
      "version": "^1.0",
      "layout": {
       "x": 0,

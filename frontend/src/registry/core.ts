@@ -19,6 +19,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.reports": () => import("@/pages/Reports.vue"),
 	"vecto.rating.quotes": () => import("@/pages/Quotes.vue"),
 	"vecto.claims.list": () => import("@/pages/Claims.vue"),
+	"vecto.edi.list": () => import("@/pages/EdiMessages.vue"),
 	"vecto.intake.inbox": () => import("@/pages/Intake.vue"),
 	"vecto.shipments.list": () => import("@/pages/Shipments.vue"),
 	"vecto.rating.rate_sheets": () => import("@/pages/RateSheets.vue"),
@@ -30,6 +31,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.settings.bill_statuses": () => import("@/pages/settings/SettingsBillStatuses.vue"),
 	"vecto.settings.quote_statuses": () => import("@/pages/settings/SettingsQuoteStatuses.vue"),
 	"vecto.settings.claim_statuses": () => import("@/pages/settings/SettingsClaimStatuses.vue"),
+	"vecto.settings.trading_partners": () => import("@/pages/settings/SettingsTradingPartners.vue"),
 	"vecto.settings.shipment_order_statuses": () =>
 		import("@/pages/settings/SettingsShipmentOrderStatuses.vue"),
 	"vecto.tracking.exceptions": () => import("@/pages/Exceptions.vue"),
