@@ -12,6 +12,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   document type and fields, each with a confidence and the words it came from; a person confirms anything it does.
   Every model call is in the tool-call audit, without the email or documents. New tool `vecto_ai_intake_status`.
 - Vecto now needs Frappe 16.61.0 or later (it uses Frappe Flow's AI models).
+- Intake, part 3 (screen): Intake in the sidebar under Home, with the number of open items. The inbox (All, Open,
+  Done) with sender, time, subject, type and state; the document in the middle (the PDF or image, or the email text);
+  on the right what Vecto AI found, each field with its confidence, the matched record and why. Change the type,
+  correct the fields, pick or drop the record, Read Again, Not Needed and Confirm, each previewed first. A carrier
+  packet asks what each file is. Upload adds a file as a new item. With reading off, the panel says so and you fill
+  the type and fields in yourself.
 - Intake, part 2 (backend): mark an incoming Email Account Vecto Intake and each email it receives becomes an Intake
   item; uploaded files can become one too. Vecto reads it (when reading is on) and matches it by its own rules (a load,
   PO, tender, quote or shipment order number; the sender's customer or carrier; a carrier's MC or DOT number), saying

@@ -16,6 +16,8 @@ export default createRouter({
 		// Sales: Quotes (brief 0041 part 3a) and Rate Sheets (part 1b).
 		{ path: "/quotes", name: "quotes", component: SpacePage, props: { legacyPath: "/quotes" } },
 		{ path: "/reports", name: "reports", component: SpacePage, props: { legacyPath: "/reports" } },
+		// Intake: incoming email and uploads, read by Vecto AI and filed with one Confirm (brief 0046 part 3).
+		{ path: "/intake", name: "intake", component: SpacePage, props: { legacyPath: "/intake" } },
 		// Operations: OS&D and cargo claims (brief 0044 part 2).
 		{ path: "/claims", name: "claims", component: SpacePage, props: { legacyPath: "/claims" } },
 		// Operations: customer orders split into loads (brief 0045).

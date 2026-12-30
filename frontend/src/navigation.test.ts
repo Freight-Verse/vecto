@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { initials, navFor, navGroups, navItems, profileRole } from "./navigation"
+import { countedLabel } from "./navCounts"
 import type { Space } from "./types"
 
 const block = (component: string) => ({
@@ -50,6 +51,22 @@ describe("navItems and navGroups", () => {
 		])
 		expect(items[2].icon).toBe("loads") // an unknown icon name falls back
 		expect(navItems(null)).toEqual([])
+	})
+	it("passes a count key through only when the Space names one", () => {
+		const space: Space = {
+			...SPACE,
+			navigation: [
+				{
+					section: null,
+					items: [{ id: "n.i", label: "Intake", icon: "intake", page: "home", count: "intake" }],
+				},
+			],
+		}
+		expect(navItems(space)[0].count).toBe("intake")
+		expect("count" in navItems(SPACE)[0]).toBe(false)
+		expect(countedLabel("Intake", 3)).toBe("Intake · 3")
+		expect(countedLabel("Intake", 0)).toBe("Intake")
+		expect(countedLabel("Intake", undefined)).toBe("Intake")
 	})
 	it("keeps a page's title for the breadcrumb when the sidebar calls it something else", () => {
 		const space: Space = {

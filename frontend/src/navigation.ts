@@ -14,6 +14,7 @@ export type NavItem = {
 	icon: IconName
 	section?: string // none: the top group (Home)
 	exact?: boolean
+	count?: string // a count to show next to the label: a key of NAV_COUNTS
 }
 
 const FALLBACK_ICON: IconName = "loads"
@@ -38,6 +39,7 @@ export function navItems(space: Space | null): NavItem[] {
 					icon: item.icon && item.icon in ICONS ? (item.icon as IconName) : FALLBACK_ICON,
 					section: group.section || undefined,
 					exact: to === "/",
+					...(item.count ? { count: item.count } : {}),
 				},
 			]
 		}),

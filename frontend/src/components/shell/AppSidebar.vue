@@ -125,7 +125,7 @@
 				<Tooltip
 					v-for="item in shownItems(group, layout.nav.folded, activeId)"
 					:key="item.to"
-					:text="item.label"
+					:text="countedLabel(item.label, item.count ? counts[item.count] : undefined)"
 					side="right"
 					:disabled="!collapsed"
 				>
@@ -143,7 +143,9 @@
 							aria-hidden="true"
 						/>
 						<VIcon :name="item.icon" :stroke-width="1.8" />
-						<span v-if="!collapsed">{{ item.label }}</span>
+						<span v-if="!collapsed">{{
+							countedLabel(item.label, item.count ? counts[item.count] : undefined)
+						}}</span>
 					</RouterLink>
 				</Tooltip>
 			</template>
@@ -187,7 +189,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 import { Tooltip } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
@@ -197,6 +199,8 @@ import { initials, navFor, navGroups, navItems, profileRole, shownItems, type Na
 import { useLayout } from "@/stores/layout"
 import { __ } from "@/translate"
 import { useSpace } from "@/stores/space"
+import { NAV_COUNTS, countedLabel } from "@/navCounts"
+import { useLive } from "@/realtime"
 import lockupLight from "../../../../docs/brand/vecto/vecto-lockup-light.svg"
 import lockupDark from "../../../../docs/brand/vecto/vecto-lockup-dark.svg"
 import markLight from "../../../../docs/brand/vecto/vecto-mark-light.svg"
@@ -227,6 +231,28 @@ const space = useSpace()
 const items = computed(() => navItems(space.space))
 const groups = computed(() => navGroups(items.value))
 const role = computed(() => profileRole(props.roles))
+
+// Counts next to some labels (Intake · 3), read when the item is shown and again when what they count changes.
+const counts = ref<Record<string, number>>({})
+const counted = computed(() => [
+	...new Set(items.value.flatMap((i) => (i.count && NAV_COUNTS[i.count] ? [i.count] : []))),
+])
+function loadCounts() {
+	for (const key of counted.value)
+		NAV_COUNTS[key]
+			.load()
+			.then((n) => (counts.value = { ...counts.value, [key]: n }))
+			.catch(
+				() =>
+					(counts.value = Object.fromEntries(
+						Object.entries(counts.value).filter(([k]) => k !== key),
+					)),
+			)
+}
+watch(counted, loadCounts, { immediate: true })
+useLive(loadCounts, () =>
+	counted.value.length ? { doctypes: counted.value.flatMap((k) => NAV_COUNTS[k].doctypes) } : null,
+)
 const lockup = computed(() => (props.theme === "dark" ? lockupDark : lockupLight))
 const mark = computed(() => (props.theme === "dark" ? markDark : markLight))
 

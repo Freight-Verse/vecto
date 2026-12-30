@@ -30,7 +30,8 @@
         "label": {"type": "string"},
         "icon": {"type": "string"},
         "page": {"type": "string", "description": "A page id of this Space."},
-        "roles": {"type": "array", "items": {"type": "string"}, "description": "Shown only to these roles; empty: everyone."}
+        "roles": {"type": "array", "items": {"type": "string"}, "description": "Shown only to these roles; empty: everyone."},
+        "count": {"type": "string", "enum": ["intake"], "description": "A count shown next to the label: intake, the open Intake items."}
        }
       }
      }
