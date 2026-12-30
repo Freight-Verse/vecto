@@ -831,6 +831,18 @@ class TestOutbound(EDICase):
 		body = outbound.call_args[0][2]
 		self.assertEqual(next(seg for seg in body if seg[0] == "B3")[4], "CC")
 
+	def test_a_utc_time_in_the_repeated_hour_still_makes_an_order(self):
+		frappe.db.set_value("TMS Location", self.places[1], "time_zone", "America/Chicago")
+		raw = tender(isa=8300, shipment="NG-8300").replace("*20270122*Y*0800~", "*20271107*Y*0630*UT~")
+		self.assertIn("0630*UT", raw)
+		out = self.receive(raw)
+		msg = out["messages"][0]
+		self.assertTrue(msg["shipment_order"], frappe.db.get_value("EDI Message", msg["name"], "error"))
+		from vecto.services.time_zones import to_system
+
+		stop = frappe.get_doc("Shipment Order", msg["shipment_order"]).stops[1]
+		self.assertEqual(stop.window_start, to_system("2027-11-07 01:30:00-06:00", "America/Chicago"))
+
 	def test_a_cancelled_invoice_keeps_its_210_unsent(self):
 		invoice = frappe._dict(name="_TEST-SINV-EDI2")
 		msg = frappe.get_doc(

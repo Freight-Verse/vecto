@@ -614,6 +614,20 @@ def _close_earlier(msg) -> None:
 		_save(old)
 
 
+def _instant(value: str, stop: dict):
+	"""A stop time as a moment, to compare: with its offset if it has one, else on the facility's clock."""
+	from datetime import datetime
+	from zoneinfo import ZoneInfo
+
+	at = datetime.fromisoformat(value)
+	if at.tzinfo is None:
+		zone = (
+			stop.get("location") and frappe.db.get_value("TMS Location", stop["location"], "time_zone")
+		) or (frappe.utils.get_system_timezone())
+		at = at.replace(tzinfo=ZoneInfo(zone))
+	return at
+
+
 def _to_facility_clock(stops: list[dict]) -> list[dict]:
 	"""Times the partner gave in another zone (G62-05) as the facility's wall clock, which the order stores."""
 	from datetime import datetime, timedelta, timezone
@@ -638,8 +652,10 @@ def _to_facility_clock(stops: list[dict]) -> list[dict]:
 			else:
 				tz = ZoneInfo(source)
 			at = datetime.strptime(s[key], "%Y-%m-%d %H:%M:%S").replace(tzinfo=tz)
-			s[key] = at.astimezone(ZoneInfo(zone)).strftime("%Y-%m-%d %H:%M:%S")
-		if s.get("end") and s.get("start") and s["end"] < s["start"]:
+			# Kept with its UTC offset: in the hour that repeats when clocks go back, the wall clock alone names
+			# two moments, and the order's save would refuse it.
+			s[key] = at.astimezone(ZoneInfo(zone)).isoformat(sep=" ")
+		if s.get("end") and s.get("start") and _instant(s["end"], s) < _instant(s["start"], s):
 			problems.append(
 				{
 					"field": "stops",
