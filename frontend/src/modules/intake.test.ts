@@ -41,7 +41,12 @@ vi.mock("frappe-ui", async () => {
 					onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
 				}),
 	})
-	const slot = dc({ setup: (_p, { slots }) => () => h("div", slots.default?.({ openFileSelector: () => {} })) })
+	const slot = dc({
+		setup:
+			(_p, { slots }) =>
+			() =>
+				h("div", slots.default?.({ openFileSelector: () => {} })),
+	})
 	return {
 		Button: dc({
 			props: { label: String, disabled: Boolean },
@@ -173,9 +178,9 @@ describe("intake helpers", () => {
 		expect(confirmBlocker({ ...d, document_type: "Other" })).toMatch(/Not Needed/)
 		expect(confirmBlocker({ ...d, match: null })).toBe("Pick the record it goes on first.")
 		// A match the reader can't open has no name: it can't be confirmed from here either.
-		expect(confirmBlocker({ ...d, match: { doctype: "Load Order", name: null, title: null, url: null } })).toMatch(
-			/Pick the record/,
-		)
+		expect(
+			confirmBlocker({ ...d, match: { doctype: "Load Order", name: null, title: null, url: null } }),
+		).toMatch(/Pick the record/)
 		expect(confirmBlocker({ ...d, can_work: false })).toMatch(/not file it/)
 	})
 
@@ -199,7 +204,10 @@ describe("intake helpers", () => {
 		expect(confirmValues(detailOf(item()), again)).toBeUndefined()
 		// A quote request sends the places the person picked; nothing guessed from the text.
 		const quote = detailOf(item({ document_type: "Quote Request" }))
-		expect(confirmValues(quote, [], { origin: "loc1", destination: "" })).toEqual({ origin: "loc1", destination: null })
+		expect(confirmValues(quote, [], { origin: "loc1", destination: "" })).toEqual({
+			origin: "loc1",
+			destination: null,
+		})
 	})
 
 	it("knows files, lists and refreshes", () => {
@@ -208,7 +216,12 @@ describe("intake helpers", () => {
 		expect(fileKind({ file_name: "notes.docx", url: "" })).toBe("other")
 		expect(fileSummary(detailOf(item()).files)).toBe("1 PDF")
 		expect(fileSummary([])).toBe("No files")
-		expect(searchArgs("open", " acme ", "20")).toEqual({ view: "open", limit: 20, query: "acme", cursor: "20" })
+		expect(searchArgs("open", " acme ", "20")).toEqual({
+			view: "open",
+			limit: 20,
+			query: "acme",
+			cursor: "20",
+		})
 		expect(keepSelection(pageOf([item(), item({ name: "i2" })]), "i2")).toBe("i2")
 		expect(keepSelection(pageOf([item()]), "gone")).toBe("i1")
 		expect(holdRefresh({ dialog: false, editing: false, picked: false })).toBe(false)
@@ -226,11 +239,20 @@ describe("Intake page", () => {
 
 	async function mountPage() {
 		const { default: Page } = await import("@/pages/Intake.vue")
-		const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: Page }] })
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [{ path: "/:p(.*)*", component: Page }],
+		})
 		return mount(Page, {
 			global: {
 				plugins: [router],
-				stubs: { WritePreviewDialog: true, ToneBadge: true, VIcon: true, VectoSparkle: true, LinkValue: true },
+				stubs: {
+					WritePreviewDialog: true,
+					ToneBadge: true,
+					VIcon: true,
+					VectoSparkle: true,
+					LinkValue: true,
+				},
 			},
 		})
 	}
@@ -242,16 +264,26 @@ describe("Intake page", () => {
 
 	it("lists items and shows the first one's match and fields", async () => {
 		const one = item()
-		serve([one, item({ name: "i2", subject: "Need a truck", state: "Needs Review", document_type: "Quote Request" })], {
-			i1: detailOf(one),
-		})
+		serve(
+			[
+				one,
+				item({ name: "i2", subject: "Need a truck", state: "Needs Review", document_type: "Quote Request" }),
+			],
+			{
+				i1: detailOf(one),
+			},
+		)
 		const w = await mountPage()
 		await flushPromises()
 		expect(w.findAll('[role="option"]')).toHaveLength(2)
 		expect(w.find('[data-part="vecto.intake.match"]').text()).toContain("load number L-00042 in the subject")
 		expect(w.find('[data-part="vecto.intake.fields"]').text()).toContain("L-00042")
-		expect(w.find('[data-part="vecto.intake.viewer"] iframe').attributes("src")).toBe("/private/files/pod.pdf#view=FitH")
-		const confirm = w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Confirm")!
+		expect(w.find('[data-part="vecto.intake.viewer"] iframe').attributes("src")).toBe(
+			"/private/files/pod.pdf#view=FitH",
+		)
+		const confirm = w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Confirm")!
 		expect(confirm.attributes("disabled")).toBeUndefined()
 	})
 
@@ -261,7 +293,9 @@ describe("Intake page", () => {
 		const w = await mountPage()
 		await flushPromises()
 		expect(w.find('[data-part="vecto.intake.reading_off"]').exists()).toBe(true)
-		const confirm = w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Confirm")!
+		const confirm = w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Confirm")!
 		expect(confirm.attributes("disabled")).toBeDefined()
 		expect(w.text()).toContain("Pick what this is first.")
 	})
@@ -299,7 +333,11 @@ describe("Intake page", () => {
 
 	it("opens another matched item after one, and names the record matched", async () => {
 		const a = item({ match_reason: "Picked by Dana." })
-		const b = item({ name: "i2", subject: "Second", match: { doctype: "Load Order", name: "lo2", title: "L-00052", url: null } })
+		const b = item({
+			name: "i2",
+			subject: "Second",
+			match: { doctype: "Load Order", name: "lo2", title: "L-00052", url: null },
+		})
 		serve([a, b], { i1: detailOf(a), i2: detailOf(b) })
 		const w = await mountPage()
 		await flushPromises()
@@ -315,10 +353,15 @@ describe("Intake page", () => {
 		serve([one], { i1: detailOf(one) })
 		const w = await mountPage()
 		await flushPromises()
-		await w.findAll('[data-part="vecto.intake.match"] button').find((b) => b.text() === "Change Load")!.trigger("click")
+		await w
+			.findAll('[data-part="vecto.intake.match"] button')
+			.find((b) => b.text() === "Change Load")!
+			.trigger("click")
 		w.findComponent({ name: "LinkValue" }).vm.$emit("update:modelValue", "lo9", "L-00099")
 		await flushPromises()
-		const confirm = w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Confirm")!
+		const confirm = w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Confirm")!
 		expect(confirm.attributes("disabled")).toBeDefined()
 		expect(w.text()).toContain("Click Match to use the record you picked first.")
 		expect(live.busy?.()).toBe(true)
@@ -329,15 +372,47 @@ describe("Intake page", () => {
 		serve([one], { i1: detailOf(one) })
 		const w = await mountPage()
 		await flushPromises()
-		await w.findAll('[data-part="vecto.intake.match"] button').find((b) => b.text() === "Change Load")!.trigger("click")
+		await w
+			.findAll('[data-part="vecto.intake.match"] button')
+			.find((b) => b.text() === "Change Load")!
+			.trigger("click")
 		w.findComponent({ name: "LinkValue" }).vm.$emit("update:modelValue", "lo9", "L-00099")
 		await flushPromises()
 		expect(live.busy?.()).toBe(true)
 		await w.find('button[aria-label="Refresh"]').trigger("click")
 		await flushPromises()
 		expect(live.busy?.()).toBe(false)
-		await w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Edit")!.trigger("click")
-		expect(w.findAll('[data-part="vecto.intake.match"] button').some((b) => b.text() === "Change Load")).toBe(false)
+		await w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Edit")!
+			.trigger("click")
+		expect(w.findAll('[data-part="vecto.intake.match"] button').some((b) => b.text() === "Change Load")).toBe(
+			false,
+		)
+	})
+
+	it("after a write, the actions wait until the item reads again", async () => {
+		const one = item()
+		const slow: { resolve?: (v: IntakeDetail) => void } = {}
+		let reads = 0
+		vi.mocked(get).mockImplementation(async (method: string) => {
+			if (method === "vecto.api.intake.get")
+				return ++reads === 1 ? detailOf(one) : new Promise<IntakeDetail>((r) => (slow.resolve = r))
+			return pageOf([one])
+		})
+		const w = await mountPage()
+		await flushPromises()
+		await w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Not This Load")!
+			.trigger("click")
+		await flushPromises()
+		w.findComponent({ name: "WritePreviewDialog" }).vm.$emit("done", { ok: true })
+		await flushPromises()
+		expect(w.find('[data-part="vecto.intake.actions"]').exists()).toBe(false)
+		slow.resolve!(detailOf(one, { modified: "2026-12-30 10:16:00" }))
+		await flushPromises()
+		expect(w.find('[data-part="vecto.intake.actions"]').exists()).toBe(true)
 	})
 
 	it("a live refresh waits while an edit is open, even before a change", async () => {
@@ -346,7 +421,10 @@ describe("Intake page", () => {
 		const w = await mountPage()
 		await flushPromises()
 		expect(live.busy?.()).toBe(false)
-		await w.findAll('[data-part="vecto.intake.actions"] button').find((b) => b.text() === "Edit")!.trigger("click")
+		await w
+			.findAll('[data-part="vecto.intake.actions"] button')
+			.find((b) => b.text() === "Edit")!
+			.trigger("click")
 		expect(live.busy?.()).toBe(true)
 	})
 })

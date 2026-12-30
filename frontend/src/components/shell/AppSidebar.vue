@@ -143,7 +143,9 @@
 							aria-hidden="true"
 						/>
 						<VIcon :name="item.icon" :stroke-width="1.8" />
-						<span v-if="!collapsed">{{ countedLabel(item.label, item.count ? counts[item.count] : undefined) }}</span>
+						<span v-if="!collapsed">{{
+							countedLabel(item.label, item.count ? counts[item.count] : undefined)
+						}}</span>
 					</RouterLink>
 				</Tooltip>
 			</template>
@@ -232,13 +234,20 @@ const role = computed(() => profileRole(props.roles))
 
 // Counts next to some labels (Intake · 3), read when the item is shown and again when what they count changes.
 const counts = ref<Record<string, number>>({})
-const counted = computed(() => [...new Set(items.value.flatMap((i) => (i.count && NAV_COUNTS[i.count] ? [i.count] : [])))])
+const counted = computed(() => [
+	...new Set(items.value.flatMap((i) => (i.count && NAV_COUNTS[i.count] ? [i.count] : []))),
+])
 function loadCounts() {
 	for (const key of counted.value)
 		NAV_COUNTS[key]
 			.load()
 			.then((n) => (counts.value = { ...counts.value, [key]: n }))
-			.catch(() => (counts.value = Object.fromEntries(Object.entries(counts.value).filter(([k]) => k !== key))))
+			.catch(
+				() =>
+					(counts.value = Object.fromEntries(
+						Object.entries(counts.value).filter(([k]) => k !== key),
+					)),
+			)
 }
 watch(counted, loadCounts, { immediate: true })
 useLive(loadCounts, () =>

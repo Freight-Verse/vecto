@@ -56,7 +56,10 @@ describe("navItems and navGroups", () => {
 		const space: Space = {
 			...SPACE,
 			navigation: [
-				{ section: null, items: [{ id: "n.i", label: "Intake", icon: "intake", page: "home", count: "intake" }] },
+				{
+					section: null,
+					items: [{ id: "n.i", label: "Intake", icon: "intake", page: "home", count: "intake" }],
+				},
 			],
 		}
 		expect(navItems(space)[0].count).toBe("intake")

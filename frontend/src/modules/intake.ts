@@ -66,7 +66,13 @@ export const VIEWS: { value: IntakeView; label: string }[] = [
 	{ value: "done", label: __("Done") },
 ]
 
-export const DOCUMENT_TYPES: DocumentType[] = ["POD", "Rate Confirmation", "Quote Request", "Carrier Packet", "Other"]
+export const DOCUMENT_TYPES: DocumentType[] = [
+	"POD",
+	"Rate Confirmation",
+	"Quote Request",
+	"Carrier Packet",
+	"Other",
+]
 
 /** The type as people say it: a POD is a Proof of Delivery. */
 export function typeLabel(type: DocumentType | null | undefined): string {
@@ -164,20 +170,31 @@ export function fileKind(file: Pick<IntakeFile, "file_name" | "url">): FileKind 
 export function fieldRows(d: IntakeDetail, type: DocumentType | null = d.document_type): IntakeField[] {
 	const read = new Map(d.fields.map((f) => [f.key, f]))
 	const keys = (type && d.type_fields[type]) || []
-	const rows: IntakeField[] = keys.map((k) => ({ ...read.get(k.key), key: k.key, label: k.label, value: read.get(k.key)?.value ?? "" }))
+	const rows: IntakeField[] = keys.map((k) => ({
+		...read.get(k.key),
+		key: k.key,
+		label: k.label,
+		value: read.get(k.key)?.value ?? "",
+	}))
 	for (const f of d.fields) if (!keys.some((k) => k.key === f.key)) rows.push(f)
 	return rows
 }
 
 /** The fields to send to edit: only values the person changed; an empty value removes one. */
-export function changedFields(d: IntakeDetail, draft: Record<string, string>): { key: string; value: string }[] {
+export function changedFields(
+	d: IntakeDetail,
+	draft: Record<string, string>,
+): { key: string; value: string }[] {
 	const now = new Map(d.fields.map((f) => [f.key, f.value ?? ""]))
 	return Object.entries(draft)
 		.filter(([key, value]) => (value ?? "").trim() !== (now.get(key) ?? "").trim())
 		.map(([key, value]) => ({ key, value: (value ?? "").trim() }))
 }
 
-export function draftFrom(d: IntakeDetail, type: DocumentType | null = d.document_type): Record<string, string> {
+export function draftFrom(
+	d: IntakeDetail,
+	type: DocumentType | null = d.document_type,
+): Record<string, string> {
 	return Object.fromEntries(fieldRows(d, type).map((f) => [f.key, f.value ?? ""]))
 }
 

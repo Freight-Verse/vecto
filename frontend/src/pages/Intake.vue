@@ -70,7 +70,11 @@
 						:aria-selected="selected === item.name"
 						:data-intake="item.name"
 						class="cursor-pointer border-b border-vecto-line px-3 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-vecto-signal"
-						:class="selected === item.name ? 'bg-vecto-hover shadow-inset-line' : 'hover:bg-vecto-hover'"
+						:class="
+							selected === item.name
+								? 'bg-vecto-hover shadow-inset-line'
+								: 'hover:bg-vecto-hover'
+						"
 						@click="select(item.name)"
 						@keydown.enter.prevent="select(item.name)"
 						@keydown.down.prevent="move(1)"
@@ -78,13 +82,17 @@
 					>
 						<div class="flex items-baseline gap-2">
 							<span class="min-w-0 flex-1 truncate">{{
-								item.source === "Upload" ? __("Uploaded by {0}", [item.from_address ?? ""]) : item.from_address
+								item.source === "Upload"
+									? __("Uploaded by {0}", [item.from_address ?? ""])
+									: item.from_address
 							}}</span>
 							<span class="shrink-0 text-label tabular-nums text-vecto-ink-muted">{{
 								formatShortTime(item.received_at, now)
 							}}</span>
 						</div>
-						<div class="truncate text-vecto-ink-secondary">{{ item.subject || __("No Subject") }}</div>
+						<div class="truncate text-vecto-ink-secondary">
+							{{ item.subject || __("No Subject") }}
+						</div>
 						<div class="mt-1 flex flex-wrap gap-1.5">
 							<span
 								class="rounded-2 border border-vecto-line px-1.5 text-label text-vecto-ink-secondary"
@@ -139,9 +147,13 @@
 						/>
 						<div v-else class="flex flex-col items-center gap-2 pt-16 text-vecto-ink-muted">
 							<span>{{ __("No preview for this file.") }}</span>
-							<a :href="shownFile.url" target="_blank" rel="noopener" class="text-vecto-ink underline">{{
-								__("Open {0}", [shownFile.file_name])
-							}}</a>
+							<a
+								:href="shownFile.url"
+								target="_blank"
+								rel="noopener"
+								class="text-vecto-ink underline"
+								>{{ __("Open {0}", [shownFile.file_name]) }}</a
+							>
 						</div>
 					</template>
 					<div
@@ -164,7 +176,11 @@
 			:aria-label="__('What Vecto AI Found')"
 			data-part="vecto.intake.found"
 		>
-			<ErrorState v-if="detailError" :error="detailError" @retry="selected && loadDetail(selected, true)" />
+			<ErrorState
+				v-if="detailError"
+				:error="detailError"
+				@retry="selected && loadDetail(selected, true)"
+			/>
 			<div v-else-if="!detail || detail.name !== selected" class="space-y-2" aria-busy="true">
 				<div class="h-6 animate-pulse rounded-4 bg-vecto-line" />
 				<div class="h-40 animate-pulse rounded-4 bg-vecto-line" />
@@ -223,7 +239,9 @@
 								class="py-0"
 								:aria-label="f.label ?? f.key"
 							/>
-							<span v-else class="block truncate" :title="f.source || undefined">{{ f.value || "—" }}</span>
+							<span v-else class="block truncate" :title="f.source || undefined">{{
+								f.value || "—"
+							}}</span>
 						</dd>
 						<ToneBadge
 							v-if="!editing && f.value && f.confidence"
@@ -266,7 +284,9 @@
 						</p>
 					</template>
 					<p v-else class="text-meta text-vecto-ink-muted">
-						{{ target ? __("No match yet: pick the record it goes on.") : __("Nothing to match.") }}
+						{{
+							target ? __("No match yet: pick the record it goes on.") : __("Nothing to match.")
+						}}
 					</p>
 					<button
 						v-if="canWork && target && detail.match?.name && !picking && !editing"
@@ -276,7 +296,10 @@
 					>
 						{{ changeLabel(detail.document_type) }}
 					</button>
-					<div v-if="canWork && target && !editing && (picking || !detail.match?.name)" class="mt-2 flex items-center gap-2">
+					<div
+						v-if="canWork && target && !editing && (picking || !detail.match?.name)"
+						class="mt-2 flex items-center gap-2"
+					>
 						<LinkValue
 							class="flex-1"
 							:label="targetLabel(detail.document_type)"
@@ -305,7 +328,12 @@
 				<div v-if="canWork" class="flex flex-wrap justify-end gap-2" data-part="vecto.intake.actions">
 					<template v-if="editing">
 						<Button :label="__('Cancel')" @click="stopEdit" />
-						<Button variant="solid" :label="__('Save')" :disabled="!edits.length" @click="run('edit')" />
+						<Button
+							variant="solid"
+							:label="__('Save')"
+							:disabled="!edits.length"
+							@click="run('edit')"
+						/>
 					</template>
 					<template v-else>
 						<Button
@@ -335,7 +363,13 @@
 					{{ __("You can read Intake but not file it.") }}
 				</p>
 				<p v-if="closed && detail.done_at" class="text-label text-vecto-ink-muted">
-					{{ __("{0} by {1}, {2}.", [__(detail.state), detail.done_by ?? "—", formatStamp(detail.done_at)]) }}
+					{{
+						__("{0} by {1}, {2}.", [
+							__(detail.state),
+							detail.done_by ?? "—",
+							formatStamp(detail.done_at),
+						])
+					}}
 				</p>
 			</template>
 		</aside>
@@ -353,7 +387,9 @@
 		>
 			<template v-if="action === 'confirm' && detail?.document_type === 'Carrier Packet'" #default>
 				<p class="text-meta text-vecto-ink-secondary">
-					{{ __("Each file becomes a document on the carrier, for review. Pick what each one is.") }}
+					{{
+						__("Each file becomes a document on the carrier, for review. Pick what each one is.")
+					}}
 				</p>
 				<div
 					v-for="row in packet"
@@ -480,8 +516,16 @@ const WRITE: Record<Action, { method: string; title: () => string; confirm: () =
 		title: () => __("Mark {0} as {1}", [subject(), typeLabel(newType.value)]),
 		confirm: () => __("Save"),
 	},
-	edit: { method: "vecto.api.intake.edit", title: () => __("Correct {0}", [subject()]), confirm: () => __("Save") },
-	match: { method: "vecto.api.intake.match", title: () => __("Match {0}", [subject()]), confirm: () => __("Match") },
+	edit: {
+		method: "vecto.api.intake.edit",
+		title: () => __("Correct {0}", [subject()]),
+		confirm: () => __("Save"),
+	},
+	match: {
+		method: "vecto.api.intake.match",
+		title: () => __("Match {0}", [subject()]),
+		confirm: () => __("Match"),
+	},
 	decline: {
 		method: "vecto.api.intake.match",
 		title: () => notThisLabel(detail.value?.document_type ?? null),
@@ -525,7 +569,8 @@ function fieldLabel(field: string, change: PreviewChange): string {
 	}
 	const label = LABELS[field] ?? field
 	// A change on the filed record names it: "L-10224 · POD Received".
-	if (change.doctype !== "Intake Item" && detail.value?.match?.title) return `${detail.value.match.title} · ${label}`
+	if (change.doctype !== "Intake Item" && detail.value?.match?.title)
+		return `${detail.value.match.title} · ${label}`
 	return label
 }
 function show(field: string, value: unknown): string {
@@ -567,8 +612,12 @@ const clock = window.setInterval(() => (now.value = new Date()), 30_000)
 onBeforeUnmount(() => window.clearInterval(clock))
 
 const closed = computed(() => !!detail.value && isClosed(detail.value))
-const canWork = computed(() => !!detail.value?.can_work && !closed.value)
-const target = computed(() => (detail.value?.document_type ? MATCH_TARGET[detail.value.document_type] : undefined))
+// After a write the item reads again; until it lands the actions wait, so nothing starts on the old version.
+const settling = ref(false)
+const canWork = computed(() => !!detail.value?.can_work && !closed.value && !settling.value)
+const target = computed(() =>
+	detail.value?.document_type ? MATCH_TARGET[detail.value.document_type] : undefined,
+)
 const rows = computed(() => (detail.value ? fieldRows(detail.value) : []))
 const edits = computed(() => (detail.value ? changedFields(detail.value, draft.value) : []))
 // A record picked but not matched yet: Confirm would file on the old one, so it waits for Match.
@@ -585,7 +634,9 @@ const tabs = computed(() => {
 	const files = d.files.map((f, i) => ({ label: f.file_name, value: String(i) }))
 	return d.body?.trim() ? [...files, { label: __("Email Text"), value: "body" }] : files
 })
-const shownFile = computed(() => (tab.value === "body" ? null : (detail.value?.files[Number(tab.value)] ?? null)))
+const shownFile = computed(() =>
+	tab.value === "body" ? null : (detail.value?.files[Number(tab.value)] ?? null),
+)
 const moreOptions = computed(() => {
 	const d = detail.value
 	if (!d) return []
@@ -612,12 +663,18 @@ async function load(more = false) {
 	try {
 		let got: IntakePage
 		if (more && page.value?.next_cursor) {
-			const next = await get<IntakePage>("vecto.api.intake.search", searchArgs(asked, "", page.value.next_cursor))
+			const next = await get<IntakePage>(
+				"vecto.api.intake.search",
+				searchArgs(asked, "", page.value.next_cursor),
+			)
 			got = { ...next, items: [...page.value.items, ...next.items] }
 		} else {
 			got = await get<IntakePage>("vecto.api.intake.search", searchArgs(asked, ""))
 			for (let i = 1; i < pages && got.next_cursor; i++) {
-				const next = await get<IntakePage>("vecto.api.intake.search", searchArgs(asked, "", got.next_cursor))
+				const next = await get<IntakePage>(
+					"vecto.api.intake.search",
+					searchArgs(asked, "", got.next_cursor),
+				)
 				got = { ...next, items: [...got.items, ...next.items] }
 			}
 		}
@@ -655,7 +712,10 @@ async function loadDetail(name: string, force = false) {
 		if (!same) picking.value = false
 		packet.value = packetRows(got, packet.value)
 	} catch (e) {
-		if (mine === detailTicket && selected.value === name && (force || !held())) detailError.value = e as ApiError
+		if (mine === detailTicket && selected.value === name && (force || !held()))
+			detailError.value = e as ApiError
+	} finally {
+		if (mine === detailTicket) settling.value = false
 	}
 }
 
@@ -683,10 +743,13 @@ function move(step: number) {
 	}
 }
 
+// An item to open once the list for a new view loads (an upload made from Done opens in All).
+let opening: string | null = null
 watch(view, () => {
 	pages = 1
 	page.value = null
-	select(null)
+	select(opening)
+	opening = null
 	load()
 })
 
@@ -733,14 +796,25 @@ function run(a: Action) {
 	dialog.value = true
 }
 
+// An upload that finishes while another preview is open waits for it to close: one dialog, one write.
+let uploadWaiting = false
 function onUploaded(file: { name?: string; file_name?: string }) {
 	if (!file.name) return
 	uploaded.value = { name: file.name, file_name: file.file_name ?? file.name }
-	run("upload")
+	if (dialog.value) uploadWaiting = true
+	else run("upload")
 }
+watch(dialog, (open) => {
+	if (open || !uploadWaiting) return
+	uploadWaiting = false
+	action.value = null
+	window.setTimeout(() => uploaded.value && run("upload"))
+})
 function onUploadFailed(e: unknown) {
 	const message = e instanceof Error ? e.message : typeof e === "string" ? e : ""
-	toast.error(message ? __("The file wasn't uploaded: {0}", [message]) : __("The file wasn't uploaded. Try again."))
+	toast.error(
+		message ? __("The file wasn't uploaded: {0}", [message]) : __("The file wasn't uploaded. Try again."),
+	)
 }
 
 const DONE: Record<Action, () => string> = {
@@ -763,8 +837,16 @@ function onDone(result: WriteResult) {
 	const made = (result.item as { name?: string } | undefined)?.name
 	if (done === "upload" && made) {
 		uploaded.value = null
+		if (view.value === "done") {
+			opening = made // the new item is open, not done: show it in All
+			view.value = "all"
+			return
+		}
 		select(made) // a new item starts clean: no places, files or pick from the one before
-	} else if (selected.value) loadDetail(selected.value, true)
+	} else if (selected.value) {
+		settling.value = true
+		loadDetail(selected.value, true)
+	}
 	load()
 }
 
