@@ -88,7 +88,7 @@
 								:label="__('Actions for {0}', [row.title])"
 								:tooltip="__('Chat Actions')"
 								side="left"
-								class="!size-6 shrink-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+								class="!size-6 shrink-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
 								data-part="vecto.ai.chat.actions"
 							>
 								<VIcon name="more" :size="14" :stroke-width="3" />
@@ -379,15 +379,28 @@ const railOpen = ref(false)
 function openChat(name: string) {
 	railOpen.value = false
 	// The open chat stays as it is: opening it again would drop a question's retry, sent without a clear answer.
-	if (chat.conversation?.name !== name) void chat.open(name)
+	// After a switch that failed it opens again, to leave the error.
+	if (chat.conversation?.name !== name || chat.failedOpen || chat.error) void chat.open(name)
 }
+let started = 0
 // A draft belongs to the chat it was typed in: any switch (the rail, Recent on the welcome, New Chat, deleting the
 // open chat) clears it, except the chat that the person's own question just started.
 watch(
 	() => chat.conversation?.name ?? null,
 	(name, before) => {
 		if (name === before) return
-		if (before === null && name && name === chat.lastSent?.conversation) return
+		// The chat a question just started (once: going back to it later is a switch like any other).
+		const sent = chat.lastSent
+		if (
+			before === null &&
+			name &&
+			sent?.started &&
+			name === sent.conversation &&
+			sent.count !== started
+		) {
+			started = sent.count
+			return
+		}
 		composer.value?.clear()
 	},
 )
@@ -425,7 +438,10 @@ function renamed() {
 	const row = renaming.value
 	const title = newTitle.value.trim()
 	if (row && chat.conversation?.name === row.name) chat.conversation.title = title
-	if (row) for (const r of [...list.rows, ...chat.recent]) if (r.name === row.name) r.title = title
+	if (row) {
+		for (const r of list.rows) if (r.name === row.name) r.title = title
+		chat.recentChanged(row.name, title)
+	}
 	// During a search the new title may no longer match: the server decides, so read the search again.
 	if (query.value.trim()) void loadList()
 	else changed()
@@ -434,7 +450,7 @@ function deleted() {
 	const row = deleting.value
 	if (row && chat.conversation?.name === row.name) chat.newChat()
 	if (row) {
-		chat.recent = chat.recent.filter((r) => r.name !== row.name)
+		chat.recentChanged(row.name, null)
 		if (list.rows.some((r) => r.name === row.name)) shiftCursor(-1)
 		list.rows = list.rows.filter((r) => r.name !== row.name)
 	}

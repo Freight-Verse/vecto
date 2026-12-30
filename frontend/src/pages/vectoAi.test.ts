@@ -311,7 +311,9 @@ describe("the Vecto AI page", () => {
 			.trigger("click")
 		await flushPromises()
 		expect(chatsList(w)).toHaveLength(31)
-		const reads = () => api.get.mock.calls.filter((c) => c[0] === "vecto.api.chat.conversations").length
+		// The rail's reads (Recent, the welcome's three, reads again after a change on its own).
+		const reads = () =>
+			api.get.mock.calls.filter((c) => c[0] === "vecto.api.chat.conversations" && c[1]?.limit === 30).length
 		const before = reads()
 		await w.findAll('[data-part="vecto.ai.chat"]')[30].find("button").trigger("click")
 		await flushPromises()
@@ -646,6 +648,75 @@ describe("the Vecto AI page", () => {
 		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
 		await flushPromises()
 		expect(reads()).toBe(before)
+		w.unmount()
+	})
+
+	it("clears a draft when going back to a chat a question was sent to before (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a2" })
+		await w.find("textarea").setValue("A follow-up")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		const chat = useChat()
+		chat.messages = chat.messages.map((m) => ({ ...m, status: "done" })) // the answer finished
+		document.querySelector<HTMLButtonElement>('[data-part="vecto.ai.new"]')!.click()
+		await flushPromises()
+		await w.find("textarea").setValue("For a new chat")
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("")
+		w.unmount()
+	})
+
+	it("opens the current chat again after a switch failed, to leave the error (Codex)", async () => {
+		const { w } = await mountPage()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		const base = api.get.getMockImplementation()!
+		api.get.mockImplementation((method: string, args: Record<string, unknown> = {}) =>
+			method === "vecto.api.chat.conversation" && args.name === "c2"
+				? Promise.reject(new Error("Failed to fetch"))
+				: base(method, args),
+		)
+		await w.findAll('[data-part="vecto.ai.chat"]')[1].find("button").trigger("click")
+		await flushPromises()
+		expect(useChat().error).toBeTruthy()
+		await w.findAll('[data-part="vecto.ai.chat"]')[0].find("button").trigger("click")
+		await flushPromises()
+		expect(useChat().error).toBeFalsy()
+		expect(w.find('[data-part="vecto.chat.thread"]').exists()).toBe(true)
+		w.unmount()
+	})
+
+	it("drops a Recent read sent before a delete, so the deleted chat stays gone (Codex)", async () => {
+		const { w } = await mountPage()
+		const chat = useChat()
+		let late: (v: unknown) => void = () => {}
+		const base = api.get.getMockImplementation()!
+		api.get.mockImplementationOnce(() => new Promise((res) => (late = res)))
+		void chat.loadRecent() // e.g. an answer that just finished
+		api.get.mockImplementation(base)
+		await w.findAll('[data-menu="Delete"]')[0].trigger("click")
+		const deleted = ROWS.shift()!
+		try {
+			await w.find("[data-confirm]").trigger("click")
+			await flushPromises()
+			late({ items: [deleted, ...ROWS] }) // read before the delete
+			await flushPromises()
+			expect(chat.recent.map((r) => r.name)).not.toContain(deleted.name)
+		} finally {
+			ROWS.unshift(deleted)
+		}
+		w.unmount()
+	})
+
+	it("shows each chat's actions without hover on touch screens", async () => {
+		const { w } = await mountPage()
+		expect(w.find('[data-part="vecto.ai.chat.actions"]').classes()).toContain(
+			"[@media(hover:none)]:opacity-100",
+		)
 		w.unmount()
 	})
 

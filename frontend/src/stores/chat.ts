@@ -34,6 +34,7 @@ export type CardState = {
 
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
 let asked = 0 // a background read that started before a new question would drop it
+let recentRead = 0 // the latest Recent read wins; a rename or delete here drops one sent before it
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let polls = 0
 
@@ -74,7 +75,7 @@ export const useChat = defineStore("chat", {
 		gaps: [] as string[], // answers that missed an event: the next read replaces them whole
 		failedOpen: null as string | null, // the chat that failed to open, for Try Again
 		// The last question the server took (its chat and saved title), for lists of chats to follow.
-		lastSent: null as { conversation: string; count: number } | null,
+		lastSent: null as { conversation: string; count: number; started: boolean } | null,
 		pending: null as { text: string; key: string; body: Record<string, unknown> } | null,
 		cards: {} as Record<string, CardState>,
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
@@ -154,12 +155,24 @@ export const useChat = defineStore("chat", {
 			}
 		},
 		async loadRecent() {
+			const mine = ++recentRead
 			try {
 				const list = await get<{ items: ConversationRow[] }>("vecto.api.chat.conversations", { limit: 3 })
-				this.recent = list.items
+				if (mine === recentRead) this.recent = list.items
 			} catch {
 				// The welcome shows no Recent list; nothing else depends on it.
 			}
+		},
+		/** After a chat was renamed or deleted here: Recent shows it so, and a Recent read sent before is dropped
+		 * (it would bring back the old title or the deleted chat), then read again. */
+		recentChanged(name: string, title: string | null) {
+			const read = recentRead > 0
+			recentRead++
+			this.recent =
+				title === null
+					? this.recent.filter((r) => r.name !== name)
+					: this.recent.map((r) => (r.name === name ? { ...r, title } : r))
+			if (read) void this.loadRecent()
 		},
 		/** Back to the welcome: the next question starts a new chat. */
 		newChat() {
@@ -279,7 +292,11 @@ export const useChat = defineStore("chat", {
 				this.pending = null
 				// The question's chat, also one no longer open: lists of chats follow it. Its title isn't in this
 				// answer (the answer is kept for replays, which TMS Admins can read): a list reads it as its owner.
-				this.lastSent = { conversation: result.conversation, count: (this.lastSent?.count ?? 0) + 1 }
+				this.lastSent = {
+					conversation: result.conversation,
+					count: (this.lastSent?.count ?? 0) + 1,
+					started: !body.conversation, // this question started the chat
+				}
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
 				// A replay: the server took this question before and its events may be long gone, so read the chat.
 				if (result.replayed) {
