@@ -76,7 +76,7 @@ import { computed, ref, watch } from "vue"
 import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
-import { formatAmount, formatStamp, formatWallStamp } from "@/list/format"
+import { formatAmount, formatWallStamp } from "@/list/format"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -132,7 +132,7 @@ const nowLine = computed(() => {
 })
 const keepExpiry = computed(() =>
 	props.tender.expiry_datetime
-		? __("Keep {0}", [formatStamp(props.tender.expiry_datetime)])
+		? __("Keep {0}", [formatWallStamp(props.tender.expiry_datetime)])
 		: __("Optional"),
 )
 const keepLine = computed(() =>
@@ -156,7 +156,8 @@ const LABELS: Record<string, string> = { offered_rate: __("Rate"), expiry_dateti
 const label = (field: string) => LABELS[field] ?? field
 function show(field: string, value: unknown) {
 	if (value === null || value === undefined || value === "") return "—"
-	return field === "offered_rate" ? money(Number(value)) : formatStamp(String(value))
+	// The expiry is typed in the site's wall clock: every line of this dialog shows it that way, so they agree.
+	return field === "offered_rate" ? money(Number(value)) : formatWallStamp(String(value))
 }
 
 function onDone() {
