@@ -182,3 +182,16 @@ it("a quiet read that replaced a foreground one still ends its loading", async (
 	await foreground
 	expect(api.loading.value).toBe(false)
 })
+
+it("shownQuery is the search the rows on screen were read with", async () => {
+	const { api } = await list("/list?q=acme")
+	expect(api.shownQuery.value).toBe("acme")
+	api.query.value = "ridge" // typed, not read yet
+	expect(api.shownQuery.value).toBe("acme")
+	await api.fetchPage(0) // paging or a refresh reads what is typed
+	expect(api.shownQuery.value).toBe("ridge")
+	answer = { fail: true }
+	api.query.value = "zzz"
+	await api.fetchPage(0)
+	expect(api.shownQuery.value).toBe("ridge") // a failed read leaves the rows, and their search
+})

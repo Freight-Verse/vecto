@@ -352,7 +352,7 @@ export function exportSort(
 	]
 }
 
-/** Export Log's search: the one the table shows (the link's `q`, set on Enter), not text typed since. */
+/** Export Log's search: the one the rows on screen were read with, not text typed since. */
 export function exportArgs(o: {
 	applied: unknown
 	view: AuditView

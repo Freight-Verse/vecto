@@ -59,6 +59,8 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 	}))
 
 	const query = ref(String(route.query.q || ""))
+	/** The search the rows on screen were read with: paging or a refresh reads what is typed, Enter or not. */
+	const shownQuery = ref(query.value)
 	const rows = ref([]) as Ref<Row[]>
 	const total = ref(0)
 	// The whole last answer: a page reads its own extra keys (the Billing Queue's can_invoice).
@@ -96,9 +98,10 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			...(group.value ? [{ field: group.value.field, dir: "asc" }] : []),
 			...layout.state.value.sort.filter((s) => s.field !== group.value?.field),
 		]
+		const asked = query.value
 		try {
 			const result = await get<SearchResult<Row> & Record<string, unknown>>(config.method, {
-				query: query.value,
+				query: asked,
 				...config.searchArgs(layout.state.value.filters),
 				sort: sort.length ? sort : undefined,
 				cursor: cursors.value[target],
@@ -106,6 +109,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 			})
 			if (mine !== latest) return
 			rows.value = result.items
+			shownQuery.value = asked
 			last.value = result
 			error.value = null // a read that worked, quiet or not, clears the last one's failure
 			// Picked rows on this page export as they are now; picks on other pages stay as last seen.
@@ -286,6 +290,7 @@ export function useRecordList<Row extends { name: string }>(config: RecordListCo
 		baseColumns,
 		layout,
 		query,
+		shownQuery,
 		rows,
 		total,
 		page,

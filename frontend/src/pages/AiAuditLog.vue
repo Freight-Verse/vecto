@@ -248,6 +248,7 @@ const {
 	baseColumns,
 	layout,
 	query,
+	shownQuery,
 	rows,
 	total,
 	page,
@@ -331,7 +332,7 @@ async function exportLog() {
 	exporting.value = true
 	try {
 		const args = exportArgs({
-			applied: route.query.q,
+			applied: shownQuery.value, // the search the table shows, not text typed since
 			view: view.value,
 			filters: layout.state.value.filters,
 			groupField: group.value?.field,
