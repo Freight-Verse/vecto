@@ -339,14 +339,13 @@ class TestChat(FrappeTestCase):
 		again = chat.settle_preview(message, index, "confirmed", dry_run=False)
 		self.assertEqual(again["errors"][0]["code"], "NO_CHANGE")
 
-	def test_a_committed_card_whose_outcome_was_never_recorded_reads_as_confirmed(self):
+	def test_an_audit_row_alone_doesnt_make_a_card_confirmed(self):
 		result = self.ask()
 		message = result["message"]
 		doc = self.answer(message, uses(("vecto_testchat_tender", {"number": "L-00042"})))
 		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
 		read = lambda: chat.conversation(result["conversation"])["messages"][-1]["parts"][index]  # noqa: E731
-		self.assertIsNone(read()["outcome"])
-		# The card's button committed it (the audit has the Confirmed call), but settle_preview never ran.
+		# The audit row is queued at once: the change it records may have been rolled back after it.
 		registry.write_audit(
 			{
 				"tool": card["tool"],
@@ -360,11 +359,8 @@ class TestChat(FrappeTestCase):
 				"idempotency_key": card["args"]["idempotency_key"],
 			}
 		)
-		self.assertEqual(read()["outcome"], "confirmed")
-		cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
-		self.assertEqual(cancel["errors"][0]["code"], "NO_CHANGE")  # never recorded as cancelled
-		saved = json.loads(frappe.db.get_value("Vecto AI Message", message, "parts"))[index]
-		self.assertEqual(saved["outcome"], "confirmed")
+		self.assertIsNone(read()["outcome"])
+		self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
 
 	def test_a_card_committed_before_its_audit_row_is_written_cannot_be_cancelled(self):
 		result = self.ask()
@@ -456,21 +452,21 @@ class TestChat(FrappeTestCase):
 		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("NO_CHANGE", "cancelled"))
 		tool.assert_not_called()
 
-	def test_confirming_a_card_whose_change_was_committed_long_ago_doesnt_commit_again(self):
+	def test_confirming_a_card_whose_change_was_committed_doesnt_commit_again(self):
 		message, index, card = self.card_answer()
-		registry.write_audit(
+		key = frappe.get_doc(
 			{
-				"tool": card["tool"],
-				"method": card["method"],
-				"source": "chat",
+				"doctype": "Vecto Idempotency Key",
+				"scope": card["method"],
 				"user": frappe.session.user,
-				"status": "Success",
-				"mode": "Confirmed",
-				"dry_run": 0,
-				"args": "{}",
 				"idempotency_key": card["args"]["idempotency_key"],
+				"payload_hash": "x",
+				"response": "{}",
+				"expires_at": frappe.utils.add_to_date(frappe.utils.now_datetime(), hours=1),
 			}
-		)  # its idempotency record has expired; the audit keeps it
+		)  # committed through the card's tool, but the card's outcome was never saved
+		key.flags.via_idempotency_service = True
+		key.insert(ignore_permissions=True)
 		with patch("vecto.mcp.registry.call_tool") as tool:
 			result = chat.confirm_preview(message, index, dry_run=False)
 		self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"))

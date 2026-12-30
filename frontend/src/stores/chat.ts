@@ -263,6 +263,8 @@ export const useChat = defineStore("chat", {
 					"vecto.api.chat.send",
 					body,
 				)
+				// Only a clear answer clears the key: anything else may have been taken, and a retry must replay it.
+				if (result?.ok !== true || !result.conversation || !result.message) throw new Error("unclear answer")
 				this.pending = null
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
 				// A replay: the server took this question before and its events may be long gone, so read the chat.
@@ -271,7 +273,7 @@ export const useChat = defineStore("chat", {
 					void this.loadRecent()
 					return true
 				}
-				await this.afterSend(result.conversation, result.message, question)
+				await this.afterSend(result.conversation, result.message, question, body.model as string | null)
 				return true
 			} catch (e) {
 				if (refused(e)) this.pending = null
@@ -283,14 +285,16 @@ export const useChat = defineStore("chat", {
 				this.sending = false
 			}
 		},
-		async afterSend(conversation: string, message: string, question: string) {
+		/** `model`: the one the question was sent with (the picker may have changed since). */
+		async afterSend(conversation: string, message: string, question: string, sentWith?: string | null) {
+			const model = sentWith === undefined ? this.chosenModel : sentWith
 			asked++
 			const now = new Date().toISOString()
 			const early = this.early
 			this.early = []
 			if (this.conversation?.name !== conversation) {
 				// A new chat: show the question and the answer being written while the chat itself is read.
-				this.conversation = { name: conversation, title: question, model: this.chosenModel, page_context: {} }
+				this.conversation = { name: conversation, title: question, model, page_context: {} }
 				this.messages = []
 			}
 			if (!this.messages.some((m) => m.name === message)) {
@@ -313,7 +317,7 @@ export const useChat = defineStore("chat", {
 						content: "",
 						parts: [],
 						error_code: null,
-						model: this.chosenModel,
+						model,
 						time: now,
 						tool_calls: 0,
 					},

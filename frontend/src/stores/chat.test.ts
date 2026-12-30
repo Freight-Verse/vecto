@@ -531,3 +531,30 @@ describe("review fixes, round 8", () => {
 		expect(kept[0]).toMatchObject({ status: "done", content: "All done." })
 	})
 })
+
+describe("review fixes, round 9", () => {
+	it("an unclear answer to a question keeps its key, so sending again replays it", async () => {
+		chat.status = { ready: true, models: [], default: "m1" } as never
+		api.post.mockResolvedValueOnce(undefined)
+		expect(await chat.send("Late loads?", {})).toBe(false)
+		const first = (api.post.mock.calls[0][1] as { idempotency_key: string }).idempotency_key
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c2", message: "a2" })
+		api.get.mockResolvedValue({ items: [] })
+		expect(await chat.send("Late loads?", {})).toBe(true)
+		expect((api.post.mock.calls[1][1] as { idempotency_key: string }).idempotency_key).toBe(first)
+		chat.stopPolling()
+	})
+
+	it("the answer shows the model the question was sent with, not one picked since", async () => {
+		chat.status = { ready: true, models: [{ name: "m1" }, { name: "m2" }], default: "m1" } as never
+		let answer!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answer = r)))
+		const sent = chat.send("Late loads?", {})
+		chat.model = "m2"
+		answer({ ok: true, conversation: "c2", message: "a2" })
+		api.get.mockResolvedValue({ items: [] })
+		await sent
+		expect(chat.messages.find((m) => m.name === "a2")?.model).toBe("m1")
+		chat.stopPolling()
+	})
+})

@@ -355,9 +355,9 @@ def _titled(changes: list[dict]) -> list[dict]:
 
 
 def _committed(cards: list[dict], person: str) -> set:
-	"""The keys of these preview cards whose change the chat's person committed. The idempotency record is saved in the
-	same transaction as the change (the audit row comes later, from a job), so it is checked first; the audit's
-	Confirmed calls cover a record past its retention."""
+	"""The keys of these preview cards whose change the chat's person committed: the idempotency record is saved in the
+	same transaction as the change. Not the audit: its row is queued at once and outlives a change rolled back after
+	it. Vecto's own button records the card's outcome in that transaction too (confirm_preview)."""
 	pairs = {
 		((c.get("args") or {}).get("idempotency_key"), c.get("method"))
 		for c in cards
@@ -372,15 +372,7 @@ def _committed(cards: list[dict], person: str) -> set:
 		filters={"user": person, "idempotency_key": ("in", keys)},
 		fields=["idempotency_key", "scope"],
 	)
-	done = {r.idempotency_key for r in stored if (r.idempotency_key, r.scope) in pairs}
-	done |= set(
-		frappe.get_all(
-			"Vecto Tool Call",
-			filters={"user": person, "mode": "Confirmed", "idempotency_key": ("in", keys)},
-			pluck="idempotency_key",
-		)
-	)
-	return done
+	return {r.idempotency_key for r in stored if (r.idempotency_key, r.scope) in pairs}
 
 
 def _mark_committed(messages, person: str) -> None:
