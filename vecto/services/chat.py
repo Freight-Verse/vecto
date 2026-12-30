@@ -314,11 +314,19 @@ def conversation(name: str) -> dict:
 			"error_code",
 			"model",
 			"creation",
+			"modified",
 			"tool_calls",
 		],
 		order_by="creation asc, name asc",
 		limit_page_length=0,
 	)
+	for m in messages:
+		if m.status == "streaming" and _abandoned(m):
+			# Its job ended without finishing it: shown as failed, so the panel offers Try Again, and the next question
+			# marks it failed for good (_streaming with recover). A read writes nothing.
+			parts = _json(m.parts, [])
+			parts.append({"type": "problem", "code": "FAILED", "message": _("Vecto AI stopped answering.")})
+			m.update({"status": "failed", "error_code": "FAILED", "parts": parts})
 	return {
 		"name": doc.name,
 		"title": doc.title,

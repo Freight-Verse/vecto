@@ -193,3 +193,46 @@ describe("a preview card", () => {
 		expect(m.parts[0].outcome).toBe("cancelled")
 	})
 })
+
+describe("review fixes", () => {
+	const answer = (status: "streaming" | "done", text = "") => ({
+		name: "a1",
+		role: "assistant" as const,
+		status,
+		content: text,
+		parts: text ? [{ type: "text" as const, text }] : [],
+		error_code: null,
+		model: "m1",
+		time: "",
+		tool_calls: 0,
+	})
+
+	it("a replayed send reads the chat instead of waiting for events that already went", async () => {
+		api.post.mockResolvedValueOnce({ ok: true, replayed: true, conversation: "c1", message: "a1" })
+		api.get.mockImplementation(async (method: string) =>
+			method === "vecto.api.chat.conversation"
+				? convo("c1", { messages: [answer("done", "In transit.")] })
+				: { items: [] },
+		)
+		await chat.send("Where is L-00042?", {})
+		expect(chat.messages.map((m) => m.status)).toEqual(["done"])
+		expect(chat.answering).toBe(false)
+	})
+
+	it("a read from before the stream finished doesn't put a done answer back to streaming", async () => {
+		chat.show(convo("c1", { messages: [answer("done", "In transit.")] }))
+		api.get.mockResolvedValueOnce(convo("c1", { messages: [answer("streaming")] }))
+		await chat.reload()
+		expect(chat.messages[0].status).toBe("done")
+		expect(chat.messages[0].content).toBe("In transit.")
+	})
+
+	it("doesn't send while a chat is opening, and New Chat ends the loading", async () => {
+		api.get.mockReturnValue(new Promise(() => {}))
+		void chat.open("c9")
+		expect(await chat.send("Hi", {})).toBe(false)
+		expect(api.post).not.toHaveBeenCalled()
+		chat.newChat()
+		expect(chat.loading).toBe(false)
+	})
+})

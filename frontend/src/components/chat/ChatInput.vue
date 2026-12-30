@@ -45,7 +45,7 @@
 					v-else
 					variant="solid"
 					:label="__('Send')"
-					:disabled="!ready || !text.trim() || chat.sending"
+					:disabled="!ready || !text.trim() || chat.sending || chat.loading"
 					:loading="chat.sending"
 					data-part="vecto.chat.send"
 					@click="submit"
@@ -87,7 +87,7 @@ const modelOptions = computed(() =>
 
 function submit() {
 	const question = text.value.trim()
-	if (!question || !ready.value || chat.sending || answer.value) return
+	if (!question || !ready.value || chat.sending || chat.loading || answer.value) return
 	emit("send", question)
 }
 

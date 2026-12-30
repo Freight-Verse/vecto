@@ -582,6 +582,21 @@ class TestChat(FrappeTestCase):
 		self.assertEqual(asked.call_args.args[0], f"vecto_chat_answer|{result['message']}")
 		self.assertEqual(frappe.db.get_value("Vecto AI Message", result["message"], "status"), "failed")
 
+	def test_reading_a_chat_shows_an_abandoned_answer_as_failed_and_writes_nothing(self):
+		result = self.ask()
+		old = frappe.utils.add_to_date(frappe.utils.now_datetime(), seconds=-(chat.ENQUEUE_GRACE + 5))
+		frappe.db.set_value("Vecto AI Message", result["message"], "modified", old, update_modified=False)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+			answer = chat.conversation(result["conversation"])["messages"][-1]
+		self.assertEqual(answer["status"], "streaming")  # still queued: being written
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+			answer = chat.conversation(result["conversation"])["messages"][-1]
+		self.assertEqual((answer["status"], answer["error_code"]), ("failed", "FAILED"))
+		self.assertEqual(answer["parts"][-1]["type"], "problem")
+		self.assertEqual(
+			frappe.db.get_value("Vecto AI Message", result["message"], "status"), "streaming"
+		)  # the next question marks it failed for good
+
 	def test_the_answer_is_queued_under_its_own_job_id(self):
 		with patch("vecto.services.chat.frappe.enqueue") as job:
 			result = chat.send("Hi", dry_run=False)

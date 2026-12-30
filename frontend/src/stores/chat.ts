@@ -27,6 +27,12 @@ export type CardState = { busy: boolean; error: string | null; uncertain: boolea
 let opened = 0 // only the latest open's answer is kept: an older one would show the wrong chat
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
+/** A read taken just before the realtime stream finished an answer must not put it back to streaming. */
+export function keepFinished(local: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+	const finished = new Map(local.filter((m) => m.status !== "streaming").map((m) => [m.name, m]))
+	return incoming.map((m) => (m.status === "streaming" && finished.get(m.name)) || m)
+}
+
 export const useChat = defineStore("chat", {
 	state: () => ({
 		status: null as ChatStatus | null,
@@ -107,6 +113,7 @@ export const useChat = defineStore("chat", {
 		/** Back to the welcome: the next question starts a new chat. */
 		newChat() {
 			opened++
+			this.loading = false // an open still on its way is dropped, so it can't clear this itself
 			this.conversation = null
 			this.messages = []
 			this.error = null
@@ -140,7 +147,8 @@ export const useChat = defineStore("chat", {
 				const convo = await get<Conversation>("vecto.api.chat.conversation", {
 					name: this.conversation.name,
 				})
-				if (mine === opened && convo.name === this.conversation?.name) this.show(convo)
+				if (mine === opened && convo.name === this.conversation?.name)
+					this.show({ ...convo, messages: keepFinished(this.messages, convo.messages) })
 			} catch {
 				// The next poll or the realtime stream tries again.
 			}
@@ -167,7 +175,8 @@ export const useChat = defineStore("chat", {
 		},
 		async send(text: string, pageContext: Record<string, unknown>) {
 			const question = text.trim()
-			if (!question || this.sending || this.answering || !this.status?.ready) return false
+			// While a chat opens, the question would go to the chat shown before it.
+			if (!question || this.sending || this.loading || this.answering || !this.status?.ready) return false
 			const idempotency_key = this.pending?.text === question ? this.pending.key : key()
 			this.pending = { text: question, key: idempotency_key }
 			this.sending = true
@@ -189,6 +198,12 @@ export const useChat = defineStore("chat", {
 				)
 				this.pending = null
 				if (mine !== opened) return true // the person moved to another chat meanwhile: it's in Recent
+				// A replay: the server took this question before and its events may be long gone, so read the chat.
+				if (result.replayed) {
+					await this.open(result.conversation)
+					void this.loadRecent()
+					return true
+				}
 				await this.afterSend(result.conversation, result.message, question)
 				return true
 			} catch (e) {
