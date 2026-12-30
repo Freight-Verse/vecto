@@ -841,7 +841,8 @@ class TestOutbound(EDICase):
 		from vecto.services.time_zones import to_system
 
 		stop = frappe.get_doc("Shipment Order", msg["shipment_order"]).stops[1]
-		self.assertEqual(stop.window_start, to_system("2027-11-07 01:30:00-06:00", "America/Chicago"))
+		# 06:30 UTC is 01:30 CDT, the first of the two 01:30s that night: stored as that moment.
+		self.assertEqual(stop.window_start, to_system("2027-11-07 06:30:00+00:00", "America/Chicago"))
 
 	def test_a_regional_time_in_the_clock_change_is_a_problem(self):
 		frappe.db.set_value("TMS Location", self.places[1], "time_zone", "America/Chicago")
