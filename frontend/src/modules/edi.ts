@@ -93,6 +93,8 @@ export type EdiPartner = {
 }
 export type EdiMessage = EdiRow & {
 	raw: string | null
+	st_control: string | null
+	gs_control: string | null
 	parsed: ParsedField[]
 	checks: EdiCheck[]
 	error: string | null
@@ -261,18 +263,37 @@ export function segments(raw: string | null): string[] {
 		.map((s) => s + term)
 }
 
+const ENVELOPE = new Set(["ISA", "GS", "GE", "IEA"])
+
 /** The lines a parsed field's segment reference points to: "N4", "S5 2", "N1/N4", "AT8 at S5 2"… Each name in the
- * reference marks the first line with that tag at or after the stop it names (S5 n), or anywhere without one. */
-export function linesFor(ref: string | null, lines: string[]): number[] {
+ * reference marks the first line with that tag at or after the stop it names (S5 n), or anywhere without one. An
+ * interchange can hold several sets: with `st` (the message's ST02) only that ST…SE is searched, the envelope
+ * excepted. With `value`, a line that holds it wins over the first with the tag (an L11 PO after another L11). */
+export function linesFor(
+	ref: string | null,
+	lines: string[],
+	opts: { st?: string | null; value?: unknown } = {},
+): number[] {
 	if (!ref || ref === "—") return []
 	// The ISA's fourth character is the element separator; "*" is only the usual one.
 	const sep = lines[0]?.startsWith("ISA") && lines[0].length > 3 ? lines[0][3] : "*"
 	const parts = (line: string) => line.trimEnd().slice(0, -1).split(sep)
 	const tagOf = (line: string) => parts(line)[0].trim()
-	let from = 0
+	let lo = 0
+	let hi = lines.length - 1
+	if (opts.st) {
+		const st = lines.findIndex((l) => tagOf(l) === "ST" && parts(l)[2] === opts.st)
+		if (st >= 0) {
+			const se = lines.findIndex((l, n) => n > st && tagOf(l) === "SE")
+			lo = st
+			hi = se >= 0 ? se : hi
+		}
+	}
+	const inSet = (n: number) => n >= lo && n <= hi
+	let from = lo
 	const stop = ref.match(/S5\s+(\S+)/)
 	if (stop) {
-		const at = lines.findIndex((l) => tagOf(l) === "S5" && parts(l)[1] === stop[1])
+		const at = lines.findIndex((l, n) => inSet(n) && tagOf(l) === "S5" && parts(l)[1] === stop[1])
 		if (at < 0) return []
 		from = at
 		if (/^S5\s/.test(ref.trim())) return [at]
@@ -285,9 +306,12 @@ export function linesFor(ref: string | null, lines: string[]): number[] {
 			t.replace(/-\d+$/, "").replace(/^([A-Z][A-Z0-9]{1,2}?)\d{2}$/, (m, tag) => (m.length > 3 ? tag : m)),
 		)
 		.filter((t) => /^[A-Z][A-Z0-9]{1,2}$/.test(t))
+	const want = opts.value === null || opts.value === undefined ? "" : String(opts.value).trim()
 	const out: number[] = []
 	for (const tag of tags) {
-		const i = lines.findIndex((l, n) => n >= from && tagOf(l) === tag)
+		const ok = (l: string, n: number) => tagOf(l) === tag && (ENVELOPE.has(tag) || (n >= from && inSet(n)))
+		const holds = want ? lines.findIndex((l, n) => ok(l, n) && parts(l).some((e) => e.trim() === want)) : -1
+		const i = holds >= 0 ? holds : lines.findIndex(ok)
 		if (i >= 0) out.push(i)
 	}
 	return [...new Set(out)]

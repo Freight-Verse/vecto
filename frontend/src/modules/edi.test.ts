@@ -58,6 +58,24 @@ describe("linesFor", () => {
 		expect(at("S5 2")).toEqual(["S5|2|UL|40000|L|22|PL~"])
 		expect(at("N4 at S5 2")).toEqual(["N4|MEMPHIS|TN|3811~"])
 	})
+	it("stays inside the message's own set, the envelope excepted", () => {
+		// Two 204s in one interchange: the second one's B2 and stop 1 are its own.
+		const two = RAW.replace(
+			"GE*1*4471~",
+			"ST*204*0002~B2**YCLG**SO-0232**PP~S5*1*LD*1000*L*1*PL~N4*DALLAS*TX*75212~SE*4*0002~GE*2*4471~",
+		)
+		const lines = segments(two)
+		const at = (ref: string, value?: string) =>
+			linesFor(ref, lines, { st: "0002", value }).map((i) => lines[i])
+		expect(at("B2")).toEqual(["B2**YCLG**SO-0232**PP~"])
+		expect(at("S5 1")).toEqual(["S5*1*LD*1000*L*1*PL~"])
+		expect(at("ISA06")[0].startsWith("ISA*")).toBe(true)
+	})
+	it("prefers the line that holds the field's value", () => {
+		const refs = segments(RAW.replace("B2A*00~", "B2A*00~L11*BOL-1*BM~L11*NG-77120*PO~"))
+		const [i] = linesFor("L11", refs, { value: "NG-77120" })
+		expect(refs[i]).toBe("L11*NG-77120*PO~")
+	})
 	it("marks nothing for no reference or an unknown stop", () => {
 		expect(linesFor("", lines)).toEqual([])
 		expect(linesFor("S5 9", lines)).toEqual([])

@@ -1186,14 +1186,40 @@ def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
 		return _refuse(result, "STALE", _("{0} is newer and already applied.").format(newer[0]))
 	mark = realtime_mark()
 	frappe.db.savepoint("vecto_edi_reprocess")
-	before = msg.status
+	before, order_before = msg.status, msg.shipment_order
 	_process_204(msg, partner, tx, ic)
-	result["preview"] = preview(changes=[field_change(MESSAGE, msg.name, "status", before, msg.status)])
+	changes = [field_change(MESSAGE, msg.name, "status", before, msg.status)]
+	if msg.shipment_order != order_before:
+		changes.append(
+			field_change(
+				MESSAGE,
+				msg.name,
+				"shipment_order",
+				_order_number(order_before) if order_before else None,
+				_order_number(msg.shipment_order) if msg.shipment_order else None,
+			)
+		)
+	result["preview"] = preview(changes=changes, notifications=[_reprocess_note(msg, partner, tx)])
 	result["message"] = shape(msg)
 	if dry_run:
 		rollback_quietly("vecto_edi_reprocess", mark)
 	result["ok"] = True
 	return result
+
+
+def _reprocess_note(msg, partner, tx) -> str:
+	"""What reading the 204 again does to its Shipment Order, in words: the dialog says nothing else about it."""
+	if msg.status == "Error":
+		return _("It still stops at a check: {0}").format(msg.error or "")
+	if (partner.usage or "Production") == "Test":
+		return _("A test tender: it's answered, and no Shipment Order is made, changed or cancelled.")
+	purpose = s204.read(tx)["purpose"]
+	order = _order_number(msg.shipment_order) if msg.shipment_order else "—"
+	if purpose == "Cancel":
+		return _("Cancels Shipment Order {0}. A cancel needs no 990.").format(order)
+	if purpose in ("Change", "Replace"):
+		return _("Changes Shipment Order {0}; the 204 then waits for a 990.").format(order)
+	return _("Makes Shipment Order {0}; the 204 then waits for a 990.").format(order)
 
 
 # 214 and 210, from Vecto's own events ------------------------------------------------------------------------------
@@ -1780,6 +1806,9 @@ def get(ref: str) -> dict:
 	out = shape(m)
 	out.update(
 		raw=raw_of(m),
+		# The interchange can hold several sets: these say which ST…SE is this message.
+		st_control=m.st_control,
+		gs_control=m.gs_control,
 		parsed=parsed,
 		checks=json.loads(m.checks or "[]"),
 		error=m.error,

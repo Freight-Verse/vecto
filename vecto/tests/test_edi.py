@@ -264,6 +264,28 @@ class TestReceive(EDICase):
 		self.assertEqual(done["message"]["status"], "Needs Response")
 		self.assertTrue(frappe.db.get_value("EDI Message", msg.name, "shipment_order"))
 
+	def test_reprocess_previews_what_it_does_to_the_order(self):
+		nowhere = ("_Test Nowhere Two EDI", "9 Nowhere Rd", "Nashville", "TN", "37211")
+		first = self.receive(tender(place3=nowhere, isa=4474))["messages"][0]["name"]
+		self.place(*nowhere)
+		made = edi.reprocess(first, dry_run=True)
+		self.assertIn("Makes Shipment Order", made["preview"]["notifications"][0])
+		self.assertTrue(edi.reprocess(first, dry_run=False)["ok"])
+		order = frappe.db.get_value("EDI Message", first, "shipment_order")
+		number = frappe.db.get_value("Shipment Order", order, "shipment_number")
+		# A cancel that stopped at a check: reading it again cancels that order, and the preview says so.
+		elsewhere = ("_Test Nowhere Three EDI", "8 Nowhere Rd", "Nashville", "TN", "37211")
+		cancel = self.receive(tender(place3=elsewhere, isa=4475, purpose="01"))["messages"][0]["name"]
+		self.assertEqual(frappe.db.get_value("EDI Message", cancel, "status"), "Error")
+		self.place(*elsewhere)
+		got = edi.reprocess(cancel, dry_run=True)
+		self.assertEqual(codes(got), [])
+		self.assertEqual(
+			got["preview"]["notifications"], [f"Cancels Shipment Order {number}. A cancel needs no 990."]
+		)
+		# A message's own transaction: get says which ST it is.
+		self.assertEqual(edi.get(first)["st_control"], "0001")
+
 	def test_an_invalid_zip_is_an_error(self):
 		out = self.receive(tender(zip2="3811", isa=4473))
 		msg = frappe.get_doc("EDI Message", out["messages"][0]["name"])

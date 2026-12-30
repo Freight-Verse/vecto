@@ -232,7 +232,7 @@
 			:title="__('Reprocess {0}', [msg.message_number])"
 			:subtitle="
 				__(
-					'Reads the 204 again. When its checks pass now, the Shipment Order is made and the 204 waits for a 990.',
+					'Reads the 204 again with today\'s facilities and partner. The preview says what it does to the Shipment Order.',
 				)
 			"
 			:confirm-label="__('Reprocess')"
@@ -364,7 +364,7 @@ const marked = computed(() => {
 	const f = m?.parsed.find((p) => p.key === picked.value)
 	// Nothing picked: a failed check's segment is marked (board 93).
 	const ref = f ? f.ref : m ? failedRef(m.checks) : null
-	return new Set(linesFor(ref, lines.value))
+	return new Set(linesFor(ref, lines.value, { st: m?.st_control, value: f?.value }))
 })
 function pick(f: ParsedField) {
 	picked.value = picked.value === f.key ? null : f.key
