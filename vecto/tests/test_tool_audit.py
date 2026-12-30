@@ -295,6 +295,7 @@ class TestToolAudit(FrappeTestCase):
 		self.assertEqual(find(view="denied"), [names["denied"]])
 		self.assertEqual(find(view="errors"), [names["error"]])
 		self.assertEqual(find(view="denied", mode="Error"), [])  # within the view
+
 		self.assertEqual(
 			find(sort=[{"field": "duration", "dir": "asc"}]),
 			[names["confirmed"], names["denied"], names["read"], names["error"]],
@@ -311,6 +312,17 @@ class TestToolAudit(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, tool_audit.search, view="nope")
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort=[{"field": "args"}])
 		self.assertRaises(frappe.ValidationError, tool_audit.search, sort="time")
+
+	def test_the_logs_own_reads_have_their_own_view(self):
+		mine = row(tool="vecto_tool_audit_search", user="Administrator")
+		other = row(tool=self.tool, user="Administrator")
+		names = lambda **kw: [r["name"] for r in tool_audit.search(limit=50, **kw)["items"]]  # noqa: E731
+		self.assertIn(other, names())
+		self.assertNotIn(mine, names())  # left out of All Calls
+		self.assertIn(mine, names(view="log_reads"))
+		self.assertNotIn(other, names(view="log_reads"))
+		self.assertIn(mine, names(tool="vecto_tool_audit_search"))  # asked for by tool
+		self.assertEqual(names(view="log_reads", tool=self.tool), [])  # another tool isn't a log read
 
 	def test_a_record_the_caller_cant_read_stays_as_they_gave_it(self):
 		theirs = row(user=self.other, tool=self.tool)

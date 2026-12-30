@@ -6,6 +6,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- AI Audit Log: a Log Reads view shows who searched the log or opened an entry. The other views leave those reads
+  out, so they show the calls people and AI clients made. The sidebar item shows only for TMS roles.
 - AI Audit Log, part 2 (screens): Admin → AI Audit Log lists every call to a Vecto tool (All Calls, Changes, Denied,
   Errors) with its audit ID, time, mode, tool, record, who, source, result and time taken; search, filters, sort,
   group, and Export Log saves the picked calls or the whole view as CSV. An entry shows who called which tool from

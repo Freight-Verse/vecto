@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-30 · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) part 1 is merged (#294) and part 2, the screens, is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2026-12-30 · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) is done (#294, #295); its follow-ups (Log Reads view, sidebar for TMS roles) are in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -41,7 +41,8 @@ three fixes, released on 2026-12-19.
     Settings → Trading Partners, is merged (#293); brief 0047 is done.
 16. AI Audit Log (brief 0048, two PRs): part 1, the backend (audit number, mode, record, What Changed, source App,
     the preview's key, `vecto_tool_audit_search` and `_get`), is merged (#294). Part 2, the screens (boards 94–95),
-    is in review.
+    is merged (#295); brief 0048 is done. Follow-ups from #295's open questions (Log Reads view, sidebar item for
+    TMS roles only) are in review.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

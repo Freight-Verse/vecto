@@ -235,6 +235,12 @@ class TestSpaces(FrappeTestCase):
 		self.assertIn("reports", [i["page"] for g in got["navigation"] for i in g["items"]])
 		frappe.set_user("Administrator")
 
+		# The AI Audit Log item shows for any working TMS role (each sees their own calls).
+		for role in ("Tracking Rep", "Claims Manager", "TMS Finance"):
+			frappe.set_user(user_with(role))
+			got = ui_api.space()
+			self.assertIn("ai-audit-log", [i["page"] for g in got["navigation"] for i in g["items"]], role)
+			frappe.set_user("Administrator")
 		# Reports is for the roles the report service serves; these two read loads but get no report.
 		for role in ("Tracking Rep", "Carrier Manager"):
 			frappe.set_user(user_with(role))
@@ -244,11 +250,8 @@ class TestSpaces(FrappeTestCase):
 
 		frappe.set_user(user_with("Desk User"))  # a Desk user with no TMS role: no data permissions
 		got = ui_api.space()
-		# Only the AI Audit Log, with their own calls (brief 0048: everyone may read their own).
-		self.assertEqual(
-			[(g["section"], [i["page"] for i in g["items"]]) for g in got["navigation"]],
-			[("Admin", ["ai-audit-log"])],
-		)
+		# No sidebar at all: the AI Audit Log item is for TMS roles. The page still opens (their own calls).
+		self.assertEqual(got["navigation"], [])
 		states = {p["id"]: p["blocks"][0]["state"] for p in got["pages"]}
 		self.assertEqual(
 			states,
