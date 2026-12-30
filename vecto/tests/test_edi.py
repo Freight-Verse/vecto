@@ -264,6 +264,30 @@ class TestReceive(EDICase):
 		self.assertEqual(done["message"]["status"], "Needs Response")
 		self.assertTrue(frappe.db.get_value("EDI Message", msg.name, "shipment_order"))
 
+	def test_search_by_name_covers_more_than_twenty_partners(self):
+		msg = self.receive(tender(isa=8600, shipment="NG-8600"))["messages"][0]["name"]
+		# The test partner is the oldest of 21 whose names match: the last one a 20-row page would drop.
+		frappe.db.set_value("EDI Partner", self.partner.name, "partner_name", "_Test Zeta EDI 00")
+		frappe.db.set_value(
+			"EDI Partner",
+			self.partner.name,
+			{"creation": "2000-01-01 00:00:00", "modified": "2000-01-01 00:00:00"},
+			update_modified=False,
+		)
+		for n in range(1, 21):
+			frappe.get_doc(
+				{
+					"doctype": "EDI Partner",
+					"partner_name": f"_Test Zeta EDI {n:02d}",
+					"shipper": self.shipper,
+					"isa_qualifier": "ZZ",
+					"isa_id": f"ZETA{n:02d}EDI",
+					"gs_id": f"ZETA{n:02d}EDI",
+				}
+			).insert(ignore_permissions=True)
+		found = edi.search(view="all", query="Zeta EDI", limit=50)
+		self.assertIn(msg, [r["name"] for r in found["items"]])
+
 	def test_reprocess_previews_what_it_does_to_the_order(self):
 		nowhere = ("_Test Nowhere Two EDI", "9 Nowhere Rd", "Nashville", "TN", "37211")
 		first = self.receive(tender(place3=nowhere, isa=4474))["messages"][0]["name"]

@@ -1739,7 +1739,10 @@ def search(
 	if q:
 		like = f"%{q}%"
 		or_filters = {"message_number": ("like", like), "shipment_id": ("like", like)}
-		partners = frappe.get_list(PARTNER, filters={"partner_name": ("like", like)}, pluck="name")
+		# Every matching partner, not get_list's default 20.
+		partners = frappe.get_list(
+			PARTNER, filters={"partner_name": ("like", like)}, pluck="name", limit_page_length=0
+		)
 		if partners:
 			or_filters["partner"] = ("in", partners)
 	order = []
