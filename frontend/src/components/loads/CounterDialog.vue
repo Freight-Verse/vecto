@@ -79,7 +79,7 @@ import { DateTimePicker, TabButtons, Textarea, TextInput, toast } from "frappe-u
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import MarginBandPill from "@/components/loads/MarginBandPill.vue"
 import { formatAmount, formatWallStamp } from "@/list/format"
-import { siteZoneLabel } from "@/siteTime"
+import { parseServerTime, siteZoneLabel } from "@/siteTime"
 import { BANDS, marginText, type MarginBand } from "@/marginBand"
 import { __ } from "@/translate"
 import type { LoadTender } from "@/types"
@@ -90,8 +90,12 @@ type CounterResult = {
 	warnings?: { code: string; message: string }[]
 }
 
-// The picker takes the site's wall clock; when the browser is elsewhere, the label names the site's zone.
-const zoneLabel = siteZoneLabel()
+// The picker takes the site's wall clock; when the browser is elsewhere, the label names the site's zone on the
+// expiry's own date (CST in winter, CDT in summer).
+const zoneLabel = computed(() => {
+	const at = parseServerTime(expiry.value || props.tender.expiry_datetime) ?? new Date()
+	return siteZoneLabel(at)
+})
 const props = defineProps<{ tender: LoadTender; currency: string | null }>()
 const emit = defineEmits<{ done: [] }>()
 const open = defineModel<boolean>("open", { default: false })

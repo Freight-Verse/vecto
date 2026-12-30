@@ -61,9 +61,17 @@ describe("stamps on a Chicago site", () => {
 		expect(formatWallStamp("2026-12-30 14:00:00")).toBe(
 			label ? `30 Dec 2026, 14:00 ${label}` : "30 Dec 2026, 14:00",
 		)
-		expect(siteZoneLabel(at, "America/Chicago")).toBe(
-			Intl.DateTimeFormat().resolvedOptions().timeZone === "America/Chicago" ? "" : "CST",
+		expect(siteZoneLabel(at, "America/Chicago", "America/Los_Angeles")).toBe("CST")
+		expect(siteZoneLabel(new Date("2027-07-01T12:00:00Z"), "America/Chicago", "America/Los_Angeles")).toBe(
+			"CDT",
 		)
+		// Another zone with the same offset that day reads the same clock: no label.
+		expect(siteZoneLabel(at, "America/Chicago", "America/Regina")).toBe("")
+	})
+
+	it("shows a typed time as written, even on a spring-forward night", async () => {
+		const { formatWallStamp } = await import("@/list/format")
+		expect(formatWallStamp("2027-03-14 02:30:00").startsWith("14 Mar 2027, 02:30")).toBe(true)
 		window.vecto_boot = undefined
 	})
 })

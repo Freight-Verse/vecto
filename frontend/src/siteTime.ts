@@ -59,10 +59,13 @@ export function parseServerTime(
 
 /** The site's zone as a short name ("CST") when the browser is in another zone, else "": times typed in a picker
  * are the site's wall clock, and saying so keeps them apart from the browser-time stamps on other screens. */
-export function siteZoneLabel(at: Date = new Date(), zone: string | null = siteZone() ?? null): string {
+export function siteZoneLabel(
+	at: Date = new Date(),
+	zone: string | null = siteZone() ?? null,
+	browser: string = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
 	if (!zone) return ""
 	try {
-		const browser = Intl.DateTimeFormat().resolvedOptions().timeZone
 		const short = (z: string) =>
 			new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "short" })
 				.formatToParts(at)

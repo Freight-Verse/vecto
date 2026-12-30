@@ -4,6 +4,7 @@ import { __ } from "@/translate"
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" })
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
+const DAY_MONTH_UTC = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 
 export function formatMoney(value: number | null | undefined, currency: string | null): string {
 	if (value === null || value === undefined) return "—"
@@ -128,9 +129,12 @@ export function formatStamp(value: string | null | undefined): string {
 /** A time typed in a picker, shown as written: "14 Dec 2026, 14:00". The picker and the server both use the site's
  * wall clock, so it isn't moved to the browser's zone. */
 export function formatWallStamp(value: string | null | undefined): string {
-	const date = value ? parseServerTime(value, null) : null
-	const zone = date ? siteZoneLabel(parseServerTime(value) ?? date) : ""
-	return zone ? `${stamp(date)} ${zone}` : stamp(date)
+	// Read straight from the text: a Date in the browser's zone would move 02:30 on its spring-forward night.
+	const m = value ? /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(value) : null
+	if (!m) return "—"
+	const day = DAY_MONTH_UTC.format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])))
+	const zone = siteZoneLabel(parseServerTime(value) ?? new Date())
+	return `${day} ${m[1]}, ${m[4]}:${m[5]}${zone ? ` ${zone}` : ""}`
 }
 
 function stamp(date: Date | null): string {
