@@ -38,6 +38,7 @@ ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job st
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
 TOOL_SAVEPOINT = "vecto_chat_tool"
+CONFIRM_SAVEPOINT = "vecto_chat_confirm"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
 # Tools for the chat itself: never offered to the model.
 OWN_PREFIX = "vecto_chat_"
@@ -348,10 +349,44 @@ def _titled(changes: list[dict]) -> list[dict]:
 		if ref in titles or not all(ref) or not frappe.db.exists(*ref):
 			titles.setdefault(ref, "")
 			continue
-		meta = frappe.get_meta(ref[0])
-		field = NUMBER_FIELDS.get(ref[0]) or meta.title_field
-		titles[ref] = cstr(frappe.db.get_value(*ref, field) if field else "") or ""
+		titles[ref] = _record_title(*ref, NUMBER_FIELDS)
 	return [{**c, "record_title": titles.get((c.get("doctype"), c.get("name"))) or ""} for c in changes]
+
+
+def _record_title(doctype: str, name: str, number_fields: dict) -> str:
+	"""A record's number or title; a child row (a stop) by its parent's and its place there: L-00042 · Row 2."""
+	meta = frappe.get_meta(doctype)
+	if meta.istable:
+		row = frappe.db.get_value(doctype, name, ["parent", "parenttype", "idx"], as_dict=True)
+		if not row or not row.parenttype:
+			return ""
+		parent = (
+			_record_title(row.parenttype, row.parent, number_fields)
+			if frappe.db.exists(row.parenttype, row.parent)
+			else ""
+		)
+		return _("{0} · Row {1}").format(parent, row.idx) if parent else _("Row {0}").format(row.idx)
+	field = number_fields.get(doctype) or meta.title_field
+	return cstr(frappe.db.get_value(doctype, name, field) if field else "") or ""
+
+
+def _same_change(card: dict, fresh: dict | None) -> bool:
+	"""Whether a fresh preview still shows what the card showed: the same field changes and the same money."""
+
+	def plain(value):
+		return json.loads(frappe.as_json(value))  # dates and decimals as the saved card has them
+
+	def changes(p):
+		return sorted(
+			json.dumps(
+				[c.get("doctype"), c.get("name"), c.get("field"), c.get("from"), c.get("to")], sort_keys=True
+			)
+			for c in plain((p or {}).get("changes") or [])
+		)
+
+	return changes(card) == changes(fresh) and plain((card or {}).get("money")) == plain(
+		(fresh or {}).get("money")
+	)
 
 
 def _committed(cards: list[dict], person: str) -> set:
@@ -700,16 +735,42 @@ def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
 		return result
 	from vecto.mcp import registry
 
+	args = card.get("args") or {}
 	frappe.flags.vecto_chat = {"conversation": doc.conversation, "chat_message": doc.name}
+	# The card's own savepoint: a tool refused after writing (a hook raising, a permission checked late) leaves nothing.
+	mark = realtime_mark()
+	frappe.db.savepoint(CONFIRM_SAVEPOINT)
 	try:
-		done = registry.call_tool(card.get("tool"), {**(card.get("args") or {}), "dry_run": False})
+		# Previewed again first: the record may have changed since the card was made, and then it would commit what
+		# the person never saw.
+		fresh = registry.call_tool(card.get("tool"), {**args, "dry_run": True})
+		if not (isinstance(fresh, dict) and fresh.get("ok") is True):
+			done = fresh
+		elif not _same_change(card.get("preview"), fresh.get("preview")):
+			done = {
+				"ok": False,
+				"errors": [
+					_error(
+						"RECORD_CHANGED",
+						_("This changed since Vecto AI showed it, so nothing was changed."),
+						_("Ask Vecto AI again for a new preview."),
+					)
+				],
+			}
+		else:
+			done = registry.call_tool(card.get("tool"), {**args, "dry_run": False})
 	except frappe.PermissionError:
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
 		frappe.clear_last_message()
 		result["errors"] = [_error("NOT_PERMITTED", _("You may not make this change."))]
 		return result
+	except Exception:
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
+		raise
 	finally:
 		frappe.flags.vecto_chat = None
 	if not (isinstance(done, dict) and done.get("ok") is True):
+		rollback_quietly(CONFIRM_SAVEPOINT, mark)
 		result["errors"] = (done.get("errors") if isinstance(done, dict) else None) or [
 			_error("FAILED", _("The change wasn't made."))
 		]

@@ -556,6 +556,7 @@ import { toleranceAllowance } from "@/modules/freightBills"
 import { shown } from "@/settings"
 import { __ } from "@/translate"
 import { useUnsaved } from "@/unsaved"
+import { useChat } from "@/stores/chat"
 import {
 	bandScale,
 	GET_METHOD,
@@ -775,6 +776,8 @@ async function load() {
 
 async function onSaved() {
 	toast.success(__("Vecto Settings saved"))
+	// The chat panel stays open across pages: turning chat on or off, or another Chat Model, shows there at once.
+	void useChat().loadStatus(true)
 	await load()
 }
 

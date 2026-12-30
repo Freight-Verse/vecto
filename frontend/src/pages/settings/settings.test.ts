@@ -423,6 +423,31 @@ describe("SettingsVecto", () => {
 })
 
 describe("two sidebars", () => {
+	it("a save reloads the chat panel's status: chat turned on there shows at once", async () => {
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		setActivePinia(createPinia())
+		const { get } = await import("@/api")
+		vi.mocked(get).mockResolvedValue({
+			modified: "m1",
+			can_edit: true,
+			values: {},
+			titles: {},
+			keys: {},
+			number_formats: [],
+			ai_models: [],
+		})
+		const { useChat } = await import("@/stores/chat")
+		const status = vi.spyOn(useChat(), "loadStatus").mockResolvedValue()
+		const { default: Page } = await import("./SettingsVecto.vue")
+		const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)*", component: Page }] })
+		const w = mount(Page, { global: { plugins: [router], stubs: { WritePreviewDialog: true, LinkValue: true } } })
+		await flushPromises()
+		w.findComponent({ name: "WritePreviewDialog" }).vm.$emit("done", { ok: true })
+		await flushPromises()
+		expect(status).toHaveBeenCalled()
+		w.unmount()
+	})
+
 	it("folds the app sidebar under a page sidebar unless the user opens it", async () => {
 		const { railed } = await import("@/secondaryNav")
 		expect(railed(false, 0, false)).toBe(false)

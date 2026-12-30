@@ -415,16 +415,30 @@ class TestChat(FrappeTestCase):
 		index, card = next((i, p) for i, p in enumerate(json.loads(doc.parts)) if p["type"] == "preview")
 		return message, index, card
 
+	def tool_answers(self, card, *, then):
+		"""The card's tool as the confirm calls it: the dry run shows the card's preview again, then `then`."""
+		return lambda name, args: (
+			{"ok": True, "dry_run": True, "preview": card["preview"], "errors": []}
+			if args["dry_run"]
+			else then
+		)
+
 	def test_confirming_a_card_commits_its_tool_and_records_it_in_one_step(self):
 		message, index, card = self.card_answer()
 		done = {"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
-		with patch("vecto.mcp.registry.call_tool", return_value=done) as tool:
+		with patch("vecto.mcp.registry.call_tool", side_effect=self.tool_answers(card, then=done)) as tool:
 			result = chat.confirm_preview(message, index, dry_run=False)
 			self.assertEqual((result["ok"], result["outcome"]), (True, "confirmed"), result["errors"])
-			tool.assert_called_once_with(card["tool"], {**card["args"], "dry_run": False})
+			self.assertEqual(
+				[c.args for c in tool.call_args_list],
+				[
+					(card["tool"], {**card["args"], "dry_run": True}),  # previewed again first
+					(card["tool"], {**card["args"], "dry_run": False}),
+				],
+			)
 			again = chat.confirm_preview(message, index, dry_run=False)  # a retry, or another window
 			self.assertEqual((again["ok"], again["outcome"]), (True, "confirmed"))
-			tool.assert_called_once()
+			self.assertEqual(tool.call_count, 2)
 		with patch("vecto.services.chat.frappe.enqueue") as audit:
 			cancel = chat.settle_preview(message, index, "cancelled", dry_run=False)
 		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirmed"))
@@ -433,16 +447,47 @@ class TestChat(FrappeTestCase):
 	def test_a_refused_commit_leaves_the_card_open_with_the_tools_errors(self):
 		message, index, _card = self.card_answer()
 		refused = {"ok": False, "errors": [{"code": "RECORD_CHANGED", "message": "Changed.", "hint": None}]}
-		with patch("vecto.mcp.registry.call_tool", return_value=refused):
+		with patch("vecto.mcp.registry.call_tool", side_effect=self.tool_answers(_card, then=refused)):
 			result = chat.confirm_preview(message, index, dry_run=False)
 		self.assertEqual(
 			(result["ok"], result["errors"][0]["code"], result["outcome"]), (False, "RECORD_CHANGED", None)
 		)
-		with patch("vecto.mcp.registry.call_tool", return_value={}):  # no clear answer: not taken as done
+		with patch(
+			"vecto.mcp.registry.call_tool", side_effect=self.tool_answers(_card, then={})
+		):  # unclear: not done
 			self.assertEqual(
 				chat.confirm_preview(message, index, dry_run=False)["errors"][0]["code"], "FAILED"
 			)
 		self.assertTrue(chat.settle_preview(message, index, "cancelled", dry_run=False)["ok"])
+
+	def test_a_card_whose_record_changed_since_its_preview_isnt_committed(self):
+		message, index, card = self.card_answer()
+		moved = {**card["preview"], "changes": [{**card["preview"]["changes"][0], "from": "Covered"}]}
+		calls = []
+
+		def tool(name, args):
+			calls.append(args["dry_run"])
+			return {"ok": True, "dry_run": True, "preview": moved, "errors": []}
+
+		with patch("vecto.mcp.registry.call_tool", side_effect=tool):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual((result["errors"][0]["code"], result["outcome"]), ("RECORD_CHANGED", None))
+		self.assertEqual(calls, [True])  # never committed
+
+	def test_a_tool_refused_after_writing_leaves_nothing_written(self):
+		message, index, card = self.card_answer()
+		marker = "Vecto chat confirm rollback test"
+
+		def tool(name, args):
+			if args["dry_run"]:
+				return {"ok": True, "dry_run": True, "preview": card["preview"], "errors": []}
+			frappe.get_doc({"doctype": "ToDo", "description": marker}).insert(ignore_permissions=True)
+			raise frappe.PermissionError
+
+		with patch("vecto.mcp.registry.call_tool", side_effect=tool):
+			result = chat.confirm_preview(message, index, dry_run=False)
+		self.assertEqual(result["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertFalse(frappe.db.exists("ToDo", {"description": marker}))
 
 	def test_a_cancelled_card_isnt_committed(self):
 		message, index, _card = self.card_answer()
@@ -531,6 +576,19 @@ class TestChat(FrappeTestCase):
 		)
 		self.assertEqual([c["record_title"] for c in changes], [load.load_number, load.load_number, ""])
 		self.assertTrue(load.load_number)
+		stop = load.stops[0]
+		(row,) = chat._titled(
+			[
+				{
+					"doctype": stop.doctype,
+					"name": stop.name,
+					"field": "planned_arrival",
+					"from": None,
+					"to": "x",
+				}
+			]
+		)  # a stop is a child row: named by its load and its place
+		self.assertEqual(row["record_title"], f"{load.load_number} · Row {stop.idx}")
 
 	def test_too_many_steps_stops_with_what_was_said(self):
 		frappe.db.set_single_value("TMS Settings", "chat_max_tool_calls", 1)
