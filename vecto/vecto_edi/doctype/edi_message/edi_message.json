@@ -1,0 +1,266 @@
+{
+ "actions": [],
+ "creation": "2026-12-30 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto EDI",
+ "name": "EDI Message",
+ "owner": "Administrator",
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "",
+ "naming_rule": "By script",
+ "track_changes": 1,
+ "description": "One X12 transaction set in or out, raw beside what Vecto read, with its status and acknowledgement (brief 0047). Changes only through the EDI service.",
+ "field_order": [
+  "message_number",
+  "status",
+  "partner",
+  "direction",
+  "x12_set",
+  "column_break_main",
+  "channel",
+  "ack_status",
+  "due_at",
+  "sent_at",
+  "attempts",
+  "links_section",
+  "shipment_order",
+  "load_order",
+  "sales_invoice",
+  "column_break_links",
+  "replies_to",
+  "shipment_id",
+  "isa_control",
+  "gs_control",
+  "st_control",
+  "content_section",
+  "raw",
+  "parsed",
+  "checks",
+  "error"
+ ],
+ "fields": [
+  {
+   "fieldname": "message_number",
+   "fieldtype": "Data",
+   "label": "Message Number",
+   "unique": 1,
+   "in_list_view": 1,
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Received\nParsed\nNeeds Response\nError\nQueued\nSent\nAcknowledged\nRejected",
+   "default": "Received",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "partner",
+   "fieldtype": "Link",
+   "label": "Partner",
+   "options": "EDI Partner",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "label": "Direction",
+   "options": "In\nOut",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "x12_set",
+   "fieldtype": "Select",
+   "label": "Transaction Set",
+   "options": "204\n990\n214\n210\n997",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "label": "Channel",
+   "options": "API\nUpload\nConnector\nDownload",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ack_status",
+   "fieldtype": "Data",
+   "label": "Acknowledgement",
+   "read_only": 1
+  },
+  {
+   "fieldname": "due_at",
+   "fieldtype": "Datetime",
+   "label": "Response Due",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_at",
+   "fieldtype": "Datetime",
+   "label": "Sent At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempts",
+   "fieldtype": "Int",
+   "label": "Send Attempts",
+   "read_only": 1
+  },
+  {
+   "fieldname": "links_section",
+   "fieldtype": "Section Break",
+   "label": "Linked Records"
+  },
+  {
+   "fieldname": "shipment_order",
+   "fieldtype": "Link",
+   "label": "Shipment Order",
+   "options": "Shipment Order",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "load_order",
+   "fieldtype": "Link",
+   "label": "Load",
+   "options": "Load Order",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_links",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "replies_to",
+   "fieldtype": "Link",
+   "label": "Replies To",
+   "options": "EDI Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shipment_id",
+   "fieldtype": "Data",
+   "label": "Shipment ID",
+   "description": "The partner's B2-04 shipment ID.",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "isa_control",
+   "fieldtype": "Data",
+   "label": "ISA Control",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gs_control",
+   "fieldtype": "Data",
+   "label": "GS Control",
+   "read_only": 1
+  },
+  {
+   "fieldname": "st_control",
+   "fieldtype": "Data",
+   "label": "ST Control",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_section",
+   "fieldtype": "Section Break",
+   "label": "Content"
+  },
+  {
+   "fieldname": "raw",
+   "fieldtype": "Long Text",
+   "label": "Raw X12",
+   "read_only": 1
+  },
+  {
+   "fieldname": "parsed",
+   "fieldtype": "JSON",
+   "label": "Parsed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checks",
+   "fieldtype": "JSON",
+   "label": "Checks",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error",
+   "fieldtype": "Small Text",
+   "label": "Error",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Dispatcher",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Account Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "EDI Connector",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "title_field": "message_number",
+ "show_title_field_in_link": 1,
+ "search_fields": "partner,shipment_id,x12_set"
+}

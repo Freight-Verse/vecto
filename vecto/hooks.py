@@ -43,6 +43,7 @@ fixtures = [
 					"Tracking Rep",
 					"Vecto Agent",
 					"Claims Manager",
+					"EDI Connector",
 				],
 			]
 		],
@@ -100,7 +101,10 @@ doc_events = {
 		"on_trash": "vecto.vecto.doctype.tender.tender.give_up_open_key",
 	},
 	# A cancelled or deleted customer invoice moves its load back out of Billing (brief 0020).
+	# A load event with an X12 code sends a 214 to the partner whose 204 made the load (brief 0047).
+	"Load Event": {"after_insert": "vecto.services.edi.on_load_event"},
 	"Sales Invoice": {
+		"on_submit": "vecto.services.edi.on_sales_invoice_submit",  # a 210 for an EDI partner's load (brief 0047)
 		"before_insert": "vecto.services.billing.check_sales_invoice_pod",
 		"validate": "vecto.services.billing.set_main_key",
 		"on_update": "vecto.services.billing.main_key_moved",

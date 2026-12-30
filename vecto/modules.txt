@@ -8,3 +8,4 @@ Vecto Rating
 Vecto Billing
 Vecto Tracking
 Vecto Claims
+Vecto EDI

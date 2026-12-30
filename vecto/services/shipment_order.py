@@ -894,9 +894,17 @@ def _check_values(values: dict, category: str | None) -> list[dict]:
 	return errors
 
 
-def save(name: str | None, values: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
+def save(
+	name: str | None,
+	values: dict,
+	*,
+	modified: str | None = None,
+	dry_run: bool = True,
+	source: str | None = None,
+) -> dict:
 	"""Create an order (`name` empty) or change one, preview first. Before splitting: HEADER_FIELDS and `stops` (every
-	stop: stop_type, location, window_start, window_end, weight, pieces, reference). After: owner_user and notes."""
+	stop: stop_type, location, window_start, window_end, weight, pieces, reference). After: owner_user and notes.
+	`source` is for a channel's own call (EDI 204), never from a tool: a new order then Came From it."""
 	result = _result(dry_run)
 	values = dict(values or {})
 	if name:
@@ -916,6 +924,9 @@ def save(name: str | None, values: dict, *, modified: str | None = None, dry_run
 		if not values.get("shipper"):
 			return _refuse(result, "REQUIRED", _("Pick the customer."), field="shipper")
 		doc = frappe.new_doc(DOCTYPE)
+		if source in SOURCES:
+			doc.source = source
+			doc.flags.vecto_source = True
 		# A new order is Received, whatever default a user or User Permission sets for the status link.
 		doc.status = default_status("Received")
 		if not values.get("currency"):

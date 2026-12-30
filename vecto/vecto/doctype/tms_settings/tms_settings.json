@@ -62,7 +62,13 @@
   "ai_section",
   "intake_model",
   "intake_reads_documents",
-  "intake_consent"
+  "intake_consent",
+  "edi_section",
+  "edi_isa_qualifier",
+  "edi_isa_id",
+  "column_break_edi",
+  "edi_gs_id",
+  "edi_scac"
  ],
  "fields": [
   {
@@ -445,6 +451,44 @@
    "hidden": 1,
    "no_copy": 1,
    "description": "Set by Vecto when Intake Reads Documents is turned on: the provider and endpoint the admin agreed to send documents to. If the Intake Model's provider or endpoint changes, reading stops until it's turned on again."
+  },
+  {
+   "fieldname": "edi_section",
+   "fieldtype": "Section Break",
+   "label": "EDI"
+  },
+  {
+   "fieldname": "edi_isa_qualifier",
+   "fieldtype": "Data",
+   "label": "Our ISA Qualifier",
+   "length": 2,
+   "default": "ZZ",
+   "description": "ISA05/ISA07 for Vecto in every partner's interchange (brief 0047)."
+  },
+  {
+   "fieldname": "edi_isa_id",
+   "fieldtype": "Data",
+   "label": "Our ISA ID",
+   "length": 15,
+   "description": "ISA06/ISA08: the ID partners send to."
+  },
+  {
+   "fieldname": "column_break_edi",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "edi_gs_id",
+   "fieldtype": "Data",
+   "label": "Our GS ID",
+   "length": 15,
+   "description": "GS02/GS03 application code; the ISA ID when empty."
+  },
+  {
+   "fieldname": "edi_scac",
+   "fieldtype": "Data",
+   "label": "Our SCAC",
+   "length": 4,
+   "description": "The code in 990 B1, 214 B10 and 210 B3."
   }
  ],
  "permissions": [
@@ -500,7 +544,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-30 10:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

@@ -1,0 +1,1324 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""EDI (brief 0047): X12 with trading partners. A partner's 204 becomes a Shipment Order; a dispatcher answers with a
+990; Vecto tells the partner where the freight is (214) and bills it (210); every functional group is acknowledged
+(997) and the partner's 997s close our messages.
+
+Vecto holds no connection to partners (decision 1): inbound X12 is posted by a connector or uploaded, outbound
+messages wait Queued until a connector collects them (`outbox`) and reports them sent or failed.
+
+Message statuses are the X12 exchange's own fixed states, not business vocabulary (DECISION_LOG 2026-12-30).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from contextlib import contextmanager
+
+import frappe
+from frappe import _
+from frappe.utils import add_to_date, cint, cstr, flt, get_datetime, now_datetime
+
+from vecto.services.load_edit import _error
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
+from vecto.vecto_edi import x12
+from vecto.vecto_edi.x12 import s204, s210, s214, s990, s997
+
+MESSAGE = "EDI Message"
+PARTNER = "EDI Partner"
+ADMIN_ROLES = {"TMS Admin", "System Manager"}
+RESPOND_ROLES = ADMIN_ROLES | {"Dispatcher", "Account Manager"}
+CONNECTOR = "EDI Connector"
+READ_SETS = {"204", "997"}  # what Vecto reads from partners
+MAX_BYTES = 2 * 1024 * 1024
+ATTENTION = ("Needs Response", "Error", "Rejected")
+CONTROL_SEQUENCES = ("EDI Interchange", "EDI Group", "EDI Transaction")
+SEQUENCE_SLUG = "_control_seq"
+PARTNER_FIELDS = (
+	"partner_name",
+	"shipper",
+	"is_active",
+	"usage",
+	"isa_qualifier",
+	"isa_id",
+	"gs_id",
+	"receives_204",
+	"sends_990",
+	"sends_214",
+	"sends_210",
+	"default_equipment",
+	"respond_within_hours",
+	"notes",
+)
+
+
+class EDIError(frappe.ValidationError):
+	pass
+
+
+# Who --------------------------------------------------------------------------------------------------------------
+def _roles() -> set:
+	return set(frappe.get_roles())
+
+
+def can_manage() -> bool:
+	return frappe.session.user == "Administrator" or bool(_roles() & ADMIN_ROLES)
+
+
+def can_respond() -> bool:
+	return frappe.session.user == "Administrator" or bool(_roles() & RESPOND_ROLES)
+
+
+def is_connector() -> bool:
+	return CONNECTOR in _roles()
+
+
+def can_read() -> bool:
+	return (can_respond() or is_connector()) and frappe.has_permission(MESSAGE, "read")
+
+
+def _result(dry_run) -> dict:
+	return {"ok": False, "dry_run": bool(dry_run), "replayed": False, "preview": None, "errors": []}
+
+
+def _refuse(result: dict, code: str, message: str, hint: str | None = None, field: str | None = None) -> dict:
+	result["errors"] = [_error(code, message, hint, field=field)]
+	return result
+
+
+@contextmanager
+def _as_system():
+	"""A partner's tender acts with the authority a TMS Admin gave the partner, not the connector user's (who may only
+	post X12): the order it creates or changes is made as Administrator (DECISION_LOG 2026-12-30, brief 0047
+	decisions 5 and 6). Only the 204 step runs inside this."""
+	user = frappe.session.user
+	frappe.set_user("Administrator")
+	try:
+		yield
+	finally:
+		frappe.set_user(user)
+
+
+# Every door ---------------------------------------------------------------------------------------------------------
+def check_service_write(doc) -> None:
+	"""EDI Message validate: messages change only through this service, never in Desk, REST or the generic tools."""
+	if not doc.flags.vecto_edi:
+		frappe.throw(_("EDI Messages change only through EDI."), frappe.PermissionError)
+
+
+def _save(doc) -> None:
+	doc.flags.vecto_edi = True
+	# The service's own record: each function checks who may act before it saves (can_respond, is_connector, …).
+	doc.flags.ignore_permissions = True
+	doc.insert() if doc.is_new() else doc.save()
+
+
+def validate_partner(doc) -> None:
+	"""EDI Partner validate: IDs as X12 carries them, and one active partner per ISA qualifier and ID."""
+	doc.isa_qualifier = cstr(doc.isa_qualifier).strip().upper()
+	doc.isa_id = cstr(doc.isa_id).strip().upper()
+	doc.gs_id = cstr(doc.gs_id).strip().upper() or doc.isa_id
+	if len(doc.isa_qualifier) != 2:
+		frappe.throw(_("The ISA qualifier has two characters, like ZZ or 02."), EDIError)
+	if not doc.isa_id or len(doc.isa_id) > 15:
+		frappe.throw(_("The ISA ID has 1 to 15 characters."), EDIError)
+	if cint(doc.respond_within_hours) < 0:
+		frappe.throw(_("Respond Within can't be negative."), EDIError)
+	if cint(doc.is_active):
+		other = frappe.db.get_value(
+			PARTNER,
+			{
+				"isa_qualifier": doc.isa_qualifier,
+				"isa_id": doc.isa_id,
+				"is_active": 1,
+				"name": ("!=", doc.name or ""),
+			},
+			"partner_name",
+		)
+		if other:
+			frappe.throw(
+				_("{0} already uses ISA {1} {2}.").format(other, doc.isa_qualifier, doc.isa_id), EDIError
+			)
+
+
+# Settings and control numbers ---------------------------------------------------------------------------------------
+def ensure_sequences() -> None:
+	"""Control number sequences (install and migrate: CREATE SEQUENCE is DDL and commits)."""
+	from frappe.database.sequence import create_sequence
+
+	for name in CONTROL_SEQUENCES:
+		create_sequence(name, slug=SEQUENCE_SLUG, check_not_exists=True, start_value=1)
+	if not frappe.db.has_index("tabEDI Message", "edi_message_control"):
+		# Only one message per partner, direction and control numbers: the same interchange posted twice at once
+		# can't create two orders.
+		frappe.db.add_unique(
+			MESSAGE,
+			["partner", "direction", "isa_control", "gs_control", "st_control"],
+			constraint_name="edi_message_control",
+		)
+
+
+def _next(name: str) -> int:
+	from frappe.database.sequence import get_next_val
+
+	return cint(get_next_val(name, slug=SEQUENCE_SLUG))
+
+
+def ours() -> dict:
+	s = frappe.get_cached_doc("TMS Settings")
+	isa_id = cstr(s.get("edi_isa_id")).strip().upper()
+	return {
+		"qualifier": cstr(s.get("edi_isa_qualifier")).strip().upper() or "ZZ",
+		"isa_id": isa_id,
+		"gs_id": cstr(s.get("edi_gs_id")).strip().upper() or isa_id,
+		"scac": cstr(s.get("edi_scac")).strip().upper(),
+	}
+
+
+def _missing_settings() -> str | None:
+	me = ours()
+	if not me["isa_id"] or not me["scac"]:
+		return _("Set Our ISA ID and Our SCAC in Settings → EDI.")
+	return None
+
+
+# Receiving ----------------------------------------------------------------------------------------------------------
+def receive(raw: str, *, channel: str = "API", dry_run: bool = True) -> dict:
+	"""Take an interchange from a partner. Each transaction set becomes a message; a 204 creates its Shipment Order
+	and a 997 closes ours. Every functional group but a 997 gets a 997 back. The same interchange again creates
+	nothing and returns the first messages (`duplicate`). Codes: NOT_PERMITTED, NOT_SET_UP, TOO_LARGE, INVALID,
+	UNKNOWN_PARTNER, NOT_FOR_US."""
+	result = _result(dry_run)
+	if not (can_manage() or is_connector()):
+		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector can post X12."))
+	missing = _missing_settings()
+	if missing:
+		return _refuse(result, "NOT_SET_UP", missing, _("The partner resends once it's set."))
+	text = cstr(raw)
+	if len(text.encode()) > MAX_BYTES:
+		return _refuse(
+			result, "TOO_LARGE", _("The interchange is over 2 MB."), _("Send it in smaller interchanges.")
+		)
+	try:
+		ic = x12.parse(text)
+	except x12.X12Error as e:
+		return _refuse(result, "INVALID", str(e))
+	partner = _partner_for(ic.sender)
+	if not partner:
+		return _refuse(
+			result,
+			"UNKNOWN_PARTNER",
+			_("No active trading partner sends as ISA {0} {1}.").format(*ic.sender),
+			_("Add the partner in EDI → Trading Partners."),
+		)
+	me = ours()
+	if ic.receiver[1].upper() != me["isa_id"]:
+		return _refuse(
+			result,
+			"NOT_FOR_US",
+			_("The interchange is addressed to {0}, not {1}.").format(ic.receiver[1], me["isa_id"]),
+		)
+	sets = [(g, t) for g in ic.groups for t in g.transactions]
+	if not sets:
+		return _refuse(result, "INVALID", _("The interchange holds no transaction set."))
+	earlier = _received(partner.name, ic.control)
+	if earlier:
+		result.update(ok=True, duplicate=True, messages=[shape(m) for m in earlier])
+		result["preview"] = preview(
+			changes=[],
+			notifications=[
+				_("ISA {0} from {1} was received before: nothing new.").format(
+					ic.control, partner.partner_name
+				)
+			],
+		)
+		return result
+	notes = []
+	for _g, t in sets:
+		if t.set_id not in READ_SETS:
+			notes.append(
+				_("{0} {1}: Vecto doesn't read this set; the 997 rejects it.").format(t.set_id, t.control)
+			)
+		else:
+			notes.append(_("{0} {1} from {2}.").format(t.set_id, t.control, partner.partner_name))
+	if any(g.gs.get(1) != "FA" for g in ic.groups):
+		notes.append(_("A 997 goes back to {0}.").format(partner.partner_name))
+	result["preview"] = preview(changes=[], notifications=notes)
+	if dry_run:
+		result["ok"] = True
+		return result
+	messages = []
+	frappe.db.savepoint("vecto_edi_receive")
+	try:
+		for g, t in sets:
+			if t.set_id not in READ_SETS:
+				continue
+			msg = frappe.new_doc(MESSAGE)
+			msg.update(
+				{
+					"partner": partner.name,
+					"direction": "In",
+					"x12_set": t.set_id,
+					"status": "Received",
+					"channel": channel if channel in ("API", "Upload", "Connector") else "API",
+					"raw": text,
+					"isa_control": ic.control,
+					"gs_control": g.control,
+					"st_control": t.control,
+					"error": "\n".join(e["message"] for e in ic.errors) or None,
+				}
+			)
+			if ic.errors:
+				msg.status = "Error"
+				msg.checks = json.dumps(
+					[{"name": "envelope", "ok": False, "text": "; ".join(e["message"] for e in ic.errors)}]
+				)
+			_save(msg)
+			messages.append(msg)
+	except frappe.UniqueValidationError:
+		# The same interchange committed by another request while this one parsed: that one answers it.
+		frappe.db.rollback(save_point="vecto_edi_receive")
+		frappe.clear_last_message()
+		earlier = _received(partner.name, ic.control)
+		result.update(ok=True, duplicate=True, messages=[shape(m) for m in earlier])
+		return result
+	for msg in messages:
+		if msg.status == "Error":
+			continue
+		tx = _transaction(ic, msg)
+		if msg.x12_set == "204":
+			_process_204(msg, partner, tx, ic)
+		else:
+			_process_997(msg, partner, tx)
+	_acknowledge(ic, partner, messages)
+	result.update(ok=True, duplicate=False, messages=[shape(m) for m in messages])
+	return result
+
+
+def _partner_for(sender: tuple[str, str]):
+	name = frappe.db.get_value(
+		PARTNER, {"isa_qualifier": sender[0].upper(), "isa_id": sender[1].upper(), "is_active": 1}, "name"
+	)
+	return frappe.get_doc(PARTNER, name) if name else None
+
+
+def _received(partner: str, isa_control: str) -> list:
+	names = frappe.get_all(
+		MESSAGE,
+		filters={"partner": partner, "direction": "In", "isa_control": isa_control},
+		pluck="name",
+		order_by="creation asc",
+	)
+	return [frappe.get_doc(MESSAGE, n) for n in names]
+
+
+def _transaction(ic: x12.Interchange, msg):
+	for g in ic.groups:
+		if g.control != msg.gs_control:
+			continue
+		for t in g.transactions:
+			if t.control == msg.st_control:
+				return t
+	return None
+
+
+def _check(name: str, ok: bool, text: str) -> dict:
+	return {"name": name, "ok": bool(ok), "text": text}
+
+
+def _process_204(msg, partner, tx, ic) -> None:
+	"""Read a 204 and create, change or cancel its Shipment Order. A 204 that fails a check creates nothing; it waits
+	in Error for Reprocess (board 93)."""
+	data = s204.read(tx)
+	msg.shipment_id = data["shipment_id"]
+	checks = [_check("envelope", True, _("ISA {0} is new · 997 queued").format(ic.control))]
+	problems = list(data["problems"])
+	if not cint(partner.receives_204):
+		problems.append(
+			{"field": "partner", "message": _("{0} isn't set to send 204s.").format(partner.partner_name)}
+		)
+	stops, matched = _match_stops(data["stops"], partner)
+	address_problems = [p for p in problems if p["field"] == "address"] + [
+		{"field": "address", "message": s["problem"]} for s in stops if s.get("problem")
+	]
+	checks.append(
+		_check(
+			"addresses",
+			not address_problems,
+			"; ".join(p["message"] for p in address_problems)
+			+ (
+				_(" Fix the facility or ask {0} to resend.").format(partner.partner_name)
+				if address_problems
+				else ""
+			)
+			if address_problems
+			else _("All stops matched to TMS Locations"),
+		)
+	)
+	existing = _order_for(partner.name, data["shipment_id"], exclude=msg.name)
+	purpose = data["purpose"]
+	duplicate = purpose == "Original" and existing
+	checks.append(
+		_check(
+			"duplicate",
+			not duplicate,
+			_("An earlier 204 already made {0}.").format(_order_number(existing))
+			if duplicate
+			else _("No earlier 204 for {0}").format(data["shipment_id"] or "—"),
+		)
+	)
+	other = [p for p in problems if p["field"] != "address"]
+	checks.append(
+		_check(
+			"required",
+			not other,
+			"; ".join(p["message"] for p in other) if other else _("Weight, dates and references present"),
+		)
+	)
+	msg.parsed = json.dumps(_parsed_fields(data, partner, stops, matched))
+	msg.checks = json.dumps(checks)
+	failed = [c for c in checks if not c["ok"]]
+	if failed:
+		msg.status = "Error"
+		msg.error = "; ".join(c["text"] for c in failed)
+		_save(msg)
+		return
+	if purpose == "Cancel":
+		outcome = _cancel_order(existing, data["shipment_id"])
+	elif purpose in ("Change", "Replace") and existing:
+		outcome = _change_order(existing, data, partner, stops)
+	elif purpose in ("Change", "Replace"):
+		outcome = {"ok": False, "error": _("No earlier 204 for {0} to change.").format(data["shipment_id"])}
+	else:
+		outcome = _create_order(data, partner, stops)
+	if not outcome["ok"]:
+		msg.status = "Error"
+		msg.error = outcome["error"]
+		checks.append(_check("order", False, outcome["error"]))
+		msg.checks = json.dumps(checks)
+		_save(msg)
+		return
+	msg.shipment_order = outcome.get("order") or existing
+	msg.error = None
+	if purpose == "Cancel":
+		msg.status = "Parsed"
+	else:
+		msg.status = "Needs Response"
+		msg.due_at = add_to_date(now_datetime(), hours=cint(partner.respond_within_hours) or 0)
+	_save(msg)
+
+
+def _match_stops(stops: list[dict], partner) -> tuple[list[dict], int]:
+	"""Each stop's TMS Location: the same ZIP (first five digits) and the same name or street. Never a new facility:
+	no match, or more than one, is a problem to fix (board 93)."""
+	out, matched = [], 0
+	for s in stops:
+		s = dict(s)
+		zip_code = cstr(s.get("zip")).strip()
+		if not s204.ZIP.match(zip_code):
+			out.append(s)  # read() already reported the ZIP
+			continue
+		key = zip_code[:5] if zip_code[:5].isdigit() else zip_code.replace(" ", "").upper()
+		rows = frappe.get_all(
+			"TMS Location",
+			filters={"zip_code": ("like", f"{key}%")},
+			fields=["name", "location_name", "address_line_1", "zip_code", "shipper", "city", "state"],
+		)
+		name, street = cstr(s.get("name")).strip().lower(), cstr(s.get("street")).strip().lower()
+		hits = [
+			r
+			for r in rows
+			if (name and cstr(r.location_name).strip().lower() == name)
+			or (street and cstr(r.address_line_1).strip().lower() == street)
+		]
+		if len(hits) > 1:
+			own = [r for r in hits if r.shipper == partner.shipper]
+			hits = own if len(own) == 1 else hits
+		if len(hits) == 1:
+			s["location"] = hits[0].name
+			s["location_title"] = hits[0].location_name
+			matched += 1
+		elif hits:
+			s["problem"] = _("Stop {0}: {1} matches {2} facilities.").format(
+				s["sequence"], s["name"] or zip_code, len(hits)
+			)
+		else:
+			s["problem"] = _("Stop {0}: no facility named {1} at ZIP {2}.").format(
+				s["sequence"], s["name"] or s["street"] or "—", zip_code
+			)
+		out.append(s)
+	return out, matched
+
+
+def _parsed_fields(data: dict, partner, stops: list[dict], matched: int) -> list[dict]:
+	"""What board 91 shows under Parsed Into Vecto: [{key, label, value, ref}]. Labels are translated when read."""
+	rows = [
+		{"key": "shipment_id", "label": "Shipment ID", "value": data["shipment_id"], "ref": "B2"},
+		{"key": "purpose", "label": "Purpose", "value": data["purpose"], "ref": "B2A"},
+		{"key": "customer", "label": "Customer", "value": _shipper_title(partner.shipper), "ref": "ISA06"},
+		{"key": "po", "label": "Customer PO", "value": data["po"], "ref": "L11"},
+	]
+	for s in stops:
+		place = s.get("location_title") or s.get("name") or "—"
+		where = ", ".join(x for x in (s.get("city"), s.get("state")) if x)
+		value = " · ".join(
+			x
+			for x in (
+				f"{place} · {where} {s.get('zip') or ''}".strip(),
+				(s.get("start") or "")[:16],
+				_weight_text(s.get("weight"), s.get("weight_unit")),
+			)
+			if x
+		)
+		rows.append(
+			{
+				"key": f"stop_{s['sequence']}",
+				"label": s["stop_type"] or "Stop",
+				"value": value,
+				"ref": s["ref"],
+			}
+		)
+	rows.append(
+		{
+			"key": "weight",
+			"label": "Weight · Pieces",
+			"value": " · ".join(
+				x
+				for x in (
+					_weight_text(data["weight"], data["weight_unit"]),
+					f"{int(data['pieces'])}" if data["pieces"] else "",
+				)
+				if x
+			),
+			"ref": "AT8",
+		}
+	)
+	rows.append({"key": "payment", "label": "Payment", "value": data["payment"], "ref": "B2"})
+	rows.append(
+		{
+			"key": "equipment",
+			"label": "Equipment",
+			"value": _("{0} (from partner default)").format(partner.default_equipment)
+			if partner.default_equipment
+			else "",
+			"ref": "",
+		}
+	)
+	rows.append(
+		{
+			"key": "facilities",
+			"label": "Facilities Matched",
+			"value": _("{0} of {1}").format(matched, len(stops)),
+			"ref": "N1/N4",
+		}
+	)
+	return rows
+
+
+def _weight_text(value, unit) -> str:
+	if not value:
+		return ""
+	return f"{flt(value):,.0f} {'lb' if unit == 'Pound' else 'kg' if unit == 'Kg' else ''}".strip()
+
+
+def _shipper_title(shipper: str | None) -> str:
+	return cstr(frappe.db.get_value("Shipper", shipper, "shipper_name")) if shipper else ""
+
+
+def _order_for(partner: str, shipment_id: str, exclude: str | None = None) -> str | None:
+	"""The Shipment Order an earlier 204 with this shipment ID made, if any."""
+	if not shipment_id:
+		return None
+	rows = frappe.get_all(
+		MESSAGE,
+		filters={
+			"partner": partner,
+			"direction": "In",
+			"x12_set": "204",
+			"shipment_id": shipment_id,
+			"shipment_order": ("is", "set"),
+			"name": ("!=", exclude or ""),
+		},
+		pluck="shipment_order",
+		order_by="creation desc",
+		limit=1,
+	)
+	return rows[0] if rows else None
+
+
+def _order_number(order: str | None) -> str:
+	return cstr(frappe.db.get_value("Shipment Order", order, "shipment_number")) if order else ""
+
+
+def _order_values(data: dict, partner, stops: list[dict]) -> dict:
+	unit = data["weight_unit"] or next((s["weight_unit"] for s in stops if s.get("weight_unit")), "")
+	values = {
+		"shipper": partner.shipper,
+		"customer_po": data["po"] or data["shipment_id"],
+		"equipment_type": partner.default_equipment or None,
+		"weight_uom": unit if unit and frappe.db.exists("UOM", unit) else None,
+		"stops": [
+			{
+				"stop_type": s["stop_type"],
+				"location": s["location"],
+				"window_start": s["start"],
+				"window_end": s["end"],
+				"weight": s.get("weight") or 0,
+				"pieces": s.get("pieces") or 0,
+				"reference": s.get("reference") or None,
+			}
+			for s in sorted(stops, key=lambda s: cint(s["sequence"]))
+		],
+	}
+	if data["commodity"] and frappe.db.exists("Commodity", data["commodity"]):
+		values["commodity"] = data["commodity"]
+	return {k: v for k, v in values.items() if v is not None}
+
+
+def _first_error(result: dict) -> str:
+	errors = result.get("errors") or []
+	return cstr(errors[0].get("message")) if errors else _("The Shipment Order couldn't be saved.")
+
+
+def _create_order(data: dict, partner, stops: list[dict]) -> dict:
+	from vecto.services import shipment_order
+
+	values = _order_values(data, partner, stops)
+	with _as_system():
+		out = shipment_order.save(None, values, dry_run=False, source="EDI 204")
+	if not out["ok"]:
+		return {"ok": False, "error": _first_error(out)}
+	return {"ok": True, "order": out["order"]["name"]}
+
+
+def _change_order(order: str, data: dict, partner, stops: list[dict]) -> dict:
+	from vecto.services import shipment_order
+
+	values = _order_values(data, partner, stops)
+	values.pop("shipper", None)
+	with _as_system():
+		if cint(frappe.db.get_value("Shipment Order", order, "loads_count")):
+			return {
+				"ok": False,
+				"error": _("{0} is already split into loads: change it in Vecto.").format(
+					_order_number(order)
+				),
+			}
+		out = shipment_order.save(order, values, dry_run=False)
+	if not out["ok"] and (out.get("errors") or [{}])[0].get("code") != "NO_CHANGE":
+		return {"ok": False, "error": _first_error(out)}
+	return {"ok": True, "order": order}
+
+
+def _cancel_order(order: str | None, shipment_id: str) -> dict:
+	from vecto.services import shipment_order
+
+	if not order:
+		return {"ok": False, "error": _("No earlier 204 for {0} to cancel.").format(shipment_id)}
+	with _as_system():
+		out = shipment_order.cancel(order, reason=_("Cancelled by the customer's 204."), dry_run=False)
+	if not out["ok"]:
+		return {"ok": False, "error": _first_error(out)}
+	return {"ok": True, "order": order}
+
+
+def _process_997(msg, partner, tx) -> None:
+	"""The partner's 997: our messages in the group it answers become Acknowledged, or Rejected."""
+	data = s997.read(tx)
+	msg.parsed = json.dumps(
+		[
+			{"key": "group", "label": "Group", "value": data["group_control"], "ref": "AK1"},
+			{"key": "result", "label": "Result", "value": data["group"], "ref": "AK9"},
+		]
+	)
+	ours_ = frappe.get_all(
+		MESSAGE,
+		filters={"partner": partner.name, "direction": "Out", "gs_control": data["group_control"]},
+		fields=["name", "st_control"],
+	)
+	if not ours_:
+		msg.status = "Error"
+		msg.error = _("No message of ours has group control {0}.").format(data["group_control"])
+		_save(msg)
+		return
+	for row in ours_:
+		# The set's own AK5, else the group's AK9; A and E (accepted with errors) accept it.
+		code = data["sets"].get(row.st_control) or data["group"]
+		out = frappe.get_doc(MESSAGE, row.name)
+		if code in ("A", "E"):
+			out.status = "Acknowledged"
+			out.ack_status = "997 received"
+		else:
+			out.status = "Rejected"
+			out.ack_status = "Rejected by 997"
+			out.error = _("{0}'s 997 rejected it ({1}).").format(partner.partner_name, code or "R")
+		_save(out)
+	msg.replies_to = ours_[0].name
+	msg.status = "Parsed"
+	_save(msg)
+
+
+def _acknowledge(ic: x12.Interchange, partner, messages: list) -> None:
+	"""One 997 per functional group that isn't itself a 997: sets with envelope errors or that Vecto doesn't read are
+	rejected (AK5 R); business checks (an unknown address) don't reject the syntax (board 93: "997 sent")."""
+	for g in ic.groups:
+		if g.gs.get(1) == "FA":
+			continue
+		mine = [m for m in messages if m.gs_control == g.control]
+		rejected = {t.control for t in g.transactions if t.set_id not in READ_SETS}
+		if ic.errors:
+			rejected |= {t.control for t in g.transactions}
+		body = s997.build(g, rejected)
+		_outbound(partner, "997", body, replies_to=mine[0].name if mine else None)
+		for m in mine:
+			m.ack_status = "997 queued"
+			_save(m)
+
+
+# Outbound -----------------------------------------------------------------------------------------------------------
+def _outbound(partner, set_id: str, body: list[list], **links):
+	"""A Queued message with its envelope and fresh control numbers. Without our ISA ID and SCAC it waits in Error,
+	so the EDI list shows what to set."""
+	msg = frappe.new_doc(MESSAGE)
+	msg.update(
+		{
+			"partner": partner.name,
+			"direction": "Out",
+			"x12_set": set_id,
+			**{k: v for k, v in links.items() if v},
+		}
+	)
+	missing = _missing_settings()
+	if missing:
+		msg.status = "Error"
+		msg.error = missing
+		msg.raw = "\n".join(x12.segment(*s) for s in body)
+		_save(msg)
+		return msg
+	me = ours()
+	isa, gs, st = _next("EDI Interchange"), _next("EDI Group"), (_next("EDI Transaction") - 1) % 9999 + 1
+	msg.raw = x12.envelope(
+		sender=(me["qualifier"], me["isa_id"]),
+		receiver=(partner.isa_qualifier, partner.isa_id),
+		gs_sender=me["gs_id"],
+		gs_receiver=partner.gs_id or partner.isa_id,
+		usage=partner.usage,
+		isa_control=isa,
+		gs_control=gs,
+		set_id=set_id,
+		transactions=[(st, body)],
+		now=now_datetime(),
+	)
+	msg.isa_control, msg.gs_control, msg.st_control = f"{isa:09d}", str(gs), f"{st:04d}"
+	msg.status = "Queued"
+	msg.ack_status = None if set_id == "997" else "Waiting for 997"
+	_save(msg)
+	return msg
+
+
+def respond(
+	name: str, *, accept: bool, reason: str | None = None, modified: str | None = None, dry_run=True
+) -> dict:
+	"""Answer a 204 with a 990: Accept keeps the Shipment Order, Decline cancels it. Once per 204. Codes: NOT_FOUND,
+	NOT_PERMITTED, RECORD_CHANGED, NOT_OPEN, ALREADY_ANSWERED, REASON_REQUIRED, NOT_SET_UP, plus the order's own."""
+	result = _result(dry_run)
+	if not can_respond():
+		return _refuse(result, "NOT_PERMITTED", _("You can't answer load tenders."))
+	if not frappe.db.exists(MESSAGE, name):
+		return _refuse(result, "NOT_FOUND", _("EDI Message {0} not found.").format(name))
+	msg = frappe.get_doc(MESSAGE, name, for_update=True)
+	if not frappe.has_permission(MESSAGE, "read", msg):
+		return _refuse(result, "NOT_PERMITTED", _("You can't read this message."))
+	if modified and get_datetime(modified) != get_datetime(msg.modified):
+		return _refuse(
+			result, "RECORD_CHANGED", _("Someone changed this message since you opened it."), _("Reload.")
+		)
+	if msg.direction != "In" or msg.x12_set != "204" or msg.status != "Needs Response":
+		return _refuse(result, "NOT_OPEN", _("{0} doesn't wait for a 990.").format(msg.message_number))
+	if frappe.db.exists(MESSAGE, {"replies_to": msg.name, "x12_set": "990"}):
+		return _refuse(result, "ALREADY_ANSWERED", _("{0} was answered already.").format(msg.message_number))
+	reason = cstr(reason).strip()
+	if not accept and not reason:
+		return _refuse(result, "REASON_REQUIRED", _("Say why you decline."), field="reason")
+	partner = frappe.get_doc(PARTNER, msg.partner)
+	if not cint(partner.sends_990):
+		return _refuse(result, "NOT_SET_UP", _("{0} isn't set to get 990s.").format(partner.partner_name))
+	missing = _missing_settings()
+	if missing:
+		return _refuse(result, "NOT_SET_UP", missing)
+	order_number = _order_number(msg.shipment_order)
+	body = s990.build(
+		scac=ours()["scac"],
+		shipment_id=msg.shipment_id,
+		date=str(now_datetime().date()),
+		accept=bool(accept),
+		order_number=order_number,
+		reason=reason,
+	)
+	changes = [field_change(MESSAGE, msg.name, "status", msg.status, "Parsed")]
+	mark = realtime_mark()
+	frappe.db.savepoint("vecto_edi_respond")
+	if not accept and msg.shipment_order:
+		from vecto.services import shipment_order
+
+		out = shipment_order.cancel(msg.shipment_order, reason=reason, dry_run=False)
+		if not out["ok"]:
+			rollback_quietly("vecto_edi_respond", mark)
+			result["errors"] = out["errors"]
+			return result
+		changes += out["preview"]["changes"]
+	verb = _("Accept") if accept else _("Decline")
+	result["preview"] = preview(
+		changes=changes,
+		notifications=[
+			_("Queues a 990 ({0}) to {1}; it's marked sent when the connector sends it.").format(
+				verb, partner.partner_name
+			)
+		],
+	)
+	result["x12"] = "\n".join(x12.segment(*s) for s in body)
+	if dry_run:
+		rollback_quietly("vecto_edi_respond", mark)
+		result["ok"] = True
+		return result
+	answer = _outbound(partner, "990", body, replies_to=msg.name, shipment_order=msg.shipment_order)
+	msg.status = "Parsed"
+	_save(msg)
+	result.update(ok=True, message=shape(msg), answer=shape(answer))
+	return result
+
+
+def reprocess(name: str, *, modified: str | None = None, dry_run=True) -> dict:
+	"""Read a 204 in Error again, after its facility or the partner was fixed (board 93). Codes: NOT_FOUND,
+	NOT_PERMITTED, RECORD_CHANGED, NOT_ERROR, INVALID."""
+	result = _result(dry_run)
+	if not can_respond():
+		return _refuse(result, "NOT_PERMITTED", _("You can't reprocess EDI messages."))
+	if not frappe.db.exists(MESSAGE, name):
+		return _refuse(result, "NOT_FOUND", _("EDI Message {0} not found.").format(name))
+	msg = frappe.get_doc(MESSAGE, name, for_update=True)
+	if modified and get_datetime(modified) != get_datetime(msg.modified):
+		return _refuse(
+			result, "RECORD_CHANGED", _("Someone changed this message since you opened it."), _("Reload.")
+		)
+	if msg.direction != "In" or msg.x12_set != "204" or msg.status != "Error":
+		return _refuse(result, "NOT_ERROR", _("Only a 204 in Error is reprocessed."))
+	try:
+		ic = x12.parse(msg.raw)
+	except x12.X12Error as e:
+		return _refuse(result, "INVALID", str(e))
+	if ic.errors:
+		return _refuse(
+			result,
+			"INVALID",
+			_("The interchange itself is broken: ask {0} to resend.").format(msg.partner),
+		)
+	tx = _transaction(ic, msg)
+	partner = frappe.get_doc(PARTNER, msg.partner)
+	mark = realtime_mark()
+	frappe.db.savepoint("vecto_edi_reprocess")
+	before = msg.status
+	_process_204(msg, partner, tx, ic)
+	result["preview"] = preview(changes=[field_change(MESSAGE, msg.name, "status", before, msg.status)])
+	result["message"] = shape(msg)
+	if dry_run:
+		rollback_quietly("vecto_edi_reprocess", mark)
+	result["ok"] = True
+	return result
+
+
+# 214 and 210, from Vecto's own events ------------------------------------------------------------------------------
+def _edi_partner_of_load(load_name: str, flag: str):
+	"""The partner whose 204 made the load's Shipment Order, if it wants `flag` (sends_214 / sends_210)."""
+	order = frappe.db.get_value("Load Order", load_name, "shipment_order")
+	if not order:
+		return None, None
+	row = frappe.get_all(
+		MESSAGE,
+		filters={"direction": "In", "x12_set": "204", "shipment_order": order},
+		fields=["partner", "shipment_id"],
+		order_by="creation desc",
+		limit=1,
+	)
+	if not row:
+		return None, None
+	partner = frappe.get_doc(PARTNER, row[0].partner)
+	if not cint(partner.is_active) or not cint(partner.get(flag)):
+		return None, None
+	return partner, row[0].shipment_id
+
+
+def on_load_event(doc, method=None) -> None:
+	"""Load Event after_insert: a 214 when the event's type has an X12 code and the load came from a partner's 204.
+	A failure here never stops the check call; it's logged."""
+	try:
+		_queue_214(doc)
+	except Exception:
+		frappe.log_error(
+			title=_("EDI 214 not queued"), reference_doctype="Load Event", reference_name=doc.name
+		)
+
+
+def _queue_214(doc) -> None:
+	from vecto.services.time_zones import to_local
+
+	partner, shipment_id = _edi_partner_of_load(doc.load_order, "sends_214")
+	if not partner:
+		return
+	codes = frappe.db.get_value(
+		"Load Event Type", doc.event_type, ["x12_status_code", "x12_status_code_delivery"], as_dict=True
+	)
+	if not codes or not (codes.x12_status_code or codes.x12_status_code_delivery):
+		return
+	stop = (
+		frappe.db.get_value("Load Stop Detail", doc.stop, ["stop_type", "location"], as_dict=True)
+		if doc.stop
+		else None
+	)
+	code = (
+		codes.x12_status_code_delivery
+		if stop and stop.stop_type == "Delivery" and codes.x12_status_code_delivery
+		else codes.x12_status_code
+	)
+	if not code:
+		return
+	place = (
+		frappe.db.get_value("TMS Location", stop.location, ["city", "state", "time_zone"], as_dict=True)
+		if stop and stop.location
+		else None
+	)
+	zone = (place and place.time_zone) or frappe.utils.get_system_timezone()
+	when = to_local(doc.event_time, zone)
+	load = frappe.db.get_value("Load Order", doc.load_order, ["load_number", "shipment_order"], as_dict=True)
+	reference = ""
+	if stop and load.shipment_order:
+		reference = cstr(
+			frappe.db.get_value(
+				"Shipment Order Stop",
+				{"parent": load.shipment_order, "load": doc.load_order, "location": stop.location},
+				"reference",
+			)
+		)
+	body = s214.build(
+		scac=ours()["scac"],
+		load_number=load.load_number,
+		shipment_id=shipment_id,
+		order_number=_order_number(load.shipment_order),
+		status_code=code,
+		when=str(when)[:19] if when else str(doc.event_time)[:19],
+		zone="LT",
+		city=cstr(place.city) if place else "",
+		state=cstr(place.state) if place else "",
+		stop_reference=reference,
+	)
+	_outbound(partner, "214", body, load_order=doc.load_order, shipment_order=load.shipment_order)
+
+
+def on_sales_invoice_submit(doc, method=None) -> None:
+	"""Sales Invoice on_submit: a 210 for a load that came from a partner's 204. Never blocks the invoice; logged."""
+	try:
+		_queue_210(doc)
+	except Exception:
+		frappe.log_error(
+			title=_("EDI 210 not queued"), reference_doctype="Sales Invoice", reference_name=doc.name
+		)
+
+
+def _queue_210(doc) -> None:
+	load_name = doc.get("vecto_load_order")
+	if not load_name:
+		return
+	partner, shipment_id = _edi_partner_of_load(load_name, "sends_210")
+	if not partner:
+		return
+	load = frappe.db.get_value(
+		"Load Order", load_name, ["po_number", "weight", "weight_uom", "shipment_order"], as_dict=True
+	)
+	payment = ""
+	parsed = frappe.db.get_value(
+		MESSAGE, {"direction": "In", "x12_set": "204", "shipment_order": load.shipment_order}, "parsed"
+	)
+	for row in json.loads(parsed or "[]"):
+		if row.get("key") == "payment":
+			payment = row.get("value") or ""
+	body = s210.build(
+		scac=ours()["scac"],
+		invoice=doc.name,
+		shipment_id=shipment_id,
+		payment=payment,
+		date=str(doc.posting_date),
+		total=doc.grand_total,
+		currency=doc.currency,
+		po=load.po_number or "",
+		bill_to=doc.customer_name or doc.customer,
+		lines=[
+			{"description": i.description or i.item_name, "amount": i.amount} for i in doc.get("items") or []
+		],
+		weight=load.weight,
+		weight_unit=load.weight_uom,
+	)
+	_outbound(
+		partner, "210", body, load_order=load_name, sales_invoice=doc.name, shipment_order=load.shipment_order
+	)
+
+
+# The connector's outbox ---------------------------------------------------------------------------------------------
+def outbox(limit: int = 20) -> dict:
+	"""Queued messages, oldest first, with their raw X12 and the partner's IDs."""
+	if not (can_manage() or is_connector()):
+		raise frappe.PermissionError(_("Only a TMS Admin or an EDI connector reads the outbox."))
+	rows = frappe.get_all(
+		MESSAGE,
+		filters={"direction": "Out", "status": "Queued"},
+		fields=["name", "message_number", "partner", "x12_set", "raw", "attempts", "creation"],
+		order_by="creation asc",
+		limit=max(1, min(cint(limit) or 20, 50)),
+	)
+	partners = {
+		p.name: p
+		for p in frappe.get_all(
+			PARTNER,
+			filters={"name": ("in", list({r.partner for r in rows}) or [""])},
+			fields=["name", "partner_name", "isa_qualifier", "isa_id"],
+		)
+	}
+	return {
+		"messages": [
+			{
+				"name": r.name,
+				"message_number": r.message_number,
+				"x12_set": r.x12_set,
+				"partner": r.partner,
+				"partner_name": partners[r.partner].partner_name if r.partner in partners else None,
+				"isa_qualifier": partners[r.partner].isa_qualifier if r.partner in partners else None,
+				"isa_id": partners[r.partner].isa_id if r.partner in partners else None,
+				"attempts": cint(r.attempts),
+				"raw": r.raw,
+			}
+			for r in rows
+		]
+	}
+
+
+def mark_sent(name: str, *, channel: str = "Connector", dry_run=True) -> dict:
+	"""A queued message went out. Again on a Sent one changes nothing. A sent 997 marks what it answered "997 sent".
+	Codes: NOT_PERMITTED, NOT_FOUND, NOT_QUEUED."""
+	result = _result(dry_run)
+	if not (can_manage() or is_connector()):
+		return _refuse(
+			result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector marks messages sent.")
+		)
+	if not frappe.db.exists(MESSAGE, name):
+		return _refuse(result, "NOT_FOUND", _("EDI Message {0} not found.").format(name))
+	msg = frappe.get_doc(MESSAGE, name, for_update=True)
+	if msg.direction == "Out" and msg.status in ("Sent", "Acknowledged", "Rejected"):
+		result.update(ok=True, message=shape(msg), preview=preview(changes=[]))
+		return result
+	if msg.direction != "Out" or msg.status != "Queued":
+		return _refuse(result, "NOT_QUEUED", _("{0} isn't waiting to be sent.").format(msg.message_number))
+	result["preview"] = preview(changes=[field_change(MESSAGE, msg.name, "status", msg.status, "Sent")])
+	if dry_run:
+		result["ok"] = True
+		return result
+	msg.status = "Sent"
+	msg.sent_at = now_datetime()
+	msg.channel = channel if channel in ("Connector", "Download") else "Connector"
+	msg.error = None
+	_save(msg)
+	if msg.x12_set == "997":
+		for m in frappe.get_all(
+			MESSAGE,
+			filters={"partner": msg.partner, "direction": "In", "isa_control": _answered_isa(msg)},
+			pluck="name",
+		):
+			frappe.db.set_value(MESSAGE, m, "ack_status", "997 sent", update_modified=False)
+	result.update(ok=True, message=shape(msg))
+	return result
+
+
+def _answered_isa(ack) -> str:
+	return cstr(frappe.db.get_value(MESSAGE, ack.replies_to, "isa_control")) if ack.replies_to else ""
+
+
+def mark_failed(name: str, *, error: str, dry_run=True) -> dict:
+	"""A send failed: the message stays Queued for another try, with the error and one more attempt. Codes:
+	NOT_PERMITTED, NOT_FOUND, NOT_QUEUED, REQUIRED."""
+	result = _result(dry_run)
+	if not (can_manage() or is_connector()):
+		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin or an EDI connector reports failures."))
+	if not cstr(error).strip():
+		return _refuse(result, "REQUIRED", _("Say what failed."), field="error")
+	if not frappe.db.exists(MESSAGE, name):
+		return _refuse(result, "NOT_FOUND", _("EDI Message {0} not found.").format(name))
+	msg = frappe.get_doc(MESSAGE, name, for_update=True)
+	if msg.direction != "Out" or msg.status != "Queued":
+		return _refuse(result, "NOT_QUEUED", _("{0} isn't waiting to be sent.").format(msg.message_number))
+	result["preview"] = preview(
+		changes=[field_change(MESSAGE, msg.name, "attempts", cint(msg.attempts), cint(msg.attempts) + 1)]
+	)
+	if dry_run:
+		result["ok"] = True
+		return result
+	msg.attempts = cint(msg.attempts) + 1
+	msg.error = cstr(error).strip()[:1000]
+	_save(msg)
+	result.update(ok=True, message=shape(msg))
+	return result
+
+
+# Reads --------------------------------------------------------------------------------------------------------------
+ROW_FIELDS = (
+	"name",
+	"message_number",
+	"status",
+	"partner",
+	"direction",
+	"x12_set",
+	"shipment_id",
+	"shipment_order",
+	"load_order",
+	"ack_status",
+	"due_at",
+	"creation",
+	"modified",
+)
+
+
+def _titles(doctype: str, names: set, field: str) -> dict:
+	names = {n for n in names if n}
+	if not names:
+		return {}
+	return dict(
+		frappe.get_all(doctype, filters={"name": ("in", list(names))}, fields=["name", field], as_list=True)
+	)
+
+
+def shape_rows(rows) -> list[dict]:
+	"""Messages for a list: partner, order and load titles read once for all rows."""
+	partners = _titles(PARTNER, {r.get("partner") for r in rows}, "partner_name")
+	orders = _titles("Shipment Order", {r.get("shipment_order") for r in rows}, "shipment_number")
+	loads = _titles("Load Order", {r.get("load_order") for r in rows}, "load_number")
+	labels = set_labels()
+	return [
+		{
+			"name": r.get("name"),
+			"message_number": r.get("message_number"),
+			"status": r.get("status"),
+			"partner": r.get("partner"),
+			"partner_name": partners.get(r.get("partner")),
+			"direction": r.get("direction"),
+			"x12_set": r.get("x12_set"),
+			"set_label": labels.get(r.get("x12_set"), r.get("x12_set")),
+			"shipment_id": r.get("shipment_id"),
+			"shipment_order": r.get("shipment_order"),
+			"shipment_number": orders.get(r.get("shipment_order")),
+			"load_order": r.get("load_order"),
+			"load_number": loads.get(r.get("load_order")),
+			"ack_status": r.get("ack_status"),
+			"due_at": str(r.get("due_at")) if r.get("due_at") else None,
+			"time": str(r.get("creation")) if r.get("creation") else None,
+			"modified": str(r.get("modified")) if r.get("modified") else None,
+			"url": f"/vecto/edi/{r.get('name')}" if r.get("name") else None,
+		}
+		for r in rows
+	]
+
+
+def shape(m) -> dict:
+	return shape_rows([{f: m.get(f) for f in ROW_FIELDS}])[0]
+
+
+def set_labels() -> dict:
+	return {
+		"204": _("204 Load Tender"),
+		"990": _("990 Response"),
+		"214": _("214 Status"),
+		"210": _("210 Invoice"),
+		"997": _("997 Acknowledgement"),
+	}
+
+
+def search(
+	*,
+	view: str = "attention",
+	query: str | None = None,
+	partner: str | None = None,
+	x12_set: str | None = None,
+	limit: int = 30,
+	start: int = 0,
+) -> dict:
+	"""Messages, newest first. Views: attention (Needs Response, Error, Rejected), all, in, out."""
+	if not can_read():
+		raise frappe.PermissionError(_("You can't read EDI messages."))
+	filters: dict = {}
+	if view == "attention":
+		filters["status"] = ("in", ATTENTION)
+	elif view in ("in", "out"):
+		filters["direction"] = view.capitalize()
+	if partner:
+		filters["partner"] = partner
+	if x12_set:
+		filters["x12_set"] = x12_set
+	or_filters = None
+	q = cstr(query).strip()
+	if q:
+		like = f"%{q}%"
+		or_filters = {"message_number": ("like", like), "shipment_id": ("like", like)}
+	limit = max(1, min(cint(limit) or 30, 50))
+	rows = frappe.get_list(
+		MESSAGE,
+		filters=filters,
+		or_filters=or_filters,
+		fields=list(ROW_FIELDS),
+		order_by="creation desc",
+		limit_start=cint(start),
+		limit_page_length=limit + 1,
+	)
+	items = shape_rows(rows[:limit])
+	attention = frappe.db.count(MESSAGE, {"status": ("in", ATTENTION)})
+	return {
+		"items": items,
+		"has_more": len(rows) > limit,
+		"next_start": cint(start) + limit if len(rows) > limit else None,
+		"attention_count": attention,
+	}
+
+
+def resolve(ref: str) -> str | None:
+	if frappe.db.exists(MESSAGE, ref):
+		return ref
+	return frappe.db.get_value(MESSAGE, {"message_number": ref}, "name")
+
+
+def get(ref: str) -> dict:
+	"""One message: raw X12, what Vecto read with each field's segment, the checks, the partner, its 990 and 997s,
+	and what the reader may do."""
+	if not can_read():
+		raise frappe.PermissionError(_("You can't read EDI messages."))
+	name = resolve(ref)
+	if not name:
+		raise frappe.DoesNotExistError(_("EDI Message {0} not found").format(ref))
+	m = frappe.get_doc(MESSAGE, name)
+	frappe.has_permission(MESSAGE, "read", m, throw=True)
+	parsed = json.loads(m.parsed or "[]")
+	for row in parsed:
+		row["label"] = _(row.get("label") or "")
+	partner = frappe.get_doc(PARTNER, m.partner) if m.partner else None
+	replies = frappe.get_all(
+		MESSAGE, filters={"replies_to": m.name}, fields=list(ROW_FIELDS), order_by="creation asc"
+	)
+	out = shape(m)
+	out.update(
+		raw=m.raw,
+		parsed=parsed,
+		checks=json.loads(m.checks or "[]"),
+		error=m.error,
+		channel=m.channel,
+		sent_at=str(m.sent_at) if m.sent_at else None,
+		attempts=cint(m.attempts),
+		replies=shape_rows(replies),
+		partner_detail=partner_shape(partner) if partner else None,
+		can_respond=can_respond()
+		and m.direction == "In"
+		and m.x12_set == "204"
+		and m.status == "Needs Response",
+		can_reprocess=can_respond() and m.direction == "In" and m.x12_set == "204" and m.status == "Error",
+	)
+	return out
+
+
+# Partners -----------------------------------------------------------------------------------------------------------
+def partner_shape(p, shipper_name: str | None = None) -> dict:
+	out = {f: p.get(f) for f in PARTNER_FIELDS}
+	out.update(
+		name=p.name,
+		shipper_name=shipper_name if shipper_name is not None else _shipper_title(p.shipper),
+		modified=str(p.modified) if p.modified else None,
+		documents=[
+			label
+			for flag, label in (
+				("receives_204", "204 in"),
+				("sends_990", "990 out"),
+				("sends_214", "214 out"),
+				("sends_210", "210 out"),
+			)
+			if cint(p.get(flag))
+		],
+	)
+	return out
+
+
+def partner_list() -> dict:
+	if not frappe.has_permission(PARTNER, "read") or not (can_respond() or is_connector()):
+		raise frappe.PermissionError(_("You can't read trading partners."))
+	rows = frappe.get_list(
+		PARTNER,
+		fields=["name", "modified", *PARTNER_FIELDS],
+		order_by="partner_name asc",
+		limit_page_length=500,
+	)
+	shippers = _titles("Shipper", {r.shipper for r in rows}, "shipper_name")
+	out = []
+	for r in rows:
+		shaped = partner_shape(r, shippers.get(r.shipper))
+		out.append(shaped)
+	return {"partners": out, "can_manage": can_manage()}
+
+
+def partner_get(name: str) -> dict:
+	if not frappe.db.exists(PARTNER, name):
+		raise frappe.DoesNotExistError(_("Trading partner {0} not found").format(name))
+	doc = frappe.get_doc(PARTNER, name)
+	frappe.has_permission(PARTNER, "read", doc, throw=True)
+	return partner_shape(doc)
+
+
+def partner_save(name: str | None, values: dict, *, modified: str | None = None, dry_run=True) -> dict:
+	"""Add a trading partner (`name` empty) or change one, preview first. TMS Admins only. Codes: NOT_PERMITTED,
+	NOT_FOUND, RECORD_CHANGED, UNKNOWN_FIELD, NO_CHANGE, VALIDATION."""
+	result = _result(dry_run)
+	if not can_manage() or not frappe.has_permission(PARTNER, "write"):
+		return _refuse(result, "NOT_PERMITTED", _("Only a TMS Admin manages trading partners."))
+	unknown = [f for f in (values or {}) if f not in PARTNER_FIELDS]
+	if unknown:
+		return _refuse(
+			result, "UNKNOWN_FIELD", _("Unknown field: {0}").format(", ".join(unknown)), field=unknown[0]
+		)
+	if name:
+		if not frappe.db.exists(PARTNER, name):
+			return _refuse(result, "NOT_FOUND", _("Trading partner {0} not found.").format(name))
+		doc = frappe.get_doc(PARTNER, name, for_update=True)
+		if modified and get_datetime(modified) != get_datetime(doc.modified):
+			return _refuse(
+				result, "RECORD_CHANGED", _("Someone changed this partner since you opened it."), _("Reload.")
+			)
+	else:
+		doc = frappe.new_doc(PARTNER)
+	before = {f: doc.get(f) for f in PARTNER_FIELDS}
+	for field, value in (values or {}).items():
+		doc.set(field, value)
+	mark = realtime_mark()
+	frappe.db.savepoint("vecto_edi_partner")
+	try:
+		doc.insert() if doc.is_new() else doc.save()
+	except (frappe.ValidationError, frappe.LinkValidationError) as e:
+		rollback_quietly("vecto_edi_partner", mark)
+		frappe.clear_last_message()
+		return _refuse(result, "VALIDATION", cstr(e) or _("The partner couldn't be saved."))
+	changes = [
+		field_change(PARTNER, doc.name if name else None, f, before[f], doc.get(f))
+		for f in PARTNER_FIELDS
+		if cstr(before[f] if before[f] is not None else "")
+		!= cstr(doc.get(f) if doc.get(f) is not None else "")
+	]
+	if name and not changes:
+		rollback_quietly("vecto_edi_partner", mark)
+		return _refuse(result, "NO_CHANGE", _("Nothing to change."))
+	result.update(ok=True, preview=preview(changes=changes), partner=partner_shape(doc))
+	if dry_run:
+		rollback_quietly("vecto_edi_partner", mark)
+		if not name:
+			result["partner"]["name"] = None
+	return result

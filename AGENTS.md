@@ -57,7 +57,7 @@ and `ui/` are plain Python packages, not modules. `vecto/tests/test_modules.py` 
 | Vecto Tracking | `vecto_tracking/` | check calls, events, ETA, exceptions | exists |
 | Vecto Billing | `vecto_billing/` | freight bills, carrier settlement, audit; invoices stay ERPNext's | exists |
 | Vecto Claims | `vecto_claims/` | OS&D and cargo claims | exists |
-| Vecto EDI | `vecto_edi/` | X12 204/990/214/210 and API connectors | planned |
+| Vecto EDI | `vecto_edi/` | X12 204/990/214/210 and API connectors | exists |
 
 1. **The name starts with "Vecto".** A site has one list of module names for all its apps: ERPNext already has an
    "EDI" module, and any app may have an "Agent" or "Billing".

@@ -1,0 +1,140 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""204 Motor Carrier Load Tender, read into plain data with each value's segment reference (boards 91, 93)."""
+
+from __future__ import annotations
+
+import re
+
+from vecto.vecto_edi.x12 import Transaction
+
+PURPOSES = {"00": "Original", "01": "Cancel", "04": "Change", "05": "Replace"}
+PAYMENT = {"PP": "Prepaid", "CC": "Collect", "TP": "Third Party"}
+PICKUP_REASONS = {"CL", "LD", "PL"}  # complete load, load, partial load
+DELIVERY_REASONS = {"CU", "UL", "PU"}  # complete unload, unload, partial unload
+WEIGHT_UNITS = {"L": "Pound", "K": "Kg"}
+ZIP = re.compile(r"^(\d{5}(-?\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$", re.IGNORECASE)
+
+
+def _when(date: str, time: str) -> str | None:
+	"""CCYYMMDD and HHMM as "YYYY-MM-DD HH:MM:00", the facility's wall clock."""
+	if not re.fullmatch(r"\d{8}", date or ""):
+		return None
+	time = time if re.fullmatch(r"\d{4}", time or "") else "0000"
+	return f"{date[:4]}-{date[4:6]}-{date[6:8]} {time[:2]}:{time[2:]}:00"
+
+
+def read(tx: Transaction) -> dict:
+	"""{shipment_id, purpose, payment, scac, po, references, weight, weight_unit, pieces, commodity, stops: [{sequence,
+	stop_type, reason, weight, weight_unit, pieces, reference, start, end, name, street, city, state, zip, refs}],
+	problems: [{field, message, ref}]}. `refs` maps each value to the segment it came from."""
+	out: dict = {
+		"shipment_id": "",
+		"purpose": "Original",
+		"payment": "",
+		"scac": "",
+		"po": "",
+		"references": [],
+		"weight": None,
+		"weight_unit": "",
+		"pieces": None,
+		"commodity": "",
+		"stops": [],
+		"refs": {},
+		"problems": [],
+	}
+	stop: dict | None = None
+	for seg in tx.segments:
+		tag = seg.tag
+		if tag == "B2":
+			out["scac"] = seg.get(2)
+			out["shipment_id"] = seg.get(4)
+			out["payment"] = PAYMENT.get(seg.get(6), seg.get(6))
+			out["refs"].update(shipment_id="B2", payment="B2")
+		elif tag == "B2A":
+			out["purpose"] = PURPOSES.get(seg.get(1), seg.get(1))
+			out["refs"]["purpose"] = "B2A"
+		elif tag == "S5":
+			stop = {
+				"sequence": seg.get(1),
+				"reason": seg.get(2),
+				"stop_type": "Pickup"
+				if seg.get(2) in PICKUP_REASONS
+				else "Delivery"
+				if seg.get(2) in DELIVERY_REASONS
+				else "",
+				"weight": _number(seg.get(3)),
+				"weight_unit": WEIGHT_UNITS.get(seg.get(4), ""),
+				"pieces": _number(seg.get(5)),
+				"reference": "",
+				"start": None,
+				"end": None,
+				"name": "",
+				"street": "",
+				"city": "",
+				"state": "",
+				"zip": "",
+				"ref": f"S5 {seg.get(1)}",
+			}
+			out["stops"].append(stop)
+		elif tag == "L11":
+			if stop is None:
+				out["references"].append({"value": seg.get(1), "qualifier": seg.get(2)})
+				if seg.get(2) == "PO" and not out["po"]:
+					out["po"] = seg.get(1)
+					out["refs"]["po"] = "L11"
+			elif not stop["reference"]:
+				stop["reference"] = seg.get(1)
+		elif tag == "G62" and stop is not None:
+			when = _when(seg.get(2), seg.get(4))
+			if when and not stop["start"]:
+				stop["start"] = when
+			elif when:
+				stop["end"] = when
+		elif tag == "N1" and stop is not None:
+			stop["name"] = seg.get(2)
+		elif tag == "N3" and stop is not None and not stop["street"]:
+			stop["street"] = seg.get(1)
+		elif tag == "N4" and stop is not None:
+			stop["city"], stop["state"], stop["zip"] = seg.get(1), seg.get(2), seg.get(3)
+		elif tag == "AT8" and stop is None:
+			out["weight_unit"] = WEIGHT_UNITS.get(seg.get(2), "")
+			out["weight"] = _number(seg.get(3))
+			out["pieces"] = _number(seg.get(4))
+			out["refs"]["weight"] = "AT8"
+		elif tag == "L5" and not out["commodity"]:
+			out["commodity"] = seg.get(2)
+			out["refs"]["commodity"] = "L5"
+	for s in out["stops"]:
+		s["end"] = s["end"] or s["start"]
+		if not s["stop_type"]:
+			out["problems"].append(
+				{
+					"field": "stops",
+					"message": f"Stop {s['sequence']}: reason {s['reason'] or '—'} is neither a pickup nor a delivery.",
+					"ref": s["ref"],
+				}
+			)
+		if not s["start"]:
+			out["problems"].append(
+				{"field": "stops", "message": f"Stop {s['sequence']}: no date (G62).", "ref": s["ref"]}
+			)
+		if not ZIP.match(s["zip"] or ""):
+			out["problems"].append(
+				{
+					"field": "address",
+					"message": f'Stop {s["sequence"]}: N4 ZIP "{s["zip"]}" isn\'t a valid ZIP or postal code.',
+					"ref": "N4",
+				}
+			)
+	if not out["shipment_id"]:
+		out["problems"].append({"field": "shipment_id", "message": "No shipment ID (B2-04).", "ref": "B2"})
+	return out
+
+
+def _number(value: str) -> float | None:
+	try:
+		return float(value) if value else None
+	except ValueError:
+		return None
