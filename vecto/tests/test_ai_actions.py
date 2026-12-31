@@ -82,6 +82,25 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertIn(f"{LABEL} finance only", self.labels("loads", user=self.finance))
 		self.assertNotIn("Summarize exceptions", self.labels("carriers"))
 
+	def test_vectos_own_actions_read_in_the_persons_language(self):
+		mine = self.add(label=f"{LABEL} mine", page="loads", prompt="Summarize the exceptions in {view}.")
+		frappe.set_user(self.dispatcher)
+		fake = {
+			"Summarize exceptions": "Resumir excepciones",
+			"Summarize the exceptions in {view}.": "Resume {view}.",
+		}
+		with patch.object(ai_actions, "_", side_effect=lambda text, *a, **k: fake.get(text, text)):
+			shown = {a["name"]: a for a in ai_actions.for_page("loads")["actions"]}
+		default = shown[self.default("loads-exceptions")]
+		self.assertEqual((default["label"], default["prompt"]), ("Resumir excepciones", "Resume {view}."))
+		self.assertEqual(shown[mine]["prompt"], "Summarize the exceptions in {view}.")  # an admin's own stays
+
+	def test_a_new_action_reports_its_place_for_the_confirm(self):
+		frappe.set_user(self.admin)
+		seen = ai_actions.save(None, {"label": f"{LABEL} placed", "prompt": "Help.", "page": "claims"})
+		self.assertTrue(seen["ok"])
+		self.assertIsInstance(seen["sort_order"], int)
+
 	def test_the_page_name_comes_back_for_view(self):
 		load = make_load()
 		frappe.set_user(self.dispatcher)

@@ -53,6 +53,11 @@ FIELDS = ("label", "prompt", "page", "only_when", "kind", "send", "roles", "sort
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 
 
+def N_(text: str) -> str:
+	"""Marks Vecto's own action text for translation (Frappe's extractor reads N_); it is translated when shown."""
+	return text
+
+
 def _d(key, page, label, prompt, kind="Ask", send="Send", only_when="", order=0):
 	return {
 		"key": key,
@@ -72,57 +77,67 @@ DEFAULTS = (
 	_d(
 		"home-uncovered",
 		"home",
-		"Uncovered pickups today",
-		"Which loads picking up today still have no carrier?",
+		N_("Uncovered pickups today"),
+		N_("Which loads picking up today still have no carrier?"),
 		order=1,
 	),
 	_d(
-		"home-in-transit", "home", "Loads in transit", "Show loads in transit and when they deliver.", order=2
+		"home-in-transit",
+		"home",
+		N_("Loads in transit"),
+		N_("Show loads in transit and when they deliver."),
+		order=2,
 	),
-	_d("home-attention", "home", "Needs attention", "Which loads need attention right now?", order=3),
-	_d("loads-exceptions", "loads", "Summarize exceptions", "Summarize the exceptions in {view}.", order=1),
+	_d("home-attention", "home", N_("Needs attention"), N_("Which loads need attention right now?"), order=3),
+	_d(
+		"loads-exceptions",
+		"loads",
+		N_("Summarize exceptions"),
+		N_("Summarize the exceptions in {view}."),
+		order=1,
+	),
 	_d(
 		"loads-missing-pod",
 		"loads",
-		"Loads missing a POD",
-		"Which delivered loads in {view} have no proof of delivery?",
+		N_("Loads missing a POD"),
+		N_("Which delivered loads in {view} have no proof of delivery?"),
 		order=2,
 	),
 	_d(
 		"loads-find-carriers",
 		"loads",
-		"Find carriers for uncovered loads",
-		"Find three compliant carriers for each uncovered load in {view}.",
+		N_("Find carriers for uncovered loads"),
+		N_("Find three compliant carriers for each uncovered load in {view}."),
 		order=3,
 	),
 	_d(
 		"loads-price-lane",
 		"loads",
-		"Price a lane",
-		"Price a load from … to …, 40,000 lb dry van.",
+		N_("Price a lane"),
+		N_("Price a load from … to …, 40,000 lb dry van."),
 		send="Fill In",
 		order=4,
 	),
 	_d(
 		"loads-check-call-texts",
 		"loads",
-		"Draft check-call texts",
-		"Draft check-call texts for loads in {view} with a missed check call.",
+		N_("Draft check-call texts"),
+		N_("Draft check-call texts for loads in {view} with a missed check call."),
 		order=5,
 	),
-	_d("load-missing", "load", "What's missing", "What's missing on {record}?", order=1),
+	_d("load-missing", "load", N_("What's missing"), N_("What's missing on {record}?"), order=1),
 	_d(
 		"load-carriers",
 		"load",
-		"Carriers that fit",
-		"Which carriers fit {record}, and at what rate?",
+		N_("Carriers that fit"),
+		N_("Which carriers fit {record}, and at what rate?"),
 		order=2,
 	),
 	_d(
 		"load-tender",
 		"load",
-		"Tender to best match",
-		"Tender {record} to the best compliant carrier.",
+		N_("Tender to best match"),
+		N_("Tender {record} to the best compliant carrier."),
 		kind="Change",
 		only_when="Planning",
 		order=3,
@@ -130,8 +145,8 @@ DEFAULTS = (
 	_d(
 		"load-dispatch",
 		"load",
-		"Move to Dispatched",
-		"Preview moving {record} to Dispatched.",
+		N_("Move to Dispatched"),
+		N_("Preview moving {record} to Dispatched."),
 		kind="Change",
 		only_when="Covered",
 		order=4,
@@ -139,42 +154,56 @@ DEFAULTS = (
 	_d(
 		"carriers-review",
 		"carriers",
-		"Needs compliance review",
-		"Which carriers need a compliance review?",
+		N_("Needs compliance review"),
+		N_("Which carriers need a compliance review?"),
 		order=1,
 	),
 	_d(
 		"carriers-insurance",
 		"carriers",
-		"Insurance ending soon",
-		"Whose insurance ends in the next 30 days?",
+		N_("Insurance ending soon"),
+		N_("Whose insurance ends in the next 30 days?"),
 		order=2,
 	),
-	_d("carriers-blocked", "carriers", "Blocked carriers", "Show Blocked carriers and why.", order=3),
-	_d("carrier-review", "carrier", "Why in review", "Why is {record} in review?", order=1),
-	_d("carrier-insurance", "carrier", "Insurance current", "Is the insurance of {record} current?", order=2),
+	_d("carriers-blocked", "carriers", N_("Blocked carriers"), N_("Show Blocked carriers and why."), order=3),
+	_d("carrier-review", "carrier", N_("Why in review"), N_("Why is {record} in review?"), order=1),
+	_d(
+		"carrier-insurance",
+		"carrier",
+		N_("Insurance current"),
+		N_("Is the insurance of {record} current?"),
+		order=2,
+	),
 	_d(
 		"carrier-compliance",
 		"carrier",
-		"Compliance changes",
-		"What changed in the compliance of {record}?",
+		N_("Compliance changes"),
+		N_("What changed in the compliance of {record}?"),
 		order=3,
 	),
 	_d(
 		"customers-credit",
 		"customers",
-		"Credit left",
-		"Find a customer and show the credit they have left.",
+		N_("Credit left"),
+		N_("Find a customer and show the credit they have left."),
 		send="Fill In",
 		order=1,
 	),
-	_d("customer-credit", "customer", "Credit left", "How much credit does {customer} have left?", order=1),
-	_d("customer-open-loads", "customer", "Open loads", "Show the open loads of {customer}.", order=2),
+	_d(
+		"customer-credit",
+		"customer",
+		N_("Credit left"),
+		N_("How much credit does {customer} have left?"),
+		order=1,
+	),
+	_d(
+		"customer-open-loads", "customer", N_("Open loads"), N_("Show the open loads of {customer}."), order=2
+	),
 	_d(
 		"customer-raise-credit",
 		"customer",
-		"Raise credit limit",
-		"Preview raising the credit limit of {customer}.",
+		N_("Raise credit limit"),
+		N_("Preview raising the credit limit of {customer}."),
 		kind="Change",
 		send="Fill In",
 		order=3,
@@ -182,24 +211,24 @@ DEFAULTS = (
 	_d(
 		"facilities-texas",
 		"facilities",
-		"Facilities by state",
-		"Find our facilities in Texas.",
+		N_("Facilities by state"),
+		N_("Find our facilities in Texas."),
 		send="Fill In",
 		order=1,
 	),
 	_d(
 		"facilities-appointments",
 		"facilities",
-		"Appointment needed",
-		"Which facilities need an appointment for delivery?",
+		N_("Appointment needed"),
+		N_("Which facilities need an appointment for delivery?"),
 		order=2,
 	),
-	_d("facility-hours", "facility", "Open this week", "When is {record} open this week?", order=1),
+	_d("facility-hours", "facility", N_("Open this week"), N_("When is {record} open this week?"), order=1),
 	_d(
 		"facility-wait",
 		"facility",
-		"Driver wait times",
-		"How long did drivers wait at {record} in the last 90 days?",
+		N_("Driver wait times"),
+		N_("How long did drivers wait at {record} in the last 90 days?"),
 		order=2,
 	),
 )
@@ -342,7 +371,17 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 	rows = frappe.get_list(
 		DOCTYPE,
 		filters={"active": 1, "page": ["in", [page, ANY]]},
-		fields=["name", "label", "prompt", "page", "only_when", "kind", "send", "sort_order"],
+		fields=[
+			"name",
+			"label",
+			"prompt",
+			"page",
+			"only_when",
+			"kind",
+			"send",
+			"sort_order",
+			"vecto_default",
+		],
 		order_by="sort_order asc, label asc",
 		limit_page_length=0,
 		user=user,
@@ -365,7 +404,15 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 		actions.append(
 			(
 				r.page != page,
-				{"name": r.name, "label": r.label, "prompt": r.prompt, "kind": r.kind, "send": r.send},
+				{
+					"name": r.name,
+					# Vecto's own actions read in the person's language (their text is in Vecto's translations); an
+					# admin's own wording, or Vecto's once edited, has no translation and stays as written.
+					"label": _(r.label) if r.vecto_default else r.label,
+					"prompt": _(r.prompt) if r.vecto_default else r.prompt,
+					"kind": r.kind,
+					"send": r.send,
+				},
 			)
 		)
 	# The page's own actions first, then those for any page, each in their order (a stable sort keeps it).
@@ -565,6 +612,8 @@ def save(action: str | None, values: dict, *, modified: str | None = None, dry_r
 				DOCTYPE, filters={"page": values.get("page")}, fields=[{"MAX": "sort_order", "as": "top"}]
 			)
 			values["sort_order"] = cint(top[0].top if top else 0) + 1
+		# The confirm sends back the place its preview showed (the form pins it), not one worked out again.
+		result["sort_order"] = cint(values["sort_order"])
 	if errors:
 		result["errors"] = errors
 		return result

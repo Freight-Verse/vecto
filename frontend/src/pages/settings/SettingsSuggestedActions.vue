@@ -328,6 +328,7 @@
 			v-model:open="saving"
 			method="vecto.api.ai_actions.save"
 			:args="{ action: editing.name || undefined, values, modified: editing.modified || undefined }"
+			:pin="pinPosition"
 			:title="editing.name ? __('Save {0}', [editing.label]) : __('Add {0}', [draft.label.trim()])"
 			:subtitle="__('Suggested Actions')"
 			:confirm-label="editing.name ? __('Save Action') : __('Add Action')"
@@ -528,12 +529,17 @@ const keepDraft = () => {
 	toast.error(__("Save or discard your changes to this action first."))
 	return false
 }
-// A new action counts as unsaved once something is typed; an existing one once a value differs.
+// An existing action is unsaved once a value differs; a new one once any value differs from a fresh form's (a
+// role picked, another page, When Clicked), not only once something is typed.
 const unsavedDraft = () =>
 	!!editing.value &&
 	(editing.value.name
 		? !!Object.keys(values.value).length
-		: !!(draft.value.label.trim() || draft.value.prompt.trim()))
+		: JSON.stringify({
+				...draft.value,
+				label: draft.value.label.trim(),
+				prompt: draft.value.prompt.trim(),
+			}) !== JSON.stringify(actionDraft(null, editing.value.page)))
 
 function pickPage(id: string, force = false) {
 	if (id === page.value) return true
@@ -612,6 +618,12 @@ function openEdit(a: ActionRow) {
 	editing.value = a
 	draft.value = actionDraft(a)
 }
+
+// A new action's confirm keeps the place its preview showed, even if another admin added one meanwhile.
+const pinPosition = (r: WriteResult) =>
+	editing.value?.name || r.sort_order == null
+		? {}
+		: { values: { ...values.value, sort_order: r.sort_order } }
 
 function openNew() {
 	if (unsavedDraft()) return keepDraft()

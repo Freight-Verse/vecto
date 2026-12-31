@@ -72,7 +72,9 @@ const Dialog = defineComponent({
 	},
 	setup: (p) => () =>
 		h("div", {
-			"data-pin": p.pin ? JSON.stringify(p.pin({ ok: true, version: "v1", modified: "m1" })) : "",
+			"data-pin": p.pin
+				? JSON.stringify(p.pin({ ok: true, version: "v1", modified: "m1", sort_order: 7 }))
+				: "",
 			"data-test": "dialog",
 			"data-method": p.method,
 			"data-open": String(p.open),
@@ -254,6 +256,21 @@ describe("Settings · Suggested Actions (board 126)", () => {
 				modified: "m1",
 			},
 		)
+	})
+
+	it("keeps a new action with only a role picked, and confirms it at the place its preview showed", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		await w.find('[data-part="vecto.settings.suggested_actions.add"]').trigger("click")
+		const roles = w.find('[data-part="vecto.settings.suggested_actions.roles"]').findAll("button")
+		await roles[1].trigger("click")
+		// Picking a role is an edit: opening another action waits for it to be saved or discarded.
+		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0].trigger("click")
+		expect(w.find('input[aria-label="Button Label *"]').element).toHaveProperty("value", "")
+		expect(w.find('[data-part="vecto.settings.suggested_actions.discard"]').exists()).toBe(true)
+		const pin = JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-pin")!)
+		expect(pin.values.sort_order).toBe(7)
 	})
 
 	it("refuses to save a question with a placeholder the page can't fill", async () => {
