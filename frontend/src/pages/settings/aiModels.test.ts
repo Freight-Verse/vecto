@@ -155,6 +155,24 @@ describe("Settings · AI Models (board 125)", () => {
 		expect(w.text()).toContain("claude-sonnet-5-5")
 	})
 
+	it("a refresh keeps only the defaults being edited and takes the rest as saved", async () => {
+		get.mockResolvedValueOnce(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			defaults: AiModelsData["defaults"]
+			load: () => Promise<void>
+		}
+		vm.defaults.chat_max_tool_calls = 20 // being edited
+		get.mockResolvedValueOnce({
+			...DATA,
+			defaults: { ...DATA.defaults, chat_model: "Claude Sonnet 5.5" }, // a Connect elsewhere picked another
+		})
+		await vm.load()
+		expect(vm.defaults.chat_model).toBe("Claude Sonnet 5.5")
+		expect(Number(vm.defaults.chat_max_tool_calls)).toBe(20)
+	})
+
 	it("saves only what changed on a model, after a preview", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()

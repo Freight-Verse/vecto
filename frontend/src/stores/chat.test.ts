@@ -100,6 +100,13 @@ describe("asking", () => {
 		expect(first.idempotency_key).not.toBe(second.idempotency_key)
 		expect(second.model).toBe("m2")
 	})
+
+	it("shows and sends the default when choosing a model is off, whatever an earlier chat used", () => {
+		chat.model = "m2" // an earlier chat with Model Two
+		expect(chat.chosenModel).toBe("m2")
+		chat.status = { ...READY, choose: false }
+		expect(chat.chosenModel).toBe("m1")
+	})
 })
 
 describe("the open chat", () => {

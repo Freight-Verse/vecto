@@ -484,11 +484,11 @@ async function load() {
 	try {
 		const got = await get<AiModelsData>("vecto.api.ai_models.providers")
 		if (mine !== ticket) return
-		const edited = Object.keys(defaultValues.value).length > 0
+		const dirty = defaultValues.value
 		data.value = got
 		error.value = null
-		// Unsaved defaults and an open form with edits stay as typed; otherwise they follow what's saved.
-		if (!edited) defaults.value = { ...got.defaults }
+		// Defaults being edited stay as typed; every other one follows what's saved now.
+		defaults.value = { ...got.defaults, ...pick(defaults.value, Object.keys(dirty)) }
 		const open = editing.value && got.models.find((m) => m.name === editing.value?.name)
 		if (open && !Object.keys(values.value).length) {
 			editing.value = open
@@ -499,6 +499,10 @@ async function load() {
 	} finally {
 		if (mine === ticket) loading.value = false
 	}
+}
+
+function pick<T extends object>(from: T, keys: string[]): Partial<T> {
+	return Object.fromEntries(keys.map((k) => [k, from[k as keyof T]])) as Partial<T>
 }
 
 function edit(m: AiModel) {
@@ -546,7 +550,7 @@ async function testSaved(p: AiProvider) {
 	try {
 		const got = await post<{ ok: boolean; models: unknown[]; errors: { message: string }[] }>(
 			"vecto.api.ai_models.test_provider",
-			{ kind: p.kind, base_url: p.kind === "openai_compatible" ? p.base_url : undefined },
+			{ kind: p.kind }, // the saved key at its saved address, read on the server (cards show it without its path)
 		)
 		if (got.ok) toast.success(__("{0} connected: {1} models found", [p.label, got.models.length]))
 		else toast.error(got.errors[0]?.message ?? __("Couldn't connect"))

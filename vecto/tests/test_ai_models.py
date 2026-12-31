@@ -362,11 +362,34 @@ class TestAIModels(FrappeTestCase):
 	def test_a_role_moves_its_default_from_another_model(self):
 		self.connect()
 		opus, sonnet = self.flow_model("claude-opus-5-5"), self.flow_model("claude-sonnet-5-5")
-		self.assertTrue(ai_models.save_model(opus, {"default_for": ["Dispatcher"]}, dry_run=False)["ok"])
-		moved = ai_models.save_model(sonnet, {"default_for": ["Dispatcher"]}, dry_run=False)
+		self.addCleanup(self.clear_roles, opus)
+		self.addCleanup(self.clear_roles, sonnet)
+		both = {"roles": ["Dispatcher"], "default_for": ["Dispatcher"]}
+		self.assertTrue(ai_models.save_model(opus, both, dry_run=False)["ok"])
+		moved = ai_models.save_model(sonnet, both, dry_run=False)
 		self.assertTrue(moved["ok"], moved["errors"])
 		self.assertTrue(any("no longer the default" in n for n in moved["preview"]["notifications"]))
 		self.assertFalse(frappe.get_doc("Vecto AI Model", {"flow_model": opus}).default_for)
+
+	def test_a_role_cant_default_to_a_model_it_cant_use(self):
+		self.connect()
+		sonnet = self.flow_model("claude-sonnet-5-5")
+		self.addCleanup(self.clear_roles, sonnet)
+		self.assertTrue(ai_models.save_model(sonnet, {"roles": ["TMS Finance"]}, dry_run=False)["ok"])
+		refused = ai_models.save_model(sonnet, {"default_for": ["Dispatcher"]})
+		self.assertEqual(refused["errors"][0]["code"], "INVALID_VALUE")
+		self.assertEqual(refused["errors"][0]["field"], "default_for")
+		allowed = ai_models.save_model(sonnet, {"roles": ["Desk User"], "default_for": ["Dispatcher"]})
+		self.assertTrue(allowed["ok"], allowed["errors"])  # All Roles includes them
+
+	def test_a_saved_compatible_server_is_tested_at_its_saved_address(self):
+		kind = "openai_compatible"
+		url = "https://gw2.example.com/p4th/v1"
+		with patch("vecto.integrations.llm.list_models", return_value=[{"model_id": "m1", "title": "m1"}]):
+			self.assertTrue(self.connect(kind=kind, base_url=url, models=["m1"])["ok"])
+		with patch("vecto.integrations.llm.list_models", return_value=[]) as listed:
+			ai_models.test_provider(kind)  # no address: the saved one, with its key
+		self.assertEqual(listed.call_args.args[1:], (KEY, url))
 
 	def test_a_stale_screen_cant_save_a_model(self):
 		self.connect()

@@ -348,6 +348,9 @@ def _key_and_url(kind: str, api_key: str | None, base_url: str | None) -> tuple[
 	_check_here(kind)
 	name = provider_name(kind)
 	key = cstr(api_key).strip() or None
+	if kind == "openai_compatible" and not cstr(base_url).strip() and not key:
+		# No address given: the saved one (screens only see it without its path).
+		base_url = frappe.db.get_value("Flow Provider", name, "base_url")
 	url = llm.endpoint_url(base_url) if kind == "openai_compatible" else None
 	if key:
 		return key, url, False
@@ -814,6 +817,22 @@ def save_model(name: str, values: dict, *, version: str | None = None, dry_run: 
 			)
 	if not changes:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	# A role's default must be a model that role may use, or its people silently get another one.
+	may = {r.role for r in flow.get("roles") or []}
+	defaults = (
+		values["default_for"] if "default_for" in values else [r.role for r in row.get("default_for") or []]
+	)
+	cannot = [r for r in defaults if not ((r in may or "Desk User" in may) if may else r in ADMIN_ROLES)]
+	if cannot:
+		result["errors"] = [
+			_error(
+				"INVALID_VALUE",
+				_("{0} can't use this model, so it can't be their default.").format(", ".join(cannot)),
+				_("Add them to Who Can Use first."),
+				field="default_for",
+			)
+		]
 		return result
 	mark = realtime_mark()
 	frappe.db.savepoint(SAVEPOINT)
