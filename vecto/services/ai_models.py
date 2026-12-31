@@ -483,15 +483,17 @@ def connect(
 	models: list | None = None,
 	default_model: str | None = None,
 	destinations: list[str] | None = None,
+	version: str | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Connects a provider for the whole company (boards 179, 184): saves its key (and Base URL), turns the chosen
 	models on, and makes one the default for everyone if asked. New models are for TMS Admins until roles are added.
 
 	`models`: [{model_id, title?, tag?}]. `default_model`: one of their model IDs. Returns {ok, dry_run, replayed,
-	preview, destinations (with chat on: what Confirm agrees to; send them back with it), errors} (codes: NOT_PERMITTED,
-	MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY, DESTINATIONS_CHANGED, VALIDATION)."""
-	result = {**_result(dry_run), "destinations": []}
+	preview, destinations (with chat on: what Confirm agrees to), version (the provider's), errors}: Confirm sends
+	destinations and version back (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY,
+	MODEL_KEY, RECORD_CHANGED, DESTINATIONS_CHANGED, VALIDATION)."""
+	result = {**_result(dry_run), "destinations": [], "version": None}
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
 		return result
@@ -520,7 +522,19 @@ def connect(
 		]
 		return result
 	spec, name = KINDS[kind], provider_name(kind)
-	existing = frappe.db.get_value("Flow Provider", name, ["enabled", "base_url"], as_dict=True)
+	existing = frappe.db.get_value("Flow Provider", name, ["enabled", "base_url", "modified"], as_dict=True)
+	# Confirm applies to the provider the preview saw ("new" when there was none): one another admin changed since
+	# is refused, so nobody's address or key is overwritten unseen.
+	result["version"] = str(existing.modified) if existing else "new"
+	if not dry_run and version != result["version"]:
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("{0} changed since the preview.").format(_(spec["label"])),
+				_("Preview again."),
+			)
+		]
+		return result
 	had_key = bool(_provider_key(name)) if existing else False
 	values = frappe.db.get_singles_dict("TMS Settings")
 	chat_on = bool(cint(values.get("chat_sends_data")))
@@ -843,12 +857,19 @@ def _save_settings(chat_model: str | None, new_models: list[str]) -> list[dict]:
 MODEL_FIELDS = ("display_name", "tag", "note", "sort_order", "reads_files", "default_for", "roles", "enabled")
 
 
-def save_model(name: str, values: dict, *, version: str | None = None, dry_run: bool = True) -> dict:
+def save_model(
+	name: str,
+	values: dict,
+	*,
+	version: str | None = None,
+	defaults_from: list[str] | None = None,
+	dry_run: bool = True,
+) -> dict:
 	"""Changes how a model shows and who can use it (board 125's side form): display name, tag, note, order, Reads
 	Images and PDFs, Default For (roles), Who Can Use (roles; none: TMS Admins only) and Active. A role is the
 	default for one model: making it this one's takes it from the other. Returns {ok, dry_run, replayed, preview,
-	errors} (codes: NOT_PERMITTED, NOT_FOUND, RECORD_CHANGED, FIELD_NOT_EDITABLE, INVALID_VALUE, NO_CHANGE,
-	VALIDATION)."""
+	defaults_from (with Default For: the models its roles move from; Confirm sends it back), errors} (codes:
+	NOT_PERMITTED, NOT_FOUND, RECORD_CHANGED, FIELD_NOT_EDITABLE, INVALID_VALUE, NO_CHANGE, VALIDATION)."""
 	result = _result(dry_run)
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
@@ -950,6 +971,20 @@ def save_model(name: str, values: dict, *, version: str | None = None, dry_run: 
 			)
 		]
 		return result
+	if "default_for" in values:
+		# The other models these roles move from, as the preview named them: Confirm sends them back, and a role that
+		# moved to another model in between needs a fresh preview.
+		result["defaults_from"] = _holders(name, values["default_for"])
+		if not dry_run and sorted(defaults_from or []) != result["defaults_from"]:
+			result["errors"] = [
+				_error(
+					"RECORD_CHANGED",
+					_("Another model became a default for these roles since the preview."),
+					_("Preview again."),
+					field="default_for",
+				)
+			]
+			return result
 	mark = realtime_mark()
 	frappe.db.savepoint(SAVEPOINT)
 	try:
@@ -996,6 +1031,19 @@ def _check_model_values(values: dict) -> list[dict]:
 		elif field == "sort_order" and not (0 <= cint(value) <= 100000):
 			errors.append(_error("INVALID_VALUE", _("The order is from 0 to 100,000."), field=field))
 	return errors
+
+
+def _holders(model: str, roles: list[str]) -> list[str]:
+	"""Which other models hold these roles as their default now: ["role|Vecto AI Model", …], sorted."""
+	if not roles:
+		return []
+	held = frappe.get_all(
+		"Has Role",
+		filters={"parenttype": "Vecto AI Model", "parentfield": "default_for", "role": ("in", roles)},
+		fields=["parent", "role"],
+	)
+	mine = frappe.db.get_value("Vecto AI Model", {"flow_model": model}, "name")
+	return sorted(f"{h.role}|{h.parent}" for h in held if h.parent != mine)
 
 
 def _take_defaults(model: str, roles: list[str]) -> list[str]:
@@ -1144,6 +1192,13 @@ def set_provider_key(
 	had = bool(doc.get_password("api_key", raise_exception=False))
 	changes = []
 	if key:
+		# A key that the provider refuses never replaces a working one: tested at the saved address first.
+		try:
+			llm.list_models(KINDS[kind]["route"], key, doc.base_url if kind == "openai_compatible" else None)
+		except VectoError as e:
+			if not (kind == "openai_compatible" and e.code == "AI_NO_MODEL_LIST"):
+				result["errors"] = [_error(e.code, e.message, e.hint, field="api_key")]
+				return result
 		changes.append(
 			field_change(
 				"Flow Provider",

@@ -73,6 +73,7 @@ def connect(
 	base_url: str | None = None,
 	default_model: str | None = None,
 	destinations: list | str | None = None,
+	version: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -91,13 +92,15 @@ def connect(
 		default_model: One of the models' model_id: the default model for everyone.
 		destinations: With dry_run=false and chat on: the preview's destinations. If where chats go changed since,
 			nothing is saved (DESTINATIONS_CHANGED).
+		version: Required with dry_run=false: the preview's version. If the provider changed since, nothing is
+			saved (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes, notifications}, destinations, errors}. Codes: NOT_PERMITTED,
+		{ok, dry_run, replayed, preview: {changes, notifications}, destinations, version, errors}. Codes: NOT_PERMITTED,
 		MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY (a model with its own key would follow a
-		moved Base URL), DESTINATIONS_CHANGED, VALIDATION.
+		moved Base URL), RECORD_CHANGED, DESTINATIONS_CHANGED, VALIDATION.
 	"""
 	return ai_models.connect(
 		kind,
@@ -106,6 +109,7 @@ def connect(
 		models=_json(models),
 		default_model=default_model,
 		destinations=_json(destinations),
+		version=version,
 		dry_run=sbool(dry_run),
 	)
 
@@ -116,6 +120,7 @@ def save_model(
 	name: str,
 	values: dict | str,
 	version: str | None = None,
+	defaults_from: list | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -130,6 +135,8 @@ def save_model(
 		values: Any of display_name, tag (Best, Balanced, Fast or empty), note, sort_order, reads_files,
 			default_for (roles), roles (who can use; empty: TMS Admins only), enabled.
 		version: The model's `version` from providers: refused if someone changed it since.
+		defaults_from: With Default For and dry_run=false: the preview's defaults_from. If a role moved to another
+			model since, nothing is saved (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
@@ -137,7 +144,13 @@ def save_model(
 		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED, NOT_FOUND, RECORD_CHANGED, FIELD_NOT_EDITABLE,
 		INVALID_VALUE, NO_CHANGE, VALIDATION.
 	"""
-	return ai_models.save_model(name, _json(values), version=version, dry_run=sbool(dry_run))
+	return ai_models.save_model(
+		name,
+		_json(values),
+		version=version,
+		defaults_from=_json(defaults_from),
+		dry_run=sbool(dry_run),
+	)
 
 
 @frappe.whitelist(methods=["POST"])

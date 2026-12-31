@@ -1054,7 +1054,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			default_model="claude-opus-5-5",
 			dry_run=True,
 		)
-		self.assertEqual(set(connected), shape | {"destinations"})
+		self.assertEqual(set(connected), shape | {"destinations", "version"})
 		self.assertTrue(connected["ok"], connected["errors"])
 		self.assertNotIn("sk-test-0000", json.dumps(connected))
 		empty = self.call("vecto.api.ai_models.connect", kind="anthropic", models=[], dry_run=True)

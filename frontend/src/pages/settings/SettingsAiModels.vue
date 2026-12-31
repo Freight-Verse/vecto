@@ -295,6 +295,7 @@
 			v-model:open="savingModel"
 			method="vecto.api.ai_models.save_model"
 			:args="{ name: editing.name, values, version: editing.version }"
+			:pin="pinDefaultsFrom"
 			:title="__('Save {0}', [editing.title])"
 			:confirm-label="__('Save Model')"
 			:label="(f: string) => LABELS[f] ?? f"
@@ -540,6 +541,10 @@ function startWrite(kind: Write["kind"], p: AiProvider) {
 	}
 }
 
+// Confirm moves a role's default only from the models the preview named.
+const pinDefaultsFrom = (r: WriteResult) => ({
+	defaults_from: (r as WriteResult & { defaults_from?: string[] }).defaults_from,
+})
 // Confirm saves at the provider the preview read: one changed in between (another address) is refused.
 const pinVersion = (r: WriteResult) => ({ version: (r as WriteResult & { version?: string }).version })
 // Confirm adds only the models the preview listed: a provider list that changed in between is refused.

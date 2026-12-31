@@ -191,9 +191,11 @@ import type { WriteResult } from "@/writeFlow"
 
 const props = defineProps<{ kind: ProviderKind; saved?: AiProvider | null }>()
 // Confirm agrees only to where the preview said chats go.
-const pinDestinations = (r: WriteResult) => ({
-	destinations: (r as WriteResult & { destinations?: string[] }).destinations ?? [],
-})
+// …and to the provider it read: one another admin changed since is refused.
+const pinDestinations = (r: WriteResult) => {
+	const got = r as WriteResult & { destinations?: string[]; version?: string }
+	return { destinations: got.destinations ?? [], version: got.version }
+}
 const emit = defineEmits<{ done: [result: WriteResult] }>()
 const open = defineModel<boolean>("open", { default: false })
 

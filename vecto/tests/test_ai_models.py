@@ -146,7 +146,19 @@ class TestAIModels(FrappeTestCase):
 
 	def connect(self, dry_run=False, **kw):
 		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
-		return ai_models.connect(args.pop("kind", "anthropic"), dry_run=dry_run, **args)
+		kind = args.pop("kind", "anthropic")
+		if not dry_run and "version" not in args:
+			# As the screen does: Confirm sends back what the preview saw.
+			shown = ai_models.connect(kind, dry_run=True, **args)
+			args["version"] = shown.get("version")
+			args.setdefault("destinations", shown.get("destinations"))
+		return ai_models.connect(kind, dry_run=dry_run, **args)
+
+	def save_model(self, name, values, **kw):
+		shown = ai_models.save_model(name, values, **kw)
+		return ai_models.save_model(
+			name, values, defaults_from=shown.get("defaults_from"), dry_run=False, **kw
+		)
 
 	def remove_models_of(self, provider, *model_ids):
 		frappe.set_user("Administrator")
@@ -246,7 +258,9 @@ class TestAIModels(FrappeTestCase):
 
 	def test_a_dry_run_previews_and_writes_nothing(self):
 		before = (frappe.db.count("Flow Model"), frappe.db.count("Vecto AI Model"))
-		result = self.connect(dry_run=True, default_model="claude-sonnet-5-5")
+		# A model Vecto doesn't have yet, so turning it on is in the preview whatever earlier tests left on.
+		models = [*FOUND[:2], {"model_id": "test-dry-1", "title": "Dry"}]
+		result = self.connect(dry_run=True, models=models, default_model="claude-sonnet-5-5")
 		self.assertTrue(result["ok"], result["errors"])
 		self.assertEqual((frappe.db.count("Flow Model"), frappe.db.count("Vecto AI Model")), before)
 		fields = {c["field"] for c in result["preview"]["changes"]}
@@ -304,7 +318,7 @@ class TestAIModels(FrappeTestCase):
 		}
 		shown = self.connect(dry_run=True, **args)
 		self.assertEqual(len(shown["destinations"]), 1)
-		unpinned = self.connect(**args)
+		unpinned = self.connect(destinations=None, **args)
 		self.assertEqual(
 			unpinned["errors"][0]["code"], "DESTINATIONS_CHANGED"
 		)  # Confirm names what it agrees to
@@ -382,7 +396,7 @@ class TestAIModels(FrappeTestCase):
 		preview = ai_models.save_model(opus, values, dry_run=True)
 		self.assertTrue(preview["ok"], preview["errors"])
 		self.assertFalse(frappe.get_doc("Flow Model", opus).roles)
-		done = ai_models.save_model(opus, values, dry_run=False)
+		done = self.save_model(opus, values)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertEqual([r.role for r in frappe.get_doc("Flow Model", opus).roles], ["Dispatcher"])
 		self.assertEqual(frappe.db.get_value("Vecto AI Model", {"flow_model": opus}, "display_name"), "Opus")
@@ -394,8 +408,8 @@ class TestAIModels(FrappeTestCase):
 		self.addCleanup(self.clear_roles, opus)
 		self.addCleanup(self.clear_roles, sonnet)
 		both = {"roles": ["Dispatcher"], "default_for": ["Dispatcher"]}
-		self.assertTrue(ai_models.save_model(opus, both, dry_run=False)["ok"])
-		moved = ai_models.save_model(sonnet, both, dry_run=False)
+		self.assertTrue(self.save_model(opus, both)["ok"])
+		moved = self.save_model(sonnet, both)
 		self.assertTrue(moved["ok"], moved["errors"])
 		self.assertTrue(any("no longer the default" in n for n in moved["preview"]["notifications"]))
 		self.assertFalse(frappe.get_doc("Vecto AI Model", {"flow_model": opus}).default_for)
@@ -404,7 +418,7 @@ class TestAIModels(FrappeTestCase):
 		self.connect()
 		sonnet = self.flow_model("claude-sonnet-5-5")
 		self.addCleanup(self.clear_roles, sonnet)
-		self.assertTrue(ai_models.save_model(sonnet, {"roles": ["TMS Finance"]}, dry_run=False)["ok"])
+		self.assertTrue(self.save_model(sonnet, {"roles": ["TMS Finance"]})["ok"])
 		refused = ai_models.save_model(sonnet, {"default_for": ["Dispatcher"]})
 		self.assertEqual(refused["errors"][0]["code"], "INVALID_VALUE")
 		self.assertEqual(refused["errors"][0]["field"], "default_for")
@@ -541,7 +555,7 @@ class TestAIModels(FrappeTestCase):
 		self.connect()
 		opus = self.flow_model("claude-opus-5-5")
 		version = next(m["version"] for m in ai_models.overview()["models"] if m["name"] == opus)
-		self.assertTrue(ai_models.save_model(opus, {"tag": "Fast"}, version=version, dry_run=False)["ok"])
+		self.assertTrue(self.save_model(opus, {"tag": "Fast"}, version=version)["ok"])
 		stale = ai_models.save_model(opus, {"tag": "Best"}, version=version)
 		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
 
@@ -571,8 +585,52 @@ class TestAIModels(FrappeTestCase):
 		self.assertTrue(ok["ok"], ok["errors"])
 		self.assertEqual(frappe.db.get_single_value("TMS Settings", "chat_on_failure"), after)
 
+	def test_a_refused_replacement_key_never_replaces_the_working_one(self):
+		self.connect()
+		error = VectoError("AI_AUTH", "Anthropic refused the key.", "Check the key.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error) as listed:
+			refused = ai_models.set_provider_key("anthropic", api_key="sk-mistyped-0000")
+		self.assertEqual(refused["errors"][0]["code"], "AI_AUTH")
+		self.assertEqual(listed.call_args.args[1], "sk-mistyped-0000")
+		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), KEY)
+
+	def test_connect_confirms_against_the_provider_its_preview_saw(self):
+		self.connect()
+		shown = ai_models.connect("anthropic", api_key=NEW_KEY, models=FOUND[:1], dry_run=True)
+		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 1, update_modified=True)  # another admin
+		stale = ai_models.connect(
+			"anthropic", api_key=NEW_KEY, models=FOUND[:1], version=shown["version"], dry_run=False
+		)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), KEY)
+
+	def test_a_default_moves_only_from_the_model_the_preview_named(self):
+		self.connect(models=FOUND)
+		opus, sonnet, haiku = (self.flow_model(m["model_id"]) for m in FOUND)
+		self.addCleanup(self.remove_models, "claude-haiku-5-5")
+		for m in (opus, sonnet, haiku):
+			self.addCleanup(self.clear_roles, m)
+		everyone = {"roles": ["Desk User"]}
+		for m in (opus, sonnet, haiku):
+			self.assertTrue(self.save_model(m, everyone)["ok"])
+		self.assertTrue(self.save_model(sonnet, {"default_for": ["Dispatcher"]})["ok"])
+		shown = ai_models.save_model(opus, {"default_for": ["Dispatcher"]})  # names Sonnet
+		self.assertTrue(
+			self.save_model(haiku, {"default_for": ["Dispatcher"]})["ok"]
+		)  # another admin, meanwhile
+		stale = ai_models.save_model(
+			opus, {"default_for": ["Dispatcher"]}, defaults_from=shown["defaults_from"], dry_run=False
+		)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		row = frappe.get_doc("Vecto AI Model", {"flow_model": haiku})
+		self.assertEqual([r.role for r in row.default_for], ["Dispatcher"])
+		frappe.db.delete(
+			"Has Role", {"parenttype": "Vecto AI Model", "parentfield": "default_for", "role": "Dispatcher"}
+		)
+
 	def test_replacing_a_key_and_turning_a_provider_off(self):
 		self.connect()
+		self.enterContext(patch("vecto.integrations.llm.list_models", return_value=[]))
 		shown = ai_models.set_provider_key("anthropic", api_key=NEW_KEY)
 		unpinned = ai_models.set_provider_key("anthropic", api_key=NEW_KEY, dry_run=False)
 		self.assertEqual(unpinned["errors"][0]["code"], "RECORD_CHANGED")  # Confirm names the provider it saw
