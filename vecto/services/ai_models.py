@@ -1092,11 +1092,16 @@ def save_defaults(values: dict, *, modified: str | None = None, dry_run: bool = 
 
 
 def set_provider_key(
-	kind: str, *, api_key: str | None = None, enabled: bool | None = None, dry_run: bool = True
+	kind: str,
+	*,
+	api_key: str | None = None,
+	enabled: bool | None = None,
+	version: str | None = None,
+	dry_run: bool = True,
 ) -> dict:
 	"""Adds or replaces a connected provider's key, or turns the provider on or off (board 125's cards). An empty key
 	leaves the saved one. Returns {ok, dry_run, replayed, preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
-	NOT_FOUND, NO_CHANGE, VALIDATION)."""
+	NOT_FOUND, RECORD_CHANGED, NO_CHANGE, VALIDATION). Confirm sends back the preview's `version`."""
 	result = _result(dry_run)
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
@@ -1125,6 +1130,17 @@ def set_provider_key(
 		result["errors"] = [_error(e.code, e.message, e.hint, field="api_key")]
 		return result
 	doc = frappe.get_doc("Flow Provider", name)
+	result["version"] = str(doc.modified)
+	# Confirm saves the key at the address the preview had: a provider changed in between is refused.
+	if not dry_run and (not version or get_datetime(version) != get_datetime(doc.modified)):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("{0} changed since the preview.").format(_(KINDS[kind]["label"])),
+				_("Preview again."),
+			)
+		]
+		return result
 	had = bool(doc.get_password("api_key", raise_exception=False))
 	changes = []
 	if key:
@@ -1201,7 +1217,7 @@ def fetch_models(kind: str, *, model_ids: list[str] | None = None, dry_run: bool
 		]
 		return result
 	ids = [m["model_id"] for m in new]
-	if model_ids is not None and sorted(model_ids) != sorted(ids):
+	if not dry_run and (model_ids is None or sorted(model_ids) != sorted(ids)):
 		# The provider's list changed since the preview: confirm adds only what the admin saw.
 		result["errors"] = [
 			_error(

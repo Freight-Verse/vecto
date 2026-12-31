@@ -67,6 +67,7 @@ class TestListModels(FrappeTestCase):
 			(FakeResponse(500), "AI_FAILED"),
 			(FakeResponse(raw=b"<html>hello</html>"), "AI_NOT_OPENAI"),
 			(FakeResponse(body={"models": []}), "AI_NOT_OPENAI"),
+			(FakeResponse(body={"data": {"error": "invalid key"}}), "AI_NOT_OPENAI"),
 			(requests.Timeout(f"timed out {KEY}"), "AI_UNREACHABLE"),
 			(requests.ConnectionError(f"no route {KEY}"), "AI_UNREACHABLE"),
 		]
@@ -131,7 +132,9 @@ class TestAIModels(FrappeTestCase):
 			"TMS Settings",
 			{f: chat_was.get(f) for f in ("chat_sends_data", "chat_consent", "chat_model")},
 		)
-		frappe.db.set_single_value("TMS Settings", "chat_sends_data", 0)  # a test that needs chat on turns it on
+		frappe.db.set_single_value(
+			"TMS Settings", "chat_sends_data", 0
+		)  # a test that needs chat on turns it on
 		self.saved = {
 			name: frappe.get_doc("Flow Provider", name).as_dict()
 			for name in ("anthropic", ai_models.provider_name("openai_compatible"))
@@ -477,7 +480,7 @@ class TestAIModels(FrappeTestCase):
 		self.addCleanup(self.remove_models, "test-ok-1")
 		with patch("vecto.integrations.llm.list_models", return_value=listed):
 			tested = ai_models.test_provider("anthropic", api_key=KEY)
-			fetched = ai_models.fetch_models("anthropic", dry_run=False)
+			fetched = ai_models.fetch_models("anthropic", model_ids=["test-ok-1"], dry_run=False)
 		self.assertEqual(tested["skipped"], ["bad id@1"])
 		self.assertNotIn("bad id@1", [m["model_id"] for m in tested["models"]])
 		self.assertTrue(fetched["ok"], fetched["errors"])
@@ -570,11 +573,25 @@ class TestAIModels(FrappeTestCase):
 
 	def test_replacing_a_key_and_turning_a_provider_off(self):
 		self.connect()
-		replaced = ai_models.set_provider_key("anthropic", api_key=NEW_KEY, dry_run=False)
+		shown = ai_models.set_provider_key("anthropic", api_key=NEW_KEY)
+		unpinned = ai_models.set_provider_key("anthropic", api_key=NEW_KEY, dry_run=False)
+		self.assertEqual(unpinned["errors"][0]["code"], "RECORD_CHANGED")  # Confirm names the provider it saw
+		frappe.db.set_value(
+			"Flow Provider", "anthropic", "enabled", 1, update_modified=True
+		)  # changed meanwhile
+		stale = ai_models.set_provider_key(
+			"anthropic", api_key=NEW_KEY, version=shown["version"], dry_run=False
+		)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		shown = ai_models.set_provider_key("anthropic", api_key=NEW_KEY)
+		replaced = ai_models.set_provider_key(
+			"anthropic", api_key=NEW_KEY, version=shown["version"], dry_run=False
+		)
 		self.assertTrue(replaced["ok"], replaced["errors"])
 		self.assertNotIn(NEW_KEY, json.dumps(replaced))
 		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), NEW_KEY)
-		off = ai_models.set_provider_key("anthropic", enabled=False, dry_run=False)
+		version = ai_models.set_provider_key("anthropic", enabled=False)["version"]
+		off = ai_models.set_provider_key("anthropic", enabled=False, version=version, dry_run=False)
 		self.assertTrue(off["ok"], off["errors"])
 		card = next(p for p in ai_models.overview()["providers"] if p["kind"] == "anthropic")
 		self.assertEqual(card["state"], "off")
@@ -584,7 +601,10 @@ class TestAIModels(FrappeTestCase):
 		self.connect()
 		more = [*FOUND, {"model_id": "claude-fable-5-2", "title": "Claude Fable 5.2"}]
 		with patch("vecto.integrations.llm.list_models", return_value=more) as listed:
-			result = ai_models.fetch_models("anthropic", dry_run=False)
+			unpinned = ai_models.fetch_models("anthropic", dry_run=False)
+			self.assertEqual(unpinned["errors"][0]["code"], "MODELS_CHANGED")  # Confirm names what it adds
+			shown = ai_models.fetch_models("anthropic")
+			result = ai_models.fetch_models("anthropic", model_ids=shown["model_ids"], dry_run=False)
 		self.assertTrue(result["ok"], result["errors"])
 		self.assertEqual(listed.call_args.args[1], KEY)
 		added = {self.flow_model(m) for m in ("claude-haiku-5-5", "claude-fable-5-2")}

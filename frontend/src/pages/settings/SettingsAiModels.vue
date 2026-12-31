@@ -326,7 +326,7 @@
 			:title="writing.title"
 			:confirm-label="writing.confirm"
 			:disabled="writing.kind === 'key' && !newKey.trim()"
-			:pin="writing.kind === 'fetch' ? pinFetched : undefined"
+			:pin="writing.kind === 'fetch' ? pinFetched : pinVersion"
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
 			@update:open="(v: boolean) => !v && (writing = null)"
@@ -540,6 +540,8 @@ function startWrite(kind: Write["kind"], p: AiProvider) {
 	}
 }
 
+// Confirm saves at the provider the preview read: one changed in between (another address) is refused.
+const pinVersion = (r: WriteResult) => ({ version: (r as WriteResult & { version?: string }).version })
 // Confirm adds only the models the preview listed: a provider list that changed in between is refused.
 const pinFetched = (r: WriteResult) => ({
 	model_ids: (r as WriteResult & { model_ids?: string[] }).model_ids ?? [],

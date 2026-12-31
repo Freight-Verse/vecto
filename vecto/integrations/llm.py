@@ -704,6 +704,8 @@ def list_models(route: str, api_key: str | None = None, base_url: str | None = N
 	try:
 		data = json.loads(body)
 		rows = data["data"]
+		if not isinstance(rows, list):
+			raise ValueError("not a list")
 		found = [
 			{"model_id": str(r["id"]), "title": str(r.get("display_name") or r["id"])}
 			for r in rows

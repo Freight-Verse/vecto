@@ -174,6 +174,7 @@ def set_provider_key(
 	kind: Kind,
 	api_key: str | None = None,
 	enabled: bool | str | None = None,
+	version: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -186,17 +187,20 @@ def set_provider_key(
 		kind: anthropic, openai or openai_compatible.
 		api_key: The new key. Empty: keep the saved one.
 		enabled: Turn the provider on (true) or off (false). Empty: leave it.
+		version: Required with dry_run=false: the preview's version. If the provider changed since (another
+			address), nothing is saved (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND, NO_CHANGE,
-		VALIDATION.
+		{ok, dry_run, replayed, preview, version, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
+		NOT_FOUND, RECORD_CHANGED, NO_CHANGE, VALIDATION.
 	"""
 	return ai_models.set_provider_key(
 		kind,
 		api_key=api_key,
 		enabled=None if enabled in (None, "") else sbool(enabled),
+		version=version,
 		dry_run=sbool(dry_run),
 	)
 
@@ -217,8 +221,8 @@ def fetch_models(
 
 	Args:
 		kind: anthropic, openai or openai_compatible.
-		model_ids: With dry_run=false, the preview's model_ids: if the provider's list changed since, nothing is
-			added (MODELS_CHANGED).
+		model_ids: Required with dry_run=false: the preview's model_ids. If the provider's list changed since,
+			nothing is added (MODELS_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
