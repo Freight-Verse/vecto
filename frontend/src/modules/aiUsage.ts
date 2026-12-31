@@ -44,8 +44,9 @@ export interface UsageSummary {
 		daily_limit: number
 		changes_confirmed: number
 		previews: number
+		// conversation: null for a chat that was deleted (its tokens still count).
 		largest_conversations: {
-			conversation: string
+			conversation: string | null
 			title: string
 			model: string
 			own: boolean

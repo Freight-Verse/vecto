@@ -212,4 +212,22 @@ describe("Settings · My AI Usage (board 133)", () => {
 		expect(open).toHaveBeenCalledWith("c1")
 		expect(push).toHaveBeenCalledWith({ name: "ai" })
 	})
+
+	it("lists a deleted chat's tokens without a link", async () => {
+		const me = MINE.me!
+		get.mockResolvedValue({
+			...MINE,
+			me: {
+				...me,
+				largest_conversations: [
+					{ conversation: null, title: "A deleted chat", model: "M", own: false, tokens: 5 },
+				],
+			},
+		})
+		const w = mount(SettingsMyAiUsage, { global: { stubs } })
+		await flushPromises()
+		const largest = w.find('[data-part="vecto.settings.my_ai_usage.largest"]')
+		expect(largest.text()).toContain("A deleted chat")
+		expect(largest.find("button").exists()).toBe(false)
+	})
 })

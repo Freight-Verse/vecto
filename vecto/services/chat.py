@@ -278,14 +278,15 @@ def state(user: str | None = None) -> dict:
 
 def tokens_today(user: str, *, company_only: bool = False) -> int:
 	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it). `company_only`:
-	on company keys only, which the daily limit counts (brief 0050; an answer from before key_kind is the company's)."""
-	message = frappe.qb.DocType("Vecto AI Message")
-	where = (message.person == user) & (message.creation >= getdate())
+	on company keys only, which the daily limit counts (brief 0050). Read from Vecto AI Usage, which deleting a chat
+	keeps."""
+	usage = frappe.qb.DocType("Vecto AI Usage")
+	where = (usage.person == user) & (usage.day == getdate())
 	if company_only:
-		where &= message.key_kind.isnull() | (message.key_kind != "Personal")
+		where &= usage.key_kind != "Personal"
 	used = (
-		frappe.qb.from_(message)
-		.select(frappe.qb.functions("SUM", message.input_tokens + message.output_tokens))
+		frappe.qb.from_(usage)
+		.select(frappe.qb.functions("SUM", usage.input_tokens + usage.output_tokens))
 		.where(where)
 	).run()
 	return cint(used[0][0]) if used else 0
@@ -660,7 +661,8 @@ def rename(name: str, title: str, *, dry_run: bool = True) -> dict:
 
 
 def delete(name: str, *, dry_run: bool = True) -> dict:
-	"""Deletes one of this person's chats and its messages. Its tool calls stay in the AI Audit Log."""
+	"""Deletes one of this person's chats and its messages. Its tool calls stay in the AI Audit Log, and the tokens it
+	used stay in Vecto AI Usage (the daily limit and AI Usage count them)."""
 	result = _result(dry_run)
 	try:
 		doc = _own(name)
@@ -1067,6 +1069,8 @@ class Answer:
 		self.steps = 0
 		self.key_kind: str | None = None  # whose key the request being answered goes on
 		self.input_tokens = self.output_tokens = 0
+		# Tokens by the model whose key each request used: an own key that fails over to the company splits by key.
+		self.usage: dict[str, list[int]] = {}
 		self.loaded: list[str] = []
 		self.model = _model_of(doc)
 
@@ -1116,6 +1120,10 @@ class Answer:
 			streamed = len(self.text)
 			own = None
 			self.key_kind = "Personal" if ai_keys.parse(model) else "Company"
+			if requests == 1 and self.key_kind == "Company" and limit_reached(self.doc.person, self.values):
+				# Queued while under the limit (another chat's answer may have used it up since): only an answer
+				# already running may finish past it.
+				return self.fail("DAILY_LIMIT", daily_limit_error()["message"])
 			if ai_keys.parse(model):
 				# The person's own key (brief 0050), read now: removed or turned off meanwhile, it isn't used.
 				try:
@@ -1157,9 +1165,13 @@ class Answer:
 				model = self.model = fallback["name"]
 				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
 				continue
-			self.input_tokens += turn.input_tokens
+			used_in, used_out = turn.input_tokens or 0, turn.output_tokens or _estimated_tokens(turn)
+			self.input_tokens += used_in
 			# A provider that sends no usage still counts against the cap: about four characters a token.
-			self.output_tokens += turn.output_tokens or _estimated_tokens(turn)
+			self.output_tokens += used_out
+			split = self.usage.setdefault(model, [0, 0])
+			split[0] += used_in
+			split[1] += used_out
 			if turn.stopped or self._stopped():
 				return self.finish("stopped")
 			if turn.finish_reason == "length":
@@ -1441,11 +1453,34 @@ class Answer:
 			}
 		)
 		_save(doc)
+		self._record_usage()
 		self.conversation.reload()
 		self.conversation.last_message_at = now_datetime()
 		_save(self.conversation)
 		_commit()
 		self._publish("done", status=status, error_code=code, parts=self.parts)
+
+	def _record_usage(self) -> None:
+		"""One Vecto AI Usage row per model this answer used: what the daily limit and AI Usage count, kept when the
+		chat is deleted. Once per answer, even if finish runs again."""
+		if frappe.db.exists("Vecto AI Usage", {"answer": self.doc.name}):
+			return
+		for model, (used_in, used_out) in self.usage.items():
+			if not used_in and not used_out:
+				continue
+			row = frappe.get_doc(
+				{
+					"doctype": "Vecto AI Usage",
+					"person": self.doc.person,
+					"day": getdate(),
+					"answer": self.doc.name,
+					"conversation": self.doc.conversation,
+					**_model_fields(model),
+					"input_tokens": used_in,
+					"output_tokens": used_out,
+				}
+			)
+			_save(row, insert=True)
 
 
 def _carries_secret(value) -> bool:
@@ -1495,6 +1530,7 @@ def _problem_text(code: str) -> str:
 		"KEY_FAILED": _("The model's key didn't work. A System Manager checks it in Settings → Models."),
 		"PROVIDER_BUSY": _("The model's provider is busy or didn't answer. Try again."),
 		"NOT_SET_UP": _("Vecto AI chat isn't set up."),
+		"DAILY_LIMIT": _("You've used today's company AI tokens. They reset at midnight."),
 	}.get(code, _("Vecto AI couldn't finish this answer."))
 
 

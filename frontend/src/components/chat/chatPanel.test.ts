@@ -399,6 +399,25 @@ describe("today's company tokens used up (board 128)", () => {
 		under.w.unmount()
 	})
 
+	it("reads the counts again each minute, so midnight or a raised limit clears it", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }) // promises and timeouts stay real
+		try {
+			const { w } = await panel(SPENT)
+			expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
+			const real = api.get.getMockImplementation()!
+			// The site's day changed: the next read says nothing is used yet.
+			api.get.mockImplementation(async (method: string, ...rest: unknown[]) =>
+				method === "vecto.api.chat.status" ? { ...SPENT, company_tokens_today: 0 } : real(method, ...rest),
+			)
+			vi.advanceTimersByTime(60_000)
+			await flushPromises()
+			expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+			w.unmount()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
 	it("a DAILY_LIMIT refusal brings the banner instead of an error line", async () => {
 		const status = { ...SPENT, company_tokens_today: 10 }
 		const { w } = await panel(status)

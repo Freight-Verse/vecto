@@ -8,6 +8,7 @@ models and provider stay theirs (DECISION_LOG 2026-12-31): admins see own-key to
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
+from frappe.query_builder.functions import Count
 from frappe.utils import add_days, cint, get_first_day, get_fullname, getdate
 
 from vecto.exceptions import VectoError
@@ -44,27 +45,39 @@ def _check(period: str, keys: str) -> None:
 
 
 def _rows(start, *, person: str | None, keys: str) -> list:
-	"""Answers since `start` grouped by person, model, key and day. Read at the service level: the rules are here
-	(an admin sees everyone, a person only themselves), and Vecto AI Message is owner-only in Desk."""
-	conditions = ["role = 'assistant'", "creation >= %(start)s"]
+	"""Usage since `start` grouped by person, model, key and day, from Vecto AI Usage (kept when a chat is deleted).
+	Read at the service level: the rules are here (an admin sees everyone, a person only themselves)."""
+	conditions = ["day >= %(start)s"]
 	values = {"start": start}
 	if person:
 		conditions.append("person = %(person)s")
 		values["person"] = person
 	if keys != "all":
-		conditions.append("COALESCE(key_kind, 'Company') = %(kind)s")
+		conditions.append("key_kind = %(kind)s")
 		values["kind"] = "Personal" if keys == "personal" else "Company"
 	return frappe.db.sql(
 		f"""
-		SELECT person, model, own_model, COALESCE(key_kind, 'Company') AS key_kind, DATE(creation) AS day,
-			SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) AS tokens, COUNT(*) AS answers
-		FROM `tabVecto AI Message`
+		SELECT person, model, own_model, key_kind, day,
+			SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) AS tokens, COUNT(DISTINCT answer) AS answers
+		FROM `tabVecto AI Usage`
 		WHERE {" AND ".join(conditions)}
-		GROUP BY person, model, own_model, COALESCE(key_kind, 'Company'), DATE(creation)
+		GROUP BY person, model, own_model, key_kind, day
 		""",  # the conditions are fixed strings; every value is a parameter
 		values,
 		as_dict=True,
 	)
+
+
+def _answers(start, *, person: str | None, keys: str) -> int:
+	"""Answers since `start`: one that used two keys (an own key, then the company's) counts once."""
+	usage = frappe.qb.DocType("Vecto AI Usage")
+	where = usage.day >= start
+	if person:
+		where &= usage.person == person
+	if keys != "all":
+		where &= usage.key_kind == ("Personal" if keys == "personal" else "Company")
+	got = frappe.qb.from_(usage).select(Count(usage.answer).distinct()).where(where).run()
+	return cint(got[0][0]) if got else 0
 
 
 def _company_titles(names: set) -> dict:
@@ -165,7 +178,7 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		"everyone": bool(everyone),
 		"tiles": {
 			"tokens": tokens,
-			"answers": sum(cint(r.answers) for r in rows),
+			"answers": _answers(start, person=None if everyone else user, keys=keys),
 			"people": len({r.person for r in rows}),
 			"people_own_key": len({r.person for r in personal}),
 			"personal_tokens": sum(cint(r.tokens) for r in personal),
@@ -255,34 +268,38 @@ def _mine(user: str, start) -> dict:
 
 
 def _largest(user: str, start) -> list:
+	"""The person's chats that used the most tokens since `start`; a deleted one still counts, without its title."""
 	rows = frappe.db.sql(
 		"""
-		SELECT m.conversation, c.title, c.model, c.own_model,
-			SUM(COALESCE(m.input_tokens, 0) + COALESCE(m.output_tokens, 0)) AS tokens
-		FROM `tabVecto AI Message` m
-		JOIN `tabVecto AI Conversation` c ON c.name = m.conversation
-		WHERE m.person = %(user)s AND m.role = 'assistant' AND m.creation >= %(start)s
-		GROUP BY m.conversation, c.title, c.model, c.own_model
-		ORDER BY tokens DESC, m.conversation
+		SELECT u.conversation, c.name AS live, c.title, c.model, c.own_model,
+			MAX(u.model) AS used_model, MAX(u.own_model) AS used_own,
+			SUM(COALESCE(u.input_tokens, 0) + COALESCE(u.output_tokens, 0)) AS tokens
+		FROM `tabVecto AI Usage` u
+		LEFT JOIN `tabVecto AI Conversation` c ON c.name = u.conversation AND c.person = u.person
+		WHERE u.person = %(user)s AND u.day >= %(start)s
+		GROUP BY u.conversation, c.name, c.title, c.model, c.own_model
+		ORDER BY tokens DESC, u.conversation
 		LIMIT %(limit)s
 		""",
 		{"user": user, "start": start, "limit": MAX_CONVERSATIONS},
 		as_dict=True,
 	)
-	titles = _company_titles({r.model for r in rows})
+	titles = _company_titles({r.model or r.used_model for r in rows})
 	own = _own_titles(user)
-	return [
-		{
-			"conversation": r.conversation,
-			"title": r.title or _("Untitled chat"),
-			"model": own.get(r.own_model) or _("A removed model")
-			if r.own_model
-			else titles.get(r.model) or r.model,
-			"own": bool(r.own_model),
-			"tokens": cint(r.tokens),
-		}
-		for r in rows
-	]
+	out = []
+	for r in rows:
+		model = r.model or r.own_model if r.live else r.used_own or r.used_model
+		mine = ai_keys.parse(model)
+		out.append(
+			{
+				"conversation": r.conversation if r.live else None,
+				"title": (r.title or _("Untitled chat")) if r.live else _("A deleted chat"),
+				"model": (own.get(model) or _("A removed model")) if mine else (titles.get(model) or model),
+				"own": bool(mine),
+				"tokens": cint(r.tokens),
+			}
+		)
+	return out
 
 
 def ask_for_more(*, dry_run: bool = True) -> dict:

@@ -46,7 +46,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue"
+import { computed, onMounted, onUnmounted, ref } from "vue"
 import { Button, toast } from "frappe-ui"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { ApiError } from "@/api"
@@ -58,6 +58,13 @@ const asking = ref(false)
 const asked = ref(false)
 // Only when the person may pick a model: with choosing off, their role's default is what answers.
 const ownModel = computed(() => (chat.status?.choose === false ? null : chat.firstOwnModel))
+
+// Read the counts again every minute while the banner shows: midnight, or a TMS Admin raising the limit, clears it
+// without reopening the chat (sending is held, so no answer refreshes them).
+const RECHECK_MS = 60_000
+let timer: ReturnType<typeof setInterval> | null = null
+onMounted(() => (timer = setInterval(() => void chat.loadStatus(true), RECHECK_MS)))
+onUnmounted(() => timer && clearInterval(timer))
 
 function onAsked() {
 	asked.value = true

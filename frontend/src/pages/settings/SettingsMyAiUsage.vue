@@ -90,15 +90,21 @@
 								</tr>
 							</thead>
 							<tbody>
-								<tr v-for="c in me.largest_conversations" :key="c.conversation" :class="ROW">
+								<tr
+									v-for="(c, i) in me.largest_conversations"
+									:key="c.conversation ?? i"
+									:class="ROW"
+								>
 									<td :class="[TD, 'font-medium']">
 										<button
+											v-if="c.conversation"
 											type="button"
 											class="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
 											@click="openChat(c.conversation)"
 										>
 											{{ c.title }}
 										</button>
+										<span v-else class="text-vecto-ink-muted">{{ c.title }}</span>
 									</td>
 									<td :class="TD">
 										{{ c.own ? __("{0} · your key", [c.model]) : c.model }}

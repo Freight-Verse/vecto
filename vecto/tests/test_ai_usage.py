@@ -8,12 +8,12 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_datetime, getdate, now_datetime
+from frappe.utils import add_days, getdate, now_datetime
 
 from vecto.services import ai_models, ai_usage, chat
 from vecto.tests import test_ai_keys as keys
 from vecto.tests.test_ai_keys import FABLE, OWN_KEY
-from vecto.tests.test_chat import MODEL, ROLE_MODEL, says
+from vecto.tests.test_chat import MODEL, ROLE_MODEL, says, uses
 
 
 class TestAiUsage(FrappeTestCase):
@@ -33,9 +33,12 @@ class TestAiUsage(FrappeTestCase):
 		was = frappe.db.get_single_value("TMS Settings", "chat_daily_tokens")
 		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "chat_daily_tokens", was)
 		frappe.db.set_single_value("TMS Settings", "chat_daily_tokens", 1000)
-		frappe.db.delete("Vecto AI Message")
-		frappe.db.delete("Vecto AI Conversation")
-		frappe.db.delete("Notification Log", {"document_type": "User"})
+		# Only the test people's chats and requests: the site's own stay (answers commit, so a wider delete would stick).
+		people = [self.dispatcher, self.other, self.admin]
+		frappe.db.delete("Vecto AI Message", {"person": ("in", people)})
+		frappe.db.delete("Vecto AI Conversation", {"person": ("in", people)})
+		frappe.db.delete("Vecto AI Usage", {"person": ("in", people)})
+		frappe.db.delete("Notification Log", {"document_type": "User", "from_user": ("in", people)})
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -71,6 +74,21 @@ class TestAiUsage(FrappeTestCase):
 		when = add_days(now_datetime(), -days_ago)
 		for doctype, name in (("Vecto AI Message", msg.name), ("Vecto AI Conversation", convo.name)):
 			frappe.db.set_value(doctype, name, "creation", when, update_modified=False)
+		row = frappe.get_doc(
+			{
+				"doctype": "Vecto AI Usage",
+				"person": user,
+				"day": getdate(when),
+				"answer": msg.name,
+				"conversation": convo.name,
+				"key_kind": "Personal" if own else "Company",
+				"model": None if own else model,
+				"own_model": own,
+				"input_tokens": tokens // 2,
+				"output_tokens": tokens - tokens // 2,
+			}
+		)
+		chat._save(row, insert=True)
 		return msg.name
 
 	# --- the daily limit ----------------------------------------------------------------------------------------
@@ -94,17 +112,73 @@ class TestAiUsage(FrappeTestCase):
 		self.used(self.dispatcher, 5000, days_ago=1)
 		frappe.set_user(self.dispatcher)
 		self.assertTrue(chat.send("Late loads?", model=ROLE_MODEL)["ok"])
-		midnight = get_datetime(getdate())
 		self.used(self.dispatcher, 5000)
-		frappe.db.set_value(
-			"Vecto AI Message",
-			{"person": self.dispatcher, "creation": (">=", midnight)},
-			"creation",
-			add_days(midnight, 0).replace(second=1),  # just after midnight: today's
-			update_modified=False,
-		)
 		frappe.set_user(self.dispatcher)
 		self.assertEqual(chat.send("Late loads?", model=ROLE_MODEL)["errors"][0]["code"], "DAILY_LIMIT")
+
+	def test_deleting_a_chat_keeps_what_it_used(self):
+		self.used(self.dispatcher, 1000, title="Spent")
+		convo = frappe.db.get_value("Vecto AI Conversation", {"person": self.dispatcher})
+		frappe.set_user(self.dispatcher)
+		self.assertTrue(chat.delete(convo, dry_run=False)["ok"])
+		self.assertFalse(frappe.db.exists("Vecto AI Conversation", convo))
+		self.assertEqual(chat.send("Late loads?", model=ROLE_MODEL)["errors"][0]["code"], "DAILY_LIMIT")
+		mine = ai_usage.summary("today")
+		self.assertEqual(mine["tiles"]["tokens"], 1000)
+		self.assertEqual(
+			[(c["title"], c["conversation"]) for c in mine["me"]["largest_conversations"]],
+			[("A deleted chat", None)],
+		)
+		row = frappe.get_doc("Vecto AI Usage", {"person": self.dispatcher})
+		with self.assertRaises(frappe.PermissionError):
+			row.delete(ignore_permissions=True)
+		row.input_tokens = 0
+		with self.assertRaises(frappe.PermissionError):
+			row.save(ignore_permissions=True)  # only the chat service writes it
+
+	def test_a_queued_company_answer_stops_when_the_limit_was_reached_meanwhile(self):
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)  # under the limit when asked
+		self.used(self.dispatcher, 1000)  # another chat's answer used it up before this one started
+		completion, done = self.run_answer(message, lambda **kw: iter(says("Late loads.")))
+		self.assertEqual((done.status, done.error_code), ("failed", "DAILY_LIMIT"))
+		completion.assert_not_called()
+
+	def test_an_answer_that_falls_back_splits_its_tokens_by_key(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Use the Company Default")
+		refused = type("AuthenticationError", (Exception,), {})
+		turns = iter(
+			[
+				uses(("load_tools", {"names": []}), tokens=10),  # my key's first request
+				refused("bad key"),  # my key fails on the next
+				says("From the company model.", tokens=30),
+			]
+		)
+
+		def provider(**kw):
+			got = next(turns)
+			if isinstance(got, Exception):
+				raise got
+			return iter(got)
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(FABLE)
+		_completion, done = self.run_answer(message, provider)
+		self.assertEqual(done.status, "done", done.parts)
+		rows = frappe.get_all(
+			"Vecto AI Usage",
+			filters={"answer": message},
+			fields=["key_kind", "model", "own_model", "input_tokens", "output_tokens"],
+			order_by="key_kind",
+		)
+		self.assertEqual(
+			[(r.key_kind, r.model, r.own_model, r.output_tokens) for r in rows],
+			[("Company", ROLE_MODEL, None, 30), ("Personal", None, FABLE, 10)],
+		)
+		self.assertEqual(chat.tokens_today(self.dispatcher, company_only=True), 130)  # 100 in + 30 out
+		frappe.set_user(self.dispatcher)
+		self.assertEqual(ai_usage.summary("today")["tiles"]["answers"], 1)  # one answer, two keys
 
 	def test_my_failing_key_doesnt_fall_back_to_a_used_up_company(self):
 		self.add_key(self.dispatcher)
@@ -116,6 +190,7 @@ class TestAiUsage(FrappeTestCase):
 				raise refused("bad key")
 			return iter(says("From the company model."))
 
+		frappe.set_user(self.dispatcher)
 		message = self.ask(FABLE)
 		self.used(self.dispatcher, 1000)  # the company's tokens ran out meanwhile
 		completion, done = self.run_answer(message, provider)
@@ -132,6 +207,9 @@ class TestAiUsage(FrappeTestCase):
 	# --- usage --------------------------------------------------------------------------------------------------
 
 	def test_admins_see_everyone_without_anyones_own_models(self):
+		# The site may have chats of its own: compare with what it showed before the test's answers.
+		frappe.set_user(self.admin)
+		before = ai_usage.summary("last_30_days", everyone=True)
 		self.add_key(self.dispatcher)
 		self.used(self.dispatcher, 300)
 		self.used(self.dispatcher, 200, own=FABLE)
@@ -139,8 +217,9 @@ class TestAiUsage(FrappeTestCase):
 		self.used(self.other, 999, days_ago=40)  # outside every period
 		frappe.set_user(self.admin)
 		usage = ai_usage.summary("last_30_days", everyone=True)
+		grew = {k: usage["tiles"][k] - before["tiles"][k] for k in usage["tiles"]}
 		self.assertEqual(
-			usage["tiles"] | {"people_total": 0},
+			grew,
 			{
 				"tokens": 600,
 				"answers": 3,
@@ -152,11 +231,15 @@ class TestAiUsage(FrappeTestCase):
 		)
 		self.assertGreaterEqual(usage["tiles"]["people_total"], 2)
 		self.assertEqual(len(usage["per_day"]), 30)
-		self.assertEqual(usage["per_day"][-1]["tokens"], 600)
-		self.assertEqual(
-			[(m["title"], m["key_kind"], m["tokens"]) for m in usage["by_model"]],
-			[(ROLE_MODEL, "Company", 400), ("Own keys", "Personal", 200)],
-		)
+		self.assertEqual(usage["per_day"][-1]["tokens"] - before["per_day"][-1]["tokens"], 600)
+
+		def rows(u):
+			return {(m["title"], m["key_kind"]): m["tokens"] for m in u["by_model"]}
+
+		for key, added in (((ROLE_MODEL, "Company"), 400), (("Own keys", "Personal"), 200)):
+			self.assertEqual(rows(usage)[key] - rows(before).get(key, 0), added)
+		self.assertEqual({k for _t, k in rows(usage)}, {"Company", "Personal"})
+		self.assertEqual(sum(1 for _t, k in rows(usage) if k == "Personal"), 1)  # one row for every own key
 		mine = next(p for p in usage["by_person"] if p["user"] == self.dispatcher)
 		self.assertEqual(
 			(mine["company_tokens"], mine["own_tokens"], mine["most_used"]), (300, 200, ROLE_MODEL)
@@ -164,7 +247,8 @@ class TestAiUsage(FrappeTestCase):
 		self.assertEqual(mine["role"], "Dispatcher")
 		self.assertNotIn("Fable", json.dumps(usage))  # a person's own models stay theirs
 		company = ai_usage.summary("today", keys="company", everyone=True)
-		self.assertEqual((company["tiles"]["tokens"], company["tiles"]["personal_tokens"]), (400, 0))
+		self.assertEqual(company["tiles"]["personal_tokens"], 0)
+		self.assertEqual({m["key_kind"] for m in company["by_model"]}, {"Company"})
 
 	def test_only_admins_see_everyone_and_a_website_user_sees_nothing(self):
 		frappe.set_user(self.dispatcher)
@@ -218,3 +302,16 @@ class TestAiUsage(FrappeTestCase):
 			self.assertEqual([s.for_user for s in sent], [self.admin])
 			again = ai_usage.ask_for_more(dry_run=False)
 		self.assertEqual([e["code"] for e in again["errors"]], ["NO_CHANGE"])
+
+	def test_the_patch_copies_tokens_answers_saved_before_usage_once(self):
+		from vecto.patches.v0_2 import ai_usage_from_messages
+
+		answer = self.used(self.dispatcher, 700)
+		frappe.db.delete("Vecto AI Usage", {"answer": answer})  # an answer from before Vecto AI Usage
+		ai_usage_from_messages.execute()
+		ai_usage_from_messages.execute()  # migrate can run it again
+		rows = frappe.get_all(
+			"Vecto AI Usage", filters={"answer": answer}, fields=["key_kind", "model", "day"]
+		)
+		self.assertEqual([(r.key_kind, r.model, r.day) for r in rows], [("Company", ROLE_MODEL, getdate())])
+		self.assertEqual(chat.tokens_today(self.dispatcher, company_only=True), 700)
