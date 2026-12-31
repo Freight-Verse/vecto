@@ -520,8 +520,8 @@ def can_edit() -> bool:
 
 def overview() -> dict:
 	"""Every action for Settings → Suggested Actions (TMS Admins): {actions: [{name, label, prompt, page, only_when,
-	kind, send, roles, sort_order, active, vecto_default, modified}], pages: [{id, label}], categories, kinds, sends,
-	placeholders, roles, can_edit}."""
+	kind, send, roles, sort_order, active, vecto_default, modified}], pages: [{id, label}], versions: {page: version},
+	categories, kinds, sends, placeholders, roles, can_edit}. A page's version is what a reorder previews against."""
 	if not settings.can_manage():
 		frappe.throw(_("Suggested actions are managed by TMS Admins."), frappe.PermissionError)
 	rows = frappe.get_list(
@@ -547,6 +547,7 @@ def overview() -> dict:
 			for r in rows
 		],
 		"pages": [{"id": k, "label": _(v)} for k, v in PAGES.items()],
+		"versions": {k: _version([r for r in rows if r.page == k]) for k in PAGES},
 		"categories": list(STATUS_CATEGORIES),
 		"kinds": list(KINDS),
 		"sends": list(SENDS),
@@ -720,9 +721,15 @@ def reorder(page: str, order: list[str], *, version: str | None = None, dry_run:
 	names = frappe.get_all(DOCTYPE, filters={"page": page}, pluck="name", limit_page_length=0)
 	rows = _locked(names, ["name", "sort_order", "modified"], lock=not dry_run)
 	result["version"] = _version(rows)
-	if not dry_run and version != result["version"]:
+	# The preview checks the version the editor loaded (overview), the confirm the one its preview returned: an
+	# order made on an older list never undoes another admin's newer one.
+	if (not dry_run or version) and version != result["version"]:
 		result["errors"] = [
-			_error("RECORD_CHANGED", _("This page's actions changed since the preview."), _("Preview again."))
+			_error(
+				"RECORD_CHANGED",
+				_("This page's actions changed since you loaded them."),
+				_("Reload Suggested Actions, then order them again."),
+			)
 		]
 		return result
 	order = [cstr(n) for n in (order or [])]

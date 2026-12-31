@@ -357,7 +357,7 @@
 			v-if="reordered && order"
 			v-model:open="ordering"
 			method="vecto.api.ai_actions.reorder"
-			:args="{ page, order: order.map((r) => r.name) }"
+			:args="{ page, order: order.map((r) => r.name), ...(orderBase ? { version: orderBase } : {}) }"
 			:pin="pinVersion"
 			:title="__('Save the New Order')"
 			:subtitle="pageLabel"
@@ -450,6 +450,15 @@ const saving = ref(false)
 const deleting = ref(false)
 const resetting = ref(false)
 const order = ref<ActionRow[] | null>(null) // this page's rows in a new, unsaved order
+// The page's version when the order started: if another admin changes the page meanwhile, its preview is refused
+// (RECORD_CHANGED) instead of putting back the order this admin first saw.
+const orderBase = ref<string | null>(null)
+watch(
+	() => !!order.value,
+	(started) => {
+		orderBase.value = started ? (data.value?.versions?.[page.value] ?? null) : null
+	},
+)
 const ordering = ref(false)
 // A Save or Delete preview is for the action it opened on. When the form closes or another action opens (a live
 // refresh after someone else deleted it, too), it closes, so the next action's form never opens one by itself.

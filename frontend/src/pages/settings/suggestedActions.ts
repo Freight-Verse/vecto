@@ -20,6 +20,8 @@ export type ActionRow = {
 export type ActionsOverview = {
 	actions: ActionRow[]
 	pages: { id: string; label: string }[]
+	/** Each page's version: an order is previewed against the one its list was loaded at. */
+	versions?: Record<string, string>
 	categories: string[]
 	kinds: ActionKind[]
 	sends: ActionSend[]

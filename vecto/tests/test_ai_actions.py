@@ -360,6 +360,17 @@ class TestSuggestedActions(FrappeTestCase):
 			self.assertIn(self.default("loads-exceptions"), locked)
 		self.assertTrue(gone["ok"])
 
+	def test_an_order_made_on_an_older_list_is_refused_at_the_preview(self):
+		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
+		frappe.set_user(self.admin)
+		loaded = ai_actions.overview()["versions"]["claims"]
+		self.assertTrue(ai_actions.reorder("claims", [second, first], version=loaded)["ok"])
+		# Another admin saves an order first.
+		seen = ai_actions.reorder("claims", [second, first])
+		ai_actions.reorder("claims", [second, first], version=seen["version"], dry_run=False)
+		stale = ai_actions.reorder("claims", [first, second], version=loaded)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+
 	def test_a_confirm_checks_the_locked_rows_not_its_snapshot(self):
 		# Another admin's edit committed while the confirm waited for its lock: only the locking read sees it.
 		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")

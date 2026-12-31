@@ -102,8 +102,9 @@ def reorder(
 	Args:
 		page: The page id whose actions move (any for those on every page).
 		order: Every action name of that page once, in the new order.
-		version: Required when dry_run is false: the `version` the dry run returned. If another admin changed this
-			page's actions since, nothing moves (RECORD_CHANGED) and the caller previews again.
+		version: On the dry run, the page's version from vecto.api.ai_actions.overview (`versions`); required when
+			dry_run is false: the `version` the dry run returned. If another admin changed this page's actions since,
+			nothing moves (RECORD_CHANGED) and the caller reloads.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 

@@ -450,6 +450,24 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect(w.find('[data-method="vecto.api.ai_actions.reorder"]').attributes("data-open")).toBe("false")
 	})
 
+	it("previews an order against the page version its list was loaded at (Codex)", async () => {
+		get.mockResolvedValue({ ...DATA, versions: { loads: "v-loaded" } })
+		const w = mountPage()
+		await flushPromises()
+		await w
+			.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0]
+			.find("button")
+			.trigger("keydown", {
+				key: "ArrowDown",
+			})
+		// Another admin's change arrives: the order still previews against the version it started from.
+		get.mockResolvedValue({ ...DATA, versions: { loads: "v-newer" } })
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		const args = JSON.parse(w.find('[data-method="vecto.api.ai_actions.reorder"]').attributes("data-args")!)
+		expect(args.version).toBe("v-loaded")
+	})
+
 	it("waits for an open edit before Preview Order or Reset", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()
