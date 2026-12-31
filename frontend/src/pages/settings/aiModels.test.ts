@@ -173,6 +173,23 @@ describe("Settings · AI Models (board 125)", () => {
 		expect(Number(vm.defaults.chat_max_tool_calls)).toBe(20)
 	})
 
+	it("saving something else keeps the model being edited as typed", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			edit: (m: AiModelsData["models"][number]) => void
+			draft: { note: string }
+			onSaved: (model?: boolean) => Promise<void>
+		}
+		vm.edit(DATA.models[0])
+		vm.draft.note = "Typed, not saved"
+		await vm.onSaved() // the chat defaults were saved
+		expect(vm.draft.note).toBe("Typed, not saved")
+		await vm.onSaved(true) // the model itself was saved: its form starts again from what's saved
+		expect(vm.draft.note).not.toBe("Typed, not saved")
+	})
+
 	it("saves only what changed on a model, after a preview", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()

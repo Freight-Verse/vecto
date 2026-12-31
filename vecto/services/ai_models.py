@@ -1046,16 +1046,18 @@ def _check_model_values(values: dict) -> list[dict]:
 
 
 def _connect_version(name: str, existing) -> str:
-	"""The provider's and its models' state as one value: Confirm must match what the preview read."""
+	"""The provider's, its models' and the company default's state as one value: Confirm must match what the preview
+	read, so a default another admin picked meanwhile isn't overwritten unseen."""
+	default = cstr(frappe.db.get_single_value("TMS Settings", "chat_model"))
 	if not existing:
-		return "new"
+		return hashlib.sha256(f"new|{default}".encode()).hexdigest()[:16]
 	models = _models_of(name, ["modified"])
 	rows = frappe.get_all(
 		"Vecto AI Model",
 		filters={"flow_model": ("in", [m.name for m in models] or [""])},
 		fields=["name", "modified"],
 	)
-	parts = [str(existing.modified), *sorted(f"{r.name}@{r.modified}" for r in [*models, *rows])]
+	parts = [default, str(existing.modified), *sorted(f"{r.name}@{r.modified}" for r in [*models, *rows])]
 	return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 

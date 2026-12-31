@@ -300,7 +300,7 @@
 			:confirm-label="__('Save Model')"
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
-			@done="onSaved"
+			@done="onSaved(true)"
 		>
 			<template #preview="{ result }">
 				<ul v-if="notesOf(result).length" class="list-disc pl-4 text-vecto-ink-secondary">
@@ -317,7 +317,7 @@
 			:confirm-label="__('Save Defaults')"
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(f: string, v: unknown) => (f === 'chat_model' ? modelTitle(v) : shown(v))"
-			@done="onSaved"
+			@done="onSaved()"
 		/>
 		<WritePreviewDialog
 			v-if="writing"
@@ -331,7 +331,7 @@
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
 			@update:open="(v: boolean) => !v && (writing = null)"
-			@done="onSaved"
+			@done="onSaved()"
 		>
 			<template v-if="writing.kind === 'key'" #default>
 				<label class="flex max-w-sm flex-col gap-1">
@@ -568,17 +568,20 @@ async function testSaved(p: AiProvider) {
 	}
 }
 
-async function onSaved() {
+/** `model`: the side form's own save, whose draft starts again from what's saved. Any other save keeps its edits. */
+async function onSaved(model = false) {
 	savingModel.value = false
 	savingDefaults.value = false
 	writing.value = null
 	newKey.value = ""
 	toast.success(__("Saved"))
-	const open = editing.value?.name
-	editing.value = null
-	await load()
-	const row = data.value?.models.find((m) => m.name === open)
-	if (row) edit(row)
+	if (model) {
+		const open = editing.value?.name
+		editing.value = null
+		await load()
+		const row = data.value?.models.find((m) => m.name === open)
+		if (row) edit(row)
+	} else await load()
 	void chat.loadStatus(true) // the picker and the default change at once
 }
 

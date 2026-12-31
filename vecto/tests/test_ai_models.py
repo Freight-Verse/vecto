@@ -621,6 +621,17 @@ class TestAIModels(FrappeTestCase):
 			)
 		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
 
+	def test_connect_confirms_against_the_company_default_its_preview_saw(self):
+		self.connect()
+		self.enterContext(patch("vecto.integrations.llm.list_models", return_value=[]))
+		args = {"api_key": KEY, "models": FOUND[:2], "default_model": "claude-sonnet-5-5"}
+		shown = ai_models.connect("anthropic", dry_run=True, **args)
+		opus, sonnet = self.flow_model("claude-opus-5-5"), self.flow_model("claude-sonnet-5-5")
+		now = frappe.db.get_single_value("TMS Settings", "chat_model")
+		frappe.db.set_single_value("TMS Settings", "chat_model", sonnet if now == opus else opus)  # meanwhile
+		stale = ai_models.connect("anthropic", version=shown["version"], dry_run=False, **args)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+
 	def test_connect_confirms_against_the_provider_its_preview_saw(self):
 		self.connect()
 		self.enterContext(patch("vecto.integrations.llm.list_models", return_value=[]))
