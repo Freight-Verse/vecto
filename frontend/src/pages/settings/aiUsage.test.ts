@@ -240,9 +240,12 @@ describe("Settings · My AI Usage (board 133)", () => {
 	})
 
 	it("filters by period and key, and names the period the numbers are for", async () => {
-		get
-			.mockResolvedValueOnce(MINE)
-			.mockResolvedValueOnce({ ...MINE, period: "last_7_days", keys: "personal" })
+		get.mockResolvedValueOnce(MINE).mockResolvedValueOnce({
+			...MINE,
+			period: "last_7_days",
+			keys: "personal",
+			by_model: [MINE.by_model[1]!], // the service leaves company rows out
+		})
 		const w = mount(SettingsMyAiUsage, { global: { stubs } })
 		await flushPromises()
 		w.findComponent({ name: "TabButtons" }).vm.$emit("update:modelValue", "personal")
@@ -252,7 +255,8 @@ describe("Settings · My AI Usage (board 133)", () => {
 			keys: "personal",
 		})
 		const tiles = w.find('[data-part="vecto.settings.my_ai_usage.tiles"]').text()
-		expect(tiles).toContain("Last 7 Days · Company Keys")
+		expect(tiles).toContain("Last 7 Days · Your Key")
+		expect(tiles).not.toContain("Company Keys") // left out, not shown as 0
 		expect(w.find('[data-part="vecto.settings.my_ai_usage.largest"]').text()).toContain(
 			"Largest Conversations · Last 7 Days",
 		)

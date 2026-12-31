@@ -193,13 +193,15 @@ const tiles = computed(() => {
 	const company = d.by_model.filter((m) => m.key_kind === "Company")
 	const own = d.by_model.filter((m) => m.key_kind === "Personal")
 	const sum = (rows: typeof company) => rows.reduce((n, m) => n + m.tokens, 0)
+	// A key the filter leaves out has no tile: its usage isn't in this reply, and 0 would read as none used.
+	const shown = d.keys ?? "all"
 	return [
-		{
+		shown !== "personal" && {
 			label: __("{0} · Company Keys", [periodLabel.value]),
 			value: tokens(sum(company)),
 			note: __("{0} answers", [d.me.company_answers]),
 		},
-		{
+		shown !== "company" && {
 			label: __("{0} · Your Key", [periodLabel.value]),
 			value: tokens(sum(own)),
 			note: own.length ? __("billed to you") : __("no own key used"),
@@ -209,7 +211,7 @@ const tiles = computed(() => {
 			value: String(d.me.changes_confirmed),
 			note: __("from {0} previews", [d.me.previews]),
 		},
-	]
+	].filter((t) => !!t)
 })
 
 /** Opens the chat on the Vecto AI page (the page shows the chat the panel has open). */
