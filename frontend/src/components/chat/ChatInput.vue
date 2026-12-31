@@ -21,6 +21,33 @@
 				@keydown.enter.exact.prevent="submit"
 			/>
 			<div class="flex items-center gap-2 px-2 pb-2">
+				<!-- Suggested actions (board 122): Ask, then changes (previewed first), then Manage for TMS Admins. -->
+				<Dropdown
+					v-if="ready && actionOptions.length"
+					:options="actionOptions"
+					side="top"
+					align="start"
+				>
+					<IconButton :label="__('Suggested Actions')" data-part="vecto.chat.actions">
+						<VIcon name="zap" :size="14" :stroke-width="2" />
+					</IconButton>
+					<template #item-label="{ item }">
+						<span
+							class="flex min-w-0 max-w-72 flex-col py-0.5"
+							data-part="vecto.chat.actions.option"
+						>
+							<span class="flex items-center justify-between gap-3">
+								<span class="truncate font-medium">{{ item.label }}</span>
+								<span v-if="item.fillIn" class="shrink-0 text-label text-vecto-ink-muted">
+									{{ __("Fills In") }}
+								</span>
+							</span>
+							<span v-if="item.text" class="truncate text-label text-vecto-ink-muted">{{
+								item.text
+							}}</span>
+						</span>
+					</template>
+				</Dropdown>
 				<Dropdown v-if="groups.length" :options="modelOptions" side="top" align="start">
 					<Button
 						variant="ghost"
@@ -85,13 +112,19 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { Button, Dropdown, Textarea } from "frappe-ui"
+import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import ChatLimitBanner from "@/components/chat/ChatLimitBanner.vue"
+import type { FilledAction } from "@/aiActions"
 import { pickerGroups } from "@/chat"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
 
-const emit = defineEmits<{ send: [text: string] }>()
+const props = withDefaults(defineProps<{ actions?: FilledAction[]; canManage?: boolean }>(), {
+	actions: () => [],
+	canManage: false,
+})
+const emit = defineEmits<{ send: [text: string]; manage: [] }>()
 const chat = useChat()
 const text = ref("")
 const input = ref<{ focus?: () => void } | null>(null)
@@ -114,6 +147,39 @@ const modelOptions = computed(() =>
 		})),
 	})),
 )
+type ActionItem = { label: string; text?: string; fillIn?: boolean; onClick: () => void }
+// Ask actions, then changes (which the chat only previews), then Manage for TMS Admins (board 122).
+const actionOptions = computed(() => {
+	const item = (a: FilledAction): ActionItem => ({
+		label: a.label,
+		text: a.text,
+		fillIn: a.send === "Fill In",
+		onClick: () => pick(a),
+	})
+	const asks = props.actions.filter((a) => a.kind !== "Change").map(item)
+	const changes = props.actions.filter((a) => a.kind === "Change").map(item)
+	const groups: { group: string; hideLabel?: boolean; options: ActionItem[] }[] = []
+	if (asks.length) groups.push({ group: __("Ask"), options: asks })
+	if (changes.length) groups.push({ group: __("Make a Change · Preview First"), options: changes })
+	if (groups.length && props.canManage)
+		groups.push({
+			group: "manage",
+			hideLabel: true,
+			options: [{ label: __("Manage Suggested Actions"), onClick: () => emit("manage") }],
+		})
+	return groups
+})
+
+/** Send asks now; Fill In puts the question in the box for the person to finish (board 126's When Clicked). */
+function pick(a: FilledAction) {
+	if (a.send === "Fill In") {
+		text.value = a.text
+		input.value?.focus?.()
+		return
+	}
+	send(a.text) // a draft in the box stays
+}
+
 const noteOf = (group: string) => groups.value.find((g) => g.group === group)?.note ?? ""
 
 // Company questions wait for midnight; the same question sent again with its key (an answer whose reply was lost) still
@@ -121,9 +187,14 @@ const noteOf = (group: string) => groups.value.find((g) => g.group === group)?.n
 const held = computed(() => chat.limitReached && !chat.chosenOwn && chat.pending?.text !== text.value.trim())
 
 function submit() {
-	const question = text.value.trim()
-	if (!question || !ready.value || chat.sending || chat.loading || answer.value) return
-	if (held.value) return // the banner says why
+	send(text.value)
+}
+
+function send(value: string) {
+	const question = value.trim()
+	if (!question || !ready.value || chat.sending || chat.loading || chat.failedOpen || answer.value) return
+	// Company questions wait for midnight (the banner says why); a question resent with its key still goes.
+	if (chat.limitReached && !chat.chosenOwn && chat.pending?.text !== question) return
 	emit("send", question)
 }
 

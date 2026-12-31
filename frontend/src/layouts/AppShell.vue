@@ -93,7 +93,7 @@
 
 <script setup lang="ts">
 import { __ } from "@/translate"
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import AppHeader, { type Crumb } from "@/components/shell/AppHeader.vue"
 import AppSidebar from "@/components/shell/AppSidebar.vue"
@@ -111,6 +111,7 @@ import { onEvent, startLive } from "@/realtime"
 import { useNotifications } from "@/stores/notifications"
 import { navFor, navItems, profileRole } from "@/navigation"
 import { useSpace } from "@/stores/space"
+import { useChat } from "@/stores/chat"
 import { shortcutFor } from "@/shortcuts"
 import { useLayout } from "@/stores/layout"
 import { useSession } from "@/stores/session"
@@ -214,6 +215,15 @@ function toggleNav() {
 function closeNavOnNarrow() {
 	if (narrow.value) navOpen.value = false
 }
+
+// Try in Chat (Settings → Suggested Actions) opens the panel with the question in its box.
+const chat = useChat()
+watch(
+	() => chat.composerDraft,
+	(text) => {
+		if (text !== null && !chatVisible.value) toggleChat()
+	},
+)
 
 function toggleChat() {
 	if (onAiPage.value) return // the page is the chat

@@ -1,0 +1,261 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Vecto AI suggested actions (brief 0051 part 1, boards 122 and 126)."""
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.services import ai_actions
+from vecto.tests.test_load_lifecycle import make_load
+from vecto.tests.test_roles import user_with
+
+LABEL = "_T action"  # every action a test adds starts with this, so setUp removes only those
+
+
+def own_actions():
+	return frappe.get_all(ai_actions.DOCTYPE, filters={"label": ["like", f"{LABEL}%"]}, pluck="name")
+
+
+class TestSuggestedActions(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		ai_actions.ensure_defaults()
+		cls.dispatcher = user_with("Dispatcher")
+		cls.finance = user_with("TMS Finance")
+		cls.admin = user_with("TMS Admin")
+		cls.website = (
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": "_test-actions-website@example.com",
+					"first_name": "Web",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			)
+			.insert(ignore_if_duplicate=True, ignore_permissions=True)
+			.name
+		)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		for name in own_actions():
+			frappe.delete_doc(ai_actions.DOCTYPE, name, force=True)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def add(self, **values):
+		frappe.set_user(self.admin)
+		out = ai_actions.save(
+			None, {"label": LABEL, "prompt": "Show loads.", "page": "loads", **values}, dry_run=False
+		)
+		self.assertTrue(out["ok"], out["errors"])
+		frappe.set_user("Administrator")
+		return out["action"]
+
+	def labels(self, page, record=None, user=None):
+		frappe.set_user(user or self.dispatcher)
+		try:
+			return [a["label"] for a in ai_actions.for_page(page, record)["actions"]]
+		finally:
+			frappe.set_user("Administrator")
+
+	def default(self, key):
+		return frappe.db.get_value(ai_actions.DOCTYPE, {"vecto_default": key}, "name")
+
+	# What the chat shows
+	def test_a_page_shows_its_own_then_any_page_actions_for_the_persons_roles(self):
+		self.add(label=f"{LABEL} any", page="any", prompt="Help me.")
+		self.add(label=f"{LABEL} finance only", roles=["TMS Finance"])
+		self.add(label=f"{LABEL} off", active=0)
+		shown = self.labels("loads")
+		self.assertEqual(shown[0], "Summarize exceptions")
+		self.assertEqual(shown[-1], f"{LABEL} any")  # any page comes after the page's own
+		self.assertNotIn(f"{LABEL} finance only", shown)
+		self.assertNotIn(f"{LABEL} off", shown)
+		self.assertIn(f"{LABEL} finance only", self.labels("loads", user=self.finance))
+		self.assertNotIn("Summarize exceptions", self.labels("carriers"))
+
+	def test_record_placeholders_need_the_open_record(self):
+		self.add(label=f"{LABEL} record anywhere", page="any", prompt="Explain {record}.")
+		self.assertNotIn("What's missing", self.labels("load"))  # no record open
+		self.assertNotIn(f"{LABEL} record anywhere", self.labels("loads"))
+		load = make_load()
+		shown = self.labels("load", load.name)
+		self.assertIn("What's missing", shown)
+		self.assertIn(f"{LABEL} record anywhere", shown)
+		self.assertNotIn(
+			"Credit left", self.labels("carrier", "some-carrier")
+		)  # {customer} isn't on a carrier
+
+	def test_only_when_follows_the_open_loads_status_category(self):
+		load = make_load()
+		planning = frappe.db.get_value("Load Status", {"category": "Planning"})
+		draft = frappe.db.get_value("Load Status", {"category": "Draft"})
+		frappe.db.set_value("Load Order", load.name, "status", planning)
+		self.assertIn("Tender to best match", self.labels("load", load.name))
+		self.assertIn("Tender to best match", self.labels("load", load.load_number))  # by its number too
+		frappe.db.set_value("Load Order", load.name, "status", draft)
+		self.assertNotIn("Tender to best match", self.labels("load", load.name))
+
+	def test_only_when_actions_stay_hidden_from_who_cant_read_the_load(self):
+		load = make_load()
+		frappe.db.set_value(
+			"Load Order", load.name, "status", frappe.db.get_value("Load Status", {"category": "Planning"})
+		)
+		self.assertFalse(frappe.has_permission("Load Order", "read", load.name, user=self.website))
+		with self.assertRaises(frappe.PermissionError):
+			self.labels("load", load.name, user=self.website)
+		self.assertIsNone(ai_actions._load_category("no-such-load"))
+
+	def test_a_website_user_is_refused(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.labels("loads", user=self.website)
+
+	# Settings → Suggested Actions
+	def test_only_admins_see_and_change_the_list(self):
+		frappe.set_user(self.dispatcher)
+		with self.assertRaises(frappe.PermissionError):
+			ai_actions.overview()
+		out = ai_actions.save(None, {"label": LABEL, "prompt": "x", "page": "loads"}, dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "NOT_PERMITTED")
+		frappe.set_user(self.admin)
+		over = ai_actions.overview()
+		self.assertTrue(over["can_edit"])
+		self.assertIn({"id": "load", "label": "Load Form"}, over["pages"])
+		self.assertTrue(any(a["vecto_default"] for a in over["actions"]))
+
+	def test_a_dry_run_writes_nothing_and_a_commit_creates_with_every_value(self):
+		frappe.set_user(self.admin)
+		out = ai_actions.save(None, {"label": LABEL, "prompt": "Show loads.", "page": "loads"}, dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(own_actions(), [])
+		fields = {c["field"] for c in out["preview"]["changes"]}
+		self.assertLessEqual({"label", "prompt", "page", "kind", "send", "active", "sort_order"}, fields)
+		name = self.add()
+		doc = frappe.get_doc(ai_actions.DOCTYPE, name)
+		self.assertEqual((doc.kind, doc.send, doc.active, doc.vecto_default), ("Ask", "Send", 1, None))
+		self.assertGreater(doc.sort_order, 5)  # after Vecto's five Loads actions
+
+	def test_a_change_lists_only_what_changed_and_checks_modified(self):
+		name = self.add()
+		frappe.set_user(self.admin)
+		was = frappe.db.get_value(ai_actions.DOCTYPE, name, "modified")
+		out = ai_actions.save(
+			name,
+			{"label": f"{LABEL} renamed", "page": "loads", "roles": ["Dispatcher"]},
+			modified=str(was),
+			dry_run=False,
+		)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual({c["field"] for c in out["preview"]["changes"]}, {"label", "roles"})
+		self.assertEqual(
+			ai_actions.save(name, {"label": f"{LABEL} renamed"})["errors"][0]["code"], "NO_CHANGE"
+		)
+		stale = ai_actions.save(name, {"label": f"{LABEL} again"}, modified=str(was))
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_placeholders_and_only_when_are_checked(self):
+		frappe.set_user(self.admin)
+
+		def code(**v):
+			return ai_actions.save(None, {"label": LABEL, "prompt": "x", "page": "loads", **v})["errors"][0][
+				"code"
+			]
+
+		self.assertEqual(code(prompt="Show {load}."), "UNKNOWN_PLACEHOLDER")
+		self.assertEqual(code(prompt="Show {record}."), "PLACEHOLDER_NOT_ON_PAGE")
+		self.assertEqual(code(page="carrier", prompt="Credit of {customer}."), "PLACEHOLDER_NOT_ON_PAGE")
+		self.assertEqual(code(only_when="Planning"), "ONLY_WHEN_NOT_ON_PAGE")
+		self.assertEqual(code(page="nowhere"), "INVALID_OPTION")
+		self.assertEqual(code(kind="Write"), "INVALID_OPTION")
+		self.assertEqual(code(roles=["No Such Role"]), "INVALID_OPTION")
+		self.assertEqual(code(vecto_default="loads-exceptions"), "FIELD_NOT_EDITABLE")
+		self.assertTrue(
+			ai_actions.save(None, {"label": LABEL, "prompt": "Explain {record}.", "page": "any"})["ok"]
+		)
+
+	def test_a_plain_save_can_neither_claim_a_default_nor_skip_the_checks(self):
+		doc = frappe.get_doc(
+			{
+				"doctype": ai_actions.DOCTYPE,
+				"label": LABEL,
+				"prompt": "x",
+				"page": "loads",
+				"vecto_default": "loads-exceptions",
+			}
+		).insert()
+		self.assertIsNone(doc.vecto_default)
+		doc.prompt = "Show {nothing}."
+		self.assertRaises(frappe.ValidationError, doc.save)
+		default = frappe.get_doc(ai_actions.DOCTYPE, self.default("loads-exceptions"))
+		default.vecto_default = None
+		default.save()
+		self.assertEqual(
+			frappe.db.get_value(ai_actions.DOCTYPE, default.name, "vecto_default"), "loads-exceptions"
+		)
+
+	def test_reorder_moves_one_pages_actions(self):
+		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
+		frappe.set_user(self.admin)
+		self.assertEqual(ai_actions.reorder("claims", [first])["errors"][0]["code"], "INVALID_ORDER")
+		out = ai_actions.reorder("claims", [second, first], dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(self.labels("claims"), [f"{LABEL} 2", LABEL])
+		self.assertEqual(ai_actions.reorder("claims", [second, first])["errors"][0]["code"], "NO_CHANGE")
+		frappe.set_user(self.dispatcher)
+		self.assertEqual(ai_actions.reorder("claims", [first, second])["errors"][0]["code"], "NOT_PERMITTED")
+
+	def test_own_actions_are_deleted_and_vectos_turned_off(self):
+		name = self.add()
+		frappe.set_user(self.admin)
+		self.assertTrue(ai_actions.delete(name)["ok"])
+		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, name))  # a dry run
+		self.assertTrue(ai_actions.delete(name, dry_run=False)["ok"])
+		self.assertFalse(frappe.db.exists(ai_actions.DOCTYPE, name))
+		default = self.default("loads-exceptions")
+		self.assertEqual(ai_actions.delete(default)["errors"][0]["code"], "VECTO_DEFAULT")
+		frappe.set_user("Administrator")
+		self.assertRaises(frappe.ValidationError, frappe.delete_doc, ai_actions.DOCTYPE, default)
+
+	def test_reset_puts_vectos_actions_back_and_keeps_admins_own(self):
+		own = self.add()
+		default = self.default("loads-exceptions")
+		frappe.set_user(self.admin)
+		ai_actions.save(
+			default, {"label": "Exceptions, please", "active": 0, "roles": ["TMS Finance"]}, dry_run=False
+		)
+		frappe.set_user("Administrator")
+		missing = self.default("home-attention")
+		frappe.db.delete(ai_actions.DOCTYPE, {"name": missing})  # as if it never shipped here
+		frappe.set_user(self.admin)
+		out = ai_actions.reset_defaults()
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertEqual(
+			frappe.db.get_value(ai_actions.DOCTYPE, default, "label"), "Exceptions, please"
+		)  # dry run
+		self.assertIn(
+			"Needs attention", [c["to"] for c in out["preview"]["changes"] if c["field"] == "added"]
+		)
+		self.assertTrue(ai_actions.reset_defaults(dry_run=False)["ok"])
+		row = frappe.db.get_value(ai_actions.DOCTYPE, default, ["label", "active"], as_dict=True)
+		self.assertEqual((row.label, row.active), ("Summarize exceptions", 1))
+		self.assertEqual(ai_actions._roles_of([default]), {})
+		self.assertTrue(self.default("home-attention"))
+		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, own))
+		self.assertEqual(ai_actions.reset_defaults()["errors"][0]["code"], "NO_CHANGE")
+
+	def test_migrate_adds_a_missing_default_and_keeps_an_edited_one(self):
+		edited = self.default("carriers-blocked")
+		frappe.db.set_value(ai_actions.DOCTYPE, edited, "label", "Blocked, and why")
+		frappe.db.delete(ai_actions.DOCTYPE, {"vecto_default": "home-uncovered"})
+		ai_actions.ensure_defaults()
+		self.assertTrue(self.default("home-uncovered"))
+		self.assertEqual(frappe.db.get_value(ai_actions.DOCTYPE, edited, "label"), "Blocked, and why")
+		self.assertEqual(
+			frappe.db.count(ai_actions.DOCTYPE, {"vecto_default": ["is", "set"]}), len(ai_actions.DEFAULTS)
+		)

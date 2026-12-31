@@ -81,6 +81,8 @@ export const useChat = defineStore("chat", {
 		// Events that came while a send was on its way: the answer's ID isn't known until it returns.
 		early: [] as ChatEvent[],
 		listening: false,
+		// A question for the panel's box (Settings → Suggested Actions' Try in Chat): the panel takes it once.
+		composerDraft: null as string | null,
 	}),
 	getters: {
 		answering: (state) => state.messages.some((m) => m.role === "assistant" && m.status === "streaming"),
@@ -189,6 +191,11 @@ export const useChat = defineStore("chat", {
 			if (read) void this.loadRecent()
 		},
 		/** Back to the welcome: the next question starts a new chat. */
+		/** Opens a new chat with `text` in the box, nothing sent (Try in Chat, board 126). The shell opens the panel. */
+		tryInChat(text: string) {
+			this.newChat()
+			this.composerDraft = text
+		},
 		newChat() {
 			opened++
 			this.loading = false // an open still on its way is dropped, so it can't clear this itself

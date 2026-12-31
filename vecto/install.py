@@ -199,8 +199,16 @@ def ensure_edi() -> None:
 		edi.ensure_sequences()
 
 
+def create_default_ai_actions():
+	"""Vecto AI's own suggested actions (brief 0051): only those missing; an edited or turned-off one stays."""
+	from vecto.services.ai_actions import ensure_defaults
+
+	ensure_defaults()
+
+
 def after_install():
 	ensure_sequences()
+	create_default_ai_actions()
 	ensure_edi()
 	set_default_agent_instructions()
 	create_tms_roles()
@@ -230,6 +238,7 @@ def after_install():
 
 def after_migrate():
 	ensure_sequences()
+	create_default_ai_actions()
 	ensure_edi()
 	set_default_agent_instructions()
 	create_tms_roles()

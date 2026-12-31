@@ -102,8 +102,9 @@ three fixes, released on 2026-12-19.
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
-- Brief 0050 (AI models, personal keys, usage): part 1 merged (#300); part 2 (personal keys, My AI Models) is in
-  review on `feat/0050-personal-keys`; part 3 (usage and the daily limit) follows.
+- Brief 0050 (AI models, personal keys, usage) is merged (#300–#303).
+- Brief 0051 (suggested actions and files in chat): part 1 (suggested actions, boards 122 and 126) is in review on
+  `feat/0051-suggested-actions`; part 2 (files in chat, boards 130 and 131) follows.
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending

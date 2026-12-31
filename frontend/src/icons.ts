@@ -75,6 +75,7 @@ export const ICONS = {
 	draft: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
 	plus: "M12 5v14M5 12h14",
 	stop: "M7 7h10v10H7z",
+	zap: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z", // zap (suggested actions, board 122)
 } as const
 
 export type IconName = keyof typeof ICONS

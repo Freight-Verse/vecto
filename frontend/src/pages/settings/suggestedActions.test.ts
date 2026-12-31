@@ -1,0 +1,263 @@
+// @vitest-environment happy-dom
+/* eslint-disable vue/one-component-per-file -- the test's stand-in components */
+// Settings → Suggested Actions (brief 0051, board 126).
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { flushPromises, mount } from "@vue/test-utils"
+import { createPinia, setActivePinia } from "pinia"
+import { defineComponent, h } from "vue"
+
+vi.mock("frappe-ui", async () => {
+	const { defineComponent: dc, h } = await import("vue")
+	return {
+		Button: dc({
+			props: { label: String, disabled: Boolean },
+			emits: ["click"],
+			setup:
+				(p, { emit, attrs }) =>
+				() =>
+					h("button", { ...attrs, disabled: p.disabled, onClick: () => emit("click") }, p.label),
+		}),
+		FormControl: dc({
+			props: { modelValue: [String, Number, Boolean], label: String, disabled: Boolean },
+			emits: ["update:modelValue"],
+			setup:
+				(p, { emit }) =>
+				() =>
+					h("input", {
+						"aria-label": p.label,
+						value: p.modelValue,
+						disabled: p.disabled,
+						onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
+					}),
+		}),
+		Switch: dc({ props: { modelValue: Boolean }, setup: () => () => h("input", { type: "checkbox" }) }),
+		toast: { success: vi.fn(), error: vi.fn() },
+	}
+})
+
+const get = vi.fn()
+vi.mock("@/api", async (orig) => ({
+	...(await orig<typeof import("@/api")>()),
+	get: (...a: unknown[]) => get(...a),
+}))
+vi.mock("@/realtime", () => ({ useLive: () => {} }))
+const tryInChat = vi.fn()
+vi.mock("@/stores/chat", () => ({ useChat: () => ({ tryInChat }) }))
+
+import SettingsSuggestedActions from "./SettingsSuggestedActions.vue"
+import {
+	actionAfterRefresh,
+	actionChanges,
+	actionDraft,
+	unknownPlaceholders,
+	type ActionRow,
+	type ActionsOverview,
+} from "./suggestedActions"
+
+const Frame = defineComponent({
+	setup:
+		(_p, { slots }) =>
+		() =>
+			h("div", [slots.actions?.(), slots.default?.(), slots.side?.()]),
+})
+const Dialog = defineComponent({
+	props: {
+		method: { type: String, default: "" },
+		args: { type: Object, default: () => ({}) },
+		open: Boolean,
+	},
+	setup: (p) => () =>
+		h("div", {
+			"data-test": "dialog",
+			"data-method": p.method,
+			"data-open": String(p.open),
+			"data-args": JSON.stringify(p.args),
+		}),
+})
+
+const row = (over: Partial<ActionRow>): ActionRow => ({
+	name: "a1",
+	label: "Summarize exceptions",
+	prompt: "Summarize the exceptions in {view}.",
+	page: "loads",
+	only_when: null,
+	kind: "Ask",
+	send: "Send",
+	roles: [],
+	sort_order: 1,
+	active: 1,
+	vecto_default: true,
+	modified: "2026-12-31 10:00:00",
+	...over,
+})
+
+const DATA: ActionsOverview = {
+	actions: [
+		row({}),
+		row({ name: "a2", label: "Mine", prompt: "Show {view}.", vecto_default: false, roles: ["Dispatcher"] }),
+		row({ name: "a3", label: "Tender", prompt: "Tender {record}.", page: "load", kind: "Change" }),
+	],
+	pages: [
+		{ id: "loads", label: "Loads List" },
+		{ id: "load", label: "Load Form" },
+		{ id: "any", label: "Any Page" },
+	],
+	categories: ["Draft", "Planning"],
+	kinds: ["Ask", "Change"],
+	sends: ["Send", "Fill In"],
+	placeholders: ["record", "view", "customer"],
+	roles: ["Dispatcher", "TMS Finance"],
+	can_edit: true,
+}
+
+const mountPage = () =>
+	mount(SettingsSuggestedActions, {
+		global: {
+			stubs: {
+				SettingsFrame: Frame,
+				WritePreviewDialog: Dialog,
+				ToneBadge: { props: ["label"], template: "<span>{{ label }}</span>" },
+				EmptyState: { props: ["title"], template: "<p data-test='empty'>{{ title }}</p>" },
+			},
+		},
+	})
+
+const saveArgs = (w: ReturnType<typeof mountPage>) =>
+	JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-args")!)
+
+describe("what a save sends", () => {
+	it("sends every value for a new action and only changes for an edit", () => {
+		const draft = actionDraft(null, "loads")
+		draft.label = " New "
+		draft.prompt = "Ask {view}"
+		expect(actionChanges(null, draft)).toEqual({
+			label: "New",
+			prompt: "Ask {view}",
+			page: "loads",
+			only_when: null,
+			kind: "Ask",
+			send: "Send",
+			roles: [],
+			active: 1,
+		})
+		const existing = row({})
+		const edit = actionDraft(existing)
+		expect(actionChanges(existing, edit)).toEqual({})
+		edit.roles = ["TMS Finance", "Dispatcher"]
+		edit.active = false
+		expect(actionChanges(existing, edit)).toEqual({ roles: ["Dispatcher", "TMS Finance"], active: 0 })
+	})
+
+	it("clears Only When when the action leaves the Load Form", () => {
+		const tender = row({ page: "load", only_when: "Planning" })
+		const draft = actionDraft(tender)
+		draft.page = "loads"
+		expect(actionChanges(tender, draft)).toEqual({ page: "loads", only_when: null })
+	})
+
+	it("flags placeholders the server can't fill", () => {
+		expect(unknownPlaceholders("Show {load} for { record }", ["record", "view"])).toEqual(["load"])
+	})
+
+	it("keeps an edit through a live refresh, and shows the fresh row without one", () => {
+		const opened = row({})
+		const fresh = row({ label: "Renamed", modified: "2026-12-31 11:00:00" })
+		const draft = actionDraft(opened)
+		expect(actionAfterRefresh(opened, draft, [fresh]).editing).toBe(fresh)
+		draft.label = "Mine now"
+		const kept = actionAfterRefresh(opened, draft, [fresh])
+		expect(kept.editing).toBe(opened)
+		expect(kept.draft.label).toBe("Mine now")
+	})
+})
+
+describe("Settings · Suggested Actions (board 126)", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		get.mockReset()
+		tryInChat.mockReset()
+	})
+
+	it("lists one page's actions, and switches pages", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const labels = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]').map((r) => r.text())
+		expect(labels()).toHaveLength(2)
+		expect(labels()[1]).toContain("Dispatcher")
+		expect(labels()[0]).toContain("All Roles")
+		const pills = w.find('[data-part="vecto.settings.suggested_actions.pages"]')
+		expect(pills.text()).toContain("Loads List · 2")
+		await pills.findAll("button")[1].trigger("click")
+		expect(labels()).toHaveLength(1)
+		expect(labels()[0]).toContain("Tender")
+		await pills.findAll("button")[2].trigger("click")
+		expect(w.find('[data-test="empty"]').text()).toContain("No Actions on Any Page")
+	})
+
+	it("edits a row: changes only, no Delete for Vecto's own, Try in Chat fills the box", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0].trigger("click")
+		const form = w.find('[data-part="vecto.settings.suggested_actions.form"]')
+		expect(form.find('[data-part="vecto.settings.suggested_actions.delete"]').exists()).toBe(false)
+		expect(
+			form.find('[data-part="vecto.settings.suggested_actions.save"]').attributes("disabled"),
+		).toBeDefined()
+		await form.find('input[aria-label="Button Label *"]').setValue("Exceptions now")
+		expect(saveArgs(w)).toEqual({
+			action: "a1",
+			values: { label: "Exceptions now" },
+			modified: "2026-12-31 10:00:00",
+		})
+		expect(form.find('[data-part="vecto.settings.suggested_actions.preview"]').text()).toContain(
+			"Summarize the exceptions in Loads List.",
+		)
+		await form.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
+		expect(tryInChat).toHaveBeenCalledWith("Summarize the exceptions in Loads List.")
+		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[1].trigger("click")
+		expect(w.find('[data-part="vecto.settings.suggested_actions.delete"]').exists()).toBe(true)
+	})
+
+	it("refuses to save a question with a placeholder the page can't fill", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		await w.find('[data-part="vecto.settings.suggested_actions.add"]').trigger("click")
+		const form = w.find('[data-part="vecto.settings.suggested_actions.form"]')
+		await form.find('input[aria-label="Button Label *"]').setValue("Ask")
+		await form.find('input[aria-label="What It Asks Vecto AI *"]').setValue("Show {load}")
+		expect(form.text()).toContain("{load} can't be filled in")
+		expect(
+			form.find('[data-part="vecto.settings.suggested_actions.save"]').attributes("disabled"),
+		).toBeDefined()
+		await form.find('input[aria-label="What It Asks Vecto AI *"]').setValue("Show {view}")
+		expect(
+			form.find('[data-part="vecto.settings.suggested_actions.save"]').attributes("disabled"),
+		).toBeUndefined()
+		expect(saveArgs(w).values).toMatchObject({
+			label: "Ask",
+			page: "loads",
+			kind: "Ask",
+			active: 1,
+			roles: [],
+		})
+	})
+
+	it("drops a reply older than the last", async () => {
+		let first: (v: ActionsOverview) => void = () => {}
+		get
+			.mockImplementationOnce(() => new Promise((r) => (first = r)))
+			.mockResolvedValueOnce({
+				...DATA,
+				actions: [row({ label: "Fresh" })],
+			})
+		const w = mountPage()
+		await (w.vm as unknown as { load: () => Promise<void> }).load() // a live refresh while the first is out
+		first(DATA) // the older reply comes last
+		await flushPromises()
+		expect(w.text()).toContain("Fresh")
+		expect(w.text()).not.toContain("Summarize exceptions")
+	})
+})
