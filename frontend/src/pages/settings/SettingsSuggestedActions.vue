@@ -330,6 +330,7 @@
 			v-model:open="deleting"
 			method="vecto.api.ai_actions.delete"
 			:args="{ action: editing.name }"
+			:pin="pinModified"
 			:title="__('Delete {0}', [editing.label])"
 			:subtitle="__('Suggested Actions')"
 			:confirm-label="__('Delete Action')"
@@ -467,6 +468,8 @@ const resetLabel = (f: string, c: PreviewChange) =>
 
 // Confirm resets only what the preview showed: an action another admin changed since is refused (RECORD_CHANGED).
 const pinVersion = (r: WriteResult) => ({ version: (r as WriteResult & { version?: string }).version })
+// Delete removes the action the preview showed: one changed since is refused (RECORD_CHANGED).
+const pinModified = (r: WriteResult) => ({ modified: (r as WriteResult & { modified?: string }).modified })
 
 function show(field: string, value: unknown): string {
 	if (field === "page" && typeof value === "string") return labelOf(value)

@@ -438,7 +438,8 @@ def overview() -> dict:
 		"kinds": list(KINDS),
 		"sends": list(SENDS),
 		"placeholders": list(PLACEHOLDERS),
-		"roles": sorted(OFFICE_ROLES),
+		# Office roles, plus any other an action already uses (set in Desk), so the editor shows every role it has.
+		"roles": sorted({*OFFICE_ROLES, *(r for used in roles.values() for r in used)}),
 		"can_edit": can_edit(),
 	}
 
@@ -634,15 +635,26 @@ def reorder(page: str, order: list[str], *, dry_run: bool = True) -> dict:
 	return result
 
 
-def delete(action: str, *, dry_run: bool = True) -> dict:
-	"""Delete an admin's own action. Vecto's own are turned off instead (VECTO_DEFAULT)."""
-	result = _result(dry_run, action=action)
+def delete(action: str, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""Delete an admin's own action. Vecto's own are turned off instead (VECTO_DEFAULT). Returns the action's
+	`modified`; a confirm that passes the preview's is refused (RECORD_CHANGED) if the action changed since."""
+	result = _result(dry_run, action=action, modified=None)
 	if not (settings.can_manage() and frappe.has_permission(DOCTYPE, "delete")):
 		result["errors"] = [_not_permitted()]
 		return result
-	row = frappe.db.get_value(DOCTYPE, action, ["name", "label", "vecto_default"], as_dict=True)
+	row = frappe.db.get_value(DOCTYPE, action, ["name", "label", "vecto_default", "modified"], as_dict=True)
 	if not row:
 		result["errors"] = [_error("NOT_FOUND", _("Suggested action {0} not found.").format(action))]
+		return result
+	result["modified"] = cstr(row.modified)
+	if modified and get_datetime(modified) != get_datetime(row.modified):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("Someone changed {0} since you opened it.").format(row.label),
+				_("Reload and check it before deleting."),
+			)
+		]
 		return result
 	if row.vecto_default:
 		result["errors"] = [

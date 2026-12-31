@@ -70,7 +70,7 @@ const Dialog = defineComponent({
 	},
 	setup: (p) => () =>
 		h("div", {
-			"data-pin": p.pin ? JSON.stringify(p.pin({ ok: true, version: "v1" })) : "",
+			"data-pin": p.pin ? JSON.stringify(p.pin({ ok: true, version: "v1", modified: "m1" })) : "",
 			"data-test": "dialog",
 			"data-method": p.method,
 			"data-open": String(p.open),
@@ -231,6 +231,12 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect(tryInChat).toHaveBeenCalledWith("Summarize the exceptions in Loads List.")
 		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[1].trigger("click")
 		expect(w.find('[data-part="vecto.settings.suggested_actions.delete"]').exists()).toBe(true)
+		// Delete confirms the action its preview read.
+		expect(JSON.parse(w.find('[data-method="vecto.api.ai_actions.delete"]').attributes("data-pin")!)).toEqual(
+			{
+				modified: "m1",
+			},
+		)
 	})
 
 	it("refuses to save a question with a placeholder the page can't fill", async () => {

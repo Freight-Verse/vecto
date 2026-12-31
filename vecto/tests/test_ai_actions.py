@@ -289,6 +289,30 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertTrue(ai_actions.reset_defaults(version=again["version"], dry_run=False)["ok"])
 		self.assertEqual(frappe.db.get_value(ai_actions.DOCTYPE, other, "label"), "Loads missing a POD")
 
+	def test_delete_refuses_a_confirm_after_the_action_changed(self):
+		own = self.add()
+		frappe.set_user(self.admin)
+		seen = ai_actions.delete(own)
+		self.assertTrue(seen["ok"], seen["errors"])
+		ai_actions.save(own, {"prompt": "Show loads, changed."}, dry_run=False)
+		out = ai_actions.delete(own, modified=seen["modified"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, own))
+		again = ai_actions.delete(own)
+		self.assertTrue(ai_actions.delete(own, modified=again["modified"], dry_run=False)["ok"])
+		self.assertFalse(frappe.db.exists(ai_actions.DOCTYPE, own))
+
+	def test_the_editor_offers_a_role_an_action_already_uses(self):
+		self.add(roles=["Sales User"])
+		frappe.set_user(self.admin)
+		self.assertIn("Sales User", ai_actions.overview()["roles"])
+
+	def test_the_chat_model_is_never_offered_these_tools(self):
+		from vecto.services import chat
+
+		self.assertTrue("vecto_ai_actions_reset_defaults".startswith(chat.OWN_PREFIX))
+		self.assertTrue("vecto_ai_actions_save".startswith(chat.OWN_PREFIX))
+
 	def test_migrate_adds_a_missing_default_and_keeps_an_edited_one(self):
 		edited = self.default("carriers-blocked")
 		frappe.db.set_value(ai_actions.DOCTYPE, edited, "label", "Blocked, and why")

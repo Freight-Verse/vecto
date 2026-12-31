@@ -41,8 +41,9 @@ LOAD_TOOLS = "load_tools"
 TOOL_SAVEPOINT = "vecto_chat_tool"
 CONFIRM_SAVEPOINT = "vecto_chat_confirm"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
-# Tools for the chat itself and for setting up its models, keys and usage (brief 0050): never offered to the model.
-OWN_PREFIX = ("vecto_chat_", "vecto_ai_models_", "vecto_ai_keys_", "vecto_ai_usage_")
+# Tools for the chat itself and for setting up its models, keys, usage (brief 0050) and suggested actions (0051):
+# never offered to the model.
+OWN_PREFIX = ("vecto_chat_", "vecto_ai_models_", "vecto_ai_keys_", "vecto_ai_usage_", "vecto_ai_actions_")
 # Provider errors after which If a Provider Fails may try the next model (not a model that isn't set up).
 FALLBACK_CODES = frozenset({"AI_AUTH", "AI_RATE_LIMIT", "AI_TIMEOUT", "AI_FAILED", "AI_MODEL_NOT_FOUND"})
 # The model's provider errors, as the person sees them (board 127).

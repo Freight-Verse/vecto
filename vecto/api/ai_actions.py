@@ -116,6 +116,7 @@ def reorder(
 @vecto_tool(read_only=False, idempotent=True, destructive=True)
 def delete(
 	action: str,
+	modified: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -127,14 +128,16 @@ def delete(
 
 	Args:
 		action: The action to delete.
+		modified: The action's `modified` from the preview (or when it was opened). If it changed since, nothing
+			is deleted (RECORD_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, action, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, NOT_FOUND,
-		VECTO_DEFAULT, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
+		{ok, dry_run, replayed, action, modified, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
+		NOT_FOUND, RECORD_CHANGED, VECTO_DEFAULT, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return ai_actions.delete(action, dry_run=sbool(dry_run))
+	return ai_actions.delete(action, modified=modified, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])
