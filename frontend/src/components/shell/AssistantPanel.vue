@@ -102,7 +102,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button } from "frappe-ui"
+import { Button, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
@@ -113,7 +113,7 @@ import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
 import { ApiError } from "@/api"
 import { PANEL_WIDTH } from "@/layoutSync"
-import { fillActions, useSuggestedActions, type ActionPage } from "@/aiActions"
+import { fillActions, takeDraft, useSuggestedActions, type ActionPage } from "@/aiActions"
 import { promptPage } from "@/assistant"
 import { pageContext } from "@/chat"
 import { navFor, navItems } from "@/navigation"
@@ -208,9 +208,7 @@ async function ask(question: string) {
 watch(
 	() => [chat.composerDraft, composer.value] as const,
 	([text, box]) => {
-		if (text === null || !box) return
-		box.fill(text)
-		chat.composerDraft = null
+		if (text !== null && box) void takeDraft(chat, box, (m) => toast.error(m))
 	},
 	{ immediate: true },
 )

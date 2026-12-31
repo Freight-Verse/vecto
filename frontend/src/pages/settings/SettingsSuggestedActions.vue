@@ -278,7 +278,11 @@
 						</div>
 					</fieldset>
 					<p class="text-meta text-vecto-ink-muted">
-						{{ __("Ask actions only read. Change actions write, so they show a preview first.") }}
+						{{
+							__(
+								"Ask and Change are labels for the menu. Vecto AI never saves a change on its own: any change it proposes shows a preview, and the person confirms it.",
+							)
+						}}
 					</p>
 				</div>
 				<div class="flex flex-wrap justify-end gap-2 border-t border-vecto-line px-3.5 py-2.5">

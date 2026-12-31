@@ -192,8 +192,8 @@ export const useChat = defineStore("chat", {
 		},
 		/** Back to the welcome: the next question starts a new chat. */
 		/** Opens a new chat with `text` in the box, nothing sent (Try in Chat, board 126). The shell opens the panel. */
+		/** Try in Chat: the chat box that shows it starts a new chat with the question in the box (takeDraft). */
 		tryInChat(text: string) {
-			this.newChat()
 			this.composerDraft = text
 		},
 		newChat() {

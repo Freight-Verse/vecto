@@ -1,7 +1,7 @@
 // Vecto AI suggested actions (brief 0051, boards 122 and 126): the chat's ready questions and changes for a page,
 // set up by TMS Admins in Settings → Suggested Actions. The server picks which show (page, roles, Only When); the
 // browser fills {record}, {view} and {customer} from the page.
-import { ref, watch, type Ref } from "vue"
+import { nextTick, ref, watch, type Ref } from "vue"
 import { get } from "@/api"
 import { useLive } from "@/realtime"
 import { recordSubject } from "@/assistant"
@@ -85,8 +85,9 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 			if (mine === ticket) actions.value = []
 		}
 	}
+	// One string, so a chat refresh that rebuilds `where` with the same page, record and state asks nothing again.
 	watch(
-		() => [where.value.page, where.value.record, enabled.value],
+		() => `${where.value.page ?? ""}|${where.value.record ?? ""}|${enabled.value}`,
 		() => {
 			actions.value = [] // never show the last page's actions on this one
 			load_.value = null
@@ -101,4 +102,27 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		() => (load_.value ? { doc: { doctype: "Load Order", name: load_.value } } : null),
 	)
 	return { actions, canManage, load, view }
+}
+
+/** The chat box a Try in Chat question can go in. */
+export type DraftBox = { text: () => string; fill: (value: string) => void }
+
+/** Puts a Try in Chat question (`chat.composerDraft`) in a new chat's box. A question already typed in the box is
+ * never replaced: it stays, and the person is told to send or clear it first. */
+export async function takeDraft(
+	chat: { composerDraft: string | null; newChat: () => void },
+	box: DraftBox,
+	warn: (message: string) => void,
+) {
+	const text = chat.composerDraft
+	if (text === null) return
+	chat.composerDraft = null
+	const typed = box.text().trim()
+	if (typed && typed !== text.trim()) {
+		warn(__("Send or clear the question in the chat box first, then Try in Chat again."))
+		return
+	}
+	chat.newChat()
+	await nextTick() // the box empties on the switch to a new chat; the question goes in after
+	box.fill(text)
 }

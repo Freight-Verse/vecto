@@ -14,7 +14,7 @@ vi.mock("@/realtime", () => ({
 	},
 }))
 
-import { fillActions, useSuggestedActions, type ActionPage } from "./aiActions"
+import { fillActions, takeDraft, useSuggestedActions, type ActionPage } from "./aiActions"
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const action = (label: string) => ({ name: label, label, prompt: label, kind: "Ask", send: "Send" })
@@ -61,5 +61,43 @@ describe("useSuggestedActions", () => {
 		await flush()
 		expect(fillActions(out.actions.value, where.value, out.view.value)[0].text).toBe("Summarize Load Form.")
 		scope.stop()
+	})
+
+	it("asks once when a refresh rebuilds the page with the same page and record (Codex)", async () => {
+		get.mockResolvedValue({ actions: [action("Tender")], can_manage: false, load: null })
+		const where = ref<ActionPage>({ page: "load", record: "L-00042", label: "L-00042" })
+		const scope = effectScope()
+		scope.run(() => useSuggestedActions(where, ref(true)))
+		await flush()
+		where.value = { page: "load", record: "L-00042", label: "L-00042" } // a chat reload, same page
+		await flush()
+		expect(get).toHaveBeenCalledTimes(1)
+		scope.stop()
+	})
+})
+
+describe("takeDraft (Try in Chat)", () => {
+	const box = (typed: string) => {
+		let text = typed
+		return { text: () => text, fill: vi.fn((v: string) => (text = v)) }
+	}
+
+	it("keeps a question already typed in the box, and says so", async () => {
+		const chat = { composerDraft: "Summarize Loads List." as string | null, newChat: vi.fn() }
+		const b = box("My long question")
+		const warn = vi.fn()
+		await takeDraft(chat, b, warn)
+		expect(b.text()).toBe("My long question")
+		expect(chat.newChat).not.toHaveBeenCalled()
+		expect(warn).toHaveBeenCalled()
+		expect(chat.composerDraft).toBeNull()
+	})
+
+	it("starts a new chat with the question in an empty box", async () => {
+		const chat = { composerDraft: "Summarize Loads List." as string | null, newChat: vi.fn() }
+		const b = box("")
+		await takeDraft(chat, b, vi.fn())
+		expect(chat.newChat).toHaveBeenCalled()
+		expect(b.text()).toBe("Summarize Loads List.")
 	})
 })

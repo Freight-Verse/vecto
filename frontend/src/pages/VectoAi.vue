@@ -269,11 +269,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dropdown, TextInput } from "frappe-ui"
+import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
-import { actionPageOf, fillActions, useSuggestedActions, type ActionPage } from "@/aiActions"
+import { actionPageOf, fillActions, takeDraft, useSuggestedActions, type ActionPage } from "@/aiActions"
 import ChatInput from "@/components/chat/ChatInput.vue"
 import ChatNotSetUp from "@/components/chat/ChatNotSetUp.vue"
 import ChatThread from "@/components/chat/ChatThread.vue"
@@ -293,9 +293,7 @@ const composer = ref<InstanceType<typeof ChatInput> | null>(null)
 watch(
 	() => [chat.composerDraft, composer.value] as const,
 	([text, box]) => {
-		if (text === null || !box) return
-		box.fill(text)
-		chat.composerDraft = null
+		if (text !== null && box) void takeDraft(chat, box, (m) => toast.error(m))
 	},
 	{ immediate: true },
 )
