@@ -1362,6 +1362,25 @@ class TestChat(FrappeTestCase):
 			chat.run(message)
 		self.assertEqual(frappe.db.get_value("Vecto AI Message", message, "status"), "done")
 
+	def test_the_next_model_isnt_asked_once_chat_was_turned_off(self):
+		self.setting("chat_on_failure", "Try the Next Model")
+		message = self.ask()["message"]
+		calls = []
+
+		def completion(**kw):
+			calls.append(kw["model"])
+			frappe.db.set_single_value("TMS Settings", "chat_sends_data", 0)  # turned off while it was asked
+			raise type("AuthenticationError", (Exception,), {})("bad key")
+
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "chat_sends_data", 1)
+		with (
+			patch("litellm.completion", side_effect=completion),
+			patch("vecto.services.chat.frappe.publish_realtime"),
+		):
+			chat.run(message)
+		self.assertEqual(len(calls), 1)
+		self.assertEqual(frappe.db.get_value("Vecto AI Message", message, "status"), "failed")
+
 	def test_the_next_model_is_the_one_after_the_failed_one(self):
 		self.setting("chat_on_failure", "Try the Next Model")
 		now = {"models": [{"name": n, "title": n} for n in ("A", "B", "C")]}

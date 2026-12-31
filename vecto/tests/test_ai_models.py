@@ -491,6 +491,31 @@ class TestAIModels(FrappeTestCase):
 		self.assertEqual(frappe.db.count("Flow Model"), before)  # reused, not a second one
 		frappe.db.delete("Vecto AI Model", {"flow_model": doc.name})
 
+	def test_no_tag_chosen_stays_no_tag(self):
+		with patch("vecto.integrations.llm.list_models", return_value=[]):
+			done = self.connect(models=[{"model_id": "test-no-tag-1", "title": "x", "tag": ""}])
+		self.addCleanup(self.remove_models, "test-no-tag-1")
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			frappe.db.get_value("Vecto AI Model", {"flow_model": self.flow_model("test-no-tag-1")}, "tag")
+			or "",
+			"",
+		)
+
+	def test_moving_a_provider_turns_off_the_models_left_out(self):
+		kind = "openai_compatible"
+		name = ai_models.provider_name(kind)
+		self.addCleanup(self.remove_models_of, name, "mv-a", "mv-b")
+		with patch("vecto.integrations.llm.list_models", return_value=[]):
+			self.assertTrue(
+				self.connect(kind=kind, base_url="https://mv1.example.com/v1", models=["mv-a", "mv-b"])["ok"]
+			)
+		moved = self.connect(kind=kind, api_key="k3", base_url="https://mv2.example.com/v1", models=["mv-a"])
+		self.assertTrue(moved["ok"], moved["errors"])
+		self.assertEqual(frappe.db.get_value("Flow Model", self.flow_model("mv-b", name), "enabled"), 0)
+		self.assertEqual(frappe.db.get_value("Flow Model", self.flow_model("mv-a", name), "enabled"), 1)
+		self.assertIn("new address", json.dumps(moved["preview"]))
+
 	def test_a_stale_screen_cant_save_a_model(self):
 		self.connect()
 		opus = self.flow_model("claude-opus-5-5")

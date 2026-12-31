@@ -1017,19 +1017,21 @@ class Answer:
 		tried = {model}
 		self.loaded = _page_tools(_page(self.conversation))
 		messages = [{"role": "system", "content": _system_prompt(self.conversation)}, *self._history()]
-		turns = 0
+		turns = requests = 0
 		while True:
 			remaining = max_tokens - self.output_tokens
 			if remaining <= 0:
 				return self.finish("failed", "TOO_LONG")
 			turns += 1
+			requests += 1
 			if turns > max_steps + MAX_EXTRA_TURNS:
 				# load_tools and refused calls aren't steps: this bounds the requests whatever the model asks for.
 				return self.finish("failed", "TOO_MANY_STEPS")
 			if self._stopped():
 				return self.finish("stopped")  # nothing more goes to the provider
-			if turns > 1:
-				# Settings may have changed while tools ran: chat turned off, the model's roles, the destinations.
+			if requests > 1:
+				# Settings may have changed while tools ran or a provider failed: chat turned off, the model's roles,
+				# the destinations.
 				now = state(self.doc.person)
 				if not now["ready"] or not any(m["name"] == model for m in now["models"]):
 					return self.fail(

@@ -587,7 +587,8 @@ def _chosen(models) -> list[dict]:
 		if not isinstance(m, dict) or not cstr(m.get("model_id")).strip():
 			raise _bad("INVALID_VALUE", _("Each model needs its Model ID."), field="models")
 		model_id = cstr(m["model_id"]).strip()
-		tag = cstr(m.get("tag")).strip()
+		# No "tag": Vecto guesses one (or keeps the saved one); "" is the admin's No Tag.
+		tag = cstr(m["tag"]).strip() if "tag" in m and m["tag"] is not None else None
 		if tag and tag not in TAGS:
 			raise _bad("INVALID_VALUE", _("A tag is Best, Balanced or Fast."), field="models")
 		if model_id in seen:
@@ -688,18 +689,43 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 			row.update(
 				{
 					"flow_model": flow.name,
-					"tag": m["tag"] or guess_tag(m["model_id"]),
+					"tag": guess_tag(m["model_id"]) if m["tag"] is None else m["tag"],
 					"sort_order": next_order,
 				}
 			)
 			next_order += 10
 			row.insert(ignore_permissions=True)  # can_manage was checked; TMS Admins may write these anyway
-		elif m["tag"]:
+		elif m["tag"] is not None:
 			row = frappe.get_doc("Vecto AI Model", {"flow_model": flow.name})
-			if row.tag != m["tag"]:
+			if (row.tag or "") != m["tag"]:
 				changes.append(field_change("Vecto AI Model", row.name, "tag", row.tag or None, m["tag"]))
 				row.tag = m["tag"]
 				row.save(ignore_permissions=True)
+	if moved:
+		# Models left out of this connect would follow the provider to the new address: they're turned off until an
+		# admin turns them on again, so nothing goes there that the preview didn't name.
+		chosen_names = set(made.values())
+		left = [
+			r
+			for r in _models_of(name, ["enabled", "base_url"])
+			if cint(r.enabled) and r.name not in chosen_names and not cstr(r.base_url).strip()
+		]
+		for r in left:
+			doc = frappe.get_doc("Flow Model", r.name)
+			doc.enabled = 0
+			_flow_save(doc)
+		if left:
+			changes.append(
+				field_change(
+					"Flow Model",
+					None,
+					"enabled",
+					_("On"),
+					_("Off (they would move to the new address): {0}").format(
+						", ".join(_model_title(r.name) for r in left)
+					),
+				)
+			)
 	if turned_on:
 		changes.append(
 			field_change(
