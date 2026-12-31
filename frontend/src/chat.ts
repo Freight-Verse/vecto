@@ -444,6 +444,23 @@ export type PickerRow = {
 	disabled: boolean
 }
 
+/** Titles told apart: a title two of `items` share shows the item's ID after it (a provider may give two models one
+ * title, and the switch or row must say which is which). */
+export function distinctTitles<T>(
+	items: T[],
+	title: (t: T) => string,
+	id: (t: T) => string,
+): (t: T) => string {
+	const counts = new Map<string, number>()
+	for (const t of items) counts.set(title(t), (counts.get(title(t)) ?? 0) + 1)
+	return (t) => ((counts.get(title(t)) ?? 0) > 1 ? `${title(t)} (${id(t)})` : title(t))
+}
+
+/** An own model's Model ID, from its name ("own:<provider>:<model ID>"); a company model's name as it is. */
+export function modelId(name: string): string {
+	return name.startsWith("own:") ? name.split(":").slice(2).join(":") : name
+}
+
 /** The picker's groups: Company (the models the person's roles allow, then the active ones they may not, greyed with
  * the roles that may). My Models joins with personal keys. Empty when choosing is off or there's one model only. */
 export function pickerGroups(
@@ -456,10 +473,20 @@ export function pickerGroups(
 	const others = status.unavailable ?? []
 	if (allowed.length + mine.length + others.length < 2) return []
 	const line = (m: ChatModel, extra?: string) => [m.provider, m.note, extra].filter(Boolean).join(" · ")
+	const companyTitle = distinctTitles(
+		[...allowed, ...others],
+		(m) => m.title,
+		(m) => m.name,
+	)
+	const ownTitle = distinctTitles(
+		mine,
+		(m) => m.title,
+		(m) => modelId(m.name),
+	)
 	const rows: PickerRow[] = [
 		...allowed.map((m) => ({
 			name: m.name,
-			label: m.title,
+			label: companyTitle(m),
 			tag: m.tag ?? "",
 			description: line(m),
 			selected: m.name === chosen,
@@ -467,7 +494,7 @@ export function pickerGroups(
 		})),
 		...others.map((m) => ({
 			name: m.name,
-			label: m.title,
+			label: companyTitle(m),
 			tag: m.tag ?? "",
 			description: line(m, __("{0} only", [m.roles.join(", ")])),
 			selected: false,
@@ -481,7 +508,7 @@ export function pickerGroups(
 			note: __("Your key"),
 			rows: mine.map((m) => ({
 				name: m.name,
-				label: m.title,
+				label: ownTitle(m),
 				tag: "",
 				description: m.provider,
 				selected: m.name === chosen,

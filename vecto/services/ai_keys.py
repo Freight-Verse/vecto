@@ -26,6 +26,8 @@ ADMIN_ROLES = {"TMS Admin", "System Manager"}
 KINDS = {"anthropic": "Anthropic", "openai": "OpenAI"}  # public endpoints only (brief 0050)
 PREFIX = "own"  # a model from an own key is named own:<kind>:<model ID> in the picker and the chat
 MAX_MODELS = 100
+NAME_MAX = 140  # an own model's name, "own:<provider>:<model ID>", on conversations and messages
+TITLE_MAX = 140
 SAVEPOINT = "vecto_ai_keys"
 ON_FAILURE = ("Show the Problem", "Use the Company Default")
 LAYOUT_PAGE = "vecto-ai-chat"
@@ -266,7 +268,7 @@ def _listed(kind: str, key: str) -> list[dict]:
 	"""The models the provider offers this key that can chat ([{model_id, title}]): raises the provider's problem, in
 	words that don't name the provider (the AI Audit Log keeps error messages, and which provider is the person's)."""
 	try:
-		return [m for m in llm.list_models(kind, key)[:MAX_MODELS] if m.get("model_id")]
+		listed = llm.list_models(kind, key)
 	except VectoError as e:
 		neutral = {
 			"AI_AUTH": _("The provider refused the key."),
@@ -276,6 +278,13 @@ def _listed(kind: str, key: str) -> list[dict]:
 		raise VectoError(
 			e.code, neutral.get(e.code, _("The provider couldn't list the key's models.")), e.hint
 		) from None
+	# Only models whose own name fits where chats keep it (Data, 140): a longer one could be saved but never asked.
+	fits = [
+		{**m, "title": cstr(m.get("title")).strip()[:TITLE_MAX] or m["model_id"][:TITLE_MAX]}
+		for m in listed
+		if m.get("model_id") and len(own_name(kind, m["model_id"])) <= NAME_MAX
+	]
+	return fits[:MAX_MODELS]
 
 
 def test(kind: str, *, api_key: str | None = None) -> dict:
@@ -445,10 +454,12 @@ def save(
 			],
 		)
 		return result
-	except (frappe.ValidationError, VectoError) as e:
+	except frappe.ValidationError, VectoError:
 		rollback_quietly(SAVEPOINT, mark)
 		frappe.clear_last_message()
-		result.update(preview=None, errors=[_error("VALIDATION", cstr(getattr(e, "message", None) or e))])
+		# Not Frappe's own words: a field-length error quotes the value, a model of the person's key (the AI Audit
+		# Log keeps error messages).
+		result.update(preview=None, errors=[_error("VALIDATION", _("The key couldn't be saved."))])
 		return result
 	if dry_run:
 		rollback_quietly(SAVEPOINT, mark)

@@ -205,6 +205,18 @@ describe("Settings · My AI Models (board 132)", () => {
 		expect(vm.toggles).toEqual({})
 	})
 
+	it("two of a key's models with one title show their Model IDs", async () => {
+		const twins = [
+			{ model_id: "gpt-x-01", title: "GPT X", enabled: true, company: false },
+			{ model_id: "gpt-x-06", title: "GPT X", enabled: false, company: false },
+		]
+		get.mockResolvedValue({ ...DATA, keys: [{ ...DATA.keys[0], models: twins }] })
+		const w = mountPage()
+		await flushPromises()
+		expect(w.text()).toContain("GPT X (gpt-x-01)")
+		expect(w.text()).toContain("GPT X (gpt-x-06)")
+	})
+
 	it("switching the provider clears the key typed for the other one", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()

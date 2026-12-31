@@ -378,6 +378,26 @@ class TestPersonalKeys(FrappeTestCase):
 			change = ai_keys.save_defaults(FABLE)["preview"]["changes"][0]
 		self.assertEqual((change["from"], change["to"]), ("Same Title", "Same Title (your key)"))
 
+	def test_a_model_whose_name_wouldnt_fit_a_chat_isnt_offered(self):
+		long_id = "m" * 130  # fits a key's row, but "own:anthropic:" + it is past a chat's 140
+		listed = [{"model_id": long_id, "title": "T" * 300}, {"model_id": "ok-model", "title": "T" * 300}]
+		frappe.set_user(self.dispatcher)
+		with patch("vecto.integrations.llm.list_models", return_value=listed):
+			found = ai_keys.test("anthropic", api_key=OWN_KEY)
+		self.assertEqual([m["model_id"] for m in found["models"]], ["ok-model"])
+		self.assertEqual(len(found["models"][0]["title"]), ai_keys.TITLE_MAX)
+
+	def test_a_save_frappe_refuses_doesnt_quote_my_models(self):
+		frappe.set_user(self.dispatcher)
+		refused = frappe.ValidationError("Value too big: Secret Model Title")
+		with (
+			patch("vecto.integrations.llm.list_models", return_value=LISTED),
+			patch.object(ai_keys, "_save", side_effect=refused),
+		):
+			answer = ai_keys.save("anthropic", api_key=OWN_KEY, dry_run=False)
+		self.assertEqual([e["code"] for e in answer["errors"]], ["VALIDATION"])
+		self.assertNotIn("Secret Model", frappe.as_json(answer))
+
 	def test_two_models_with_one_title_can_be_switched(self):
 		twins = [
 			{"model_id": "gpt-x-2026-01", "title": "GPT X"},

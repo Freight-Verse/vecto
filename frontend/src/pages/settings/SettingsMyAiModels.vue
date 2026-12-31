@@ -122,7 +122,7 @@
 							:disabled="!data.can_add"
 							@update:model-value="(v: boolean) => toggle(k, m, v)"
 						/>
-						<span class="font-medium">{{ m.title }}</span>
+						<span class="font-medium">{{ shownTitle(k.models)(m) }}</span>
 						<span :class="HELP">{{
 							ownModelNote({ enabled: isOn(k, m), company: m.company })
 						}}</span>
@@ -251,7 +251,7 @@
 							:model-value="addOn.has(m.model_id)"
 							@update:model-value="(v: boolean) => setAdd(m.model_id, v)"
 						/>
-						<span class="font-medium">{{ m.title }}</span>
+						<span class="font-medium">{{ shownTitle(listed)(m) }}</span>
 						<span :class="HELP">{{
 							ownModelNote({ enabled: addOn.has(m.model_id), company: m.company })
 						}}</span>
@@ -295,6 +295,7 @@ import ToneBadge from "@/components/ToneBadge.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"
 import { ApiError, get, post, type ApiError as ApiErrorType, type VectoError } from "@/api"
+import { distinctTitles, modelId } from "@/chat"
 import { formatDay } from "@/list/format"
 import {
 	firstOn,
@@ -357,6 +358,28 @@ const freeKinds = computed(() =>
 	(data.value?.kinds ?? []).filter((k) => !data.value?.keys.some((x) => x.kind === k.kind)),
 )
 const kindOptions = computed(() => freeKinds.value.map((k) => ({ label: k.label, value: k.kind })))
+// A title two models share shows the Model ID too, within a key and within each source.
+function shownTitle<T extends { title: string; model_id: string }>(models: T[]) {
+	return distinctTitles(
+		models,
+		(m) => m.title,
+		(m) => m.model_id,
+	)
+}
+const companyTitle = computed(() =>
+	distinctTitles(
+		(data.value?.choices ?? []).filter((m) => !m.own),
+		(m) => m.title,
+		(m) => m.name,
+	),
+)
+const ownTitle = computed(() =>
+	distinctTitles(
+		(data.value?.choices ?? []).filter((m) => m.own),
+		(m) => m.title,
+		(m) => modelId(m.name),
+	),
+)
 const startOptions = computed(() => {
 	const role = data.value?.choices.find((m) => m.name === data.value?.defaults.role_default)
 	return [
@@ -365,7 +388,7 @@ const startOptions = computed(() => {
 			value: ROLE_DEFAULT,
 		},
 		...(data.value?.choices ?? []).map((m) => ({
-			label: m.own ? __("{0} · your key", [m.title]) : m.title,
+			label: m.own ? __("{0} · your key", [ownTitle.value(m)]) : companyTitle.value(m),
 			value: m.name,
 		})),
 	]
