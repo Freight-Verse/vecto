@@ -95,6 +95,16 @@ export function moveAction(rows: ActionRow[], name: string, to: number): ActionR
 	return out
 }
 
+/** A pending order after a refresh: the fresh rows in the order the admin set, or null (discarded) once the page's
+ * actions are not the same set any more (one added, deleted or moved to another page), since its order would then
+ * be refused (INVALID_ORDER). */
+export function reconcileOrder(order: ActionRow[] | null, fresh: ActionRow[]): ActionRow[] | null {
+	if (!order) return null
+	const byName = new Map(fresh.map((r) => [r.name, r]))
+	if (order.length !== fresh.length || order.some((r) => !byName.has(r.name))) return null
+	return order.map((r) => byName.get(r.name)!)
+}
+
 /** The open form after a live refresh: without edits it shows the fresh row; with edits it keeps the row as opened,
  * `modified` included, so a save over someone else's change is refused (RECORD_CHANGED) instead of undoing it. */
 export function actionAfterRefresh(

@@ -99,6 +99,9 @@ class TestSuggestedActions(FrappeTestCase):
 		frappe.db.set_value("Load Order", load.name, "status", planning)
 		self.assertIn("Tender to best match", self.labels("load", load.name))
 		self.assertIn("Tender to best match", self.labels("load", load.load_number))  # by its number too
+		# The load's ID comes back, so the chat refreshes these actions when the load changes.
+		self.assertEqual(ai_actions.for_page("load", load.load_number)["load"], load.name)
+		self.assertIsNone(ai_actions.for_page("loads")["load"])
 		frappe.db.set_value("Load Order", load.name, "status", draft)
 		self.assertNotIn("Tender to best match", self.labels("load", load.name))
 
@@ -110,7 +113,7 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertFalse(frappe.has_permission("Load Order", "read", load.name, user=self.website))
 		with self.assertRaises(frappe.PermissionError):
 			self.labels("load", load.name, user=self.website)
-		self.assertIsNone(ai_actions._load_category("no-such-load"))
+		self.assertEqual(ai_actions._open_load("no-such-load"), (None, None))
 
 	def test_a_website_user_is_refused(self):
 		with self.assertRaises(frappe.PermissionError):

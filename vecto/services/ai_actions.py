@@ -308,18 +308,18 @@ def _roles_of(names: list[str]) -> dict[str, list[str]]:
 	return out
 
 
-def _load_category(record: str | None) -> str | None:
-	"""The open load's status category, if the person may read it."""
+def _open_load(record: str | None) -> tuple[str | None, str | None]:
+	"""The open load's ID and status category, if the person may read it."""
 	if not record:
-		return None
+		return None, None
 	# A load page's address carries its number (L-00042) or its ID.
 	name = frappe.db.get_value("Load Order", {"load_number": record}, "name") or frappe.db.get_value(
 		"Load Order", record, "name"
 	)
 	if not name or not frappe.has_permission("Load Order", "read", name):
-		return None
+		return None, None
 	status = frappe.db.get_value("Load Order", name, "status")
-	return frappe.db.get_value("Load Status", status, "category") if status else None
+	return name, (frappe.db.get_value("Load Status", status, "category") if status else None)
 
 
 def for_page(page: str | None, record: str | None = None, user: str | None = None) -> dict:
@@ -342,7 +342,8 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 	)
 	roles = _roles(user)
 	allowed = _roles_of([r.name for r in rows])
-	category = _load_category(record) if page == "load" and any(r.only_when for r in rows) else None
+	# With Only When actions, the load's ID goes back too, so the chat refreshes them when that load changes.
+	load, category = _open_load(record) if page == "load" and any(r.only_when for r in rows) else (None, None)
 	actions = []
 	for r in rows:
 		if allowed.get(r.name) and not set(allowed[r.name]) & roles:
@@ -362,7 +363,7 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 		)
 	# The page's own actions first, then those for any page, each in their order (a stable sort keeps it).
 	actions = [a for _later, a in sorted(actions, key=lambda x: x[0])]
-	return {"actions": actions, "can_manage": settings.can_manage(user)}
+	return {"actions": actions, "can_manage": settings.can_manage(user), "load": load}
 
 
 def _not_permitted() -> dict:

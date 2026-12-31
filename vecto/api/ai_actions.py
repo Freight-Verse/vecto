@@ -27,8 +27,9 @@ def for_page(page: str | None = None, record: str | None = None) -> dict:
 		record: The open record on a record page (a load's number or ID, a carrier's ID…).
 
 	Returns:
-		{actions: [{name, label, prompt, kind (Ask, Change), send (Send, Fill In)}], can_manage}. The prompt still
-		holds {record}, {view} and {customer}, which the caller fills in.
+		{actions: [{name, label, prompt, kind (Ask, Change), send (Send, Fill In)}], can_manage, load}. The prompt
+		still holds {record}, {view} and {customer}, which the caller fills in. `load` is the open load's ID when an
+		action depends on its status category (Only When), so a caller can ask again when that load changes; else null.
 	"""
 	return ai_actions.for_page(page, record)
 

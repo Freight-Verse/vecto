@@ -193,6 +193,12 @@ describe("IconButton", () => {
 		expect(w.find("[data-tip]").attributes("data-tip")).toBe("Locked by Dispatcher Role Layout")
 		expect(w.findAll("button svg").length).toBe(1)
 	})
+
+	it("passes the click event on, as a menu trigger needs (it reads defaultPrevented)", async () => {
+		const w = mount(IconButton, { props: { label: "Suggested Actions" }, global })
+		await w.find("button").trigger("click")
+		expect(w.emitted("click")?.[0][0]).toBeInstanceOf(Event)
+	})
 })
 
 describe("ProfileMenu", () => {

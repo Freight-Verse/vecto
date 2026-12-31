@@ -91,6 +91,7 @@ function makeRouter() {
 			{ path: "/loads", name: "loads", component: page },
 			{ path: "/settings/vecto", name: "settings-vecto", component: page },
 			{ path: "/ai-audit-log", name: "ai-audit-log", component: page },
+			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 		],
 	})
 }
@@ -109,7 +110,7 @@ const ACTIONS = [
 	{ name: "a3", label: "Tender", prompt: "Tender the best load.", kind: "Change", send: "Send" },
 ]
 
-async function panel(status: ChatStatus, open: Conversation | null = null) {
+async function panel(status: ChatStatus, open: Conversation | null = null, path = "/loads") {
 	api.get.mockImplementation(async (method: string) => {
 		if (method === "vecto.api.chat.status") return status
 		if (method === "vecto.api.chat.conversations")
@@ -121,7 +122,7 @@ async function panel(status: ChatStatus, open: Conversation | null = null) {
 		throw new Error(`unexpected ${method}`)
 	})
 	const router = makeRouter()
-	await router.push("/loads")
+	await router.push(path)
 	const w = mount(AssistantPanel, {
 		props: {
 			width: 384,
@@ -182,6 +183,19 @@ describe("Not Set Up", () => {
 })
 
 describe("the welcome", () => {
+	it("saves a Space address as its page, so the Vecto AI page offers that page's actions", async () => {
+		const { w } = await panel(READY, null, "/s/vecto/p/loads")
+		expect(api.get).toHaveBeenCalledWith("vecto.api.ai_actions.for_page", { page: "loads" })
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		await w.findAll('[data-part="vecto.chat.welcome.prompt"]')[0].trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ page_context: expect.objectContaining({ route: "loads" }) }),
+		)
+		w.unmount()
+	})
+
 	it("greets, offers this page's questions and recent chats; a question asks in a new chat", async () => {
 		const { w } = await panel(READY)
 		const welcome = w.find('[data-part="vecto.chat.welcome"]')

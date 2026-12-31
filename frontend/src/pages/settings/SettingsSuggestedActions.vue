@@ -389,6 +389,7 @@ import {
 	actionChanges,
 	actionDraft,
 	moveAction,
+	reconcileOrder,
 	samplePrompt,
 	unknownPlaceholders,
 	type ActionDraft,
@@ -478,6 +479,10 @@ async function load() {
 		if (mine !== ticket) return // a newer load is on its way
 		data.value = out
 		error.value = null
+		order.value = reconcileOrder(
+			order.value,
+			out.actions.filter((a) => a.page === page.value),
+		)
 		const open = actionAfterRefresh(editing.value, draft.value, out.actions)
 		editing.value = open.editing
 		draft.value = open.draft

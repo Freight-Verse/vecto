@@ -189,11 +189,16 @@ function retryLoad() {
 
 async function ask(question: string) {
 	const record = recordTitle.value?.path === route?.path ? recordTitle.value.title : null
-	const context = pageContext(
-		route?.name ? String(route.name) : null,
-		route?.params ?? {},
-		record ?? pageLabel.value,
-	)
+	// The page as the actions read it: a Space address (`space-page`) is saved as its page, so the Vecto AI page
+	// offers that page's actions when the chat is opened there.
+	const context = {
+		...pageContext(
+			route?.name ? String(route.name) : null,
+			route?.params ?? {},
+			record ?? pageLabel.value,
+		),
+		route: where.value.page,
+	}
 	// Clear only the question sent: a draft typed while it was on its way stays.
 	if ((await chat.send(question, context)) && composer.value?.text().trim() === question.trim())
 		composer.value?.clear()

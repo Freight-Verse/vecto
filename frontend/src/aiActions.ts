@@ -3,6 +3,7 @@
 // browser fills {record}, {view} and {customer} from the page.
 import { ref, watch, type Ref } from "vue"
 import { get } from "@/api"
+import { useLive } from "@/realtime"
 import { recordSubject } from "@/assistant"
 import { __ } from "@/translate"
 
@@ -56,6 +57,8 @@ export function fillActions(actions: SuggestedAction[], where: ActionPage, viewL
 export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean>) {
 	const actions = ref<SuggestedAction[]>([])
 	const canManage = ref(false)
+	// The open load, when an action depends on its status (Only When): its changes ask again.
+	const load_ = ref<string | null>(null)
 	let ticket = 0
 	async function load() {
 		const mine = ++ticket
@@ -65,13 +68,14 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		}
 		const { page, record } = where.value
 		try {
-			const out = await get<{ actions: SuggestedAction[]; can_manage: boolean }>(
+			const out = await get<{ actions: SuggestedAction[]; can_manage: boolean; load?: string | null }>(
 				"vecto.api.ai_actions.for_page",
 				{ page: page ?? "home", ...(record ? { record } : {}) },
 			)
 			if (mine !== ticket) return
 			actions.value = out.actions
 			canManage.value = out.can_manage
+			load_.value = out.load ?? null
 		} catch {
 			// Suggestions are a help, not the chat: without them the chat still works.
 			if (mine === ticket) actions.value = []
@@ -81,9 +85,15 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		() => [where.value.page, where.value.record, enabled.value],
 		() => {
 			actions.value = [] // never show the last page's actions on this one
+			load_.value = null
 			void load()
 		},
 		{ immediate: true },
+	)
+	// A status change (here or by someone else) changes which Only When actions apply.
+	useLive(
+		() => void load(),
+		() => (load_.value ? { doc: { doctype: "Load Order", name: load_.value } } : null),
 	)
 	return { actions, canManage, load }
 }

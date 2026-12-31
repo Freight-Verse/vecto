@@ -1,0 +1,54 @@
+// Suggested actions for a page (brief 0051): reloads when the page, or the open load, changes.
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { effectScope, nextTick, ref } from "vue"
+
+const get = vi.fn()
+vi.mock("@/api", () => ({ get: (...a: unknown[]) => get(...a) }))
+// The live subscription the composable asks for, and its refresh callback.
+const live: { run: (() => void) | null; options: (() => unknown) | null } = { run: null, options: null }
+vi.mock("@/realtime", () => ({
+	useLive: (run: () => void, options: () => unknown) => {
+		live.run = run
+		live.options = options
+		return {}
+	},
+}))
+
+import { useSuggestedActions, type ActionPage } from "./aiActions"
+
+const flush = () => new Promise((r) => setTimeout(r, 0))
+const action = (label: string) => ({ name: label, label, prompt: label, kind: "Ask", send: "Send" })
+
+describe("useSuggestedActions", () => {
+	beforeEach(() => {
+		get.mockReset()
+		live.run = null
+		live.options = null
+	})
+
+	it("watches the open load its Only When actions depend on, and asks again when it changes", async () => {
+		get.mockResolvedValueOnce({ actions: [action("Tender")], can_manage: false, load: "uuid-1" })
+		const where = ref<ActionPage>({ page: "load", record: "L-00042", label: "L-00042" })
+		const scope = effectScope()
+		const out = scope.run(() => useSuggestedActions(where, ref(true)))!
+		await flush()
+		expect(out.actions.value.map((a) => a.label)).toEqual(["Tender"])
+		expect(live.options?.()).toEqual({ doc: { doctype: "Load Order", name: "uuid-1" } })
+
+		// The load moves from Planning to Covered: Tender goes, Dispatch comes.
+		get.mockResolvedValueOnce({ actions: [action("Dispatch")], can_manage: false, load: "uuid-1" })
+		live.run?.()
+		await flush()
+		expect(get).toHaveBeenLastCalledWith("vecto.api.ai_actions.for_page", { page: "load", record: "L-00042" })
+		expect(out.actions.value.map((a) => a.label)).toEqual(["Dispatch"])
+
+		// Another page: nothing to watch until its reply names a load.
+		get.mockResolvedValueOnce({ actions: [], can_manage: false, load: null })
+		where.value = { page: "loads", record: null, label: "Loads" }
+		await nextTick()
+		expect(live.options?.()).toBeNull()
+		await flush()
+		expect(live.options?.()).toBeNull()
+		scope.stop()
+	})
+})

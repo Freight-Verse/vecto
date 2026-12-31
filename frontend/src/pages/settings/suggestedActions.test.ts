@@ -49,6 +49,7 @@ import {
 	actionAfterRefresh,
 	actionChanges,
 	actionDraft,
+	reconcileOrder,
 	unknownPlaceholders,
 	type ActionRow,
 	type ActionsOverview,
@@ -155,6 +156,16 @@ describe("what a save sends", () => {
 		expect(actionChanges(tender, draft)).toEqual({ page: "loads", only_when: null })
 	})
 
+	it("keeps a pending order through a refresh with the fresh rows, and drops it when the set changes", () => {
+		const a = row({ name: "a", label: "A" })
+		const b = row({ name: "b", label: "B" })
+		const renamed = row({ name: "a", label: "A renamed" })
+		expect(reconcileOrder([b, a], [renamed, b])).toEqual([b, renamed])
+		expect(reconcileOrder([b, a], [a, b, row({ name: "c" })])).toBeNull() // one added
+		expect(reconcileOrder([b, a], [a])).toBeNull() // one deleted
+		expect(reconcileOrder(null, [a])).toBeNull()
+	})
+
 	it("flags placeholders the server can't fill", () => {
 		expect(unknownPlaceholders("Show {load} for { record }", ["record", "view"])).toEqual(["load"])
 	})
@@ -243,6 +254,26 @@ describe("Settings · Suggested Actions (board 126)", () => {
 			active: 1,
 			roles: [],
 		})
+	})
+
+	it("drops a pending order when a refresh adds an action to the page", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const handle = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"] button')
+		await handle()[0].trigger("keydown", { key: "ArrowDown" })
+		expect(w.find('[data-part="vecto.settings.suggested_actions.order-bar"]').exists()).toBe(true)
+		expect(
+			JSON.parse(w.find('[data-method="vecto.api.ai_actions.reorder"]').attributes("data-args")!),
+		).toEqual({
+			page: "loads",
+			order: ["a2", "a1"],
+		})
+		get.mockResolvedValue({ ...DATA, actions: [...DATA.actions, row({ name: "a4", label: "New one" })] })
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		expect(w.find('[data-part="vecto.settings.suggested_actions.order-bar"]').exists()).toBe(false)
+		expect(w.text()).toContain("New one")
 	})
 
 	it("drops a reply older than the last", async () => {
