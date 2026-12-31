@@ -370,7 +370,9 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 		)
 	# The page's own actions first, then those for any page, each in their order (a stable sort keeps it).
 	actions = [a for _later, a in sorted(actions, key=lambda x: x[0])]
-	return {"actions": actions, "can_manage": settings.can_manage(user), "load": load}
+	# {view} is the page's name, also on a record page, where the browser knows only the record's title.
+	view = _(PAGES[page]) if page in PAGES and page != ANY else None
+	return {"actions": actions, "can_manage": settings.can_manage(user), "load": load, "view": view}
 
 
 def _not_permitted() -> dict:

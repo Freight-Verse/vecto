@@ -1,3 +1,4 @@
+import { fillPrompt } from "@/aiActions"
 // Settings → Suggested Actions (brief 0051, board 126): the rows, the side form's draft and what a save sends.
 import type { ActionKind, ActionSend } from "@/aiActions"
 
@@ -117,10 +118,18 @@ export function actionAfterRefresh(
 	return fresh ? { editing: fresh, draft: actionDraft(fresh) } : { editing, draft }
 }
 
-/** A sample of the question as the chat shows it, for the form's preview. */
-export function samplePrompt(prompt: string, pageLabel: string): string {
-	return prompt
-		.replace(/\{\s*record\s*\}/g, "load L-00042")
-		.replace(/\{\s*customer\s*\}/g, "customer Acme Retail")
-		.replace(/\{\s*view\s*\}/g, pageLabel)
+// A sample open record per record page, filled in the way the chat fills a real one (fillPrompt).
+const SAMPLES: Record<string, { record: string; label: string | null }> = {
+	load: { record: "L-00042", label: null },
+	carrier: { record: "CAR-0007", label: "Lone Star Freight" },
+	customer: { record: "CUS-0012", label: "Acme Retail" },
+	facility: { record: "FAC-0031", label: "Dallas DC" },
+}
+
+/** A sample of the question as the chat shows it on `page`, for the form's preview. */
+export function samplePrompt(prompt: string, page: string, pageLabel: string): string {
+	// Any Page has no record of its own: a load stands in, the record page with every placeholder.
+	const sample = SAMPLES[page] ?? SAMPLES.load
+	const where = { page: SAMPLES[page] ? page : "load", record: sample.record, label: sample.label }
+	return fillPrompt(prompt, where, pageLabel)
 }

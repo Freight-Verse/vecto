@@ -51,6 +51,7 @@ import {
 	actionChanges,
 	actionDraft,
 	reconcileOrder,
+	samplePrompt,
 	unknownPlaceholders,
 	type ActionRow,
 	type ActionsOverview,
@@ -128,6 +129,20 @@ const mountPage = () =>
 
 const saveArgs = (w: ReturnType<typeof mountPage>) =>
 	JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-args")!)
+
+describe("the form's sample", () => {
+	it("fills {record} and {customer} with a record of the chosen page's kind", () => {
+		expect(samplePrompt("Insurance of {record}?", "carrier", "Carrier Form")).toBe(
+			"Insurance of carrier Lone Star Freight (ID CAR-0007)?",
+		)
+		expect(samplePrompt("{record} vs {customer}", "customer", "Customer Form")).toBe(
+			"customer Acme Retail (ID CUS-0012) vs customer Acme Retail (ID CUS-0012)",
+		)
+		expect(samplePrompt("Late {record} on {view}", "load", "Load Form")).toBe(
+			"Late load L-00042 on Load Form",
+		)
+	})
+})
 
 describe("what a save sends", () => {
 	it("sends every value for a new action and only changes for an edit", () => {

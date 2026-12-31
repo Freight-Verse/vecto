@@ -1114,7 +1114,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def test_ai_action_tools(self):
 		"""Suggested actions (brief 0051): a page's actions for the caller; the admin list and each write's dry run."""
 		shown = self.call("vecto.api.ai_actions.for_page", page="loads")
-		self.assertEqual(set(shown), {"actions", "can_manage", "load"})
+		self.assertEqual(set(shown), {"actions", "can_manage", "load", "view"})
 		self.assertEqual(set(shown["actions"][0]), {"name", "label", "prompt", "kind", "send"})
 		refused = self.call(
 			"vecto.api.ai_actions.save", values={"label": "x", "prompt": "x", "page": "loads"}

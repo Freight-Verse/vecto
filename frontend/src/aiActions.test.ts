@@ -14,7 +14,7 @@ vi.mock("@/realtime", () => ({
 	},
 }))
 
-import { useSuggestedActions, type ActionPage } from "./aiActions"
+import { fillActions, useSuggestedActions, type ActionPage } from "./aiActions"
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const action = (label: string) => ({ name: label, label, prompt: label, kind: "Ask", send: "Send" })
@@ -49,6 +49,17 @@ describe("useSuggestedActions", () => {
 		expect(live.options?.()).toBeNull()
 		await flush()
 		expect(live.options?.()).toBeNull()
+		scope.stop()
+	})
+
+	it("fills {view} on a record page with the page name the server sends", async () => {
+		const ask = { ...action("Summary"), prompt: "Summarize {view}." }
+		get.mockResolvedValueOnce({ actions: [ask], can_manage: false, load: null, view: "Load Form" })
+		const where = ref<ActionPage>({ page: "load", record: "L-00042", label: "L-00042" })
+		const scope = effectScope()
+		const out = scope.run(() => useSuggestedActions(where, ref(true)))!
+		await flush()
+		expect(fillActions(out.actions.value, where.value, out.view.value)[0].text).toBe("Summarize Load Form.")
 		scope.stop()
 	})
 })

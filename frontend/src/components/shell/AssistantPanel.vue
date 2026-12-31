@@ -164,7 +164,7 @@ const suggested = useSuggestedActions(
 	where,
 	computed(() => !!chat.status?.ready),
 )
-const actions = computed(() => fillActions(suggested.actions.value, where.value))
+const actions = computed(() => fillActions(suggested.actions.value, where.value, suggested.view.value))
 const canManage = suggested.canManage
 
 const loadError = computed(

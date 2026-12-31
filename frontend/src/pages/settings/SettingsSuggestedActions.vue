@@ -465,7 +465,9 @@ const unknown = computed(() =>
 )
 const labelOf = (id: string) => data.value?.pages.find((p) => p.id === id)?.label ?? id
 const pageLabel = computed(() => labelOf(page.value))
-const sample = computed(() => samplePrompt(draft.value.prompt.trim(), labelOf(draft.value.page)))
+const sample = computed(() =>
+	samplePrompt(draft.value.prompt.trim(), draft.value.page, labelOf(draft.value.page)),
+)
 const pageOptions = computed(() => (data.value?.pages ?? []).map((p) => ({ label: p.label, value: p.id })))
 const onlyWhenOptions = computed(() => [
 	{ label: "—", value: "" },

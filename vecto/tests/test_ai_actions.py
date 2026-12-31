@@ -82,6 +82,12 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertIn(f"{LABEL} finance only", self.labels("loads", user=self.finance))
 		self.assertNotIn("Summarize exceptions", self.labels("carriers"))
 
+	def test_the_page_name_comes_back_for_view(self):
+		load = make_load()
+		frappe.set_user(self.dispatcher)
+		self.assertEqual(ai_actions.for_page("load", load.name)["view"], "Load Form")
+		self.assertEqual(ai_actions.for_page("loads")["view"], "Loads List")
+
 	def test_record_placeholders_need_the_open_record(self):
 		self.add(label=f"{LABEL} record anywhere", page="any", prompt="Explain {record}.")
 		self.assertNotIn("What's missing", self.labels("load"))  # no record open

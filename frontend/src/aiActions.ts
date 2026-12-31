@@ -58,6 +58,8 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 	const canManage = ref(false)
 	// The open load, when an action depends on its status (Only When): its changes ask again.
 	const load_ = ref<string | null>(null)
+	// The page's name for {view}, from the server: a record page knows only its record's title.
+	const view = ref<string | null>(null)
 	let ticket = 0
 	async function load() {
 		const mine = ++ticket
@@ -67,14 +69,17 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		}
 		const { page, record } = where.value
 		try {
-			const out = await get<{ actions: SuggestedAction[]; can_manage: boolean; load?: string | null }>(
-				"vecto.api.ai_actions.for_page",
-				{ page: page ?? "home", ...(record ? { record } : {}) },
-			)
+			const out = await get<{
+				actions: SuggestedAction[]
+				can_manage: boolean
+				load?: string | null
+				view?: string | null
+			}>("vecto.api.ai_actions.for_page", { page: page ?? "home", ...(record ? { record } : {}) })
 			if (mine !== ticket) return
 			actions.value = out.actions
 			canManage.value = out.can_manage
 			load_.value = out.load ?? null
+			view.value = out.view ?? null
 		} catch {
 			// Suggestions are a help, not the chat: without them the chat still works.
 			if (mine === ticket) actions.value = []
@@ -85,6 +90,7 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		() => {
 			actions.value = [] // never show the last page's actions on this one
 			load_.value = null
+			view.value = null
 			void load()
 		},
 		{ immediate: true },
@@ -94,5 +100,5 @@ export function useSuggestedActions(where: Ref<ActionPage>, enabled: Ref<boolean
 		() => void load(),
 		() => (load_.value ? { doc: { doctype: "Load Order", name: load_.value } } : null),
 	)
-	return { actions, canManage, load }
+	return { actions, canManage, load, view }
 }
