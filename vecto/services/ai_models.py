@@ -945,6 +945,8 @@ def _flow_save(doc, *, insert: bool = False) -> None:
 def _free_title(title: str, label: str) -> str:
 	"""A Flow Model title no other model has (Flow names models by title)."""
 	title = cstr(title).strip()[:120] or label
+	if title.lower().startswith("own:"):
+		title = title[4:].strip() or label  # "own:…" names an own key's model (brief 0050)
 	if not frappe.db.exists("Flow Model", title):
 		return title
 	candidate = f"{title} ({label})"

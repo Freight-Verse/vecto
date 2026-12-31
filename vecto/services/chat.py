@@ -96,6 +96,8 @@ def _flow_models() -> list[dict]:
 		roles.setdefault(r.parent, set()).add(r.role)
 	out = []
 	for row in rows:
+		if ai_keys.parse(row.name):
+			continue  # "own:<provider>:<model>" names an own key's model (brief 0050): never a company model's
 		where = llm.describe(row.name) if llm.model_ready(row.name) else None
 		if where:
 			out.append({**row, **where, "roles": roles.get(row.name, set())})
@@ -1033,6 +1035,7 @@ class Answer:
 		self.parts: list[dict] = []
 		self.text = ""
 		self.steps = 0
+		self.key_kind: str | None = None  # whose key the request being answered goes on
 		self.input_tokens = self.output_tokens = 0
 		self.loaded: list[str] = []
 		self.model = _model_of(doc)
@@ -1082,6 +1085,7 @@ class Answer:
 				agreed = _consent(frappe.db.get_singles_dict("TMS Settings"))
 			streamed = len(self.text)
 			own = None
+			self.key_kind = "Personal" if ai_keys.parse(model) else "Company"
 			if ai_keys.parse(model):
 				# The person's own key (brief 0050), read now: removed or turned off meanwhile, it isn't used.
 				try:
@@ -1275,7 +1279,12 @@ class Answer:
 			if "idempotency_key" in spec.signature.parameters:
 				# Always Vecto's own: a key the model repeats would replay another proposal on Confirm.
 				args["idempotency_key"] = str(uuid.uuid4())
-		frappe.flags.vecto_chat = {"conversation": self.doc.conversation, "chat_message": self.doc.name}
+		frappe.flags.vecto_chat = {
+			"conversation": self.doc.conversation,
+			"chat_message": self.doc.name,
+			# Whose key asked for this call, kept on its audit row: a later fallback changes the message's.
+			"key_kind": self.key_kind,
+		}
 		# Each call in its own savepoint: a tool that fails after writing (a hook raising after a dry run's save) is
 		# undone, with its queued live updates, before the answer commits its progress.
 		mark = realtime_mark()

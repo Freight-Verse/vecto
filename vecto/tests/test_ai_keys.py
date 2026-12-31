@@ -12,8 +12,10 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from vecto.exceptions import VectoError
+from vecto.mcp import registry
+from vecto.mcp.registry import vecto_tool
 from vecto.services import ai_keys, ai_models, chat
-from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says
+from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says, uses
 from vecto.tests.test_roles import user_with
 
 OWN_KEY = "sk-ant-own-test-1234"
@@ -22,6 +24,20 @@ LISTED = [
 	{"model_id": "claude-fable-5-2", "title": "Claude Fable 5.2"},
 ]
 FABLE = ai_keys.own_name("anthropic", "claude-fable-5-2")
+
+
+@frappe.whitelist(methods=["GET"])
+@vecto_tool(read_only=True, name="vecto_testkeys_peek")
+def peek(number: str) -> dict:
+	"""READ: Test tool: look a load up.
+
+	Args:
+		number: The load number.
+	"""
+	return {"number": number}
+
+
+PEEK = registry._REGISTRY.pop("vecto_testkeys_peek")  # offered only in the test that uses it
 
 
 class TestPersonalKeys(FrappeTestCase):
@@ -333,6 +349,35 @@ class TestPersonalKeys(FrappeTestCase):
 		change = next(c for c in replaced["preview"]["changes"] if c["field"] == "models")
 		self.assertIn("Claude Fable 5.2", change["from"])
 
+	def test_company_models_never_take_an_own_name(self):
+		from vecto.services import ai_models
+
+		self.assertEqual(ai_models._free_title("own:openai:gpt-4o", "OpenAI"), "openai:gpt-4o")
+		rows = [frappe._dict(name=n, title=n) for n in ("own:openai:gpt-4o", "GPT 4o")]
+		with (
+			patch.object(
+				chat.frappe, "get_all", side_effect=lambda dt, **kw: rows if dt == "Flow Model" else []
+			),
+			patch("vecto.integrations.llm.model_ready", return_value=True),
+			patch("vecto.integrations.llm.describe", return_value={"route": "openai"}),
+		):
+			# A company model in Desk named like an own one is never offered: it would go on the person's key.
+			self.assertEqual([m["name"] for m in chat._flow_models()], ["GPT 4o"])
+
+	def test_switching_default_says_whose_key_pays(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "chat_let_choose", 1)
+		frappe.set_user(self.dispatcher)
+		real = chat.state()
+		company = next(m for m in real["models"] if not m.get("own"))
+		self.assertTrue(ai_keys.save_defaults(company["name"], dry_run=False)["ok"])
+		for m in real["models"]:  # the company model and my own share a title
+			if m["name"] in (FABLE, company["name"]):
+				m["title"] = "Same Title"
+		with patch("vecto.services.chat.state", return_value=real):
+			change = ai_keys.save_defaults(FABLE)["preview"]["changes"][0]
+		self.assertEqual((change["from"], change["to"]), ("Same Title", "Same Title (your key)"))
+
 	def test_two_models_with_one_title_can_be_switched(self):
 		twins = [
 			{"model_id": "gpt-x-2026-01", "title": "GPT X"},
@@ -436,6 +481,12 @@ class TestPersonalKeys(FrappeTestCase):
 		frappe.set_user(self.admin)
 		entry = tool_audit.get(audit)
 		self.assertEqual(entry["key_kind"], "Personal")
+		# The key recorded with the call wins over the message's, which a later fallback changes.
+		frappe.set_user("Administrator")
+		frappe.db.set_value("Vecto AI Message", message, "key_kind", "Company")
+		frappe.db.set_value("Vecto Tool Call", audit, "key_kind", "Personal")
+		frappe.set_user(self.admin)
+		self.assertEqual(tool_audit.get(audit)["key_kind"], "Personal")
 		self.assertNotIn(OWN_KEY, frappe.as_json(entry))
 
 	def test_a_key_turned_off_meanwhile_isnt_used(self):
@@ -463,6 +514,38 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertEqual(done.status, "done", done.parts)
 		self.assertEqual((done.model, done.key_kind), (chat.state()["company_default"], "Company"))
 		self.assertEqual(completion.call_args.kwargs["api_key"], KEY)
+
+	def test_a_tool_my_key_asked_for_stays_mine_after_a_fallback(self):
+		from vecto.mcp import registry
+
+		registry._REGISTRY["vecto_testkeys_peek"] = PEEK
+		self.addCleanup(registry._REGISTRY.pop, "vecto_testkeys_peek", None)
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Use the Company Default")
+		refused = type("AuthenticationError", (Exception,), {})
+		turns = iter(
+			[
+				uses(("load_tools", {"names": ["vecto_testkeys_peek"]})),
+				uses(("vecto_testkeys_peek", {"number": "L-00042"})),
+			]
+		)
+
+		def provider(**kw):
+			if kw["api_key"] == OWN_KEY:
+				step = next(turns, None)
+				if step is None:
+					raise refused(
+						"my key ran out"
+					)  # my key's next request fails: the company default answers
+				return iter(step)
+			return iter(says("From the company model."))
+
+		rows = []
+		with patch("vecto.mcp.registry._audit", side_effect=rows.append):
+			_, done = self.run_answer(self.ask(FABLE), provider)
+		self.assertEqual((done.status, done.key_kind), ("done", "Company"), done.parts)
+		peeked = [r for r in rows if r["tool"] == "vecto_testkeys_peek"]
+		self.assertEqual([r.get("key_kind") for r in peeked], ["Personal"])
 
 	def test_a_failed_company_model_never_moves_on_to_my_key(self):
 		self.add_key(self.dispatcher, models=["claude-fable-5-2"])

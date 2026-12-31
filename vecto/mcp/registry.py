@@ -289,7 +289,7 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				**{
 					k: v
 					for k, v in (frappe.flags.get("vecto_chat") or {}).items()
-					if k in ("conversation", "chat_message")
+					if k in ("conversation", "chat_message", "key_kind")
 				},
 			}
 		)

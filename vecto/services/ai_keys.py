@@ -529,12 +529,17 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
 
+	titles = [m["title"] for m in now["models"] if not m.get("own")]  # a title shared among company models
+
 	def title(name):
-		return (
-			next((m["title"] for m in now["models"] if m["name"] == name), name)
-			if name
-			else _("Your role's default")
-		)
+		# Says whose key pays: a company and an own model may share a title (an own model's ID is withheld).
+		if not name:
+			return _("Your role's default")
+		m = next((m for m in now["models"] if m["name"] == name), None)
+		shown = (m or {}).get("title") or name
+		if parse(name):
+			return _("{0} (your key)").format(shown)
+		return f"{shown} ({name})" if titles.count(shown) > 1 else shown
 
 	result["preview"] = preview(
 		changes=[
