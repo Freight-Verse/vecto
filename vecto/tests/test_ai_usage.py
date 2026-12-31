@@ -493,3 +493,44 @@ class TestAiUsage(FrappeTestCase):
 	def test_the_prompt_estimate_counts_characters_not_escapes(self):
 		messages = [{"role": "user", "content": "配送の遅れ" * 40}]
 		self.assertLess(chat._estimated_prompt(messages, None), 80)  # 200 characters, not 1,200 escapes
+
+	def test_a_stream_that_fails_while_calling_a_tool_still_counts(self):
+		from vecto.tests.test_chat import call_chunk, chunk
+
+		timeout = type("Timeout", (Exception,), {})
+
+		def provider(**kw):
+			def stream():
+				yield chunk(calls=[call_chunk(0, "c0", "vecto_load_search", '{"query": "' + "late " * 80)])
+				raise timeout("the connection dropped")
+
+			return stream()
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		_completion, done = self.run_answer(message, provider)
+		self.assertEqual(done.status, "failed")
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertGreaterEqual(row.output_tokens, 100)  # the tool call's arguments it wrote
+
+	def test_my_failing_key_reads_todays_usage_afresh_before_the_company_answers(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Use the Company Default")
+		refused = type("AuthenticationError", (Exception,), {})
+		order = []
+
+		def provider(**kw):
+			if kw["api_key"] == OWN_KEY:
+				raise refused("bad key")
+			return iter(says("From the company model."))
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(FABLE)
+		real = chat.limit_reached
+		with (
+			patch.object(chat, "_commit", side_effect=lambda: order.append("commit")),
+			patch.object(chat, "limit_reached", side_effect=lambda *a: order.append("check") or real(*a)),
+		):
+			self.run_answer(message, provider)
+		self.assertIn("check", order)
+		self.assertEqual(order[order.index("check") - 1 : order.index("check")], ["commit"])

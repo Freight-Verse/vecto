@@ -557,7 +557,12 @@ def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, sh
 	except VectoError:
 		raise
 	except Exception as e:
-		raise _error_for(e) from None
+		error = _error_for(e)
+		# What the provider wrote before it failed (text and tool-call arguments), so the caller can count it.
+		error.partial_chars = len(turn.text) + sum(
+			len(c["name"]) + len(c["arguments"]) for c in calls.values()
+		)
+		raise error from None
 	turn.tool_calls = [
 		ToolCall(c["id"] or f"call_{i}", c["name"], c["arguments"])
 		for i, c in sorted(calls.items())

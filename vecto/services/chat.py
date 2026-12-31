@@ -1144,11 +1144,11 @@ class Answer:
 					own=own,
 				)
 			except VectoError as e:
-				if len(self.text) > streamed:
-					# It failed after writing: the provider took the prompt and wrote this much, so it counts.
-					self._count(
-						model, _estimated_prompt(messages, tools), max(1, (len(self.text) - streamed) // 4)
-					)
+				# It failed after writing (text, or only a tool call's arguments): the provider took the prompt and
+				# wrote this much, so it counts.
+				wrote = max(getattr(e, "partial_chars", 0) or 0, len(self.text) - streamed)
+				if wrote:
+					self._count(model, _estimated_prompt(messages, tools), max(1, wrote // 4))
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
 				fallback = (
@@ -1266,6 +1266,9 @@ class Answer:
 			# If Your Key Fails (brief 0050): the company default for this message, when the admin says so.
 			if (values.get("personal_on_failure") or "Show the Problem") != "Use the Company Default":
 				return None
+			# A fresh snapshot first (MariaDB's REPEATABLE READ): another chat may have used the rest while the own key
+			# was answering. The answer's work so far is committed with it, as a job's always is.
+			_commit()
 			if limit_reached(self.doc.person, values):
 				return None  # the company's tokens for today are used up: the own key's problem shows
 			return next(
