@@ -12,7 +12,8 @@ const RECORD_NOUN: Record<string, string> = {
 /** How a prompt names the open record: a load by its number; others by title and ID, or the ID alone. */
 export function recordSubject(route: string, id: string, title?: string | null): string {
 	const named = route === "load" || !title || title === id ? id : `${title} (ID ${id})`
-	return (RECORD_NOUN[route] ?? "{0}").replace("{0}", named)
+	// A callback keeps the name literal: "$&" in a title is text, not a replacement pattern.
+	return (RECORD_NOUN[route] ?? "{0}").replace("{0}", () => named)
 }
 
 /** The page the prompts are for: a Space URL (/s/vecto/p/carriers) resolves to its page, whose id matches the

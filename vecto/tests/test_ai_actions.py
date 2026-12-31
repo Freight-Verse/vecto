@@ -115,6 +115,26 @@ class TestSuggestedActions(FrappeTestCase):
 			self.labels("load", load.name, user=self.website)
 		self.assertEqual(ai_actions._open_load("no-such-load"), (None, None))
 
+	def test_direct_reads_show_others_only_active_actions_for_their_roles(self):
+		finance_only = self.add(roles=["TMS Finance"])
+		off = self.add(active=0)
+		everyone = self.add()
+		frappe.set_user(self.dispatcher)
+		names = set(
+			frappe.get_list(ai_actions.DOCTYPE, filters={"label": ["like", f"{LABEL}%"]}, pluck="name")
+		)
+		self.assertEqual(names, {everyone})
+		self.assertFalse(frappe.has_permission(ai_actions.DOCTYPE, "read", finance_only))
+		self.assertFalse(frappe.has_permission(ai_actions.DOCTYPE, "read", off))
+		self.assertTrue(frappe.has_permission(ai_actions.DOCTYPE, "read", everyone))
+		frappe.set_user(self.finance)
+		self.assertTrue(frappe.has_permission(ai_actions.DOCTYPE, "read", finance_only))
+		frappe.set_user(self.admin)
+		names = set(
+			frappe.get_list(ai_actions.DOCTYPE, filters={"label": ["like", f"{LABEL}%"]}, pluck="name")
+		)
+		self.assertEqual(names, {finance_only, off, everyone})
+
 	def test_a_website_user_is_refused(self):
 		with self.assertRaises(frappe.PermissionError):
 			self.labels("loads", user=self.website)
@@ -244,13 +264,30 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertIn(
 			"Needs attention", [c["to"] for c in out["preview"]["changes"] if c["field"] == "added"]
 		)
-		self.assertTrue(ai_actions.reset_defaults(dry_run=False)["ok"])
+		self.assertTrue(ai_actions.reset_defaults(version=out["version"], dry_run=False)["ok"])
 		row = frappe.db.get_value(ai_actions.DOCTYPE, default, ["label", "active"], as_dict=True)
 		self.assertEqual((row.label, row.active), ("Summarize exceptions", 1))
 		self.assertEqual(ai_actions._roles_of([default]), {})
 		self.assertTrue(self.default("home-attention"))
 		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, own))
 		self.assertEqual(ai_actions.reset_defaults()["errors"][0]["code"], "NO_CHANGE")
+
+	def test_reset_refuses_a_confirm_after_another_admin_changed_a_default(self):
+		default = self.default("loads-exceptions")
+		frappe.set_user(self.admin)
+		ai_actions.save(default, {"label": "Exceptions, please"}, dry_run=False)
+		seen = ai_actions.reset_defaults()
+		self.assertTrue(seen["ok"], seen["errors"])
+		# Another admin edits a different Vecto action after the preview.
+		other = self.default("loads-missing-pod")
+		ai_actions.save(other, {"label": "PODs missing"}, dry_run=False)
+		out = ai_actions.reset_defaults(version=seen["version"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(frappe.db.get_value(ai_actions.DOCTYPE, other, "label"), "PODs missing")
+		self.assertEqual(ai_actions.reset_defaults(dry_run=False)["errors"][0]["code"], "RECORD_CHANGED")
+		again = ai_actions.reset_defaults()
+		self.assertTrue(ai_actions.reset_defaults(version=again["version"], dry_run=False)["ok"])
+		self.assertEqual(frappe.db.get_value(ai_actions.DOCTYPE, other, "label"), "Loads missing a POD")
 
 	def test_migrate_adds_a_missing_default_and_keeps_an_edited_one(self):
 		edited = self.default("carriers-blocked")

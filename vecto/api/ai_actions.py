@@ -140,6 +140,7 @@ def delete(
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
 def reset_defaults(
+	version: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -147,14 +148,16 @@ def reset_defaults(
 
 	Restores each Vecto action's label, question, page, Only When, kind, When Clicked, roles (none), order and
 	Active, and adds any missing. Actions a TMS Admin added stay. Call with dry_run=true first and show the
-	changes; after the user confirms, call again with dry_run=false and an idempotency_key.
+	changes; after the user confirms, call again with dry_run=false, the preview's version and an idempotency_key.
 
 	Args:
+		version: Required when dry_run is false: the `version` the dry run returned. If another admin changed one of
+			Vecto's actions since, nothing is reset (RECORD_CHANGED) and the caller previews again.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, changed: [action], preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
-		NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
+		{ok, dry_run, replayed, changed: [action], version, preview: {changes, notifications}, errors}. Codes:
+		NOT_PERMITTED, RECORD_CHANGED, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
 	"""
-	return ai_actions.reset_defaults(dry_run=sbool(dry_run))
+	return ai_actions.reset_defaults(version=version, dry_run=sbool(dry_run))

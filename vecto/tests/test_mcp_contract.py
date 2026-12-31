@@ -1114,7 +1114,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 	def test_ai_action_tools(self):
 		"""Suggested actions (brief 0051): a page's actions for the caller; the admin list and each write's dry run."""
 		shown = self.call("vecto.api.ai_actions.for_page", page="loads")
-		self.assertEqual(set(shown), {"actions", "can_manage"})
+		self.assertEqual(set(shown), {"actions", "can_manage", "load"})
 		self.assertEqual(set(shown["actions"][0]), {"name", "label", "prompt", "kind", "send"})
 		refused = self.call(
 			"vecto.api.ai_actions.save", values={"label": "x", "prompt": "x", "page": "loads"}
@@ -1142,7 +1142,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		kept = self.call("vecto.api.ai_actions.delete", action=default["name"], dry_run=True)
 		self.assertEqual(kept["errors"][0]["code"], "VECTO_DEFAULT")
 		reset = self.call("vecto.api.ai_actions.reset_defaults", dry_run=True)
-		self.assertEqual(set(reset), shape | {"changed"})
+		self.assertEqual(set(reset), shape | {"changed", "version"})
 
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.

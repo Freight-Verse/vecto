@@ -9,6 +9,7 @@ deleted. `{record}`, `{view}` and `{customer}` in a question are filled in by th
 action only asks: the chat still writes nothing without the person's confirm (ADR-0003).
 """
 
+import hashlib
 import re
 from contextlib import contextmanager
 
@@ -370,6 +371,36 @@ def _not_permitted() -> dict:
 	return _error("NOT_PERMITTED", _("You can't change suggested actions."), _("Ask a TMS Admin."))
 
 
+def get_permission_query_conditions(user: str | None = None) -> str:
+	"""Direct reads (Desk, REST, the generic tools) follow the chat's rule: TMS Admins see every action, everyone else
+	only active ones for their roles (an action with no roles is for everyone)."""
+	from vecto.services.chat import _roles
+
+	user = user or frappe.session.user
+	if settings.can_manage(user):
+		return ""
+	roles = ", ".join(frappe.db.escape(r) for r in sorted(_roles(user)))
+	table = f"`tab{DOCTYPE}`"
+	rows = f"from `tabHas Role` hr where hr.parenttype = {frappe.db.escape(DOCTYPE)} and hr.parent = {table}.`name`"
+	return (
+		f"({table}.`active` = 1 and (not exists (select 1 {rows})"
+		f" or exists (select 1 {rows} and hr.`role` in ({roles}))))"
+	)
+
+
+def has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
+	"""One action read directly: the same rule as the list (get_permission_query_conditions)."""
+	from vecto.services.chat import _roles
+
+	user = user or frappe.session.user
+	if settings.can_manage(user):
+		return True
+	if ptype != "read" or not cint(doc.get("active")):
+		return False
+	roles = {r.role for r in doc.get("roles") or []}
+	return not roles or bool(roles & _roles(user))
+
+
 def can_edit() -> bool:
 	return settings.can_manage() and bool(frappe.has_permission(DOCTYPE, "write"))
 
@@ -663,12 +694,26 @@ def _defaults_by_key() -> dict[str, str]:
 	)
 
 
-def reset_defaults(*, dry_run: bool = True) -> dict:
+def _defaults_version() -> str:
+	"""Vecto's actions as they stand, as one value: Reset's confirm must match what its preview read."""
+	rows = frappe.get_all(DOCTYPE, filters={"vecto_default": ("is", "set")}, fields=["name", "modified"])
+	parts = sorted(f"{r.name}@{r.modified}" for r in rows)
+	return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def reset_defaults(*, version: str | None = None, dry_run: bool = True) -> dict:
 	"""Put every Vecto default back as shipped, adding any missing; admins' own actions stay. Returns {ok, dry_run,
-	replayed, changed, preview, errors}."""
+	replayed, changed, version, preview, errors}. A confirm passes the preview's version: if another admin changed
+	one of Vecto's actions since, nothing is reset (RECORD_CHANGED)."""
 	result = _result(dry_run, changed=[])
 	if not can_edit():
 		result["errors"] = [_not_permitted()]
+		return result
+	result["version"] = _defaults_version()
+	if not dry_run and version != result["version"]:
+		result["errors"] = [
+			_error("RECORD_CHANGED", _("Vecto's actions changed since the preview."), _("Preview again."))
+		]
 		return result
 	have = _defaults_by_key()
 	mark = realtime_mark()

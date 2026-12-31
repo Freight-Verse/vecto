@@ -66,9 +66,11 @@ const Dialog = defineComponent({
 		method: { type: String, default: "" },
 		args: { type: Object, default: () => ({}) },
 		open: Boolean,
+		pin: { type: Function, default: null },
 	},
 	setup: (p) => () =>
 		h("div", {
+			"data-pin": p.pin ? JSON.stringify(p.pin({ ok: true, version: "v1" })) : "",
 			"data-test": "dialog",
 			"data-method": p.method,
 			"data-open": String(p.open),
@@ -274,6 +276,14 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		await flushPromises()
 		expect(w.find('[data-part="vecto.settings.suggested_actions.order-bar"]').exists()).toBe(false)
 		expect(w.text()).toContain("New one")
+	})
+
+	it("confirms a reset with the version its preview read", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const reset = w.find('[data-method="vecto.api.ai_actions.reset_defaults"]')
+		expect(JSON.parse(reset.attributes("data-pin")!)).toEqual({ version: "v1" })
 	})
 
 	it("drops a reply older than the last", async () => {

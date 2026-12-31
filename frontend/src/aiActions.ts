@@ -43,10 +43,9 @@ export function fillPrompt(prompt: string, where: ActionPage, viewLabel?: string
 	const customer =
 		page === "customer" ? record : page === "load" && record ? __("the customer of {0}", [record]) : ""
 	const view = viewLabel ?? (where.record ? "" : where.label) ?? ""
-	return prompt
-		.replace(/\{\s*record\s*\}/g, record)
-		.replace(/\{\s*customer\s*\}/g, customer)
-		.replace(/\{\s*view\s*\}/g, view || __("this view"))
+	const values: Record<string, string> = { record, customer, view: view || __("this view") }
+	// One pass over the question as written: a name that holds "{customer}" or "$&" stays literal text.
+	return prompt.replace(/\{\s*(record|customer|view)\s*\}/g, (_m, key: string) => values[key])
 }
 
 export function fillActions(actions: SuggestedAction[], where: ActionPage, viewLabel?: string | null) {

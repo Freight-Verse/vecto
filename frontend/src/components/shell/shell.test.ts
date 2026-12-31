@@ -7,7 +7,7 @@ import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
 import { actionPageOf, fillPrompt } from "@/aiActions"
-import { promptPage } from "@/assistant"
+import { promptPage, recordSubject } from "@/assistant"
 import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
@@ -266,6 +266,14 @@ describe("assistant helpers", () => {
 		expect(fillPrompt("Summarize {view}.", { page: null, record: null, label: null })).toBe(
 			"Summarize this view.",
 		)
+	})
+
+	it("keeps a record's name literal, even with {customer} or $& in it", () => {
+		const carrier = { page: "carrier", record: "01a2", label: "Acme {customer} $& Co" }
+		expect(fillPrompt("Why is {record} in review? {view}", carrier)).toBe(
+			"Why is carrier Acme {customer} $& Co (ID 01a2) in review? this view",
+		)
+		expect(recordSubject("carrier", "01a2", "Rates $' Co")).toBe("carrier Rates $' Co (ID 01a2)")
 	})
 
 	it("gives a Space URL the prompts of its page (Codex, #249)", () => {

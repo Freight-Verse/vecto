@@ -354,6 +354,7 @@
 			v-model:open="resetting"
 			method="vecto.api.ai_actions.reset_defaults"
 			:args="{}"
+			:pin="pinVersion"
 			:title="__('Reset to Vecto Defaults')"
 			:subtitle="__('Suggested Actions')"
 			:confirm-label="__('Reset Actions')"
@@ -463,6 +464,9 @@ const titleOf = (name?: string | null) =>
 	data.value?.actions.find((a) => a.name === name)?.label ?? name ?? ""
 const resetLabel = (f: string, c: PreviewChange) =>
 	f === "added" ? __("Added") : `${titleOf(c.name)} · ${LABELS[f] ?? f}`
+
+// Confirm resets only what the preview showed: an action another admin changed since is refused (RECORD_CHANGED).
+const pinVersion = (r: WriteResult) => ({ version: (r as WriteResult & { version?: string }).version })
 
 function show(field: string, value: unknown): string {
 	if (field === "page" && typeof value === "string") return labelOf(value)
