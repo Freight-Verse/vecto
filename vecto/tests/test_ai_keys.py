@@ -211,6 +211,43 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertFalse(frappe.db.exists(ai_keys.DOCTYPE, {"person": self.dispatcher}))
 		self.assertEqual(ai_keys.remove("anthropic")["errors"][0]["code"], "NOT_FOUND")
 
+	def test_no_copy_of_a_key_is_left_where_others_read(self):
+		import json
+
+		from vecto.mcp import registry
+
+		name = self.add_key(self.dispatcher)
+		ai_keys.save("anthropic", models=["claude-opus-5-5"], dry_run=False)
+		# The AI Audit Log, read by TMS Admins, keeps none of what the tools say about the key.
+		audited = json.dumps(
+			[
+				registry._masked_result(result, registry.get_spec(tool).private)
+				for tool, result in (
+					("vecto_ai_keys_mine", ai_keys.mine()),
+					("vecto_ai_keys_save", ai_keys.save("anthropic", models=["claude-fable-5-2"])),
+					("vecto_ai_keys_remove", ai_keys.remove("anthropic")),
+					("vecto_chat_status", chat.state()),
+				)
+			]
+		)
+		self.assertNotIn(f'"last_four": "{OWN_KEY[-4:]}"', audited)
+		self.assertNotIn("claude-fable-5-2", audited)  # their own key's models…
+		self.assertNotIn("Claude Fable", audited)
+		self.assertNotIn("own:anthropic", audited)  # …and the names chat gives them
+		# No Version rows (System Managers read them), and removing leaves no Deleted Document.
+		self.assertFalse(frappe.db.exists("Version", {"ref_doctype": ai_keys.DOCTYPE, "docname": name}))
+		ai_keys.remove("anthropic", dry_run=False)
+		self.assertFalse(
+			frappe.db.exists("Deleted Document", {"deleted_doctype": ai_keys.DOCTYPE, "deleted_name": name})
+		)
+
+	def test_no_saved_default_while_choosing_is_off(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "chat_let_choose", 0)
+		self.assertFalse(ai_keys.mine()["defaults"]["choose"])
+		refused = ai_keys.save_defaults(ROLE_MODEL)
+		self.assertEqual([e["code"] for e in refused["errors"]], ["NOT_PERMITTED"])
+
 	# --- the chat -----------------------------------------------------------------------------------------------
 
 	def test_my_models_join_the_picker_while_keys_are_on(self):

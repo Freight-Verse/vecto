@@ -36,7 +36,7 @@
 						<tbody>
 							<tr v-for="m in data.company_models" :key="m.name" :class="ROW">
 								<td :class="[TD, 'font-medium']">{{ m.title }}</td>
-								<td :class="TD">{{ m.provider }}</td>
+								<td :class="TD">{{ providerLabel(m.provider) }}</td>
 								<td :class="TD">
 									<span
 										v-if="m.tag"
@@ -175,6 +175,7 @@
 				<label class="flex flex-col gap-1">
 					<span :class="LBL">{{ __("Start New Chats With") }}</span>
 					<Select
+						:disabled="!data.defaults.choose"
 						:model-value="startWith || ROLE_DEFAULT"
 						:options="startOptions"
 						@update:model-value="
@@ -182,6 +183,9 @@
 						"
 					/>
 				</label>
+				<span v-if="!data.defaults.choose" :class="HELP">{{
+					__("Everyone starts with their role's default: your admin turned off choosing a model.")
+				}}</span>
 				<div class="flex flex-col gap-1">
 					<span :class="LBL">{{ __("If Your Key Fails") }}</span>
 					<span class="rounded-3 bg-vecto-surface px-2.5 py-1.5">{{
@@ -193,7 +197,9 @@
 					<Button
 						variant="solid"
 						:label="__('Save Defaults')"
-						:disabled="startWith === (data.defaults.default_model || null)"
+						:disabled="
+							!data.defaults.choose || startWith === (data.defaults.default_model || null)
+						"
 						@click="writing = { kind: 'default' }"
 					/>
 				</div>
@@ -362,6 +368,7 @@ const startOptions = computed(() => {
 		})),
 	]
 })
+const providerLabel = (name: string) => data.value?.kinds.find((k) => k.kind === name)?.label ?? name
 const isOn = (k: OwnKey, m: OwnModel) => toggles.value[k.kind]?.has(m.model_id) ?? m.enabled
 const dirtyKinds = computed(() =>
 	Object.entries(toggles.value)

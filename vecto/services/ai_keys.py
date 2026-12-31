@@ -51,7 +51,9 @@ def _save(doc, *, insert: bool = False):
 
 def _delete(doc) -> None:
 	doc.flags.vecto_ai_keys = True
-	doc.delete(ignore_permissions=True)  # the person's own key, checked above (decision 3)
+	# The person's own key, checked above (decision 3). Permanently: a Deleted Document copy would show its owner,
+	# provider, last four characters and models to System Managers.
+	doc.delete(ignore_permissions=True, delete_permanently=True)
 
 
 def _result(dry_run: bool) -> dict:
@@ -220,6 +222,9 @@ def mine() -> dict:
 			# What they saved, while they may still use it; None means their role's default (`role_default`).
 			"default_model": saved if any(m["name"] == saved for m in now["models"]) else None,
 			"role_default": now["company_default"],
+			"choose": now[
+				"choose"
+			],  # off: everyone starts with their role's default, and it can't be changed
 			"on_failure": values.get("personal_on_failure") or ON_FAILURE[0],
 		},
 	}
@@ -414,10 +419,15 @@ def remove(kind: str, *, dry_run: bool = True) -> dict:
 		result["errors"] = [_error("NOT_FOUND", _("You have no {0} key.").format(_(KINDS[kind])))]
 		return result
 	doc = frappe.get_doc(DOCTYPE, name)
-	on = [r.title or r.model_id for r in doc.models if cint(r.enabled)]
+	on = sum(1 for r in doc.models if cint(r.enabled))
+	# A count, not the titles: the AI Audit Log keeps the preview's notes, and TMS Admins read it.
 	result["preview"] = preview(
 		changes=[field_change(DOCTYPE, name, "api_key", _("Set"), _("Removed"))],
-		notifications=[_("These leave My Models: {0}.").format(", ".join(on))] if on else [],
+		notifications=[
+			_("1 model leaves My Models.") if on == 1 else _("{0} models leave My Models.").format(on)
+		]
+		if on
+		else [],
 	)
 	mark = realtime_mark()
 	frappe.db.savepoint(SAVEPOINT)
@@ -439,6 +449,16 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 	user = frappe.session.user
 	default_model = cstr(default_model).strip() or None
 	now = state(user)
+	if not now["choose"]:
+		result["errors"] = [
+			_error(
+				"NOT_PERMITTED",
+				_("Everyone starts new chats with their role's default."),
+				_("A TMS Admin turns on Let People Choose a Model in Settings → AI Models."),
+				field="default_model",
+			)
+		]
+		return result
 	if default_model and not any(m["name"] == default_model for m in now["models"]):
 		result["errors"] = [
 			_error(

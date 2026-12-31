@@ -17,7 +17,8 @@ PRIVATE = ("text", "query", "page_context", "title", "messages", "content", "par
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+# The models list and the default can name the person's own key's models (brief 0050), which only they may see.
+@vecto_tool(read_only=True, private=("models", "default"))
 def status() -> dict:
 	"""READ: Whether Vecto AI chat works for this person now, and the models they may chat with.
 

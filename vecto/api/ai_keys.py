@@ -13,7 +13,9 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import ai_keys
 
-PRIVATE = ("api_key",)
+# Owner-only (decision 3): the key, and what it says about the person's keys, stay out of the AI Audit Log, which
+# TMS Admins read.
+PRIVATE = ("api_key", "keys", "models", "last_four", "model_ids", "choices", "default_model")
 Kind = Literal["anthropic", "openai"]
 
 
@@ -22,7 +24,7 @@ def _json(value):
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True)
+@vecto_tool(read_only=True, private=PRIVATE)
 def mine() -> dict:
 	"""READ: The person's own AI keys and the models they can chat with (My AI Models).
 
@@ -85,7 +87,7 @@ def save(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, destructive=True)
+@vecto_tool(read_only=False, idempotent=True, destructive=True, private=PRIVATE)
 def remove(kind: Kind, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
 	"""WRITE: Removes the person's own key for a provider; its models leave My Models. Chats it answered stay.
 
@@ -122,6 +124,6 @@ def save_defaults(
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, errors}. Codes: MODEL_NOT_ALLOWED, NO_CHANGE.
+		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED (choosing a model is off), MODEL_NOT_ALLOWED, NO_CHANGE.
 	"""
 	return ai_keys.save_defaults(default_model, dry_run=sbool(dry_run))
