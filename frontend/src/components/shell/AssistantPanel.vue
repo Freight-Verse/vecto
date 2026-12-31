@@ -86,7 +86,7 @@
 			v-else
 			:actions="actions"
 			:page-label="pageLabel"
-			@ask="ask"
+			@ask="(t) => composer?.send(t)"
 			@start="(t) => composer?.fill(t)"
 		/>
 		<ChatInput

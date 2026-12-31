@@ -131,7 +131,7 @@
 					v-else
 					:actions="actions"
 					:page-label="where.page ? where.label : null"
-					@ask="ask"
+					@ask="(t) => composer?.send(t)"
 					@start="(t) => composer?.fill(t)"
 				/>
 				<!-- The chat's page's suggested actions as chips (board 130); the full list is in the composer's menu. -->

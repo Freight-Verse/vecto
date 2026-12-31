@@ -69,6 +69,7 @@ const Dialog = defineComponent({
 		args: { type: Object, default: () => ({}) },
 		open: Boolean,
 		pin: { type: Function, default: null },
+		show: { type: Function, default: null },
 	},
 	setup: (p) => () =>
 		h("div", {
@@ -76,6 +77,8 @@ const Dialog = defineComponent({
 				? JSON.stringify(p.pin({ ok: true, version: "v1", modified: "m1", sort_order: 7 }))
 				: "",
 			"data-test": "dialog",
+			// How the preview shows a new action's empty Send (its Now column), and Fill In.
+			"data-show-send": p.show ? `${p.show("send", null)}|${p.show("send", "Fill In")}` : "",
 			"data-method": p.method,
 			"data-open": String(p.open),
 			"data-args": JSON.stringify(p.args),
@@ -271,6 +274,16 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect(w.find('[data-part="vecto.settings.suggested_actions.discard"]').exists()).toBe(true)
 		const pin = JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-pin")!)
 		expect(pin.values.sort_order).toBe(7)
+	})
+
+	it("shows a new action's empty When Clicked as empty in the preview (Codex)", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		await w.find('[data-part="vecto.settings.suggested_actions.add"]').trigger("click")
+		const shownSend = w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-show-send")!
+		expect(shownSend.split("|")[0]).not.toBe("Send Right Away")
+		expect(shownSend.split("|")[1]).toBe("Put It in the Message Box")
 	})
 
 	it("refuses to save a question with a placeholder the page can't fill", async () => {

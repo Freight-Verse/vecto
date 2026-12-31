@@ -196,6 +196,14 @@ describe("the welcome", () => {
 		w.unmount()
 	})
 
+	it("holds a welcome question at the daily limit, as the message box does (Codex)", async () => {
+		const { w } = await panel({ ...READY, daily_limit: 100, company_tokens_today: 100 })
+		await w.findAll('[data-part="vecto.chat.welcome.prompt"]')[0].trigger("click")
+		await flushPromises()
+		expect(api.post).not.toHaveBeenCalled()
+		w.unmount()
+	})
+
 	it("greets, offers this page's questions and recent chats; a question asks in a new chat", async () => {
 		const { w } = await panel(READY)
 		const welcome = w.find('[data-part="vecto.chat.welcome"]')

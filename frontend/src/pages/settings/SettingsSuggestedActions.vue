@@ -494,7 +494,8 @@ const pinModified = (r: WriteResult) => ({ modified: (r as WriteResult & { modif
 function show(field: string, value: unknown): string {
 	if (field === "page" && typeof value === "string") return labelOf(value)
 	if (field === "roles" && Array.isArray(value)) return rolesLabel(value.map(String))
-	if (field === "send") return value === "Fill In" ? __("Put It in the Message Box") : __("Send Right Away")
+	if (field === "send" && value)
+		return value === "Fill In" ? __("Put It in the Message Box") : __("Send Right Away")
 	return shown(value)
 }
 
