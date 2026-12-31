@@ -57,8 +57,8 @@ def test_provider(
 		model_ids: openai_compatible only: the Model IDs to use when the server has no /models list.
 
 	Returns:
-		{ok, models: [{model_id, title, tag (a first guess), tools (whether it calls tools; null: not known), known
-		(Vecto has it already)}], errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, AI_AUTH (key
+		{ok, models: [{model_id, title, tag (its saved tag, else a first guess), tools (whether it calls tools; null:
+		not known), known (Vecto has it already)}], skipped (IDs Flow can't save), errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, AI_AUTH (key
 		refused or missing), AI_UNREACHABLE, AI_NO_MODEL_LIST (no /models: type the Model IDs), AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED.
 	"""
 	return ai_models.test_provider(kind, api_key=api_key, base_url=base_url, model_ids=_json(model_ids))
