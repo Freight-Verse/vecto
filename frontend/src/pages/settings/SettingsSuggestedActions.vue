@@ -12,7 +12,7 @@
 				v-if="data?.can_edit"
 				:label="__('Reset to Vecto Defaults')"
 				data-part="vecto.settings.suggested_actions.reset"
-				@click="resetting = true"
+				@click="openReset"
 			/>
 			<Button
 				v-if="data?.can_edit"
@@ -53,7 +53,12 @@
 			>
 				<span class="flex-1">{{ __("Order changed, not saved yet.") }}</span>
 				<Button :label="__('Discard')" @click="order = null" />
-				<Button variant="solid" :label="__('Preview Order')" @click="ordering = true" />
+				<Button
+					variant="solid"
+					:label="__('Preview Order')"
+					data-part="vecto.settings.suggested_actions.preview-order"
+					@click="openOrder"
+				/>
 			</div>
 			<EmptyState
 				v-if="!rows.length"
@@ -531,6 +536,21 @@ function pickPage(id: string, force = false) {
 	if (reordered.value && !force) return keepOrder()
 	page.value = id
 	order.value = null // an order belongs to one page
+	return true
+}
+
+// Saving an order changes each moved action's `modified`, and Reset reloads the page: an edit open meanwhile would
+// then be refused or lost, so each waits until the edit is saved or discarded.
+function openOrder() {
+	if (unsavedDraft()) return keepDraft()
+	ordering.value = true
+	return true
+}
+
+function openReset() {
+	if (unsavedDraft()) return keepDraft()
+	if (reordered.value) return keepOrder()
+	resetting.value = true
 	return true
 }
 

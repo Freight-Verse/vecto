@@ -600,12 +600,9 @@ def reorder(page: str, order: list[str], *, version: str | None = None, dry_run:
 			_error("INVALID_OPTION", _("{0} isn't a page Vecto AI knows.").format(page), field="page")
 		]
 		return result
-	rows = frappe.get_all(
-		DOCTYPE, filters={"page": page}, fields=["name", "sort_order", "modified"], limit_page_length=0
-	)
-	result["version"] = hashlib.sha256(
-		"|".join(sorted(f"{r.name}@{r.modified}" for r in rows)).encode()
-	).hexdigest()[:16]
+	names = frappe.get_all(DOCTYPE, filters={"page": page}, pluck="name", limit_page_length=0)
+	rows = _locked(names, ["name", "sort_order", "modified"], lock=not dry_run)
+	result["version"] = _version(rows)
 	if not dry_run and version != result["version"]:
 		result["errors"] = [
 			_error("RECORD_CHANGED", _("This page's actions changed since the preview."), _("Preview again."))
@@ -658,7 +655,10 @@ def delete(action: str, *, modified: str | None = None, dry_run: bool = True) ->
 	if not (settings.can_manage() and frappe.has_permission(DOCTYPE, "delete")):
 		result["errors"] = [_not_permitted()]
 		return result
-	row = frappe.db.get_value(DOCTYPE, action, ["name", "label", "vecto_default", "modified"], as_dict=True)
+	# A confirm locks the row before comparing `modified`, and keeps the lock through the delete.
+	row = frappe.db.get_value(
+		DOCTYPE, action, ["name", "label", "vecto_default", "modified"], as_dict=True, for_update=not dry_run
+	)
 	if not row:
 		result["errors"] = [_error("NOT_FOUND", _("Suggested action {0} not found.").format(action))]
 		return result
@@ -722,11 +722,25 @@ def _defaults_by_key() -> dict[str, str]:
 	)
 
 
-def _defaults_version() -> str:
+def _locked(names: list[str], fields: list[str], lock: bool) -> list:
+	"""The rows by name; on a confirm each is locked first (by primary key, in one order), so the check against the
+	preview and the write that follows see the same rows: another admin's save waits instead of slipping between."""
+	if lock:
+		for name in sorted(names):
+			frappe.db.get_value(DOCTYPE, name, "name", for_update=True)
+	return frappe.get_all(
+		DOCTYPE, filters={"name": ("in", names or [""])}, fields=fields, limit_page_length=0
+	)
+
+
+def _version(rows) -> str:
+	return hashlib.sha256("|".join(sorted(f"{r.name}@{r.modified}" for r in rows)).encode()).hexdigest()[:16]
+
+
+def _defaults_version(lock: bool = False) -> str:
 	"""Vecto's actions as they stand, as one value: Reset's confirm must match what its preview read."""
-	rows = frappe.get_all(DOCTYPE, filters={"vecto_default": ("is", "set")}, fields=["name", "modified"])
-	parts = sorted(f"{r.name}@{r.modified}" for r in rows)
-	return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+	names = frappe.get_all(DOCTYPE, filters={"vecto_default": ("is", "set")}, pluck="name")
+	return _version(_locked(names, ["name", "modified"], lock))
 
 
 def reset_defaults(*, version: str | None = None, dry_run: bool = True) -> dict:
@@ -737,7 +751,7 @@ def reset_defaults(*, version: str | None = None, dry_run: bool = True) -> dict:
 	if not can_edit():
 		result["errors"] = [_not_permitted()]
 		return result
-	result["version"] = _defaults_version()
+	result["version"] = _defaults_version(lock=not dry_run)
 	if not dry_run and version != result["version"]:
 		result["errors"] = [
 			_error("RECORD_CHANGED", _("Vecto's actions changed since the preview."), _("Preview again."))

@@ -354,6 +354,33 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		).toBe("2026-12-31 12:00:00")
 	})
 
+	it("waits for an open edit before Preview Order or Reset", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const opened = (method: string) =>
+			w.find(`[data-method="vecto.api.ai_actions.${method}"]`).attributes("data-open")
+		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0].trigger("click")
+		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
+		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
+		expect(opened("reset_defaults")).toBe("false") // only the edit is open
+		await w
+			.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0]
+			.find("button")
+			.trigger("keydown", {
+				key: "ArrowDown",
+			})
+		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
+		expect(opened("reorder")).toBe("false")
+		expect(opened("reset_defaults")).toBe("false")
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
+		expect(opened("reset_defaults")).toBe("false") // the new order still waits
+		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
+		expect(opened("reorder")).toBe("true")
+	})
+
 	it("drops a reply older than the last", async () => {
 		let first: (v: ActionsOverview) => void = () => {}
 		get

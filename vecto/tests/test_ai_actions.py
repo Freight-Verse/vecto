@@ -3,6 +3,8 @@
 
 """Vecto AI suggested actions (brief 0051 part 1, boards 122 and 126)."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 
@@ -248,6 +250,36 @@ class TestSuggestedActions(FrappeTestCase):
 			ai_actions.reorder("claims", [second, first], dry_run=False)["errors"][0]["code"],
 			"RECORD_CHANGED",
 		)
+
+	def test_confirms_lock_the_rows_before_checking_them(self):
+		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
+		frappe.set_user(self.admin)
+		real = frappe.db.get_value
+		locked = []
+
+		def spy(*args, **kwargs):
+			if kwargs.get("for_update") and args and args[0] == ai_actions.DOCTYPE:
+				locked.append(args[1])
+			return real(*args, **kwargs)
+
+		seen = ai_actions.reorder("claims", [second, first])
+		gone = ai_actions.delete(first)
+		with patch.object(frappe.db, "get_value", side_effect=spy):
+			ai_actions.reorder("claims", [second, first])  # a dry run locks nothing
+			self.assertEqual(locked, [])
+			ai_actions.reorder("claims", [second, first], version=seen["version"], dry_run=False)
+			self.assertEqual(sorted(locked), sorted([first, second]))
+			locked.clear()
+			ai_actions.delete(
+				first, modified=frappe.db.get_value(ai_actions.DOCTYPE, first, "modified"), dry_run=False
+			)
+			self.assertGreaterEqual(
+				locked.count(first), 2
+			)  # Vecto locks before its check; delete_doc locks again
+			locked.clear()
+			ai_actions.reset_defaults(version="x", dry_run=False)
+			self.assertIn(self.default("loads-exceptions"), locked)
+		self.assertTrue(gone["ok"])
 
 	def test_own_actions_are_deleted_and_vectos_turned_off(self):
 		name = self.add()
