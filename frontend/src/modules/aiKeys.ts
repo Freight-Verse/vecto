@@ -21,7 +21,14 @@ export type MyAiModels = {
 	choices: ChatModel[]
 	// default_model: what they saved (null: their role's default, role_default).
 	// choose: Let People Choose a Model; off, everyone starts with their role's default and can't change it.
-	defaults: { default_model: string | null; role_default: string | null; choose: boolean; on_failure: string }
+	// fallback: what answers when nothing is saved (the role's default, else the first of their own models).
+	defaults: {
+		default_model: string | null
+		role_default: string | null
+		fallback?: string | null
+		choose: boolean
+		on_failure: string
+	}
 }
 // A model a key offers, from a key test.
 export type ListedModel = { model_id: string; title: string; company: boolean }

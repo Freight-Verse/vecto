@@ -398,6 +398,26 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertEqual([e["code"] for e in answer["errors"]], ["VALIDATION"])
 		self.assertNotIn("Secret Model", frappe.as_json(answer))
 
+	def test_switching_between_two_of_my_models_with_one_title_says_which(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "chat_let_choose", 1)
+		frappe.set_user(self.dispatcher)
+		real = chat.state()
+		twin = {**next(m for m in real["models"] if m["name"] == FABLE), "name": "own:anthropic:claude-twin"}
+		real["models"].append(twin)
+		with patch("vecto.services.chat.state", return_value=real):
+			self.assertTrue(ai_keys.save_defaults(twin["name"], dry_run=False)["ok"])
+			change = ai_keys.save_defaults(FABLE)["preview"]["changes"][0]
+		self.assertNotEqual(change["from"], change["to"])
+		self.assertIn("claude-fable-5-2", change["to"])
+
+	def test_with_no_role_default_my_defaults_name_my_first_model(self):
+		self.add_key(self.dispatcher)
+		frappe.set_user(self.dispatcher)
+		real = chat.state()
+		with patch("vecto.services.chat.state", return_value={**real, "company_default": None}):
+			self.assertEqual(ai_keys.mine()["defaults"]["fallback"], FABLE)
+
 	def test_two_models_with_one_title_can_be_switched(self):
 		twins = [
 			{"model_id": "gpt-x-2026-01", "title": "GPT X"},

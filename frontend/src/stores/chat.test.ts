@@ -564,6 +564,13 @@ describe("review fixes, round 9", () => {
 		chat.stopPolling()
 	})
 
+	it("a chat opened before status loads keeps its own model", () => {
+		chat.status = null
+		chat.model = "own:anthropic:claude-fable-5-2"
+		chat.show(convo("c1", { model: "m1" }), true)
+		expect(chat.model).toBe("m1")
+	})
+
 	it("opening a chat whose model is gone starts on the default, not the model picked before", () => {
 		const own = "own:anthropic:claude-fable-5-2"
 		chat.status = { ready: true, models: [{ name: "m1" }, { name: own }], default: "m1" } as never

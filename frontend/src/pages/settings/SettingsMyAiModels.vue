@@ -382,9 +382,17 @@ const ownTitle = computed(() =>
 )
 const startOptions = computed(() => {
 	const role = data.value?.choices.find((m) => m.name === data.value?.defaults.role_default)
+	// No role default: the first of their own models answers, on their key, and the option says so.
+	const fallback = role
+		? null
+		: data.value?.choices.find((m) => m.own && m.name === data.value?.defaults.fallback)
 	return [
 		{
-			label: role ? __("My Role's Default ({0})", [role.title]) : __("My Role's Default"),
+			label: role
+				? __("My Role's Default ({0})", [role.title])
+				: fallback
+					? __("First of My Models ({0} · your key)", [ownTitle.value(fallback)])
+					: __("My Role's Default"),
 			value: ROLE_DEFAULT,
 		},
 		...(data.value?.choices ?? []).map((m) => ({

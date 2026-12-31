@@ -231,6 +231,9 @@ def mine() -> dict:
 			# What they saved, while they may still use it; None means their role's default (`role_default`).
 			"default_model": saved if any(m["name"] == saved for m in now["models"]) else None,
 			"role_default": now["company_default"],
+			# What answers when nothing is saved: the role's default, or with none, the first of their own models.
+			"fallback": now["company_default"]
+			or next((m["name"] for m in now["models"] if m.get("own")), None),
 			"choose": now[
 				"choose"
 			],  # off: everyone starts with their role's default, and it can't be changed
@@ -541,6 +544,7 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		return result
 
 	titles = [m["title"] for m in now["models"] if not m.get("own")]  # a title shared among company models
+	own_titles = [m["title"] for m in now["models"] if m.get("own")]
 
 	def title(name):
 		# Says whose key pays: a company and an own model may share a title (an own model's ID is withheld).
@@ -549,6 +553,8 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		m = next((m for m in now["models"] if m["name"] == name), None)
 		shown = (m or {}).get("title") or name
 		if parse(name):
+			if own_titles.count(shown) > 1:  # two of their own models share it: the Model ID tells them apart
+				shown = f"{shown} ({parse(name)[1]})"
 			return _("{0} (your key)").format(shown)
 		return f"{shown} ({name})" if titles.count(shown) > 1 else shown
 

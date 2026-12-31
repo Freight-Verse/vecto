@@ -205,6 +205,19 @@ describe("Settings · My AI Models (board 132)", () => {
 		expect(vm.toggles).toEqual({})
 	})
 
+	it("with no role default, the first option names my model that answers, on my key", async () => {
+		get.mockResolvedValue({
+			...DATA,
+			defaults: { ...DATA.defaults, role_default: null, fallback: "own:anthropic:claude-fable-5-2" },
+		})
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			startOptions: { label: string }[]
+		}
+		expect(vm.startOptions[0].label).toBe("First of My Models (Claude Fable 5.2 · your key)")
+	})
+
 	it("two of a key's models with one title show their Model IDs", async () => {
 		const twins = [
 			{ model_id: "gpt-x-01", title: "GPT X", enabled: true, company: false },
