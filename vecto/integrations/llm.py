@@ -506,10 +506,6 @@ def _company_route(model: str) -> tuple[str, str | None, dict]:
 	return model_id, api_base, config
 
 
-def _reported(count) -> int | None:
-	return None if count is None else int(count)
-
-
 def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, should_stop) -> ChatTurn:
 	params = {
 		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
@@ -535,8 +531,12 @@ def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, sh
 		for chunk in stream:
 			usage = getattr(chunk, "usage", None)
 			if usage:
-				turn.input_tokens = _reported(getattr(usage, "prompt_tokens", None))
-				turn.output_tokens = _reported(getattr(usage, "completion_tokens", None))
+				# A count may come in its own chunk: keep each one the provider sent (a 0 too), never unset one.
+				prompt, completion = (getattr(usage, k, None) for k in ("prompt_tokens", "completion_tokens"))
+				if prompt is not None:
+					turn.input_tokens = int(prompt)
+				if completion is not None:
+					turn.output_tokens = int(completion)
 			for choice in getattr(chunk, "choices", None) or ():
 				delta = getattr(choice, "delta", None)
 				if getattr(choice, "finish_reason", None):

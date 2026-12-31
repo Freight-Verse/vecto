@@ -1498,7 +1498,9 @@ class Answer:
 				{
 					"doctype": "Vecto AI Usage",
 					"person": self.doc.person,
-					"day": getdate(),
+					# The answer's day, as the backfill and My AI Usage's cards: one finishing after midnight stays
+					# on the day it started.
+					"day": getdate(self.doc.creation),
 					"answer": self.doc.name,
 					"conversation": self.doc.conversation,
 					**_model_fields(model),

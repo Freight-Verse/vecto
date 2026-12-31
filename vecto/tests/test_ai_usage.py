@@ -646,3 +646,29 @@ class TestAiUsage(FrappeTestCase):
 		self.run_answer(message, lambda **kw: iter(reply))
 		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
 		self.assertEqual((row.input_tokens, row.output_tokens), (6000, 0))
+
+	def test_counts_sent_in_separate_chunks_are_both_kept(self):
+		from types import SimpleNamespace
+
+		from vecto.tests.test_chat import chunk
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		reply = [
+			chunk(usage=SimpleNamespace(prompt_tokens=6000, completion_tokens=None)),
+			chunk("Late loads."),
+			chunk(finish="stop", usage=SimpleNamespace(prompt_tokens=None, completion_tokens=40)),
+		]
+		self.run_answer(message, lambda **kw: iter(reply))
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertEqual((row.input_tokens, row.output_tokens), (6000, 40))
+
+	def test_an_answer_past_midnight_counts_on_the_day_it_started(self):
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		yesterday = add_days(now_datetime(), -1)
+		frappe.db.set_value("Vecto AI Message", message, "creation", yesterday, update_modified=False)
+		self.run_answer(message, lambda **kw: iter(says("Late loads.")))
+		self.assertEqual(
+			frappe.db.get_value("Vecto AI Usage", {"answer": message}, "day"), getdate(yesterday)
+		)
