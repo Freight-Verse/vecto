@@ -1144,6 +1144,11 @@ class Answer:
 					own=own,
 				)
 			except VectoError as e:
+				if len(self.text) > streamed:
+					# It failed after writing: the provider took the prompt and wrote this much, so it counts.
+					self._count(
+						model, _estimated_prompt(messages, tools), max(1, (len(self.text) - streamed) // 4)
+					)
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
 				fallback = (
@@ -1168,14 +1173,11 @@ class Answer:
 				continue
 			# A stopped stream or a provider that sends no usage still counts: about four characters a token, so the
 			# daily limit isn't undercounted.
-			used_in = turn.input_tokens or _estimated_prompt(messages, tools)
-			used_out = turn.output_tokens or _estimated_tokens(turn)
-			self.input_tokens += used_in
-			# A provider that sends no usage still counts against the cap: about four characters a token.
-			self.output_tokens += used_out
-			split = self.usage.setdefault(model, [0, 0])
-			split[0] += used_in
-			split[1] += used_out
+			self._count(
+				model,
+				turn.input_tokens or _estimated_prompt(messages, tools),
+				turn.output_tokens or _estimated_tokens(turn),
+			)
 			if turn.stopped or self._stopped():
 				return self.finish("stopped")
 			if turn.finish_reason == "length":
@@ -1463,6 +1465,14 @@ class Answer:
 		_save(self.conversation)
 		_commit()
 		self._publish("done", status=status, error_code=code, parts=self.parts)
+
+	def _count(self, model: str, used_in: int, used_out: int) -> None:
+		"""Adds one request's tokens to the answer's total (the per-answer cap) and to its model's key."""
+		self.input_tokens += used_in
+		self.output_tokens += used_out
+		split = self.usage.setdefault(model, [0, 0])
+		split[0] += used_in
+		split[1] += used_out
 
 	def _record_usage(self) -> None:
 		"""One Vecto AI Usage row per model this answer used: what the daily limit and AI Usage count, kept when the

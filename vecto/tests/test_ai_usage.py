@@ -39,6 +39,8 @@ class TestAiUsage(FrappeTestCase):
 		frappe.db.delete("Vecto AI Conversation", {"person": ("in", people)})
 		frappe.db.delete("Vecto AI Usage", {"person": ("in", people)})
 		frappe.db.delete("Notification Log", {"document_type": "User", "from_user": ("in", people)})
+		for person in people:  # Ask for More's reservation outlives a test (Redis)
+			frappe.cache.delete(frappe.cache.make_key(f"vecto:ai_usage:asked:{person}:{getdate()}"))
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -371,6 +373,37 @@ class TestAiUsage(FrappeTestCase):
 		with patch.object(ai_usage, "is_notifications_enabled", return_value=False):
 			asked = ai_usage.ask_for_more(dry_run=False)
 		self.assertEqual([e["code"] for e in asked["errors"]], ["NOT_PERMITTED"])
+		self.assertFalse(
+			frappe.db.exists("Notification Log", {"from_user": self.dispatcher, "document_type": "User"})
+		)
+
+	def test_a_stream_that_fails_after_writing_still_counts(self):
+		from vecto.tests.test_chat import chunk
+
+		timeout = type("Timeout", (Exception,), {})
+
+		def provider(**kw):
+			def stream():
+				yield chunk("The late loads are " * 20)
+				raise timeout("the connection dropped")
+
+			return stream()
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		_completion, done = self.run_answer(message, provider)
+		self.assertEqual(done.status, "failed")
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertGreater(row.input_tokens, 100)  # the prompt it took
+		self.assertGreaterEqual(row.output_tokens, 90)  # what it wrote, about four characters a token
+
+	def test_two_requests_at_once_ask_once(self):
+		self.used(self.dispatcher, 1000)
+		frappe.set_user(self.dispatcher)
+		self.assertTrue(ai_usage._reserve_today(self.dispatcher))  # the other request took it a moment ago
+		with patch.object(ai_usage, "_admins", return_value=[self.admin]):
+			again = ai_usage.ask_for_more(dry_run=False)
+		self.assertEqual([e["code"] for e in again["errors"]], ["NO_CHANGE"])
 		self.assertFalse(
 			frappe.db.exists("Notification Log", {"from_user": self.dispatcher, "document_type": "User"})
 		)

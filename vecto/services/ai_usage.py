@@ -10,7 +10,16 @@ from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
 from frappe.desk.doctype.notification_settings.notification_settings import is_notifications_enabled
 from frappe.query_builder.functions import Count
-from frappe.utils import add_days, cint, get_first_day, get_fullname, getdate
+from frappe.utils import (
+	add_days,
+	cint,
+	get_datetime,
+	get_first_day,
+	get_fullname,
+	getdate,
+	now_datetime,
+	time_diff_in_seconds,
+)
 
 from vecto.exceptions import VectoError
 from vecto.install import TMS_ROLES
@@ -326,6 +335,11 @@ def ask_for_more(*, dry_run: bool = True) -> dict:
 		notifications=[_("{0} TMS Admins get a notification: {1}").format(len(admins), subject)],
 	)
 	if not dry_run:
+		# Once a day, also for two requests at the same moment: a reservation in Redis until the site's midnight,
+		# taken atomically; the notifications stay the record once it expires.
+		if not _reserve_today(user):
+			result["errors"] = [_error("NO_CHANGE", _("You already asked today."), _("A TMS Admin has it."))]
+			return result
 		make_notification_logs(
 			frappe._dict(
 				{
@@ -353,6 +367,12 @@ def _admins() -> list[str]:
 		and frappe.db.get_value("User", u, "enabled")
 		and is_notifications_enabled(u)
 	]
+
+
+def _reserve_today(user: str) -> bool:
+	left = time_diff_in_seconds(get_datetime(add_days(getdate(), 1)), now_datetime())
+	key = frappe.cache.make_key(f"vecto:ai_usage:asked:{user}:{getdate()}")
+	return bool(frappe.cache.set(key, 1, nx=True, ex=max(1, int(left))))
 
 
 def _asked_today(user: str) -> bool:
