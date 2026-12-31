@@ -342,12 +342,21 @@ def picker_rows() -> dict:
 # --- testing a provider -----------------------------------------------------------------------------------------
 
 
+def _typed_key(api_key: str | None) -> str | None:
+	"""The key typed, or None. A key of only asterisks is Frappe's placeholder for "keep the saved one", which would
+	leave the old key in place (even at a new address): refused."""
+	key = cstr(api_key).strip() or None
+	if key and set(key) == {"*"}:
+		raise _bad("INVALID_VALUE", _("Paste the real key."), field="api_key")
+	return key
+
+
 def _key_and_url(kind: str, api_key: str | None, base_url: str | None) -> tuple[str | None, str | None, bool]:
 	"""The key and address a test or connect uses: the one typed, else the saved key, but only at the address it was
 	saved with (a saved key never goes to a new address). Returns (key, base_url, saved_key_used)."""
 	_check_here(kind)
 	name = provider_name(kind)
-	key = cstr(api_key).strip() or None
+	key = _typed_key(api_key)
 	if kind == "openai_compatible" and not cstr(base_url).strip() and not key:
 		# No address given: the saved one (screens only see it without its path).
 		base_url = frappe.db.get_value("Flow Provider", name, "base_url")
@@ -394,9 +403,22 @@ def test_provider(
 		titles = {m["model_id"]: m["title"] for m in found}
 		found = [{"model_id": i, "title": titles.get(i, i)} for i in ids]
 	known = _known(kind)
+	saved_tags = dict(
+		frappe.get_all(
+			"Vecto AI Model",
+			filters={"flow_model": ("in", list(known.values()) or [""])},
+			fields=["flow_model", "tag"],
+			as_list=True,
+		)
+	)
 	tools = kind != "openai_compatible" or None  # Anthropic's and OpenAI's chat models call tools
+
+	def tag_of(model_id):
+		# A model Vecto has keeps the tag an admin gave it; a new one gets a first guess.
+		return saved_tags.get(known[model_id]) or "" if model_id in known else guess_tag(model_id)
+
 	out["models"] = [
-		{**m, "tag": guess_tag(m["model_id"]), "tools": tools, "known": m["model_id"] in known}
+		{**m, "tag": tag_of(m["model_id"]), "tools": tools, "known": m["model_id"] in known}
 		for m in found[:500]
 	]
 	out["ok"] = True
@@ -645,6 +667,7 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 		elif m["tag"]:
 			row = frappe.get_doc("Vecto AI Model", {"flow_model": flow.name})
 			if row.tag != m["tag"]:
+				changes.append(field_change("Vecto AI Model", row.name, "tag", row.tag or None, m["tag"]))
 				row.tag = m["tag"]
 				row.save(ignore_permissions=True)
 	if turned_on:
@@ -916,11 +939,20 @@ def validate_model_row(doc) -> None:
 		frappe.throw(_("A role is listed twice under Default For."))
 	if not roles:
 		return
-	clash = frappe.get_all(
-		"Has Role",
-		filters={"parenttype": "Vecto AI Model", "role": ("in", roles), "parent": ("!=", doc.name or "")},
-		fields=["parent", "role"],
-		limit=1,
+	# Two admins giving one role to two models at once: TMS Settings' rows are the shared lock, taken first, and the
+	# check reads what the other committed while this one waited (a locking read, not the transaction's snapshot).
+	frappe.db.get_singles_dict("TMS Settings", for_update=True)
+	held = frappe.qb.DocType("Has Role")
+	clash = (
+		frappe.qb.from_(held)
+		.select(held.parent, held.role)
+		.where(held.parenttype == "Vecto AI Model")
+		.where(held.parentfield == "default_for")
+		.where(held.role.isin(roles))
+		.where(held.parent != (doc.name or ""))
+		.limit(1)
+		.for_update()
+		.run(as_dict=True)
 	)
 	if clash:
 		other = frappe.db.get_value("Vecto AI Model", clash[0].parent, "flow_model")
@@ -994,9 +1026,13 @@ def set_provider_key(
 			)
 		]
 		return result
+	try:
+		key = _typed_key(api_key) or ""
+	except VectoError as e:
+		result["errors"] = [_error(e.code, e.message, e.hint, field="api_key")]
+		return result
 	doc = frappe.get_doc("Flow Provider", name)
 	had = bool(doc.get_password("api_key", raise_exception=False))
-	key = cstr(api_key).strip()
 	changes = []
 	if key:
 		changes.append(

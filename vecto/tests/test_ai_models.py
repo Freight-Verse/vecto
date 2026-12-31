@@ -391,6 +391,35 @@ class TestAIModels(FrappeTestCase):
 			ai_models.test_provider(kind)  # no address: the saved one, with its key
 		self.assertEqual(listed.call_args.args[1:], (KEY, url))
 
+	def test_a_placeholder_key_is_refused_and_never_keeps_the_old_one(self):
+		kind = "openai_compatible"
+		with patch("vecto.integrations.llm.list_models", return_value=[{"model_id": "m1", "title": "m1"}]):
+			self.assertTrue(
+				self.connect(kind=kind, base_url="https://k1.example.com/v1", models=["m1"])["ok"]
+			)
+		moved = self.connect(
+			kind=kind, api_key="********", base_url="https://k2.example.com/v1", models=["m1"]
+		)
+		self.assertEqual(moved["errors"][0]["code"], "INVALID_VALUE")
+		self.assertEqual(moved["errors"][0]["field"], "api_key")
+		self.assertEqual(
+			ai_models.set_provider_key(kind, api_key="****")["errors"][0]["code"], "INVALID_VALUE"
+		)
+		provider = frappe.get_doc("Flow Provider", ai_models.provider_name(kind))
+		self.assertEqual(provider.base_url, "https://k1.example.com/v1")
+
+	def test_reconnecting_keeps_a_models_tag_unless_changed_and_shows_a_change(self):
+		self.connect()
+		opus = self.flow_model("claude-opus-5-5")
+		self.addCleanup(frappe.db.set_value, "Vecto AI Model", {"flow_model": opus}, "tag", "Best")
+		frappe.db.set_value("Vecto AI Model", {"flow_model": opus}, "tag", "Fast")
+		with patch("vecto.integrations.llm.list_models", return_value=FOUND[:1]):
+			tested = ai_models.test_provider("anthropic", api_key=KEY)
+		self.assertEqual(tested["models"][0]["tag"], "Fast")  # its own tag, not a guess
+		changed = self.connect(dry_run=True, models=[{**FOUND[0], "tag": "Balanced"}])
+		tags = [c for c in changed["preview"]["changes"] if c["field"] == "tag"]
+		self.assertEqual([(c["from"], c["to"]) for c in tags], [("Fast", "Balanced")])
+
 	def test_a_stale_screen_cant_save_a_model(self):
 		self.connect()
 		opus = self.flow_model("claude-opus-5-5")
