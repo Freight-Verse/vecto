@@ -437,11 +437,55 @@ def chat_turn(
 	agreed: set[str] | frozenset[str] = frozenset(),
 	on_text=None,
 	should_stop=None,
+	own: tuple[str, str, str] | None = None,
 ) -> ChatTurn:
 	"""One streamed request to a Flow Model in a chat (brief 0049): OpenAI-style `messages` and `tools`. `on_text`
 	gets each piece of text as it arrives; `should_stop()` is asked between pieces. The request goes only to a
 	destination in `agreed` (TMS Settings `chat_consent`). Never logged or cached. Raises VectoError: AI_NOT_SET_UP,
-	AI_TIMEOUT, AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED."""
+	AI_TIMEOUT, AI_AUTH, AI_RATE_LIMIT, AI_MODEL_NOT_FOUND, AI_FAILED.
+
+	`own`: (route, model ID, key) for a model from a person's own key (brief 0050): sent to the provider's public
+	endpoint with that key, never through a Flow Model; `model` is then only its name in messages."""
+	if own:
+		model_id, api_base, config = _own_route(*own)
+	else:
+		model_id, api_base, config = _company_route(model)
+	if _fingerprint(model_id, api_base) not in agreed:
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("The AI model {0}'s provider or endpoint isn't one chat was turned on for.").format(model),
+			_("A TMS Admin turns Chat Sends Data to the Provider off and on again in Vecto Settings."),
+		)
+	return _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, should_stop)
+
+
+OWN_ROUTES = frozenset({"anthropic", "openai"})
+
+
+def own_destination(route: str) -> str:
+	"""The agreement fingerprint of a provider's public endpoint, where own keys go."""
+	return fingerprint(f"{route}|")
+
+
+def _own_route(route: str, model_id: str, api_key: str) -> tuple[str, str | None, dict]:
+	if route not in OWN_ROUTES or not model_id or not api_key:
+		raise VectoError(
+			"AI_NOT_SET_UP", _("Your own key can't be used for this model."), _("Add the key again.")
+		)
+	full = f"{route}/{model_id}"
+	if _server_reroutes(full) or _server_endpoints(full):
+		# The server's litellm settings would send the person's key or the chat somewhere other than the provider.
+		raise VectoError(
+			"AI_NOT_SET_UP",
+			_("This server's AI settings would send your key's requests elsewhere."),
+			_(
+				"A System Manager removes litellm's endpoint, alias, fallback and debug settings on this server."
+			),
+		)
+	return full, None, {"api_key": api_key}
+
+
+def _company_route(model: str) -> tuple[str, str | None, dict]:
 	if not model_ready(model):
 		raise VectoError(
 			"AI_NOT_SET_UP",
@@ -458,12 +502,10 @@ def chat_turn(
 			_("The AI model {0} can't be used: its provider isn't set up.").format(model),
 			_("A System Manager checks the provider in Settings → Models."),
 		) from None
-	if _fingerprint(model_id, api_base) not in agreed:
-		raise VectoError(
-			"AI_NOT_SET_UP",
-			_("The AI model {0}'s provider or endpoint isn't one chat was turned on for.").format(model),
-			_("A TMS Admin turns Chat Sends Data to the Provider off and on again in Vecto Settings."),
-		)
+	return model_id, api_base, config
+
+
+def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, should_stop) -> ChatTurn:
 	params = {
 		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
 		"model": model_id,

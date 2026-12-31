@@ -82,6 +82,8 @@ export type AuditEntry = Omit<AuditRow, "result"> & {
 	changes_omitted: number
 	chain: AuditRow[]
 	chain_total: number
+	// Which key answered a Vecto AI call (brief 0050): "Personal" for a person's own key.
+	key_kind?: "Company" | "Personal" | null
 }
 
 /** What a call was about: its record's number, or how many a list returned ("12 results"). */

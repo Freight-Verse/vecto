@@ -49,7 +49,29 @@ export type AiModelsData = {
 	on_failure_options: string[]
 	roles: string[]
 	chat_on: boolean
+	personal: PersonalKeys
 	modified: string
+}
+
+// Board 125's Personal Keys (brief 0050 part 2).
+export type PersonalKeys = {
+	on: boolean
+	roles: string[]
+	on_failure: string
+	on_failure_options: string[]
+	people: number
+}
+
+/** The Personal Keys values that differ from what's saved, as save_personal_keys takes them. */
+export function personalChanges(
+	saved: PersonalKeys,
+	draft: { on: boolean; roles: string[]; on_failure: string },
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {}
+	if (draft.on !== saved.on) out.on = draft.on ? 1 : 0
+	if ([...draft.roles].sort().join("\n") !== [...saved.roles].sort().join("\n")) out.roles = draft.roles
+	if (draft.on_failure !== saved.on_failure) out.on_failure = draft.on_failure
+	return out
 }
 
 export type FoundModel = {

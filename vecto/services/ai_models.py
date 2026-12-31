@@ -236,8 +236,134 @@ def overview() -> dict:
 		"on_failure_options": list(ON_FAILURE),
 		"roles": [*CHAT_ROLES, *sorted(used - set(CHAT_ROLES))],
 		"chat_on": bool(cint(values.get("chat_sends_data"))),
+		"personal": _personal(values),
 		"modified": cstr(frappe.db.get_single_value("TMS Settings", "modified")),
 	}
+
+
+def _personal(values: dict) -> dict:
+	"""Board 125's Personal Keys section: on, the roles that may add keys, If Your Key Fails, and how many people have
+	a key (never whose)."""
+	from vecto.services import ai_keys
+
+	people = frappe.db.sql("select count(distinct person) from `tabVecto AI Personal Key`")[0][0]
+	return {
+		"on": bool(cint(values.get("personal_keys_on"))),
+		"roles": ai_keys.key_roles(),
+		"on_failure": values.get("personal_on_failure") or ai_keys.ON_FAILURE[0],
+		"on_failure_options": list(ai_keys.ON_FAILURE),
+		"people": cint(people),
+	}
+
+
+def save_personal_keys(values: dict, *, modified: str | None = None, dry_run: bool = True) -> dict:
+	"""Board 125's Personal Keys: Let People Add Their Own Keys (`on`), Roles That Can Add Keys (`roles`; none: TMS
+	Admins only) and If Your Key Fails (`on_failure`). Turning keys on agrees that chats with own keys go to
+	Anthropic's and OpenAI's public endpoints, as the preview says (DECISION_LOG 2026-12-31). Returns {ok, dry_run,
+	replayed, preview, errors} (codes: NOT_PERMITTED, FIELD_NOT_EDITABLE, INVALID_VALUE, RECORD_CHANGED, NO_CHANGE,
+	VALIDATION)."""
+	from vecto.services import ai_keys
+
+	result = _result(dry_run)
+	if not can_manage():
+		result["errors"] = [_not_permitted()]
+		return result
+	values = dict(values or {})
+	extra = [f for f in values if f not in ("on", "roles", "on_failure")]
+	if extra:
+		result["errors"] = [
+			_error("FIELD_NOT_EDITABLE", _("{0} can't be changed here.").format(extra[0]), field=extra[0])
+		]
+		return result
+	try:
+		roles = _roles_arg(values["roles"], "roles") if "roles" in values else None
+	except VectoError as e:
+		result["errors"] = [_error(e.code, e.message, field="roles")]
+		return result
+	if "on_failure" in values and values["on_failure"] not in ai_keys.ON_FAILURE:
+		result["errors"] = [
+			_error(
+				"INVALID_VALUE",
+				_("If Your Key Fails is {0} or {1}.").format(*ai_keys.ON_FAILURE),
+				field="on_failure",
+			)
+		]
+		return result
+	doc = frappe.get_doc("TMS Settings")
+	if modified and get_datetime(modified) != get_datetime(doc.modified):
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED", _("Someone changed Vecto AI settings since you opened them."), _("Reload.")
+			)
+		]
+		return result
+	was = _personal(frappe.db.get_singles_dict("TMS Settings"))
+	changes, notes = [], []
+	if "on" in values and bool(cint(values["on"])) != was["on"]:
+		on = bool(cint(values["on"]))
+		changes.append(
+			field_change(
+				"TMS Settings",
+				"TMS Settings",
+				"personal_keys_on",
+				_("Off") if on else _("On"),
+				_("On") if on else _("Off"),
+			)
+		)
+		if on:
+			notes.append(
+				_(
+					"Chats with people's own keys will be sent to Anthropic and OpenAI at their public endpoints "
+					"(api.anthropic.com, api.openai.com): only what the person can see, per question. Their provider "
+					"bills them."
+				)
+			)
+		else:
+			notes.append(_("Own keys stop being used at once. People keep their keys and can remove them."))
+	if roles is not None and sorted(roles) != sorted(was["roles"]):
+		changes.append(
+			field_change(
+				"TMS Settings",
+				"TMS Settings",
+				"personal_key_roles",
+				", ".join(was["roles"]) or _("TMS Admins only"),
+				", ".join(roles) or _("TMS Admins only"),
+			)
+		)
+	if "on_failure" in values and values["on_failure"] != was["on_failure"]:
+		changes.append(
+			field_change(
+				"TMS Settings", "TMS Settings", "personal_on_failure", was["on_failure"], values["on_failure"]
+			)
+		)
+	if not changes:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	result["preview"] = preview(changes=changes, notifications=notes)
+	mark = realtime_mark()
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		from vecto.services.settings import _fill_defaults
+
+		_fill_defaults(doc)  # a Single saves whole: settings never stored keep their defaults
+		if "on" in values:
+			doc.personal_keys_on = int(bool(cint(values["on"])))
+		if roles is not None:
+			doc.set("personal_key_roles", [{"role": r} for r in roles])
+		if "on_failure" in values:
+			doc.personal_on_failure = values["on_failure"]
+		elif not doc.personal_on_failure:
+			doc.personal_on_failure = ai_keys.ON_FAILURE[0]
+		doc.save()
+	except (frappe.ValidationError, VectoError) as e:
+		rollback_quietly(SAVEPOINT, mark)
+		frappe.clear_last_message()
+		result.update(preview=None, errors=[_error("VALIDATION", cstr(getattr(e, "message", None) or e))])
+		return result
+	if dry_run:
+		rollback_quietly(SAVEPOINT, mark)
+	result["ok"] = True
+	return result
 
 
 def _models() -> list[dict]:
@@ -819,6 +945,8 @@ def _flow_save(doc, *, insert: bool = False) -> None:
 def _free_title(title: str, label: str) -> str:
 	"""A Flow Model title no other model has (Flow names models by title)."""
 	title = cstr(title).strip()[:120] or label
+	if title.lower().startswith("own:"):
+		title = title[4:].strip() or label  # "own:…" names an own key's model (brief 0050)
 	if not frappe.db.exists("Flow Model", title):
 		return title
 	candidate = f"{title} ({label})"
@@ -1022,6 +1150,15 @@ def save_model(
 		rollback_quietly(SAVEPOINT, mark)
 	result["ok"] = True
 	return result
+
+
+def _roles_arg(value, field: str) -> list[str]:
+	"""A list of existing role names, without repeats. Raises VectoError INVALID_VALUE."""
+	if not isinstance(value, list) or not all(isinstance(r, str) for r in value):
+		raise _bad("INVALID_VALUE", _("Roles are a list of role names."), field=field)
+	if any(not frappe.db.exists("Role", r) for r in value):
+		raise _bad("INVALID_VALUE", _("No such role."), field=field)
+	return list(dict.fromkeys(value))
 
 
 def _check_model_values(values: dict) -> list[dict]:

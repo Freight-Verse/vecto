@@ -18,13 +18,17 @@ MAX_KEY_LENGTH = 140
 DEFAULT_RETENTION_HOURS = 24
 
 
-def run_once(scope: str, key: str, payload: dict, fn: Callable[[], dict]) -> dict:
+def run_once(
+	scope: str, key: str, payload: dict, fn: Callable[[], dict], stored: Callable[[dict], dict] | None = None
+) -> dict:
 	"""Run `fn` once per (current user, scope, key).
 
 	- First call: run fn; if it succeeds, store its response in the same transaction and return it.
 	- Same key and payload: return the stored response with `replayed: True`; fn isn't called.
 	- Same key, different payload: an IDEMPOTENCY_CONFLICT error; fn isn't called.
 	- fn raising, or returning `ok: False`: nothing is stored, so a corrected retry with the key works.
+	- `stored`: what of the response to keep for replays (a tool's private fields withheld), since TMS Admins and
+	  System Managers read these records; the first call still returns the whole response.
 	"""
 	key = (key or "").strip()
 	if not key or len(key) > MAX_KEY_LENGTH:
@@ -51,7 +55,7 @@ def run_once(scope: str, key: str, payload: dict, fn: Callable[[], dict]) -> dic
 				"scope": scope,
 				"idempotency_key": key,
 				"payload_hash": digest,
-				"response": json.dumps(result, default=str),
+				"response": json.dumps(stored(result) if stored else result, default=str),
 				"expires_at": add_to_date(now_datetime(), hours=retention_hours()),
 			}
 		)

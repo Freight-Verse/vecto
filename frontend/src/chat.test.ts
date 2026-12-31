@@ -3,8 +3,10 @@ import {
 	applyEvent,
 	changesByRecord,
 	blocks,
+	distinctTitles,
 	isChatEvent,
 	pageContext,
+	pickerGroups,
 	problemView,
 	recentDay,
 	renderText,
@@ -228,5 +230,30 @@ describe("the saved answer", () => {
 			],
 		} as never)
 		expect(m.content).toBe("Two loads. Both late.")
+	})
+})
+
+describe("models with one title", () => {
+	it("show their Model ID only when a title is shared", () => {
+		const items = [
+			{ title: "GPT X", id: "gpt-x-01" },
+			{ title: "GPT X", id: "gpt-x-06" },
+			{ title: "Claude", id: "claude-1" },
+		]
+		const shown = distinctTitles(
+			items,
+			(m) => m.title,
+			(m) => m.id,
+		)
+		expect(items.map(shown)).toEqual(["GPT X (gpt-x-01)", "GPT X (gpt-x-06)", "Claude"])
+	})
+
+	it("in the picker, two of my models with one title are told apart", () => {
+		const own = (id: string) => ({ name: `own:openai:${id}`, title: "GPT X", own: true, provider: "OpenAI" })
+		const groups = pickerGroups(
+			{ ready: true, choose: true, models: [{ name: "m1", title: "Company" }, own("a"), own("b")] } as never,
+			null,
+		)
+		expect(groups[1].rows.map((r) => r.label)).toEqual(["GPT X (a)", "GPT X (b)"])
 	})
 })

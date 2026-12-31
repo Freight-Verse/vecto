@@ -118,6 +118,19 @@ describe("the model picker (board 123)", () => {
 		expect(company.rows[2].description).toBe("anthropic · TMS Admin only")
 	})
 
+	it("lists the person's own key's models under My Models", () => {
+		const own = {
+			name: "own:anthropic:claude-fable-5-2",
+			title: "Claude Fable 5.2",
+			provider: "Anthropic",
+			own: true,
+		}
+		const groups = pickerGroups(status({ models: [...status().models, own] }), own.name)
+		expect(groups.map((g) => g.group)).toEqual(["Company", "My Models"])
+		expect(groups[0].rows.map((r) => r.name)).not.toContain(own.name)
+		expect(groups[1].rows.map((r) => [r.name, r.selected])).toEqual([[own.name, true]])
+	})
+
 	it("is hidden when choosing is off, chat isn't ready, or there's nothing to choose", () => {
 		expect(pickerGroups(status({ choose: false }), "s")).toEqual([])
 		expect(pickerGroups(status({ ready: false }), "s")).toEqual([])

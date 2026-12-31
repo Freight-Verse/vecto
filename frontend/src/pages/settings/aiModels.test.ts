@@ -51,6 +51,7 @@ vi.mock("@/realtime", () => ({ useLive: () => {} }))
 vi.mock("@/stores/chat", () => ({ useChat: () => ({ loadStatus: vi.fn() }) }))
 
 import SettingsAiModels from "./SettingsAiModels.vue"
+import PersonalKeysSection from "@/components/settings/PersonalKeysSection.vue"
 import { ApiError } from "@/api"
 import type { AiModelsData } from "@/modules/aiModels"
 
@@ -116,6 +117,13 @@ const DATA: AiModelsData = {
 	on_failure_options: ["Show the Problem", "Try the Next Model"],
 	roles: ["TMS Admin", "Dispatcher"],
 	chat_on: false,
+	personal: {
+		on: false,
+		roles: [],
+		on_failure: "Show the Problem",
+		on_failure_options: ["Show the Problem", "Use the Company Default"],
+		people: 0,
+	},
 	modified: "2026-12-31 10:00:00",
 }
 
@@ -188,6 +196,22 @@ describe("Settings · AI Models (board 125)", () => {
 		expect(vm.draft.note).toBe("Typed, not saved")
 		await vm.onSaved(true) // the model itself was saved: its form starts again from what's saved
 		expect(vm.draft.note).not.toBe("Typed, not saved")
+	})
+
+	it("Personal Keys: a refresh takes what's saved but keeps a change not yet saved", async () => {
+		const w = mount(PersonalKeysSection, {
+			props: { personal: DATA.personal, roles: DATA.roles, modified: DATA.modified },
+			global: { stubs: { WritePreviewDialog: Dialog } },
+		})
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			draft: { on: boolean; roles: string[] }
+			changed: Record<string, unknown>
+		}
+		vm.draft.on = true // being edited
+		await w.setProps({ personal: { ...DATA.personal, roles: ["Dispatcher"] } }) // another admin saved roles
+		expect(vm.draft.on).toBe(true)
+		expect(vm.draft.roles).toEqual(["Dispatcher"])
+		expect(vm.changed).toEqual({ on: 1 })
 	})
 
 	it("saves only what changed on a model, after a preview", async () => {

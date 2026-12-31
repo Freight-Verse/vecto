@@ -1071,6 +1071,34 @@ class TestVectoToolsOverMcp(McpTestCase):
 			fetched = self.call("vecto.api.ai_models.fetch_models", kind="openai", dry_run=True)
 		self.assertEqual(set(fetched), shape | {"added", "model_ids"})
 
+	def test_ai_keys_tools(self):
+		"""My AI Models (brief 0050 part 2): the person's own keys, a key test, dry runs and the error shape. Nothing
+		commits, and a key never reaches the audit."""
+		shape = {"ok", "dry_run", "replayed", "preview", "errors"}
+		mine = self.call("vecto.api.ai_keys.mine")
+		self.assertLessEqual({"can_add", "kinds", "keys", "company_models", "choices", "defaults"}, set(mine))
+		was = frappe.db.get_single_value("TMS Settings", "personal_keys_on")
+		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
+		frappe.db.commit()  # nosemgrep: the MCP request runs on another connection
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "personal_keys_on", was)
+		tested = self.call("vecto.api.ai_keys.test", kind="anthropic", api_key="sk-own-contract-0000")
+		self.assertEqual(set(tested), {"ok", "models", "errors"})
+		self.assertEqual(set(tested["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(tested["errors"][0]["code"], "NOT_PERMITTED")
+		saved = self.call(
+			"vecto.api.ai_keys.save", kind="anthropic", api_key="sk-own-contract-0000", dry_run=True
+		)
+		self.assertEqual((set(saved), saved["errors"][0]["code"]), (shape, "NOT_PERMITTED"))
+		gone = self.call("vecto.api.ai_keys.remove", kind="openai", dry_run=True)
+		self.assertEqual((set(gone), gone["errors"][0]["code"]), (shape, "NOT_FOUND"))
+		start = self.call("vecto.api.ai_keys.save_defaults", default_model="own:anthropic:x", dry_run=True)
+		self.assertEqual((set(start), start["errors"][0]["code"]), (shape, "MODEL_NOT_ALLOWED"))
+		self.assertNotIn("sk-own-contract-0000", json.dumps(self.audit, default=str))
+		self._as_admin()
+		policy = self.call("vecto.api.ai_models.save_personal_keys", values={"on": 1}, dry_run=True)
+		self.assertEqual(set(policy), shape)
+		self.assertTrue(policy["ok"], policy["errors"])
+
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
 		name = registry.write_audit(

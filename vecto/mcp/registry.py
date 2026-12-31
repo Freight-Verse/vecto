@@ -59,6 +59,9 @@ class ToolSpec:
 	wrapper: Callable | None = field(default=None, repr=False)
 	# Keys whose values are customer data the audit must not keep (EDI's raw X12), in the args and the result.
 	private: tuple[str, ...] = ()
+	# Private keys withheld without their size, for a value whose size alone would say what it is (a provider among
+	# two: brief 0050). Every opaque key is private too.
+	opaque: tuple[str, ...] = ()
 	# (DocType, argument) naming the one record a call is about, for the audit when its result has no preview.
 	record: tuple[str, str] | None = None
 	# A read that takes a secret (a key to test): whitelisted for POST, so the secret stays out of URLs and the web
@@ -91,6 +94,7 @@ def vecto_tool(
 	private: tuple[str, ...] = (),
 	record: tuple[str, str] | None = None,
 	secret_args: bool = False,
+	opaque: tuple[str, ...] = (),
 ):
 	"""Register a function in `vecto/api/<noun>.py` as a Vecto tool. See the module docstring."""
 
@@ -112,7 +116,8 @@ def vecto_tool(
 			description=_summary(doc),
 			input_schema=input_schema(fn, doc),
 			signature=inspect.signature(fn),
-			private=tuple(private),
+			private=tuple(dict.fromkeys((*private, *opaque))),
+			opaque=tuple(opaque),
 			record=tuple(record) if record else _module_record(fn),
 			secret_args=secret_args,
 		)
@@ -277,14 +282,14 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				"idempotency_key": _audit_key(spec, bound),
 				"replayed": 1 if isinstance(summary, dict) and summary.get("replayed") else 0,
 				"duration_ms": int((time.monotonic() - started) * 1000),
-				"args": redact(bound, private=spec.private),
-				"result_summary": _summarise(_masked_result(summary, spec.private)),
+				"args": redact(bound, private=spec.private, opaque=spec.opaque),
+				"result_summary": _summarise(_masked_result(summary, spec.private, spec.opaque)),
 				**_captured(spec, bound, summary),
 				# Calls a Vecto AI answer made (brief 0049): its chat and answer, for the entry's Conversation Context.
 				**{
 					k: v
 					for k, v in (frappe.flags.get("vecto_chat") or {}).items()
-					if k in ("conversation", "chat_message")
+					if k in ("conversation", "chat_message", "key_kind")
 				},
 			}
 		)
@@ -328,7 +333,7 @@ def _captured(spec: ToolSpec, bound: dict, result) -> dict:
 			if doctype and isinstance(bound.get(arg), str) and bound[arg].strip():
 				out["record_doctype"], out["record_name"] = doctype, bound[arg].strip()
 		if changes:
-			out["changes"] = _changes_text(changes, spec.private)
+			out["changes"] = _changes_text(changes, spec.private, spec.opaque)
 		# Looked up now, in the call's own transaction: the audit job may run before a new record is committed.
 		from vecto.services.tool_audit import with_record
 
@@ -371,21 +376,21 @@ def _record_args() -> dict:
 	return RECORD_ARGS
 
 
-def _masked_result(result, private: tuple[str, ...]):
+def _masked_result(result, private: tuple[str, ...], opaque: tuple[str, ...] = ()):
 	"""The result as the audit keeps it: private keys withheld, and its preview's changes masked like What Changed
 	(a change names its field in a value, so key-based withholding alone misses a secret's new value)."""
-	result = _withhold(result, private) if private else result
+	result = _withhold(result, private, opaque) if private else result
 	preview = result.get("preview") if isinstance(result, dict) else None
 	if isinstance(preview, dict) and isinstance(preview.get("changes"), list):
 		changes = [c for c in preview["changes"] if isinstance(c, dict)]
-		result = {**result, "preview": {**preview, "changes": _masked_changes(changes, private)}}
+		result = {**result, "preview": {**preview, "changes": _masked_changes(changes, private, opaque)}}
 	return result
 
 
-def _changes_text(changes: list, private: tuple[str, ...]) -> str:
+def _changes_text(changes: list, private: tuple[str, ...], opaque: tuple[str, ...] = ()) -> str:
 	"""The preview's changes as JSON: a secret field's values masked, private fields withheld, at most 10 KB. Past
 	that, whole changes are kept in order while they fit, then `{"omitted": n}` says how many were left out."""
-	masked = _masked_changes(changes, private)
+	masked = _masked_changes(changes, private, opaque)
 	text = json.dumps(masked, default=str)
 	if len(text.encode()) <= MAX_ARGS_BYTES:
 		return text
@@ -399,14 +404,14 @@ def _changes_text(changes: list, private: tuple[str, ...]) -> str:
 	return json.dumps([*kept, {"omitted": len(masked) - len(kept)}], default=str)
 
 
-def _masked_changes(changes: list, private: tuple[str, ...]) -> list:
+def _masked_changes(changes: list, private: tuple[str, ...], opaque: tuple[str, ...] = ()) -> list:
 	masked = []
-	for c in _withhold(changes, private) if private else changes:
+	for c in _withhold(changes, private, opaque) if private else changes:
 		c = dict(c)
 		if c.get("field") in private:  # a private field's values, as in the args: kept as their size
 			for side in ("from", "to"):
 				if c.get(side) not in (None, ""):
-					c[side] = f"<withheld: {len(str(c[side]))} chars>"
+					c[side] = _withheld(c[side], c.get("field") in opaque)
 		elif _secret_field(c.get("doctype"), c.get("field")):
 			for side in ("from", "to"):
 				if c.get(side) not in (None, ""):
@@ -477,7 +482,9 @@ def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
 	bound["idempotency_key"] = key
 	payload = {k: v for k, v in bound.items() if k not in ("dry_run", "idempotency_key")}
 	call_args = dict(bound)
-	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args))
+	# A tool's private fields stay out of the replay record too, as out of the audit (TMS Admins read both).
+	stored = (lambda result: _masked_result(result, spec.private, spec.opaque)) if spec.private else None
+	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args), stored=stored)
 
 
 def _audit_key(spec: ToolSpec, bound: dict) -> str | None:
@@ -493,21 +500,25 @@ def _header_key() -> str | None:
 	return frappe.get_request_header("Idempotency-Key")
 
 
-def _withhold(value, private: tuple[str, ...]):
-	"""`value` with the private keys' values replaced by their size, at any depth."""
+def _withheld(value, opaque: bool = False) -> str:
+	return "<withheld>" if opaque else f"<withheld: {len(str(value))} chars>"
+
+
+def _withhold(value, private: tuple[str, ...], opaque: tuple[str, ...] = ()):
+	"""`value` with the private keys' values replaced by their size (opaque ones without it), at any depth."""
 	if isinstance(value, dict):
 		return {
-			k: f"<withheld: {len(str(v))} chars>" if k in private and v else _withhold(v, private)
+			k: _withheld(v, k in opaque) if k in private and v else _withhold(v, private, opaque)
 			for k, v in value.items()
 		}
 	if isinstance(value, list):
-		return [_withhold(v, private) for v in value]
+		return [_withhold(v, private, opaque) for v in value]
 	return value
 
 
-def redact(values: dict, private: tuple[str, ...] = ()) -> str:
+def redact(values: dict, private: tuple[str, ...] = (), opaque: tuple[str, ...] = ()) -> str:
 	"""JSON of the args with secret-looking keys masked, and `private` keys withheld, truncated to 10 KB."""
-	values = _withhold(values, private) if private else values
+	values = _withhold(values, private, opaque) if private else values
 
 	def mask(value):
 		if isinstance(value, str) and value.lstrip()[:1] in ("{", "["):

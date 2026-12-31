@@ -1,0 +1,93 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-31 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "A person's own model provider key (brief 0050): readable only by that person, saved only through Vecto AI's service. Removing the key deletes the record.",
+ "field_order": [
+  "person",
+  "provider_kind",
+  "api_key",
+  "base_url",
+  "column_break_main",
+  "last_four",
+  "last_tested",
+  "models"
+ ],
+ "fields": [
+  {
+   "fieldname": "person",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Person",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_kind",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Provider",
+   "options": "anthropic\nopenai",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "API Key",
+   "reqd": 1
+  },
+  {
+   "description": "Empty: the provider's public endpoint (the two providers people may add keys for).",
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "Base URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_four",
+   "fieldtype": "Data",
+   "label": "Key Ends With",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_tested",
+   "fieldtype": "Datetime",
+   "label": "Last Tested",
+   "read_only": 1
+  },
+  {
+   "fieldname": "models",
+   "fieldtype": "Table",
+   "label": "Models",
+   "options": "Vecto AI Personal Key Model"
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-31 21:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Personal Key",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "Desk User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "provider_kind",
+ "track_changes": 0
+}

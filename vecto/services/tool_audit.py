@@ -19,7 +19,8 @@ from vecto.services.numbering import next_number
 DOCTYPE = "Vecto Tool Call"
 MODES = ("Read", "Preview", "Confirmed", "Denied", "Error", "Cancelled")
 DENIED_CODES = {"NOT_PERMITTED", "PermissionError"}
-PRIVATE_RECORDS = {"Vecto AI Conversation", "Vecto AI Message"}
+# Records only their owner reads: the audit keeps their ID, never a title (a chat's, a personal key's provider).
+PRIVATE_RECORDS = {"Vecto AI Conversation", "Vecto AI Message", "Vecto AI Personal Key"}
 CHAIN_LIMIT = 20  # a chain is a preview, a confirm and its replays; past this, the entry itself is added
 VIEWS = {"all": None, "changes": "Confirmed", "denied": "Denied", "errors": "Error", "log_reads": None}
 # Reads of the log itself: still recorded (who looked at whose calls stays auditable), shown only in the Log Reads
@@ -326,6 +327,14 @@ def get(ref: str) -> dict:
 		chain=shape_rows(chain),
 		chain_total=chain_total,
 		conversation=_conversation_context(doc),
+		# Which key answered (brief 0050): Personal when a person's own key did. Not secret, so every reader sees it.
+		# Recorded with the call; rows from before that take the message's.
+		key_kind=doc.get("key_kind")
+		or (
+			frappe.db.get_value("Vecto AI Message", doc.chat_message, "key_kind")
+			if doc.get("chat_message")
+			else None
+		),
 	)
 	return out
 

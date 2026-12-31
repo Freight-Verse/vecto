@@ -237,8 +237,13 @@ export const useChat = defineStore("chat", {
 			this.conversation = rest
 			this.messages = messages
 			this.keepOutcomes()
-			if (opening && convo.model && this.status?.models.some((m) => m.name === convo.model))
-				this.model = convo.model
+			if (opening) {
+				// The chat's own model, or else the default: never the model picked for another chat, which may be
+				// the person's own key and bill them (brief 0050).
+				// Before status has loaded, the chat's model is kept: chosenModel checks it once status is there.
+				const usable = convo.model && (!this.status || this.status.models.some((m) => m.name === convo.model))
+				this.model = usable ? convo.model : (this.status?.default ?? null)
+			}
 			if (this.answering) this.watchAnswer()
 			else this.stopPolling()
 		},

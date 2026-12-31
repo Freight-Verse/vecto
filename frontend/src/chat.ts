@@ -6,7 +6,15 @@ import { __ } from "@/translate"
 export const CHAT_EVENT = "vecto_chat"
 
 // tag (Best, Balanced, Fast) and note come from AI Models (brief 0050); both may be empty.
-export type ChatModel = { name: string; title: string; provider: string; tag?: string; note?: string }
+// `own`: a model from the person's own key (brief 0050), shown under My Models.
+export type ChatModel = {
+	name: string
+	title: string
+	provider: string
+	tag?: string
+	note?: string
+	own?: boolean
+}
 // A model the person may not use: greyed in the picker, with the roles that may (board 123).
 export type UnavailableModel = ChatModel & { roles: string[] }
 export type ChatStatus = {
@@ -15,6 +23,8 @@ export type ChatStatus = {
 	models: ChatModel[]
 	unavailable?: UnavailableModel[]
 	default: string | null
+	// Their role's default among company models (brief 0050): what answers when their own key fails.
+	company_default?: string | null
 	// Let People Choose a Model: off, everyone chats with their role's default and the picker is hidden.
 	choose?: boolean
 	can_manage: boolean
@@ -434,6 +444,23 @@ export type PickerRow = {
 	disabled: boolean
 }
 
+/** Titles told apart: a title two of `items` share shows the item's ID after it (a provider may give two models one
+ * title, and the switch or row must say which is which). */
+export function distinctTitles<T>(
+	items: T[],
+	title: (t: T) => string,
+	id: (t: T) => string,
+): (t: T) => string {
+	const counts = new Map<string, number>()
+	for (const t of items) counts.set(title(t), (counts.get(title(t)) ?? 0) + 1)
+	return (t) => ((counts.get(title(t)) ?? 0) > 1 ? `${title(t)} (${id(t)})` : title(t))
+}
+
+/** An own model's Model ID, from its name ("own:<provider>:<model ID>"); a company model's name as it is. */
+export function modelId(name: string): string {
+	return name.startsWith("own:") ? name.split(":").slice(2).join(":") : name
+}
+
 /** The picker's groups: Company (the models the person's roles allow, then the active ones they may not, greyed with
  * the roles that may). My Models joins with personal keys. Empty when choosing is off or there's one model only. */
 export function pickerGroups(
@@ -441,14 +468,25 @@ export function pickerGroups(
 	chosen: string | null,
 ): { group: string; note: string; rows: PickerRow[] }[] {
 	if (!status?.ready || status.choose === false) return []
-	const allowed = status.models ?? []
+	const allowed = (status.models ?? []).filter((m) => !m.own)
+	const mine = (status.models ?? []).filter((m) => m.own)
 	const others = status.unavailable ?? []
-	if (allowed.length + others.length < 2) return []
+	if (allowed.length + mine.length + others.length < 2) return []
 	const line = (m: ChatModel, extra?: string) => [m.provider, m.note, extra].filter(Boolean).join(" · ")
+	const companyTitle = distinctTitles(
+		[...allowed, ...others],
+		(m) => m.title,
+		(m) => m.name,
+	)
+	const ownTitle = distinctTitles(
+		mine,
+		(m) => m.title,
+		(m) => modelId(m.name),
+	)
 	const rows: PickerRow[] = [
 		...allowed.map((m) => ({
 			name: m.name,
-			label: m.title,
+			label: companyTitle(m),
 			tag: m.tag ?? "",
 			description: line(m),
 			selected: m.name === chosen,
@@ -456,12 +494,26 @@ export function pickerGroups(
 		})),
 		...others.map((m) => ({
 			name: m.name,
-			label: m.title,
+			label: companyTitle(m),
 			tag: m.tag ?? "",
 			description: line(m, __("{0} only", [m.roles.join(", ")])),
 			selected: false,
 			disabled: true,
 		})),
 	]
-	return [{ group: __("Company"), note: __("Paid by your company"), rows }]
+	const groups = [{ group: __("Company"), note: __("Paid by your company"), rows }]
+	if (mine.length)
+		groups.push({
+			group: __("My Models"),
+			note: __("Your key"),
+			rows: mine.map((m) => ({
+				name: m.name,
+				label: ownTitle(m),
+				tag: "",
+				description: m.provider,
+				selected: m.name === chosen,
+				disabled: false,
+			})),
+		})
+	return groups.filter((g) => g.rows.length)
 }

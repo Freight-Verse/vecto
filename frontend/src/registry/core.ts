@@ -35,6 +35,7 @@ export const CORE_COMPONENTS: Record<string, () => Promise<Component>> = {
 	"vecto.settings.claim_statuses": () => import("@/pages/settings/SettingsClaimStatuses.vue"),
 	"vecto.settings.trading_partners": () => import("@/pages/settings/SettingsTradingPartners.vue"),
 	"vecto.settings.ai_models": () => import("@/pages/settings/SettingsAiModels.vue"),
+	"vecto.settings.my_ai_models": () => import("@/pages/settings/SettingsMyAiModels.vue"),
 	"vecto.settings.shipment_order_statuses": () =>
 		import("@/pages/settings/SettingsShipmentOrderStatuses.vue"),
 	"vecto.tracking.exceptions": () => import("@/pages/Exceptions.vue"),

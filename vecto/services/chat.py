@@ -23,6 +23,7 @@ from frappe.utils import cint, cstr, get_datetime, getdate, now_datetime, time_d
 
 from vecto.exceptions import VectoError
 from vecto.integrations import llm
+from vecto.services import ai_keys
 from vecto.services.load_edit import _error
 from vecto.services.preview import preview, realtime_mark, rollback_quietly
 
@@ -95,6 +96,8 @@ def _flow_models() -> list[dict]:
 		roles.setdefault(r.parent, set()).add(r.role)
 	out = []
 	for row in rows:
+		if ai_keys.parse(row.name):
+			continue  # "own:<provider>:<model>" names an own key's model (brief 0050): never a company model's
 		where = llm.describe(row.name) if llm.model_ready(row.name) else None
 		if where:
 			out.append({**row, **where, "roles": roles.get(row.name, set())})
@@ -200,11 +203,23 @@ def _shown(entry: dict) -> dict:
 	return {k: v for k, v in entry.items() if k not in ("sort_order", "default_for")}
 
 
+def _model_fields(name: str | None) -> dict:
+	"""How a conversation or message stores the model that answers: a Flow Model's name, or an own key's model
+	(brief 0050), which no Flow Model holds."""
+	if ai_keys.parse(name):
+		return {"model": None, "own_model": name, "key_kind": "Personal"}
+	return {"model": name, "own_model": None, "key_kind": "Company"}
+
+
+def _model_of(row) -> str | None:
+	return row.get("model") or row.get("own_model") or None
+
+
 def _default_model(models: list[dict], roles: set, chat_model: str | None) -> str | None:
 	"""The model a new chat starts with: the first (in the picker's order) whose Default For has one of the person's
 	roles, else the company's Chat Model, else the first model they may use."""
 	for m in models:
-		if m["default_for"] & roles:
+		if m.get("default_for", set()) & roles:
 			return m["name"]
 	if any(m["name"] == chat_model for m in models):
 		return chat_model
@@ -221,6 +236,11 @@ def state(user: str | None = None) -> dict:
 	roles = _roles(user)
 	can_manage = user == "Administrator" or bool(ADMIN_ROLES & roles)
 	models, others = _picker(user, values)[:2] if cint(values.get("chat_sends_data")) else ([], [])
+	company_default = _default_model(models, roles, values.get("chat_model") or None)
+	choose = _int(values, "chat_let_choose") == 1
+	if choose and cint(values.get("chat_sends_data")):
+		# My Models (brief 0050): the person's own keys, after the company's. Hidden with choosing off.
+		models = [*models, *ai_keys.own_models(user, values)]
 	default = values.get("chat_model") or None
 	reason = None
 	if not _desk_user(user):
@@ -233,13 +253,19 @@ def state(user: str | None = None) -> dict:
 		reason = _("You may not use any chat model. Ask a TMS Admin to allow one for your role.")
 	if reason:
 		others = []
+	saved = ai_keys.saved_default(user) if choose else None
 	return {
 		"ready": reason is None,
 		"reason": reason,
 		"models": [_shown(m) for m in models],
 		"unavailable": [_shown(m) for m in others],
-		"default": _default_model(models, roles, default),
-		"choose": _int(values, "chat_let_choose") == 1,
+		# The person's Start New Chats With, while they may use it; else their role's default; else, for someone whose
+		# roles allow no company model, their first own model.
+		"default": saved
+		if any(m["name"] == saved for m in models)
+		else company_default or next((m["name"] for m in models if m.get("own")), None),
+		"company_default": company_default,
+		"choose": choose,
 		"can_manage": can_manage,
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
@@ -343,14 +369,22 @@ def conversations(*, query: str | None = None, cursor: str | None = None, limit:
 	rows = frappe.get_list(
 		"Vecto AI Conversation",
 		filters=filters,
-		fields=["name", "title", "last_message_at", "model"],
+		fields=["name", "title", "last_message_at", "model", "own_model"],
 		order_by="last_message_at desc, name desc",
 		limit_start=start,
 		limit_page_length=limit + 1,
 	)
 	more = len(rows) > limit
 	return {
-		"items": [{**r, "last_message_at": cstr(r.last_message_at) or None} for r in rows[:limit]],
+		"items": [
+			{
+				"name": r.name,
+				"title": r.title,
+				"last_message_at": cstr(r.last_message_at) or None,
+				"model": _model_of(r),
+			}
+			for r in rows[:limit]
+		],
 		"next_cursor": str(start + limit) if more else None,
 		"has_more": more,
 	}
@@ -370,6 +404,7 @@ def conversation(name: str) -> dict:
 			"parts",
 			"error_code",
 			"model",
+			"own_model",
 			"creation",
 			"modified",
 			"tool_calls",
@@ -388,7 +423,7 @@ def conversation(name: str) -> dict:
 	return {
 		"name": doc.name,
 		"title": doc.title,
-		"model": doc.model,
+		"model": _model_of(doc),
 		"page_context": _json(doc.page_context, {}),
 		"messages": [_shaped(m) for m in messages],
 	}
@@ -553,7 +588,7 @@ def _shaped(m) -> dict:
 		"content": m.content or "",
 		"parts": _json(m.parts, []),
 		"error_code": m.error_code,
-		"model": m.model,
+		"model": _model_of(m),
 		"time": cstr(m.creation),
 		"tool_calls": cint(m.tool_calls),
 	}
@@ -719,7 +754,10 @@ def send(
 		result["errors"] = [
 			_error(
 				"MODEL_NOT_ALLOWED",
-				_("You may not chat with {0}.").format(model),
+				# An own model isn't named: the AI Audit Log keeps error messages, and TMS Admins read it.
+				_("You may not chat with that model.")
+				if ai_keys.parse(model)
+				else _("You may not chat with {0}.").format(model),
 				_("Pick another model."),
 				field="model",
 			)
@@ -737,7 +775,12 @@ def send(
 			return result
 	result["preview"] = preview(
 		changes=[],
-		notifications=[_("Your question goes to {0} ({1}).").format(chosen["title"], chosen["provider"])],
+		# An own key's model isn't named: the AI Audit Log keeps this note, and TMS Admins read it.
+		notifications=[
+			_("Your question goes to your own key's provider.")
+			if chosen.get("own")
+			else _("Your question goes to {0} ({1}).").format(chosen["title"], chosen["provider"])
+		],
 	)
 	if dry_run:
 		result["ok"] = True
@@ -748,20 +791,20 @@ def send(
 				"doctype": "Vecto AI Conversation",
 				"title": _title(text),
 				"person": frappe.session.user,
-				"model": model,
+				**_model_fields(model),
 				"page_context": json.dumps(page_context or {}),
 				"last_message_at": now_datetime(),
 			}
 		)
 		_save(doc, insert=True)
 	else:
-		doc.model = model
+		doc.update(_model_fields(model))
 		doc.last_message_at = now_datetime()
 		if page_context is not None:  # {} from a page with no record clears the last one
 			doc.page_context = json.dumps(page_context)
 		_save(doc)
 	_message(doc.name, "user", content=text, status="done")
-	answer = _message(doc.name, "assistant", status="streaming", model=model)
+	answer = _message(doc.name, "assistant", status="streaming", **_model_fields(model))
 	frappe.enqueue(
 		"vecto.services.chat.run",
 		queue="long",
@@ -864,7 +907,12 @@ def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
 	from vecto.mcp import registry
 
 	args = card.get("args") or {}
-	frappe.flags.vecto_chat = {"conversation": doc.conversation, "chat_message": doc.name}
+	# Whose key proposed the change: kept on the confirm's audit rows, which outlive a deleted chat.
+	frappe.flags.vecto_chat = {
+		"conversation": doc.conversation,
+		"chat_message": doc.name,
+		"key_kind": doc.get("key_kind"),
+	}
 	# The card's own savepoint: a tool refused after writing (a hook raising, a permission checked late) leaves nothing.
 	mark = realtime_mark()
 	frappe.db.savepoint(CONFIRM_SAVEPOINT)
@@ -992,8 +1040,10 @@ class Answer:
 		self.parts: list[dict] = []
 		self.text = ""
 		self.steps = 0
+		self.key_kind: str | None = None  # whose key the request being answered goes on
 		self.input_tokens = self.output_tokens = 0
 		self.loaded: list[str] = []
+		self.model = _model_of(doc)
 
 	# The stream to the person.
 	def _publish(self, kind: str, **data) -> None:
@@ -1009,7 +1059,7 @@ class Answer:
 
 	def write(self) -> None:
 		now = state(self.doc.person)
-		model = self.doc.model
+		model = self.model = _model_of(self.doc)
 		if not now["ready"] or not any(m["name"] == model for m in now["models"]):
 			return self.fail("NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model))
 		max_steps, max_tokens = now["max_tool_calls"], now["max_tokens"]
@@ -1039,15 +1089,25 @@ class Answer:
 					)
 				agreed = _consent(frappe.db.get_singles_dict("TMS Settings"))
 			streamed = len(self.text)
+			own = None
+			self.key_kind = "Personal" if ai_keys.parse(model) else "Company"
+			if ai_keys.parse(model):
+				# The person's own key (brief 0050), read now: removed or turned off meanwhile, it isn't used.
+				try:
+					own = ai_keys.credentials(self.doc.person, model)
+				except VectoError as e:
+					return self.fail("NOT_SET_UP", e.message)
 			try:
 				turn = llm.chat_turn(
 					model,
 					list(messages),
 					tools=self._tools(),
 					max_tokens=remaining,
-					agreed=agreed,
+					# Turning personal keys on agreed to their providers' public endpoints (DECISION_LOG 2026-12-31).
+					agreed=agreed | ai_keys.own_destinations() if own else agreed,
 					on_text=self._on_text,
 					should_stop=self._stopped,
+					own=own,
 				)
 			except VectoError as e:
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
@@ -1069,7 +1129,7 @@ class Answer:
 					},
 					save_first=True,
 				)
-				model = self.doc.model = fallback["name"]
+				model = self.model = fallback["name"]
 				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
 				continue
 			self.input_tokens += turn.input_tokens
@@ -1159,9 +1219,17 @@ class Answer:
 		"""The model after the one that failed, in the picker's order, going round to the start; one not tried yet
 		in this answer, when TMS Settings says to try it."""
 		values = frappe.db.get_singles_dict("TMS Settings")
+		if ai_keys.parse(failed):
+			# If Your Key Fails (brief 0050): the company default for this message, when the admin says so.
+			if (values.get("personal_on_failure") or "Show the Problem") != "Use the Company Default":
+				return None
+			return next(
+				(m for m in now["models"] if m["name"] == now["company_default"] and m["name"] not in tried),
+				None,
+			)
 		if (values.get("chat_on_failure") or "Show the Problem") != "Try the Next Model":
 			return None
-		models = now["models"]
+		models = [m for m in now["models"] if not m.get("own")]  # never on to someone's own key unasked
 		at = next((i for i, m in enumerate(models) if m["name"] == failed), -1)
 		after = models[at + 1 :] + models[: at + 1]
 		return next((m for m in after if m["name"] not in tried), None)
@@ -1216,7 +1284,12 @@ class Answer:
 			if "idempotency_key" in spec.signature.parameters:
 				# Always Vecto's own: a key the model repeats would replay another proposal on Confirm.
 				args["idempotency_key"] = str(uuid.uuid4())
-		frappe.flags.vecto_chat = {"conversation": self.doc.conversation, "chat_message": self.doc.name}
+		frappe.flags.vecto_chat = {
+			"conversation": self.doc.conversation,
+			"chat_message": self.doc.name,
+			# Whose key asked for this call, kept on its audit row: a later fallback changes the message's.
+			"key_kind": self.key_kind,
+		}
 		# Each call in its own savepoint: a tool that fails after writing (a hook raising after a dry run's save) is
 		# undone, with its queued live updates, before the answer commits its progress.
 		mark = realtime_mark()
@@ -1312,7 +1385,7 @@ class Answer:
 				"content": self.text,
 				"parts": json.dumps(self.parts),
 				"tool_calls": self.steps,
-				"model": self.doc.model,  # the next model's, after If a Provider Fails tried it
+				**_model_fields(self.model),  # the next model's, after If a Provider Fails tried it
 			}
 		)
 		_save(doc)
@@ -1337,7 +1410,7 @@ class Answer:
 				"input_tokens": self.input_tokens,
 				"output_tokens": self.output_tokens,
 				"tool_calls": self.steps,
-				"model": self.doc.model,
+				**_model_fields(self.model),
 			}
 		)
 		_save(doc)

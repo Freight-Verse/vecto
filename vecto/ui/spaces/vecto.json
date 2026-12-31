@@ -654,6 +654,24 @@
    ]
   },
   {
+   "id": "settings-my-ai-models",
+   "slug": "settings-my-ai-models",
+   "title": "My AI Models",
+   "legacy_path": "/settings/my-ai-models",
+   "blocks": [
+    {
+     "instance": "fa2a6339-e3b6-44c2-a3cd-ed7f404bbd06",
+     "component": "vecto.settings.my_ai_models",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "exceptions",
    "slug": "exceptions",
    "title": "Exceptions",

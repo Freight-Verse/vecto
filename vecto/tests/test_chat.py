@@ -482,6 +482,23 @@ class TestChat(FrappeTestCase):
 		self.assertEqual((cancel["errors"][0]["code"], cancel["outcome"]), ("NO_CHANGE", "confirmed"))
 		audit.assert_not_called()
 
+	def test_a_confirm_records_whose_key_proposed_the_change(self):
+		message, index, card = self.card_answer()
+		frappe.db.set_value("Vecto AI Message", message, "key_kind", "Personal")
+		seen = []
+		answers = self.tool_answers(
+			card, then={"ok": True, "dry_run": False, "replayed": False, "preview": None, "errors": []}
+		)
+
+		def tool(name, args):
+			seen.append((frappe.flags.vecto_chat or {}).get("key_kind"))
+			return answers(name, args)
+
+		with patch("vecto.mcp.registry.call_tool", side_effect=tool):
+			self.assertTrue(chat.confirm_preview(message, index, dry_run=False)["ok"])
+		# Kept on the confirm's own audit rows, which outlive a deleted chat.
+		self.assertEqual(seen, ["Personal", "Personal"])
+
 	def test_a_refused_commit_leaves_the_card_open_with_the_tools_errors(self):
 		message, index, _card = self.card_answer()
 		refused = {"ok": False, "errors": [{"code": "RECORD_CHANGED", "message": "Changed.", "hint": None}]}
