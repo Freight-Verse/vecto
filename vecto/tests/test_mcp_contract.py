@@ -1133,7 +1133,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 			values={"label": "_T contract", "prompt": "Show {view}.", "page": "loads"},
 			dry_run=True,
 		)
-		self.assertEqual(set(saved), shape | {"action", "modified"})
+		self.assertEqual(set(saved), shape | {"action", "modified", "sort_order"})  # a new action's place
 		self.assertTrue(saved["ok"], saved["errors"])
 		order = [a["name"] for a in over["actions"] if a["page"] == "loads"]
 		moved = self.call("vecto.api.ai_actions.reorder", page="loads", order=order[::-1], dry_run=True)

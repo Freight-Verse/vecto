@@ -74,7 +74,8 @@ def save(
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, action, modified, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
+		{ok, dry_run, replayed, action, modified, sort_order (a new action's place: send it back in values on the
+		confirm), preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
 		NOT_FOUND, RECORD_CHANGED, FIELD_NOT_EDITABLE, REQUIRED, INVALID_OPTION, UNKNOWN_PLACEHOLDER,
 		PLACEHOLDER_NOT_ON_PAGE, ONLY_WHEN_NOT_ON_PAGE, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT,
 		IDEMPOTENCY_KEY_REQUIRED.
