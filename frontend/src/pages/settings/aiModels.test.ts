@@ -113,6 +113,7 @@ const DATA: AiModelsData = {
 		chat_on_failure: "Show the Problem",
 		chat_let_choose: 1,
 		chat_max_tool_calls: 10,
+		chat_daily_tokens: 200000,
 	},
 	on_failure_options: ["Show the Problem", "Try the Next Model"],
 	roles: ["TMS Admin", "Dispatcher"],

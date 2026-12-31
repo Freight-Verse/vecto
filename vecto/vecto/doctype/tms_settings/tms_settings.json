@@ -68,6 +68,7 @@
   "chat_consent",
   "chat_max_tool_calls",
   "chat_max_tokens",
+  "chat_daily_tokens",
   "chat_on_failure",
   "chat_let_choose",
   "personal_keys_on",
@@ -444,7 +445,7 @@
    "fieldtype": "Link",
    "label": "Intake Model",
    "options": "Flow Model",
-   "description": "A Flow Model from Frappe's Settings \u2192 Models, used to read incoming emails and documents (brief 0046). Empty: Intake reads nothing; people file each item by hand."
+   "description": "A Flow Model from Frappe's Settings → Models, used to read incoming emails and documents (brief 0046). Empty: Intake reads nothing; people file each item by hand."
   },
   {
    "fieldname": "intake_reads_documents",
@@ -498,6 +499,13 @@
    "label": "Max Tokens per Answer",
    "default": "8000",
    "description": "The longest answer Vecto AI may write, in tokens."
+  },
+  {
+   "fieldname": "chat_daily_tokens",
+   "fieldtype": "Int",
+   "label": "Daily Tokens per User",
+   "default": "200000",
+   "description": "Company-key tokens one person may use in a day (site time). Own keys aren't counted."
   },
   {
    "fieldname": "chat_on_failure",
@@ -628,7 +636,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-31 18:00:00.000000",
+ "modified": "2026-12-31 23:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

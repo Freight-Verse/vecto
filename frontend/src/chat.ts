@@ -31,6 +31,9 @@ export type ChatStatus = {
 	max_tool_calls: number
 	max_tokens: number
 	tokens_today: number
+	// Today's company-key tokens and the daily limit (brief 0050 part 3): own keys aren't counted.
+	company_tokens_today?: number
+	daily_limit?: number
 }
 
 export type TextPart = { type: "text"; text: string }

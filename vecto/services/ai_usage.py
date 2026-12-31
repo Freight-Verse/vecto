@@ -1,0 +1,351 @@
+"""Vecto AI usage (brief 0050, part 3): token counts by period, key, model and person, and Ask for More.
+
+Counts come from the tokens each answer records (Vecto AI Message `input_tokens`, `output_tokens`, `key_kind`), in the
+site's time zone. TMS Admins see everyone (board 134); each person sees their own (board 133). A person's own-key
+models and provider stay theirs (DECISION_LOG 2026-12-31): admins see own-key tokens as one total per person.
+"""
+
+import frappe
+from frappe import _
+from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
+from frappe.utils import add_days, cint, get_first_day, get_fullname, getdate
+
+from vecto.exceptions import VectoError
+from vecto.install import TMS_ROLES
+from vecto.services import ai_keys, ai_models, chat
+from vecto.services.load_edit import _error
+from vecto.services.preview import preview
+
+PERIODS = ("today", "last_7_days", "last_30_days", "this_month")
+KEYS = ("all", "company", "personal")
+# People who may use Vecto AI: the office roles (not portal, EDI or automation users).
+OFFICE_ROLES = [
+	r for r in TMS_ROLES if r not in ("TMS Customer", "TMS Carrier Portal", "EDI Connector", "Vecto Agent")
+]
+MAX_PEOPLE = 50  # By Person rows; the rest are summed as "others"
+MAX_CONVERSATIONS = 5
+
+
+def _start(period: str):
+	today = getdate()
+	return {
+		"today": today,
+		"last_7_days": add_days(today, -6),
+		"last_30_days": add_days(today, -29),
+		"this_month": get_first_day(today),
+	}[period]
+
+
+def _check(period: str, keys: str) -> None:
+	if period not in PERIODS:
+		raise VectoError("INVALID_VALUE", _("Period is one of {0}.").format(", ".join(PERIODS)))
+	if keys not in KEYS:
+		raise VectoError("INVALID_VALUE", _("Keys is one of {0}.").format(", ".join(KEYS)))
+
+
+def _rows(start, *, person: str | None, keys: str) -> list:
+	"""Answers since `start` grouped by person, model, key and day. Read at the service level: the rules are here
+	(an admin sees everyone, a person only themselves), and Vecto AI Message is owner-only in Desk."""
+	conditions = ["role = 'assistant'", "creation >= %(start)s"]
+	values = {"start": start}
+	if person:
+		conditions.append("person = %(person)s")
+		values["person"] = person
+	if keys != "all":
+		conditions.append("COALESCE(key_kind, 'Company') = %(kind)s")
+		values["kind"] = "Personal" if keys == "personal" else "Company"
+	return frappe.db.sql(
+		f"""
+		SELECT person, model, own_model, COALESCE(key_kind, 'Company') AS key_kind, DATE(creation) AS day,
+			SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) AS tokens, COUNT(*) AS answers
+		FROM `tabVecto AI Message`
+		WHERE {" AND ".join(conditions)}
+		GROUP BY person, model, own_model, COALESCE(key_kind, 'Company'), DATE(creation)
+		""",  # the conditions are fixed strings; every value is a parameter
+		values,
+		as_dict=True,
+	)
+
+
+def _company_titles(names: set) -> dict:
+	"""What people read for each company model: its Vecto AI Model name, else Flow Model's title."""
+	names = {n for n in names if n}
+	if not names:
+		return {}
+	titles = {
+		r.name: r.title or r.name
+		for r in frappe.get_all("Flow Model", filters={"name": ("in", list(names))}, fields=["name", "title"])
+	}
+	for r in frappe.get_all(
+		"Vecto AI Model", filters={"flow_model": ("in", list(names))}, fields=["flow_model", "display_name"]
+	):
+		if r.display_name:
+			titles[r.flow_model] = r.display_name
+	return {n: titles.get(n, n) for n in names}
+
+
+def _own_titles(user: str) -> dict:
+	"""A person's own models by name ("own:<provider>:<id>"): the titles their key saved."""
+	out = {}
+	for doc in ai_keys._keys(user):
+		for r in doc.models:
+			out[ai_keys.own_name(doc.provider_kind, r.model_id)] = r.title or r.model_id
+	return out
+
+
+def _main_role(roles: set) -> str | None:
+	return next((r for r in OFFICE_ROLES if r in roles), None)
+
+
+def _people_total() -> int:
+	"""Enabled office users: who could use Vecto AI."""
+	has_role = frappe.qb.DocType("Has Role")
+	user = frappe.qb.DocType("User")
+	rows = (
+		frappe.qb.from_(has_role)
+		.join(user)
+		.on(user.name == has_role.parent)
+		.select(has_role.parent)
+		.distinct()
+		.where(
+			(has_role.parenttype == "User")
+			& has_role.role.isin([*OFFICE_ROLES, "System Manager"])
+			& (user.enabled == 1)
+			& (user.user_type == "System User")
+			& (user.name.notin(["Administrator", "Guest"]))
+		)
+	).run()
+	return len(rows)
+
+
+def summary(period: str = "this_month", keys: str = "all", everyone: bool = False) -> dict:
+	"""Token use since the start of `period`. `everyone` (TMS Admins): all people (board 134); else the caller's own
+	(board 133), with today's company tokens against the daily limit, changes confirmed and their largest chats.
+	Returns {period, start, keys, everyone, tiles, per_day, by_model, by_person (everyone only), me (own only)}."""
+	_check(period, keys)
+	user = frappe.session.user
+	if not chat._desk_user(user):
+		raise frappe.PermissionError(_("AI usage is for people who use Vecto."))
+	if everyone and not ai_models.can_manage(user):
+		raise frappe.PermissionError(_("Only a TMS Admin sees everyone's AI usage."))
+	start = _start(period)
+	rows = _rows(start, person=None if everyone else user, keys=keys)
+	company = [r for r in rows if r.key_kind == "Company"]
+	personal = [r for r in rows if r.key_kind == "Personal"]
+	tokens = sum(cint(r.tokens) for r in rows)
+	titles = _company_titles({r.model for r in company})
+
+	days, day = {}, start
+	while day <= getdate():
+		days[day] = 0
+		day = add_days(day, 1)
+	for r in rows:
+		days[getdate(r.day)] = days.get(getdate(r.day), 0) + cint(r.tokens)
+
+	by_model: dict = {}
+	own_titles = {} if everyone else _own_titles(user)
+	for r in rows:
+		if r.key_kind == "Company":
+			key, title = ("Company", r.model), titles.get(r.model) or r.model or _("Unknown")
+		elif everyone:
+			key, title = ("Personal", None), _("Own keys")  # whose provider and models stay theirs
+		else:
+			key, title = ("Personal", r.own_model), own_titles.get(r.own_model) or _("A removed model")
+		entry = by_model.setdefault(key, {"title": title, "key_kind": key[0], "tokens": 0, "answers": 0})
+		entry["tokens"] += cint(r.tokens)
+		entry["answers"] += cint(r.answers)
+	models = sorted(by_model.values(), key=lambda m: (-m["tokens"], m["title"]))
+	for m in models:
+		m["share"] = round(m["tokens"] * 100 / tokens, 1) if tokens else 0
+
+	out = {
+		"period": period,
+		"start": str(start),
+		"keys": keys,
+		"everyone": bool(everyone),
+		"tiles": {
+			"tokens": tokens,
+			"answers": sum(cint(r.answers) for r in rows),
+			"people": len({r.person for r in rows}),
+			"people_own_key": len({r.person for r in personal}),
+			"personal_tokens": sum(cint(r.tokens) for r in personal),
+		},
+		"per_day": [{"date": str(d), "tokens": t} for d, t in sorted(days.items())],
+		"by_model": models,
+	}
+	if everyone:
+		out["tiles"]["people_total"] = _people_total()
+		out["by_person"] = _by_person(rows, titles)
+	else:
+		out["me"] = _mine(user, start)
+	return out
+
+
+def _by_person(rows: list, titles: dict) -> list:
+	people: dict = {}
+	for r in rows:
+		p = people.setdefault(
+			r.person, {"user": r.person, "company_tokens": 0, "own_tokens": 0, "models": {}}
+		)
+		if r.key_kind == "Personal":
+			p["own_tokens"] += cint(r.tokens)
+		else:
+			p["company_tokens"] += cint(r.tokens)
+			p["models"][r.model] = p["models"].get(r.model, 0) + cint(r.tokens)
+	ranked = sorted(people.values(), key=lambda p: (-(p["company_tokens"] + p["own_tokens"]), p["user"]))
+	roles: dict = {}
+	for r in frappe.get_all(
+		"Has Role",
+		filters={"parenttype": "User", "parent": ("in", [p["user"] for p in ranked[:MAX_PEOPLE]] or [""])},
+		fields=["parent", "role"],
+	):
+		roles.setdefault(r.parent, set()).add(r.role)
+	out = []
+	for p in ranked[:MAX_PEOPLE]:
+		most = max(p["models"], key=p["models"].get) if p["models"] else None
+		out.append(
+			{
+				"user": p["user"],
+				"full_name": get_fullname(p["user"]),
+				"role": _main_role(roles.get(p["user"], set())),
+				"company_tokens": p["company_tokens"],
+				"own_tokens": p["own_tokens"],
+				# Among company models only: an own key's model stays the person's.
+				"most_used": (titles.get(most) or most)
+				if most
+				else (_("Own key") if p["own_tokens"] else None),
+			}
+		)
+	rest = ranked[MAX_PEOPLE:]
+	if rest:
+		out.append(
+			{
+				"user": None,
+				"full_name": _("{0} others").format(len(rest)),
+				"role": None,
+				"company_tokens": sum(p["company_tokens"] for p in rest),
+				"own_tokens": sum(p["own_tokens"] for p in rest),
+				"most_used": None,
+			}
+		)
+	return out
+
+
+def _mine(user: str, start) -> dict:
+	values = frappe.db.get_singles_dict("TMS Settings")
+	calls = frappe.get_all(
+		"Vecto Tool Call",
+		filters={
+			"user": user,
+			"source": "chat",
+			"called_at": (">=", start),
+			"mode": ("in", ["Preview", "Confirmed"]),
+		},
+		fields=["mode", {"COUNT": "*", "as": "n"}],
+		group_by="mode",
+	)
+	counts = {c.mode: cint(c.n) for c in calls}
+	return {
+		"company_tokens_today": chat.tokens_today(user, company_only=True),
+		"daily_limit": chat._int(values, "chat_daily_tokens"),
+		"changes_confirmed": counts.get("Confirmed", 0),
+		"previews": counts.get("Preview", 0),
+		"largest_conversations": _largest(user, start),
+	}
+
+
+def _largest(user: str, start) -> list:
+	rows = frappe.db.sql(
+		"""
+		SELECT m.conversation, c.title, c.model, c.own_model,
+			SUM(COALESCE(m.input_tokens, 0) + COALESCE(m.output_tokens, 0)) AS tokens
+		FROM `tabVecto AI Message` m
+		JOIN `tabVecto AI Conversation` c ON c.name = m.conversation
+		WHERE m.person = %(user)s AND m.role = 'assistant' AND m.creation >= %(start)s
+		GROUP BY m.conversation, c.title, c.model, c.own_model
+		ORDER BY tokens DESC, m.conversation
+		LIMIT %(limit)s
+		""",
+		{"user": user, "start": start, "limit": MAX_CONVERSATIONS},
+		as_dict=True,
+	)
+	titles = _company_titles({r.model for r in rows})
+	own = _own_titles(user)
+	return [
+		{
+			"conversation": r.conversation,
+			"title": r.title or _("Untitled chat"),
+			"model": own.get(r.own_model) or _("A removed model")
+			if r.own_model
+			else titles.get(r.model) or r.model,
+			"own": bool(r.own_model),
+			"tokens": cint(r.tokens),
+		}
+		for r in rows
+	]
+
+
+def ask_for_more(*, dry_run: bool = True) -> dict:
+	"""Board 128's Ask for More: a notification to every TMS Admin with the person's name and today's company tokens.
+	Once a day per person. Returns {ok, dry_run, replayed, preview, errors} (codes: NOT_PERMITTED, NO_CHANGE)."""
+	result = {"ok": False, "dry_run": bool(dry_run), "replayed": False, "preview": None, "errors": []}
+	user = frappe.session.user
+	if not chat._desk_user(user) or user == "Administrator":
+		result["errors"] = [_error("NOT_PERMITTED", _("Only people who use Vecto AI ask for more."))]
+		return result
+	if _asked_today(user):
+		result["errors"] = [_error("NO_CHANGE", _("You already asked today."), _("A TMS Admin has it."))]
+		return result
+	admins = _admins()
+	if not admins:
+		result["errors"] = [_error("NOT_PERMITTED", _("No TMS Admin to ask."))]
+		return result
+	values = frappe.db.get_singles_dict("TMS Settings")
+	used, limit = chat.tokens_today(user, company_only=True), chat._int(values, "chat_daily_tokens")
+	subject = _("{0} asks for more company AI tokens: {1} of {2} used today.").format(
+		get_fullname(user), f"{used:,}", f"{limit:,}"
+	)
+	result["preview"] = preview(
+		changes=[],
+		notifications=[_("{0} TMS Admins get a notification: {1}").format(len(admins), subject)],
+	)
+	if not dry_run:
+		make_notification_logs(
+			frappe._dict(
+				{
+					"type": "Alert",
+					"subject": frappe.utils.escape_html(subject),
+					"document_type": "User",
+					"document_name": user,
+					"from_user": user,
+				}
+			),
+			admins,
+		)
+	result["ok"] = True
+	return result
+
+
+def _admins() -> list[str]:
+	return [
+		u
+		for u in frappe.get_all(
+			"Has Role", filters={"parenttype": "User", "role": "TMS Admin"}, pluck="parent", distinct=True
+		)
+		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+	]
+
+
+def _asked_today(user: str) -> bool:
+	# Read at the service level: the person can't read the admins' notifications, and the check is about theirs.
+	return bool(
+		frappe.db.exists(
+			"Notification Log",
+			{
+				"from_user": user,
+				"document_type": "User",
+				"document_name": user,
+				"creation": (">=", getdate()),
+			},
+		)
+	)

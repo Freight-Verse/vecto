@@ -294,6 +294,8 @@ class TestSpaces(FrappeTestCase):
 				"settings-vecto": "no_access",
 				"settings-ai-models": "no_access",
 				"settings-my-ai-models": "ok",  # their own keys and the company models they may use
+				"settings-ai-usage": "no_access",
+				"settings-my-ai-usage": "ok",  # their own use
 			},
 		)
 
@@ -318,7 +320,7 @@ class TestSpaces(FrappeTestCase):
 		# Only their own chats and calls: everyone may read their own (briefs 0048 and 0049).
 		self.assertEqual(
 			[c["id"] for c in ui_api.registry()],
-			["vecto.ai.page", "vecto.audit.list", "vecto.settings.my_ai_models"],
+			["vecto.ai.page", "vecto.audit.list", "vecto.settings.my_ai_models", "vecto.settings.my_ai_usage"],
 		)
 		json.dumps(ui_api.space())  # plain data only
 

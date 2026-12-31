@@ -35,7 +35,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	{ page: "settings-layouts", label: __("Layouts and Locks"), group: __("App") },
 	{ page: "settings-vecto", label: __("Vecto Settings"), group: __("App") },
 	{ page: "settings-ai-models", label: __("AI Models"), group: __("Vecto AI") },
+	{ page: "settings-ai-usage", label: __("AI Usage"), group: __("Vecto AI") },
 	{ page: "settings-my-ai-models", label: __("My AI Models"), group: __("Personal") },
+	{ page: "settings-my-ai-usage", label: __("My AI Usage"), group: __("Personal") },
 ]
 
 export type SettingsLink = SettingsSection & { to: string }

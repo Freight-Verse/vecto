@@ -106,7 +106,8 @@ def send(
 
 	Returns:
 		{ok, dry_run, replayed, conversation, message (the answer's ID), preview, errors}. Codes: INVALID_VALUE,
-		NOT_SET_UP, MODEL_NOT_ALLOWED, NOT_FOUND, BUSY.
+		NOT_SET_UP, MODEL_NOT_ALLOWED, NOT_FOUND, BUSY, DAILY_LIMIT (today's company tokens are used up; own keys
+		aren't counted).
 	"""
 	if isinstance(page_context, str):
 		page_context = frappe.parse_json(page_context) if page_context.strip() else None

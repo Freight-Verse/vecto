@@ -364,3 +364,55 @@ describe("a chat", () => {
 		w.unmount()
 	})
 })
+
+describe("today's company tokens used up (board 128)", () => {
+	const SPENT: ChatStatus = {
+		...READY,
+		models: [
+			{ name: "m1", title: "Model One", provider: "anthropic" },
+			{ name: "own:anthropic:x", title: "My Model", provider: "anthropic", own: true },
+		],
+		company_tokens_today: 200000,
+		daily_limit: 200000,
+	}
+
+	it("shows the banner, holds company questions, and Use My Models still answers", async () => {
+		const { w } = await panel(SPENT)
+		expect(w.find('[data-part="vecto.chat.limit"]').text()).toContain("They reset at midnight")
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		expect(api.post).not.toHaveBeenCalled()
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		await w.find('[data-part="vecto.chat.limit.own"]').trigger("click")
+		expect(useChat().chosenModel).toBe("own:anthropic:x")
+		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("offers no own model when the person has none, and hides under the limit", async () => {
+		const { w } = await panel({ ...SPENT, models: READY.models })
+		expect(w.find('[data-part="vecto.chat.limit.own"]').exists()).toBe(false)
+		expect(w.find('[data-part="vecto.chat.limit.ask"]').exists()).toBe(true)
+		w.unmount()
+		const under = await panel({ ...SPENT, company_tokens_today: 199999 })
+		expect(under.w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+		under.w.unmount()
+	})
+
+	it("a DAILY_LIMIT refusal brings the banner instead of an error line", async () => {
+		const status = { ...SPENT, company_tokens_today: 10 }
+		const { w } = await panel(status)
+		status.company_tokens_today = 200000 // the server's count once the limit is reached
+		const { ApiError } = await import("@/api")
+		api.post.mockRejectedValue(
+			// A write tool's ok: false answer (its result), as the api module throws it.
+			new ApiError([{ code: "DAILY_LIMIT", message: "used up", hint: "" }], { ok: false }),
+		)
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
+		expect(useChat().sendError).toBeNull()
+		w.unmount()
+	})
+})

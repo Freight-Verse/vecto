@@ -270,18 +270,40 @@ def state(user: str | None = None) -> dict:
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
 		"tokens_today": tokens_today(user),
+		# Board 128: today's company tokens against Daily Tokens per User; own keys aren't counted.
+		"company_tokens_today": tokens_today(user, company_only=True),
+		"daily_limit": _int(values, "chat_daily_tokens"),
 	}
 
 
-def tokens_today(user: str) -> int:
-	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it)."""
+def tokens_today(user: str, *, company_only: bool = False) -> int:
+	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it). `company_only`:
+	on company keys only, which the daily limit counts (brief 0050; an answer from before key_kind is the company's)."""
 	message = frappe.qb.DocType("Vecto AI Message")
+	where = (message.person == user) & (message.creation >= getdate())
+	if company_only:
+		where &= message.key_kind.isnull() | (message.key_kind != "Personal")
 	used = (
 		frappe.qb.from_(message)
 		.select(frappe.qb.functions("SUM", message.input_tokens + message.output_tokens))
-		.where((message.person == user) & (message.creation >= getdate()))
+		.where(where)
 	).run()
 	return cint(used[0][0]) if used else 0
+
+
+def limit_reached(user: str, values: dict | None = None) -> bool:
+	"""Whether this person used today's company tokens (Daily Tokens per User). Checked before a company model is
+	asked: an answer already running may finish past it, the next one is refused (brief 0050)."""
+	values = values if values is not None else frappe.db.get_singles_dict("TMS Settings")
+	return tokens_today(user, company_only=True) >= _int(values, "chat_daily_tokens")
+
+
+def daily_limit_error() -> dict:
+	return _error(
+		"DAILY_LIMIT",
+		_("You've used today's company AI tokens. They reset at midnight."),
+		_("Use one of your own models, or ask a TMS Admin for more."),
+	)
 
 
 def _int(values: dict, field: str) -> int:
@@ -296,7 +318,7 @@ def validate_settings(doc) -> None:
 	off clears them; still on keeps what was agreed, whatever a save sends."""
 	from vecto.services.settings import RANGES
 
-	for field in ("chat_max_tool_calls", "chat_max_tokens"):
+	for field in ("chat_max_tool_calls", "chat_max_tokens", "chat_daily_tokens"):
 		# The same limits as Vecto Settings, on every save. Never stored (an older site) or empty: the default.
 		if not cint(doc.get(field)):
 			doc.set(field, cint(doc.meta.get_field(field).default))
@@ -763,6 +785,9 @@ def send(
 			)
 		]
 		return result
+	if not chosen.get("own") and limit_reached(frappe.session.user):
+		result["errors"] = [daily_limit_error()]  # own keys aren't counted or refused
+		return result
 	doc = None
 	if conversation:
 		try:
@@ -1223,6 +1248,8 @@ class Answer:
 			# If Your Key Fails (brief 0050): the company default for this message, when the admin says so.
 			if (values.get("personal_on_failure") or "Show the Problem") != "Use the Company Default":
 				return None
+			if limit_reached(self.doc.person, values):
+				return None  # the company's tokens for today are used up: the own key's problem shows
 			return next(
 				(m for m in now["models"] if m["name"] == now["company_default"] and m["name"] not in tried),
 				None,

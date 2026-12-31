@@ -1099,6 +1099,18 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(set(policy), shape)
 		self.assertTrue(policy["ok"], policy["errors"])
 
+	def test_ai_usage_tools(self):
+		"""AI usage (brief 0050 part 3): the person's own use, everyone's for admins only, and Ask for More's dry run."""
+		mine = self.call("vecto.api.ai_usage.summary", period="this_month")
+		self.assertLessEqual(
+			{"period", "start", "keys", "everyone", "tiles", "per_day", "by_model", "me"}, set(mine)
+		)
+		asked = self.call("vecto.api.ai_usage.ask_for_more", dry_run=True)
+		self.assertEqual(set(asked), {"ok", "dry_run", "replayed", "preview", "errors"})
+		self._as_admin()
+		everyone = self.call("vecto.api.ai_usage.summary", period="today", keys="company", everyone=True)
+		self.assertIn("by_person", everyone)
+
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
 		name = registry.write_audit(
