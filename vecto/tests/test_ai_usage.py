@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, getdate, now_datetime
+from frappe.utils import add_days, cint, getdate, now_datetime
 
 from vecto.services import ai_models, ai_usage, chat
 from vecto.tests import test_ai_keys as keys
@@ -330,32 +330,71 @@ class TestAiUsage(FrappeTestCase):
 			row.input_tokens, 100
 		)  # the system prompt and the tools, about four characters a token
 
-	def test_a_preview_and_its_confirm_recheck_count_once(self):
+	def test_changes_confirmed_counts_the_chats_cards_not_audit_rows(self):
 		from vecto.mcp import registry
 
-		def call(mode, key, dry_run):
+		self.used(self.dispatcher, 100)
+		message = frappe.get_all("Vecto AI Message", filters={"person": self.dispatcher}, pluck="name")[0]
+
+		def card(key, **more):
+			return {
+				"type": "preview",
+				"method": "vecto.api.load.tender",
+				"args": {"idempotency_key": key},
+				**more,
+			}
+
+		parts = [card("k1", outcome="confirmed"), card("k2", outcome="cancelled"), card("k3")]
+		frappe.db.set_value("Vecto AI Message", message, "parts", json.dumps(parts), update_modified=False)
+		# k1's confirm, and one the audit kept but whose change rolled back: no card says confirmed, so it doesn't count.
+		for key in ("k1", "rolled-back"):
 			registry.write_audit(
 				{
-					"tool": "vecto_ai_usage_ask_for_more",  # a write tool: its commit is Confirmed
-					"method": "vecto.api.ai_usage.ask_for_more",
+					"tool": "vecto_load_tender",
+					"method": "vecto.api.load.tender",
 					"source": "chat",
 					"user": self.dispatcher,
 					"called_at": now_datetime(),
 					"status": "Success",
-					"mode": mode,
-					"dry_run": dry_run,
+					"mode": "Confirmed",
+					"dry_run": 0,
 					"idempotency_key": key,
 				}
 			)
-
-		frappe.db.delete("Vecto Tool Call", {"user": self.dispatcher, "source": "chat"})
-		call("Preview", "k1", 1)  # the model's preview
-		call("Preview", "k1", 1)  # Confirm checks it again first
-		call("Confirmed", "k1", 0)
-		call("Preview", "k2", 1)
 		frappe.set_user(self.dispatcher)
 		me = ai_usage.summary("today")["me"]
-		self.assertEqual((me["previews"], me["changes_confirmed"]), (2, 1))
+		self.assertEqual((me["previews"], me["changes_confirmed"]), (3, 1))
+
+	def test_my_failing_key_checks_the_limit_as_it_is_now(self):
+		self.add_key(self.dispatcher)
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Use the Company Default")
+		refused = type("AuthenticationError", (Exception,), {})
+		seen, failed = [], []
+
+		def provider(**kw):
+			if kw["api_key"] == OWN_KEY:
+				failed.append(True)
+				raise refused("bad key")
+			return iter(says("From the company model."))
+
+		def other_requests_show():
+			# What the fresh snapshot brings: an admin lowered the limit while the own key was answering.
+			if failed:
+				frappe.db.set_single_value("TMS Settings", "chat_daily_tokens", 5000)
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(FABLE)
+		real = chat.limit_reached
+		with (
+			patch.object(chat, "_commit", side_effect=other_requests_show),
+			patch.object(
+				chat,
+				"limit_reached",
+				side_effect=lambda u, v: seen.append(cint(v.get("chat_daily_tokens"))) or real(u, v),
+			),
+		):
+			self.run_answer(message, provider)
+		self.assertEqual(seen, [5000])
 
 	def test_the_people_tile_counts_someone_who_used_it_and_left(self):
 		self.used(self.other, 100)

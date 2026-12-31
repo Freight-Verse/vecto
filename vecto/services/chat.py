@@ -1269,6 +1269,7 @@ class Answer:
 			# A fresh snapshot first (MariaDB's REPEATABLE READ): another chat may have used the rest while the own key
 			# was answering. The answer's work so far is committed with it, as a job's always is.
 			_commit()
+			values = frappe.db.get_singles_dict("TMS Settings")  # the limit too, from the same fresh snapshot
 			if limit_reached(self.doc.person, values):
 				return None  # the company's tokens for today are used up: the own key's problem shows
 			return next(

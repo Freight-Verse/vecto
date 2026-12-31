@@ -247,26 +247,21 @@ def _by_person(rows: list, titles: dict) -> list:
 def _mine(user: str, start, keys: str = "all") -> dict:
 	values = frappe.db.get_singles_dict("TMS Settings")
 	# Each chat proposal once, by the key its card carries: confirming re-runs the preview, and a retry repeats it.
-	call = frappe.qb.DocType("Vecto Tool Call")
-	calls = (
-		frappe.qb.from_(call)
-		.select(call.mode, Count(call.idempotency_key).distinct())
-		.where(
-			(call.user == user)
-			& (call.source == "chat")
-			& (call.called_at >= start)
-			& call.mode.isin(["Preview", "Confirmed"])
-			& call.idempotency_key.isnotnull()
-			& (call.idempotency_key != "")
-		)
-		.groupby(call.mode)
-	).run()
-	counts = {mode: cint(n) for mode, n in calls}
+	# The chat's preview cards, not the audit: a card's outcome is saved in the same transaction as its change, while
+	# an audit row outlives a change rolled back after it. A change whose outcome wasn't recorded reads as confirmed
+	# (chat._mark_committed), as the chat shows it.
+	messages = frappe.get_all(
+		"Vecto AI Message",
+		filters={"person": user, "role": "assistant", "creation": (">=", start)},
+		fields=["name", "parts"],
+	)
+	chat._mark_committed(messages, user)
+	cards = [p for m in messages for p in m.parts if p.get("type") == "preview"]
 	return {
 		"company_tokens_today": chat.tokens_today(user, company_only=True),
 		"daily_limit": chat._int(values, "chat_daily_tokens"),
-		"changes_confirmed": counts.get("Confirmed", 0),
-		"previews": counts.get("Preview", 0),
+		"changes_confirmed": sum(1 for c in cards if c.get("outcome") == "confirmed"),
+		"previews": len(cards),
 		# Answers per key, each once: an answer that two models of one key finished counts one.
 		"company_answers": 0 if keys == "personal" else _answers(start, person=user, keys="company"),
 		"own_answers": 0 if keys == "company" else _answers(start, person=user, keys="personal"),

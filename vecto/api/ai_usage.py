@@ -37,7 +37,8 @@ def summary(period: Period = "this_month", keys: Keys = "all", everyone: bool | 
 		{period, start, keys, everyone, tiles: {tokens, answers, people, people_own_key, personal_tokens,
 		people_total (everyone)}, per_day: [{date, tokens}], by_model: [{title, key_kind, tokens, answers, share}],
 		by_person (everyone): [{user, full_name, role, company_tokens, own_tokens, most_used}], me (own):
-		{company_tokens_today, daily_limit, changes_confirmed, previews, largest_conversations}}.
+		{company_tokens_today, daily_limit, changes_confirmed, previews (the chat's preview cards and how many
+		were confirmed), company_answers, own_answers, largest_conversations}}.
 	"""
 	return ai_usage.summary(period, keys, everyone=sbool(everyone))
 
