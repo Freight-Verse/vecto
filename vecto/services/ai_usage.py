@@ -13,6 +13,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import (
 	add_days,
 	cint,
+	cstr,
 	get_datetime,
 	get_first_day,
 	get_fullname,
@@ -35,6 +36,7 @@ OFFICE_ROLES = [
 ]
 MAX_PEOPLE = 50  # By Person rows; the rest are summed as "others"
 MAX_CONVERSATIONS = 5
+ASK_LINK = "/vecto/settings/ai-usage"
 
 
 def _start(period: str):
@@ -273,40 +275,50 @@ def _mine(user: str, start, keys: str = "all") -> dict:
 
 
 def _largest(user: str, start, keys: str = "all") -> list:
-	"""The person's chats that used the most tokens since `start`; a deleted one still counts, without its title."""
+	"""The person's chats that used the most tokens since `start` on the keys asked for; a deleted one still counts,
+	without its title. The model shown is the one those tokens went to (or how many, when several did)."""
 	rows = frappe.db.sql(
 		"""
-		SELECT u.conversation, c.name AS live, c.title, c.model, c.own_model,
-			MAX(u.model) AS used_model, MAX(u.own_model) AS used_own,
+		SELECT u.conversation, c.name AS live, c.title, u.model, u.own_model,
 			SUM(COALESCE(u.input_tokens, 0) + COALESCE(u.output_tokens, 0)) AS tokens
 		FROM `tabVecto AI Usage` u
 		LEFT JOIN `tabVecto AI Conversation` c ON c.name = u.conversation AND c.person = u.person
 		WHERE u.person = %(user)s AND u.day >= %(start)s AND (%(kind)s IS NULL OR u.key_kind = %(kind)s)
-		GROUP BY u.conversation, c.name, c.title, c.model, c.own_model
-		ORDER BY tokens DESC, u.conversation
-		LIMIT %(limit)s
+		GROUP BY u.conversation, c.name, c.title, u.model, u.own_model
 		""",
 		{
 			"user": user,
 			"start": start,
-			"limit": MAX_CONVERSATIONS,
 			"kind": None if keys == "all" else ("Personal" if keys == "personal" else "Company"),
 		},
 		as_dict=True,
 	)
-	titles = _company_titles({r.model or r.used_model for r in rows})
+	chats: dict = {}
+	for r in rows:
+		c = chats.setdefault(r.conversation, {"live": r.live, "title": r.title, "tokens": 0, "models": {}})
+		c["tokens"] += cint(r.tokens)
+		name = r.own_model or r.model
+		c["models"][name] = c["models"].get(name, 0) + cint(r.tokens)
+	ranked = sorted(chats.items(), key=lambda kv: (-kv[1]["tokens"], cstr(kv[0])))[:MAX_CONVERSATIONS]
+	titles = _company_titles({m for _k, c in ranked for m in c["models"] if not ai_keys.parse(m)})
 	own = _own_titles(user)
 	out = []
-	for r in rows:
-		model = r.model or r.own_model if r.live else r.used_own or r.used_model
-		mine = ai_keys.parse(model)
+	for convo, c in ranked:
+		names = list(c["models"])
+		mine = [bool(ai_keys.parse(m)) for m in names]
+		if len(names) == 1:
+			model = (
+				(own.get(names[0]) or _("A removed model")) if mine[0] else (titles.get(names[0]) or names[0])
+			)
+		else:
+			model = _("{0} models").format(len(names))
 		out.append(
 			{
-				"conversation": r.conversation if r.live else None,
-				"title": (r.title or _("Untitled chat")) if r.live else _("A deleted chat"),
-				"model": (own.get(model) or _("A removed model")) if mine else (titles.get(model) or model),
-				"own": bool(mine),
-				"tokens": cint(r.tokens),
+				"conversation": convo if c["live"] else None,
+				"title": (c["title"] or _("Untitled chat")) if c["live"] else _("A deleted chat"),
+				"model": model,
+				"own": all(mine),
+				"tokens": c["tokens"],
 			}
 		)
 	return out
@@ -359,6 +371,8 @@ def ask_for_more(*, dry_run: bool = True) -> dict:
 					"document_type": "User",
 					"document_name": user,
 					"from_user": user,
+					# Opens AI Usage, and marks the notification as an Ask for More (_asked_today).
+					"link": ASK_LINK,
 				}
 			),
 			admins,
@@ -396,6 +410,7 @@ def _asked_today(user: str) -> bool:
 				"from_user": user,
 				"document_type": "User",
 				"document_name": user,
+				"link": ASK_LINK,
 				"creation": (">=", getdate()),
 			},
 		)

@@ -445,3 +445,47 @@ class TestAiUsage(FrappeTestCase):
 			frappe.db.rollback()  # the request failed after asking: nothing was sent
 			frappe.set_user(self.dispatcher)
 			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
+
+	def test_a_chat_that_switched_keys_shows_the_model_its_filtered_tokens_went_to(self):
+		self.add_key(self.dispatcher)
+		self.used(self.dispatcher, 300, title="Switched")
+		convo = frappe.db.get_value("Vecto AI Conversation", {"person": self.dispatcher, "title": "Switched"})
+		frappe.db.set_value(
+			"Vecto AI Conversation", convo, {"model": None, "own_model": FABLE}
+		)  # now on my key
+		row = frappe.get_doc("Vecto AI Usage", {"conversation": convo})
+		chat._save(
+			frappe.get_doc(
+				{
+					**row.as_dict(),
+					"name": None,
+					"answer": "a2",
+					"key_kind": "Personal",
+					"model": None,
+					"own_model": FABLE,
+				}
+			),
+			insert=True,
+		)
+		frappe.set_user(self.dispatcher)
+		company = ai_usage.summary("today", keys="company")["me"]["largest_conversations"]
+		self.assertEqual([(c["model"], c["own"], c["tokens"]) for c in company], [(ROLE_MODEL, False, 300)])
+		both = ai_usage.summary("today")["me"]["largest_conversations"]
+		self.assertEqual([(c["model"], c["own"], c["tokens"]) for c in both], [("2 models", False, 600)])
+
+	def test_another_notification_about_me_isnt_an_ask_for_more(self):
+		self.used(self.dispatcher, 1000)
+		frappe.get_doc(
+			{
+				"doctype": "Notification Log",
+				"for_user": self.admin,
+				"from_user": self.dispatcher,
+				"type": "Alert",
+				"subject": "Something else about this person",
+				"document_type": "User",
+				"document_name": self.dispatcher,
+			}
+		).insert(ignore_permissions=True)
+		frappe.set_user(self.dispatcher)
+		with patch.object(ai_usage, "_admins", return_value=[self.admin]):
+			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
