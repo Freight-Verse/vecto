@@ -14,7 +14,8 @@ export type PreviewChange = {
 }
 export type WriteResult = {
 	ok: boolean
-	preview?: { changes: PreviewChange[] } | null
+	// notifications: who a confirm would tell, and what (the services' preview()).
+	preview?: { changes: PreviewChange[]; notifications?: string[] } | null
 	[key: string]: unknown
 }
 

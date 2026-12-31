@@ -124,8 +124,14 @@ const props = defineProps<{
 	handles?: string[]
 }>()
 // confirming: the write was sent; settled: its outcome, with the error when it failed (an ApiError is a refusal, so
-// nothing was written; any other error leaves the outcome unknown).
-const emit = defineEmits<{ done: [result: WriteResult]; confirming: []; settled: [error: Error | null] }>()
+// nothing was written; any other error leaves the outcome unknown). previewed: the dry run's answer, with its
+// refusal when the server already says no (an Ask for More sent earlier today).
+const emit = defineEmits<{
+	done: [result: WriteResult]
+	confirming: []
+	settled: [error: Error | null]
+	previewed: [error: ApiError | null]
+}>()
 const open = defineModel<boolean>("open", { default: false })
 
 const TH =
@@ -147,7 +153,7 @@ watch(
 	(isOpen) => {
 		if (!isOpen) return
 		flow.value = createWriteFlow(props.method)
-		if (!hasInputs()) flow.value.runPreview(props.args)
+		if (!hasInputs()) void preview()
 	},
 	{ immediate: true },
 )
@@ -159,6 +165,12 @@ const rows = computed(() =>
 		to: props.show(c.field, c.to, "to"),
 	})),
 )
+
+async function preview() {
+	const shown = flow.value
+	await shown.runPreview(props.args)
+	if (shown === flow.value) emit("previewed", shown.state.error ?? null)
+}
 
 async function confirm() {
 	emit("confirming")

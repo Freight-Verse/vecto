@@ -40,8 +40,16 @@
 			:label="(f: string) => f"
 			:show="(_f: string, v: unknown) => String(v ?? '')"
 			@done="onAsked"
+			@previewed="onSettled"
 			@settled="onSettled"
-		/>
+		>
+			<!-- Nothing changes on a record: the preview is who gets told, and what. -->
+			<template #preview="{ result }">
+				<ul class="space-y-1 text-shell" data-part="vecto.chat.limit.ask.preview">
+					<li v-for="(n, i) in result?.preview?.notifications ?? []" :key="i">{{ n }}</li>
+				</ul>
+			</template>
+		</WritePreviewDialog>
 	</div>
 </template>
 
@@ -72,10 +80,11 @@ function onAsked() {
 }
 
 function onSettled(error: Error | null) {
-	// Asked already today: nothing new to send, and the button says so.
+	// Asked already today (said by the preview, or by Confirm): nothing new to send, and the button says so.
 	if (error instanceof ApiError && error.errors.some((e) => e.code === "NO_CHANGE")) {
 		asked.value = true
 		asking.value = false
+		toast.success(__("You already asked today. A TMS Admin has it."))
 	}
 }
 </script>
