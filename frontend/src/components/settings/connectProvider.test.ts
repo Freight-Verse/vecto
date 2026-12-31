@@ -119,6 +119,7 @@ describe("Connect a provider (boards 179, 183, 184)", () => {
 			ok: true,
 			dry_run: true,
 			preview: { changes: [], notifications: ["Only TMS Admins can use the new models"] },
+			destinations: ["fp-anthropic"],
 		})
 		await button(w, "Preview").trigger("click")
 		await flushPromises()
@@ -131,6 +132,12 @@ describe("Connect a provider (boards 179, 183, 184)", () => {
 			models: [{ model_id: "claude-sonnet-5-5", title: "Claude Sonnet 5.5", tag: "Balanced" }],
 		})
 		expect(w.text()).toContain("Only TMS Admins can use the new models")
+
+		post.mockResolvedValueOnce({ ok: true, dry_run: false, preview: { changes: [] } })
+		await button(w, "Connect Anthropic").trigger("click")
+		await flushPromises()
+		// Confirm agrees only to where the preview said chats go.
+		expect(post.mock.calls[3][1]).toMatchObject({ dry_run: false, destinations: ["fp-anthropic"] })
 	})
 
 	it("asks an OpenAI-compatible server for its https Base URL and sends typed Model IDs", async () => {

@@ -124,6 +124,14 @@ class TestAIModels(FrappeTestCase):
 
 	def setUp(self):
 		frappe.set_user(self.admin)
+		# Tests turn chat on and change what it agreed to: put the site's own values back.
+		chat_was = frappe.db.get_singles_dict("TMS Settings")
+		self.addCleanup(
+			frappe.db.set_single_value,
+			"TMS Settings",
+			{f: chat_was.get(f) for f in ("chat_sends_data", "chat_consent", "chat_model")},
+		)
+		frappe.db.set_single_value("TMS Settings", "chat_sends_data", 0)  # a test that needs chat on turns it on
 		self.saved = {
 			name: frappe.get_doc("Flow Provider", name).as_dict()
 			for name in ("anthropic", ai_models.provider_name("openai_compatible"))
@@ -285,9 +293,19 @@ class TestAIModels(FrappeTestCase):
 		self.connect(default_model="claude-sonnet-5-5")
 		sonnet = self.flow_model("claude-sonnet-5-5")
 		frappe.db.set_single_value("TMS Settings", {"chat_sends_data": 1, "chat_consent": json.dumps([])})
-		result = self.connect(
-			kind="openai_compatible", api_key="k", base_url="https://llm.example.com/v1", models=["m1"]
-		)
+		args = {
+			"kind": "openai_compatible",
+			"api_key": "k",
+			"base_url": "https://llm.example.com/v1",
+			"models": ["m1"],
+		}
+		shown = self.connect(dry_run=True, **args)
+		self.assertEqual(len(shown["destinations"]), 1)
+		unpinned = self.connect(**args)
+		self.assertEqual(
+			unpinned["errors"][0]["code"], "DESTINATIONS_CHANGED"
+		)  # Confirm names what it agrees to
+		result = self.connect(destinations=shown["destinations"], **args)
 		self.assertTrue(result["ok"], result["errors"])
 		agreed = set(json.loads(frappe.db.get_single_value("TMS Settings", "chat_consent")))
 		m1 = self.flow_model("m1", ai_models.provider_name("openai_compatible"))

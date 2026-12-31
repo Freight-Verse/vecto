@@ -10,6 +10,7 @@
 		:subtitle="__('For the whole company. Only TMS Admins can connect a provider.')"
 		:confirm-label="__('Connect {0}', [kindLabel(kind)])"
 		:disabled="!ready"
+		:pin="pinDestinations"
 		:label="(f: string) => LABELS[f] ?? f"
 		:show="(_f: string, v: unknown) => shown(v)"
 		@done="onDone"
@@ -189,6 +190,10 @@ import { __ } from "@/translate"
 import type { WriteResult } from "@/writeFlow"
 
 const props = defineProps<{ kind: ProviderKind; saved?: AiProvider | null }>()
+// Confirm agrees only to where the preview said chats go.
+const pinDestinations = (r: WriteResult) => ({
+	destinations: (r as WriteResult & { destinations?: string[] }).destinations ?? [],
+})
 const emit = defineEmits<{ done: [result: WriteResult] }>()
 const open = defineModel<boolean>("open", { default: false })
 

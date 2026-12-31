@@ -482,14 +482,16 @@ def connect(
 	base_url: str | None = None,
 	models: list | None = None,
 	default_model: str | None = None,
+	destinations: list[str] | None = None,
 	dry_run: bool = True,
 ) -> dict:
 	"""Connects a provider for the whole company (boards 179, 184): saves its key (and Base URL), turns the chosen
 	models on, and makes one the default for everyone if asked. New models are for TMS Admins until roles are added.
 
 	`models`: [{model_id, title?, tag?}]. `default_model`: one of their model IDs. Returns {ok, dry_run, replayed,
-	preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY, VALIDATION)."""
-	result = _result(dry_run)
+	preview, destinations (with chat on: what Confirm agrees to; send them back with it), errors} (codes: NOT_PERMITTED,
+	MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY, DESTINATIONS_CHANGED, VALIDATION)."""
+	result = {**_result(dry_run), "destinations": []}
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
 		return result
@@ -542,6 +544,19 @@ def connect(
 		sent_to = _save_settings(
 			default_model and made[default_model], list(made.values()) if chat_on else []
 		)
+		agreed = sorted(w["destination"] for w in sent_to)
+		if destinations is not None and not (
+			isinstance(destinations, list) and all(isinstance(d, str) for d in destinations)
+		):
+			raise _bad("INVALID_VALUE", _("destinations must be a list."), field="destinations")
+		# Confirm agrees only to the destinations its preview named: an endpoint changed in between is refused.
+		if not dry_run and agreed and sorted(destinations or []) != agreed:
+			raise _bad(
+				"DESTINATIONS_CHANGED",
+				_("Where these models send chats changed since the preview."),
+				hint=_("Preview again and check where chats will go."),
+			)
+		result["destinations"] = agreed
 	except (frappe.ValidationError, VectoError) as e:
 		rollback_quietly(SAVEPOINT, mark)
 		frappe.clear_last_message()

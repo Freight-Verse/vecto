@@ -72,6 +72,7 @@ def connect(
 	api_key: str | None = None,
 	base_url: str | None = None,
 	default_model: str | None = None,
+	destinations: list | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -88,12 +89,15 @@ def connect(
 		api_key: The key. Empty: keep the saved one (an openai_compatible key only at its saved address).
 		base_url: openai_compatible only: the server's https address.
 		default_model: One of the models' model_id: the default model for everyone.
+		destinations: With dry_run=false and chat on: the preview's destinations. If where chats go changed since,
+			nothing is saved (DESTINATIONS_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
-		INVALID_BASE_URL, NO_KEY, MODEL_KEY (a model with its own key would follow a moved Base URL), VALIDATION.
+		{ok, dry_run, replayed, preview: {changes, notifications}, destinations, errors}. Codes: NOT_PERMITTED,
+		MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY (a model with its own key would follow a
+		moved Base URL), DESTINATIONS_CHANGED, VALIDATION.
 	"""
 	return ai_models.connect(
 		kind,
@@ -101,6 +105,7 @@ def connect(
 		base_url=base_url,
 		models=_json(models),
 		default_model=default_model,
+		destinations=_json(destinations),
 		dry_run=sbool(dry_run),
 	)
 
