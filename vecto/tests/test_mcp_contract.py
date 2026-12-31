@@ -1137,7 +1137,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertTrue(saved["ok"], saved["errors"])
 		order = [a["name"] for a in over["actions"] if a["page"] == "loads"]
 		moved = self.call("vecto.api.ai_actions.reorder", page="loads", order=order[::-1], dry_run=True)
-		self.assertEqual(set(moved), shape | {"changed"})
+		self.assertEqual(set(moved), shape | {"changed", "version"})
 		self.assertTrue(moved["ok"], moved["errors"])
 		kept = self.call("vecto.api.ai_actions.delete", action=default["name"], dry_run=True)
 		self.assertEqual(kept["errors"][0]["code"], "VECTO_DEFAULT")

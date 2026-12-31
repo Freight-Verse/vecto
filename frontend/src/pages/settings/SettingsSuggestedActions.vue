@@ -303,7 +303,9 @@
 						v-if="data?.can_edit"
 						:variant="reordered ? 'subtle' : 'solid'"
 						:label="__('Save Action')"
+						:title="reordered ? __('Save or discard the new order first.') : undefined"
 						:disabled="
+							reordered ||
 							!Object.keys(values).length ||
 							!draft.label.trim() ||
 							!draft.prompt.trim() ||
@@ -350,6 +352,7 @@
 			v-model:open="ordering"
 			method="vecto.api.ai_actions.reorder"
 			:args="{ page, order: order.map((r) => r.name) }"
+			:pin="pinVersion"
 			:title="__('Save the New Order')"
 			:subtitle="pageLabel"
 			:confirm-label="__('Save Order')"
@@ -537,10 +540,16 @@ function closeForm() {
 	return true
 }
 
+/** Back to the action as saved now: a refresh during the edit kept the row as opened, so take the latest one (and
+ * its `modified`, or a save would be refused). A new action, or one deleted meanwhile, closes the form. */
 function discardDraft() {
-	if (!editing.value?.name)
-		editing.value = null // a new action: close it
-	else draft.value = actionDraft(editing.value)
+	const fresh = editing.value?.name ? data.value?.actions.find((a) => a.name === editing.value?.name) : null
+	if (!fresh) {
+		editing.value = null
+		return
+	}
+	editing.value = fresh
+	draft.value = actionDraft(fresh)
 }
 
 function toggleRole(role: string) {

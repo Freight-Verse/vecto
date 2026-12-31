@@ -226,12 +226,28 @@ class TestSuggestedActions(FrappeTestCase):
 		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
 		frappe.set_user(self.admin)
 		self.assertEqual(ai_actions.reorder("claims", [first])["errors"][0]["code"], "INVALID_ORDER")
-		out = ai_actions.reorder("claims", [second, first], dry_run=False)
+		seen = ai_actions.reorder("claims", [second, first])
+		out = ai_actions.reorder("claims", [second, first], version=seen["version"], dry_run=False)
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertEqual(self.labels("claims"), [f"{LABEL} 2", LABEL])
 		self.assertEqual(ai_actions.reorder("claims", [second, first])["errors"][0]["code"], "NO_CHANGE")
 		frappe.set_user(self.dispatcher)
 		self.assertEqual(ai_actions.reorder("claims", [first, second])["errors"][0]["code"], "NOT_PERMITTED")
+
+	def test_reorder_refuses_a_confirm_after_another_admin_changed_the_page(self):
+		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
+		frappe.set_user(self.admin)
+		seen = ai_actions.reorder("claims", [second, first])
+		self.assertTrue(seen["ok"], seen["errors"])
+		# Another admin puts them in that order first, then back: same names, a different page.
+		other = ai_actions.reorder("claims", [second, first])
+		ai_actions.reorder("claims", [second, first], version=other["version"], dry_run=False)
+		out = ai_actions.reorder("claims", [second, first], version=seen["version"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(
+			ai_actions.reorder("claims", [second, first], dry_run=False)["errors"][0]["code"],
+			"RECORD_CHANGED",
+		)
 
 	def test_own_actions_are_deleted_and_vectos_turned_off(self):
 		name = self.add()

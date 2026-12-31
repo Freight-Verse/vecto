@@ -89,27 +89,30 @@ def save(
 def reorder(
 	page: str,
 	order: list | str,
+	version: str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
 	"""WRITE: put one page's suggested actions in a new order. TMS Admin or System Manager only.
 
 	Call with dry_run=true first and show which actions move; after the user confirms, call again with
-	dry_run=false and an idempotency_key.
+	dry_run=false, the preview's version and an idempotency_key.
 
 	Args:
 		page: The page id whose actions move (any for those on every page).
 		order: Every action name of that page once, in the new order.
+		version: Required when dry_run is false: the `version` the dry run returned. If another admin changed this
+			page's actions since, nothing moves (RECORD_CHANGED) and the caller previews again.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, changed: [action], preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED,
-		INVALID_OPTION, INVALID_ORDER, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
+		{ok, dry_run, replayed, changed: [action], version, preview: {changes, notifications}, errors}. Codes:
+		NOT_PERMITTED, INVALID_OPTION, RECORD_CHANGED, INVALID_ORDER, NO_CHANGE, VALIDATION, IDEMPOTENCY_CONFLICT, IDEMPOTENCY_KEY_REQUIRED.
 	"""
 	if isinstance(order, str):
 		order = frappe.parse_json(order)
-	return ai_actions.reorder(page, order, dry_run=sbool(dry_run))
+	return ai_actions.reorder(page, order, version=version, dry_run=sbool(dry_run))
 
 
 @frappe.whitelist(methods=["POST"])

@@ -586,9 +586,10 @@ def save(action: str | None, values: dict, *, modified: str | None = None, dry_r
 	return result
 
 
-def reorder(page: str, order: list[str], *, dry_run: bool = True) -> dict:
+def reorder(page: str, order: list[str], *, version: str | None = None, dry_run: bool = True) -> dict:
 	"""Put a page's actions in a new order. `order` names every action of that page once (not those for Any Page).
-	Returns {ok, dry_run, replayed, changed, preview, errors}."""
+	Returns {ok, dry_run, replayed, changed, version, preview, errors}. A confirm passes the preview's version: if
+	another admin changed the page's actions since (an order, an edit), nothing moves (RECORD_CHANGED)."""
 	result = _result(dry_run, changed=[])
 	if not can_edit():
 		result["errors"] = [_not_permitted()]
@@ -599,7 +600,17 @@ def reorder(page: str, order: list[str], *, dry_run: bool = True) -> dict:
 			_error("INVALID_OPTION", _("{0} isn't a page Vecto AI knows.").format(page), field="page")
 		]
 		return result
-	rows = frappe.get_all(DOCTYPE, filters={"page": page}, fields=["name", "sort_order"], limit_page_length=0)
+	rows = frappe.get_all(
+		DOCTYPE, filters={"page": page}, fields=["name", "sort_order", "modified"], limit_page_length=0
+	)
+	result["version"] = hashlib.sha256(
+		"|".join(sorted(f"{r.name}@{r.modified}" for r in rows)).encode()
+	).hexdigest()[:16]
+	if not dry_run and version != result["version"]:
+		result["errors"] = [
+			_error("RECORD_CHANGED", _("This page's actions changed since the preview."), _("Preview again."))
+		]
+		return result
 	order = [cstr(n) for n in (order or [])]
 	if len(order) != len(set(order)) or set(order) != {r.name for r in rows}:
 		result["errors"] = [

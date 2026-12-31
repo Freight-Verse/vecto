@@ -322,6 +322,38 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect((label().element as HTMLInputElement).value).toBe("Mine")
 	})
 
+	it("blocks Save while a new order is pending, pins the order's version, and discards to the latest row", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
+		const save = () => w.find('[data-part="vecto.settings.suggested_actions.save"]')
+		await rows()[0].trigger("click")
+		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
+		expect(save().attributes("disabled")).toBeUndefined()
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		expect(save().attributes("disabled")).toBeDefined()
+		const reorder = w.find('[data-method="vecto.api.ai_actions.reorder"]')
+		expect(JSON.parse(reorder.attributes("data-pin")!)).toEqual({ version: "v1" })
+		await w
+			.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
+			.findAll("button")[0]
+			.trigger("click")
+		// Another admin renames it during the edit: Discard shows their label and takes the new `modified`.
+		get.mockResolvedValue({
+			...DATA,
+			actions: [row({ label: "Theirs", modified: "2026-12-31 12:00:00" }), ...DATA.actions.slice(1)],
+		})
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
+		expect((w.find('input[aria-label="Button Label *"]').element as HTMLInputElement).value).toBe("Theirs")
+		await w.find('input[aria-label="Button Label *"]').setValue("Mine again")
+		expect(
+			JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-args")!).modified,
+		).toBe("2026-12-31 12:00:00")
+	})
+
 	it("drops a reply older than the last", async () => {
 		let first: (v: ActionsOverview) => void = () => {}
 		get
