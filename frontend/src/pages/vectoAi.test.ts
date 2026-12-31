@@ -271,6 +271,18 @@ describe("chat helpers", () => {
 })
 
 describe("the Vecto AI page", () => {
+	it("takes a Try in Chat question into its box, unsent, when the panel is locked closed", async () => {
+		const { w } = await mountPage()
+		useChat().tryInChat("Summarize the exceptions in Loads List.")
+		await flushPromises()
+		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe(
+			"Summarize the exceptions in Loads List.",
+		)
+		expect(useChat().composerDraft).toBeNull()
+		expect(api.post).not.toHaveBeenCalled()
+		w.unmount()
+	})
+
 	it("lists the person's chats by day and opens one with what it is working on and its tools", async () => {
 		const { w } = await mountPage()
 		const groups = w.findAll('[data-part="vecto.ai.chats"] h3').map((g) => g.text())

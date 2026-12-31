@@ -161,7 +161,8 @@ const actionOptions = computed(() => {
 	const groups: { group: string; hideLabel?: boolean; options: ActionItem[] }[] = []
 	if (asks.length) groups.push({ group: __("Ask"), options: asks })
 	if (changes.length) groups.push({ group: __("Make a Change · Preview First"), options: changes })
-	if (groups.length && props.canManage)
+	// Manage shows even with no actions here, so a TMS Admin can add this page's first one.
+	if (props.canManage)
 		groups.push({
 			group: "manage",
 			hideLabel: true,

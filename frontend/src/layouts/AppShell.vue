@@ -216,12 +216,15 @@ function closeNavOnNarrow() {
 	if (narrow.value) navOpen.value = false
 }
 
-// Try in Chat (Settings → Suggested Actions) opens the panel with the question in its box.
+// Try in Chat (Settings → Suggested Actions) opens the panel with the question in its box. A role layout that locks
+// the panel closed sends it to the Vecto AI page instead, whose box takes it the same way.
 const chat = useChat()
 watch(
 	() => chat.composerDraft,
 	(text) => {
-		if (text !== null && !chatVisible.value) toggleChat()
+		if (text === null || chatVisible.value || onAiPage.value) return
+		toggleChat()
+		if (!chatVisible.value) void router.push("/ai")
 	},
 )
 

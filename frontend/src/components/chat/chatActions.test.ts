@@ -104,6 +104,10 @@ describe("the suggested actions menu", () => {
 		const admin = composer(true)
 		admin.find('[data-item="Manage Suggested Actions"]').trigger("click")
 		expect(admin.emitted("manage")).toHaveLength(1)
+		// A page with no actions still offers Manage to a TMS Admin, to add its first.
+		useChat().status = READY
+		const empty = mount(ChatInput, { props: { actions: [], canManage: true } })
+		expect(empty.find('[data-item="Manage Suggested Actions"]').exists()).toBe(true)
 	})
 
 	it("sends a Send action and keeps the draft; Fill In puts the question in the box", async () => {

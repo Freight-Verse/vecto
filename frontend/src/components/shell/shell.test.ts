@@ -2,7 +2,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest"
 import { mount, flushPromises } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
-import { createMemoryHistory, createRouter } from "vue-router"
+import { createMemoryHistory, createRouter, type Router } from "vue-router"
 import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
@@ -12,6 +12,7 @@ import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
 import { useLayout } from "@/stores/layout"
+import { useChat } from "@/stores/chat"
 import { useSession } from "@/stores/session"
 import { useSpace } from "@/stores/space"
 import type { Space } from "@/types"
@@ -355,6 +356,24 @@ describe("AppShell keyboard", () => {
 			w.unmount()
 		},
 	)
+
+	it("Try in Chat opens the panel, or the Vecto AI page when a role locks the panel closed", async () => {
+		const w = await shell()
+		useChat().composerDraft = "Summarize the exceptions in Loads List."
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(true)
+		w.unmount()
+
+		setActivePinia(createPinia())
+		const locked = await shell()
+		useLayout().$patch({ lockedPaths: ["chat.open"], chat: { open: false, fullScreen: false, width: 384 } })
+		await flushPromises()
+		const router = (locked.vm as unknown as { $router: Router }).$router
+		useChat().composerDraft = "Summarize the exceptions in Loads List."
+		await flushPromises()
+		expect(router.currentRoute.value.path).toBe("/ai")
+		locked.unmount()
+	})
 
 	it("Esc closes the profile menu before a panel, and never a role-locked panel", async () => {
 		const w = await shell()

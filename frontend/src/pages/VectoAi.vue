@@ -289,6 +289,16 @@ const router = useRouter()
 const route = useRoute()
 const chat = useChat()
 const composer = ref<InstanceType<typeof ChatInput> | null>(null)
+// Try in Chat (Settings → Suggested Actions) when the panel is locked closed: the question goes in this box, unsent.
+watch(
+	() => [chat.composerDraft, composer.value] as const,
+	([text, box]) => {
+		if (text === null || !box) return
+		box.fill(text)
+		chat.composerDraft = null
+	},
+	{ immediate: true },
+)
 
 const screen = computed(() => {
 	if (!chat.status) return chat.statusError ? "error" : "loading"
