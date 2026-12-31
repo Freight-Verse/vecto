@@ -775,7 +775,7 @@ def send(
 		changes=[],
 		# An own key's model isn't named: the AI Audit Log keeps this note, and TMS Admins read it.
 		notifications=[
-			_("Your question goes to your own {0} key.").format(chosen["provider"])
+			_("Your question goes to your own key's provider.")
 			if chosen.get("own")
 			else _("Your question goes to {0} ({1}).").format(chosen["title"], chosen["provider"])
 		],

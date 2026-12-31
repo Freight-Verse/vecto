@@ -477,7 +477,9 @@ def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
 	bound["idempotency_key"] = key
 	payload = {k: v for k, v in bound.items() if k not in ("dry_run", "idempotency_key")}
 	call_args = dict(bound)
-	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args))
+	# A tool's private fields stay out of the replay record too, as out of the audit (TMS Admins read both).
+	stored = (lambda result: _masked_result(result, spec.private)) if spec.private else None
+	return idempotency.run_once(spec.method, key, payload, lambda: spec.fn(**call_args), stored=stored)
 
 
 def _audit_key(spec: ToolSpec, bound: dict) -> str | None:

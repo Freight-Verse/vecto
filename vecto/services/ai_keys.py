@@ -383,12 +383,13 @@ def save(
 	if not changes:
 		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
 		return result
+	# The notes don't name the provider: the audit and the replay record keep them, and TMS Admins read both.
 	notes = [
-		_("{0} bills your account for chats with these models, not the company's.").format(label),
+		_("The provider bills your account for chats with these models, not the company's."),
 		_(
-			"What you ask, including company loads and customers, goes to {0}. Permissions, previews and the audit "
-			"log stay the same; your admin sees the token count, never the key."
-		).format(label),
+			"What you ask, including company loads and customers, goes to the provider. Permissions, previews and "
+			"the audit log stay the same; your admin sees the token count, never the key."
+		),
 	]
 	result["preview"] = preview(changes=changes, notifications=notes)
 	mark = realtime_mark()
@@ -421,7 +422,7 @@ def save(
 			errors=[
 				_error(
 					"RECORD_CHANGED",
-					_("You added a {0} key meanwhile.").format(label),
+					_("You added this key meanwhile."),
 					_("Reload, then change that key."),
 				)
 			],

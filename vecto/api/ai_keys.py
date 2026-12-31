@@ -15,7 +15,17 @@ from vecto.services import ai_keys
 
 # Owner-only (decision 3): the key, and what it says about the person's keys, stay out of the AI Audit Log, which
 # TMS Admins read.
-PRIVATE = ("api_key", "keys", "models", "last_four", "model_ids", "choices", "default_model")
+PRIVATE = (
+	"api_key",
+	"kind",
+	"provider_kind",
+	"keys",
+	"models",
+	"last_four",
+	"model_ids",
+	"choices",
+	"default_model",
+)
 Kind = Literal["anthropic", "openai"]
 
 

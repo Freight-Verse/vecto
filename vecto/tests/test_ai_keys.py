@@ -240,7 +240,7 @@ class TestPersonalKeys(FrappeTestCase):
 			sent = chat.send("Where is L-00042?", model=own)
 		self.assertTrue(sent["ok"], sent["errors"])
 		# The note doesn't name their own model either.
-		self.assertEqual(sent["preview"]["notifications"], ["Your question goes to your own Anthropic key."])
+		self.assertEqual(sent["preview"]["notifications"], ["Your question goes to your own key's provider."])
 		audited += json.dumps(registry._masked_result(sent, registry.get_spec("vecto_chat_send").private))
 		self.assertNotIn(f'"last_four": "{OWN_KEY[-4:]}"', audited)
 		self.assertNotIn("claude-fable-5-2", audited)  # their own key's models…
@@ -252,6 +252,34 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertFalse(
 			frappe.db.exists("Deleted Document", {"deleted_doctype": ai_keys.DOCTYPE, "deleted_name": name})
 		)
+
+	def test_the_replay_record_and_the_audit_keep_nothing_of_my_key(self):
+		import json
+
+		from vecto.api import ai_keys as tools
+		from vecto.mcp import registry
+
+		self.add_key(self.dispatcher)
+		with patch("vecto.integrations.llm.list_models", return_value=LISTED):
+			done = tools.save(
+				kind="anthropic",
+				models=["claude-opus-5-5", "claude-fable-5-2"],
+				dry_run=False,
+				idempotency_key="k-own",
+			)
+		self.assertTrue(done["ok"], done["errors"])
+		stored = frappe.db.get_value(
+			"Vecto Idempotency Key", {"user": self.dispatcher, "idempotency_key": "k-own"}, "response"
+		)
+		self.assertTrue(stored)
+		for private in ("Claude Fable", "claude-fable-5-2", "Anthropic", "anthropic"):
+			self.assertNotIn(private, stored)
+		args = registry.redact({"kind": "anthropic"}, private=registry.get_spec("vecto_ai_keys_test").private)
+		self.assertNotIn("anthropic", args)
+		shown = registry._masked_result(
+			ai_keys.remove("anthropic"), registry.get_spec("vecto_ai_keys_remove").private
+		)
+		self.assertNotIn("nthropic", json.dumps(shown))
 
 	def test_one_key_per_provider_even_when_two_saves_race(self):
 		self.add_key(self.dispatcher)
