@@ -422,8 +422,9 @@ class ChatTurn:
 
 	text: str = ""
 	tool_calls: list[ToolCall] = field(default_factory=list)
-	input_tokens: int = 0
-	output_tokens: int = 0
+	# None until the provider sends usage: a reported 0 stays 0, a missing count is estimated by the caller.
+	input_tokens: int | None = None
+	output_tokens: int | None = None
 	finish_reason: str | None = None
 	stopped: bool = False  # the person pressed Stop while it streamed
 
@@ -505,6 +506,10 @@ def _company_route(model: str) -> tuple[str, str | None, dict]:
 	return model_id, api_base, config
 
 
+def _reported(count) -> int | None:
+	return None if count is None else int(count)
+
+
 def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, should_stop) -> ChatTurn:
 	params = {
 		**{k: v for k, v in (config.get("model_params") or {}).items() if k in GENERATION_OPTIONS},
@@ -530,8 +535,8 @@ def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, sh
 		for chunk in stream:
 			usage = getattr(chunk, "usage", None)
 			if usage:
-				turn.input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
-				turn.output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+				turn.input_tokens = _reported(getattr(usage, "prompt_tokens", None))
+				turn.output_tokens = _reported(getattr(usage, "completion_tokens", None))
 			for choice in getattr(chunk, "choices", None) or ():
 				delta = getattr(choice, "delta", None)
 				if getattr(choice, "finish_reason", None):

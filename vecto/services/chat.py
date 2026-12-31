@@ -1147,15 +1147,13 @@ class Answer:
 				# It failed after writing (text, or only a tool call's arguments): the provider took the prompt and
 				# wrote this much, so it counts.
 				wrote = max(getattr(e, "partial_chars", 0) or 0, len(self.text) - streamed)
-				used_in, used_out = getattr(e, "usage", None) or (
-					0,
-					0,
-				)  # what the provider reported before failing
-				if wrote or used_in or used_out:
+				# What the provider reported before failing (None: not reported), estimated where missing.
+				used_in, used_out = getattr(e, "usage", None) or (None, None)
+				if wrote or used_in is not None or used_out is not None:
 					self._count(
 						model,
-						used_in or _estimated_prompt(messages, tools),
-						used_out or max(1, wrote // 4),
+						used_in if used_in is not None else _estimated_prompt(messages, tools),
+						used_out if used_out is not None else (max(1, wrote // 4) if wrote else 0),
 					)
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
@@ -1183,8 +1181,8 @@ class Answer:
 			# daily limit isn't undercounted.
 			self._count(
 				model,
-				turn.input_tokens or _estimated_prompt(messages, tools),
-				turn.output_tokens or _estimated_tokens(turn),
+				turn.input_tokens if turn.input_tokens is not None else _estimated_prompt(messages, tools),
+				turn.output_tokens if turn.output_tokens is not None else _estimated_tokens(turn),
 			)
 			if turn.stopped or self._stopped():
 				return self.finish("stopped")

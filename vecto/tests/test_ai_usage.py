@@ -614,3 +614,35 @@ class TestAiUsage(FrappeTestCase):
 			backfill.execute()
 		self.assertEqual(commit.call_count, total)  # one transaction a batch
 		self.assertEqual(frappe.db.count("Vecto AI Usage", {"answer": ("in", answers)}), 3)
+
+	def test_a_reported_zero_stays_zero(self):
+		from vecto.tests.test_chat import chunk, usage
+
+		timeout = type("Timeout", (Exception,), {})
+
+		def provider(**kw):
+			def stream():
+				yield chunk(usage=usage(prompt=6000, completion=0))  # took the prompt, wrote nothing
+				raise timeout("the connection dropped")
+
+			return stream()
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		self.run_answer(message, provider)
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertEqual((row.input_tokens, row.output_tokens), (6000, 0))
+
+	def test_a_reported_zero_isnt_replaced_by_an_estimate(self):
+		from vecto.tests.test_chat import chunk, usage
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		# The provider counts these as cached or free: 0 output tokens, though text came back.
+		reply = [
+			chunk("The late loads are DEMO-1042 and DEMO-1043."),
+			chunk(finish="stop", usage=usage(6000, 0)),
+		]
+		self.run_answer(message, lambda **kw: iter(reply))
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertEqual((row.input_tokens, row.output_tokens), (6000, 0))

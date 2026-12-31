@@ -389,6 +389,21 @@ describe("today's company tokens used up (board 128)", () => {
 		w.unmount()
 	})
 
+	it("still sends the same question again when its reply was lost", async () => {
+		const { w } = await panel(SPENT)
+		const body = { question: "Which loads are late?", idempotency_key: "k1" }
+		useChat().pending = { text: "Which loads are late?", key: "k1", body }
+		api.post.mockResolvedValue({ ok: true, replayed: true, message: "m1", conversation: "c1" })
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ idempotency_key: "k1" }),
+		)
+		w.unmount()
+	})
+
 	it("offers no own model when the person has none, and hides under the limit", async () => {
 		const { w } = await panel({ ...SPENT, models: READY.models })
 		expect(w.find('[data-part="vecto.chat.limit.own"]').exists()).toBe(false)

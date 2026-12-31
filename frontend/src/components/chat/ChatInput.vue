@@ -65,12 +65,7 @@
 					variant="solid"
 					:label="__('Send')"
 					:disabled="
-						!ready ||
-						!text.trim() ||
-						chat.sending ||
-						chat.loading ||
-						!!chat.failedOpen ||
-						(chat.limitReached && !chat.chosenOwn)
+						!ready || !text.trim() || chat.sending || chat.loading || !!chat.failedOpen || held
 					"
 					:loading="chat.sending"
 					data-part="vecto.chat.send"
@@ -121,10 +116,14 @@ const modelOptions = computed(() =>
 )
 const noteOf = (group: string) => groups.value.find((g) => g.group === group)?.note ?? ""
 
+// Company questions wait for midnight; the same question sent again with its key (an answer whose reply was lost) still
+// goes: the server replays it without spending tokens.
+const held = computed(() => chat.limitReached && !chat.chosenOwn && chat.pending?.text !== text.value.trim())
+
 function submit() {
 	const question = text.value.trim()
 	if (!question || !ready.value || chat.sending || chat.loading || answer.value) return
-	if (chat.limitReached && !chat.chosenOwn) return // the banner says why
+	if (held.value) return // the banner says why
 	emit("send", question)
 }
 
