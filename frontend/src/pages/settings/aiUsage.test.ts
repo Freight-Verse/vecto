@@ -205,7 +205,7 @@ describe("Settings · My AI Usage (board 133)", () => {
 		get.mockResolvedValue(MINE)
 		const w = mount(SettingsMyAiUsage, { global: { stubs } })
 		await flushPromises()
-		expect(get).toHaveBeenCalledWith("vecto.api.ai_usage.summary", { period: "this_month" })
+		expect(get).toHaveBeenCalledWith("vecto.api.ai_usage.summary", { period: "this_month", keys: "all" })
 		const today = w.find('[data-part="vecto.settings.my_ai_usage.today"]')
 		expect(today.text()).toContain("150k")
 		expect(today.text()).toContain("of your 200k daily limit")
@@ -214,7 +214,8 @@ describe("Settings · My AI Usage (board 133)", () => {
 		expect(tiles).toContain("82k")
 		expect(tiles).toContain("18k")
 		expect(tiles).toContain("39 answers") // the service's distinct count, not the sum of model rows (40)
-		expect(tiles).toContain("from 44 previews this month")
+		expect(tiles).toContain("from 44 previews")
+		expect(tiles).toContain("This Month · Company Keys")
 		await w.find('[data-part="vecto.settings.my_ai_usage.largest"] button').trigger("click")
 		expect(open).toHaveBeenCalledWith("c1")
 		expect(push).toHaveBeenCalledWith({ name: "ai" })
@@ -236,5 +237,41 @@ describe("Settings · My AI Usage (board 133)", () => {
 		const largest = w.find('[data-part="vecto.settings.my_ai_usage.largest"]')
 		expect(largest.text()).toContain("A deleted chat")
 		expect(largest.find("button").exists()).toBe(false)
+	})
+
+	it("filters by period and key, and names the period the numbers are for", async () => {
+		get.mockResolvedValueOnce(MINE).mockResolvedValueOnce({
+			...MINE,
+			period: "last_7_days",
+			keys: "personal",
+			by_model: [MINE.by_model[1]!], // the service leaves company rows out
+		})
+		const w = mount(SettingsMyAiUsage, { global: { stubs } })
+		await flushPromises()
+		w.findComponent({ name: "TabButtons" }).vm.$emit("update:modelValue", "personal")
+		await flushPromises()
+		expect(get).toHaveBeenLastCalledWith("vecto.api.ai_usage.summary", {
+			period: "this_month",
+			keys: "personal",
+		})
+		const tiles = w.find('[data-part="vecto.settings.my_ai_usage.tiles"]').text()
+		expect(tiles).toContain("Last 7 Days · Your Key")
+		expect(tiles).not.toContain("Company Keys") // left out, not shown as 0
+		expect(w.find('[data-part="vecto.settings.my_ai_usage.largest"]').text()).toContain(
+			"Largest Conversations · Last 7 Days",
+		)
+	})
+
+	it("drops a reply for a filter no longer shown", async () => {
+		let first: (v: UsageSummary) => void = () => {}
+		get
+			.mockImplementationOnce(() => new Promise((r) => (first = r)))
+			.mockResolvedValueOnce({ ...MINE, keys: "company", by_model: [MINE.by_model[0]!] })
+		const w = mount(SettingsMyAiUsage, { global: { stubs } })
+		w.findComponent({ name: "TabButtons" }).vm.$emit("update:modelValue", "company")
+		await flushPromises()
+		first(MINE) // the older reply comes last
+		await flushPromises()
+		expect(w.find('[data-part="vecto.settings.my_ai_usage.tiles"]').text()).not.toContain("18k")
 	})
 })
