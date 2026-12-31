@@ -106,8 +106,9 @@ export function reconcileOrder(order: ActionRow[] | null, fresh: ActionRow[]): A
 	return order.map((r) => byName.get(r.name)!)
 }
 
-/** The open form after a live refresh: without edits it shows the fresh row; with edits it keeps the row as opened,
- * `modified` included, so a save over someone else's change is refused (RECORD_CHANGED) instead of undoing it. */
+/** The open form after a live refresh: without edits it shows the fresh row, or closes if the action was deleted;
+ * with edits it keeps the row as opened, `modified` included, so a save over someone else's change is refused
+ * (RECORD_CHANGED) instead of undoing it. */
 export function actionAfterRefresh(
 	editing: ActionRow | null,
 	draft: ActionDraft,
@@ -115,7 +116,7 @@ export function actionAfterRefresh(
 ): { editing: ActionRow | null; draft: ActionDraft } {
 	if (!editing?.name || Object.keys(actionChanges(editing, draft)).length) return { editing, draft }
 	const fresh = rows.find((r) => r.name === editing.name)
-	return fresh ? { editing: fresh, draft: actionDraft(fresh) } : { editing, draft }
+	return fresh ? { editing: fresh, draft: actionDraft(fresh) } : { editing: null, draft }
 }
 
 // A sample open record per record page, filled in the way the chat fills a real one (fillPrompt).

@@ -513,6 +513,8 @@ async function load() {
 			waiting,
 			out.actions.filter((a) => a.page === page.value),
 		)
+		// The order's preview was for rows that changed: it closes, and a later move doesn't reopen it.
+		if (!order.value) ordering.value = false
 		const open = actionAfterRefresh(editing.value, draft.value, out.actions)
 		editing.value = open.editing
 		draft.value = open.draft

@@ -202,6 +202,9 @@ describe("what a save sends", () => {
 		const kept = actionAfterRefresh(opened, draft, [fresh])
 		expect(kept.editing).toBe(opened)
 		expect(kept.draft.label).toBe("Mine now")
+		// Deleted by someone else: an unchanged form closes; an edited one stays, so the edit isn't lost.
+		expect(actionAfterRefresh(opened, actionDraft(opened), []).editing).toBeNull()
+		expect(actionAfterRefresh(opened, draft, []).editing).toBe(opened)
 	})
 })
 
@@ -415,6 +418,21 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect(
 			JSON.parse(w.find('[data-method="vecto.api.ai_actions.save"]').attributes("data-args")!).modified,
 		).toBe("2026-12-31 12:00:00")
+	})
+
+	it("closes the order preview when another admin's change undoes the order (Codex)", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
+		// Another admin adds an action to this page: the order no longer names every row and is dropped.
+		get.mockResolvedValue({ ...DATA, actions: [...DATA.actions, row({ name: "a9", label: "Theirs" })] })
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		expect(w.find('[data-method="vecto.api.ai_actions.reorder"]').attributes("data-open")).toBe("false")
 	})
 
 	it("waits for an open edit before Preview Order or Reset", async () => {
