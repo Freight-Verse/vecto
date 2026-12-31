@@ -120,6 +120,16 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertTrue(asked)
 		self.assertTrue(all(c.kwargs.get("user") == self.dispatcher for c in asked))
 
+	def test_a_delete_preview_never_runs_the_delete(self):
+		# Frappe queues a deleted record's link cleanup for after the commit: a preview must not start it.
+		name = self.add(label=f"{LABEL} kept")
+		frappe.set_user(self.admin)
+		with patch.object(frappe, "delete_doc") as deleted:
+			out = ai_actions.delete(name)
+		self.assertTrue(out["ok"], out["errors"])
+		deleted.assert_not_called()
+		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, name))
+
 	def test_a_new_action_reports_its_place_for_the_confirm(self):
 		frappe.set_user(self.admin)
 		seen = ai_actions.save(None, {"label": f"{LABEL} placed", "prompt": "Help.", "page": "claims"})

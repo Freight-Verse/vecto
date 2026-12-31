@@ -742,6 +742,11 @@ def delete(action: str, *, modified: str | None = None, dry_run: bool = True) ->
 		]
 		return result
 	result["preview"] = preview(changes=[field_change(DOCTYPE, row.name, "deleted", row.label, None)])
+	# A preview never runs the delete: Frappe queues the cleanup of its links (versions, comments, shares) for after
+	# the commit, which a savepoint rollback doesn't undo, so a cancelled delete would still lose them.
+	if dry_run:
+		result["ok"] = True
+		return result
 	mark = realtime_mark()
 	frappe.db.savepoint("ai_actions_delete")
 	try:
@@ -751,8 +756,6 @@ def delete(action: str, *, modified: str | None = None, dry_run: bool = True) ->
 		clear_last_message()
 		result["errors"] = [_error("VALIDATION", cstr(e) or _("The action couldn't be deleted."))]
 		return result
-	if dry_run:
-		rollback_quietly("ai_actions_delete", mark)
 	result["ok"] = True
 	return result
 
