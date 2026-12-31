@@ -81,7 +81,7 @@ def save(
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, INVALID_VALUE,
-		NO_KEY, NO_CHANGE, VALIDATION, AI_AUTH, AI_UNREACHABLE, AI_RATE_LIMIT, AI_FAILED.
+		NO_KEY, NO_CHANGE, RECORD_CHANGED (another save added this key meanwhile), VALIDATION, AI_AUTH, AI_UNREACHABLE, AI_RATE_LIMIT, AI_FAILED.
 	"""
 	return ai_keys.save(kind, api_key=api_key, models=_json(models), dry_run=sbool(dry_run))
 
@@ -106,7 +106,7 @@ def remove(kind: Kind, dry_run: bool | str = True, idempotency_key: str | None =
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def save_defaults(
 	default_model: str | None = None,
 	dry_run: bool | str = True,

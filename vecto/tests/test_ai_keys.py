@@ -218,6 +218,7 @@ class TestPersonalKeys(FrappeTestCase):
 
 		name = self.add_key(self.dispatcher)
 		ai_keys.save("anthropic", models=["claude-opus-5-5"], dry_run=False)
+		own = ai_keys.own_name("anthropic", "claude-opus-5-5")
 		# The AI Audit Log, read by TMS Admins, keeps none of what the tools say about the key.
 		audited = json.dumps(
 			[
@@ -227,9 +228,20 @@ class TestPersonalKeys(FrappeTestCase):
 					("vecto_ai_keys_save", ai_keys.save("anthropic", models=["claude-fable-5-2"])),
 					("vecto_ai_keys_remove", ai_keys.remove("anthropic")),
 					("vecto_chat_status", chat.state()),
+					("vecto_ai_keys_save_defaults", ai_keys.save_defaults(own)),
 				)
 			]
+			+ [
+				registry.redact({arg: own}, private=registry.get_spec(t).private)
+				for t, arg in (("vecto_chat_send", "model"), ("vecto_ai_keys_save_defaults", "default_model"))
+			]
 		)
+		with patch("vecto.services.chat.frappe.enqueue"):
+			sent = chat.send("Where is L-00042?", model=own)
+		self.assertTrue(sent["ok"], sent["errors"])
+		# The note doesn't name their own model either.
+		self.assertEqual(sent["preview"]["notifications"], ["Your question goes to your own Anthropic key."])
+		audited += json.dumps(registry._masked_result(sent, registry.get_spec("vecto_chat_send").private))
 		self.assertNotIn(f'"last_four": "{OWN_KEY[-4:]}"', audited)
 		self.assertNotIn("claude-fable-5-2", audited)  # their own key's models…
 		self.assertNotIn("Claude Fable", audited)
@@ -240,6 +252,17 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertFalse(
 			frappe.db.exists("Deleted Document", {"deleted_doctype": ai_keys.DOCTYPE, "deleted_name": name})
 		)
+
+	def test_one_key_per_provider_even_when_two_saves_race(self):
+		self.add_key(self.dispatcher)
+		# The second save read "no key yet" before the first one was saved.
+		with (
+			patch.object(ai_keys, "_key_name", return_value=None),
+			patch("vecto.integrations.llm.list_models", return_value=LISTED),
+		):
+			raced = ai_keys.save("anthropic", api_key="sk-ant-own-test-5678", dry_run=False)
+		self.assertEqual([e["code"] for e in raced["errors"]], ["RECORD_CHANGED"])
+		self.assertEqual(frappe.db.count(ai_keys.DOCTYPE, {"person": self.dispatcher}), 1)
 
 	def test_no_saved_default_while_choosing_is_off(self):
 		self.add_key(self.dispatcher)

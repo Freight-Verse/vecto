@@ -25,6 +25,13 @@ class VectoAIPersonalKey(Document):
 		check_service_save(self)
 
 
+def on_doctype_update():
+	# One key per person and provider: two first saves at once can't both insert.
+	frappe.db.add_unique(
+		"Vecto AI Personal Key", ["person", "provider_kind"], constraint_name="personal_key_person_kind"
+	)
+
+
 def get_permission_query_conditions(user=None):
 	"""A person's own keys only, whatever their roles."""
 	user = user or frappe.session.user

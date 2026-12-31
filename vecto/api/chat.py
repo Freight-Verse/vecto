@@ -12,13 +12,24 @@ from frappe.utils import sbool
 from vecto.mcp.registry import vecto_tool
 from vecto.services import chat
 
-# A chat's text is the person's own: the audit keeps only that the call was made.
-PRIVATE = ("text", "query", "page_context", "title", "messages", "content", "parts")
+# A chat's text is the person's own: the audit keeps only that the call was made. So are the models it names, which
+# can be their own key's (brief 0050).
+PRIVATE = (
+	"text",
+	"query",
+	"page_context",
+	"title",
+	"messages",
+	"content",
+	"parts",
+	"model",
+	"models",
+	"default",
+)
 
 
 @frappe.whitelist(methods=["GET"])
-# The models list and the default can name the person's own key's models (brief 0050), which only they may see.
-@vecto_tool(read_only=True, private=("models", "default"))
+@vecto_tool(read_only=True, private=PRIVATE)
 def status() -> dict:
 	"""READ: Whether Vecto AI chat works for this person now, and the models they may chat with.
 

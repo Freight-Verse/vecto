@@ -325,7 +325,7 @@ def save(
 		result["errors"] = [_error("NO_KEY", _("Paste your key."), field="api_key")]
 		return result
 	label = _(KINDS[kind])
-	doc = frappe.get_doc(DOCTYPE, name) if name else frappe.new_doc(DOCTYPE)
+	doc = frappe.get_doc(DOCTYPE, name, for_update=True) if name else frappe.new_doc(DOCTYPE)
 	was = {r.model_id: (r.title, bool(cint(r.enabled))) for r in doc.get("models") or []}
 	if key:
 		try:
@@ -393,6 +393,20 @@ def save(
 			[{"model_id": m, "title": t, "enabled": int(m in on)} for m, t in offered.items()],
 		)
 		_save(doc, insert=not name)
+	except frappe.UniqueValidationError:  # another save added this provider's key meanwhile (the unique key)
+		rollback_quietly(SAVEPOINT, mark)
+		frappe.clear_last_message()
+		result.update(
+			preview=None,
+			errors=[
+				_error(
+					"RECORD_CHANGED",
+					_("You added a {0} key meanwhile.").format(label),
+					_("Reload, then change that key."),
+				)
+			],
+		)
+		return result
 	except (frappe.ValidationError, VectoError) as e:
 		rollback_quietly(SAVEPOINT, mark)
 		frappe.clear_last_message()
