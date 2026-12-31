@@ -13,7 +13,7 @@ A Vecto tool is a thin function in `vecto/api/<noun>.py` with two decorators:
 reading source for that decorator. `@vecto_tool` registers the function for the in-app chat as
 `vecto_<noun>_<verb>`, maps `VectoError` to `{code, message, hint}`, audits every call in a Vecto Tool Call
 row. `check_whitelist` (run by the tests) verifies the whitelist line matches `read_only`: GET for
-reads, POST for writes.
+reads, POST for writes, and POST for a read that takes a secret (`secret_args=True`).
 """
 
 import ast
@@ -61,6 +61,9 @@ class ToolSpec:
 	private: tuple[str, ...] = ()
 	# (DocType, argument) naming the one record a call is about, for the audit when its result has no preview.
 	record: tuple[str, str] | None = None
+	# A read that takes a secret (a key to test): whitelisted for POST, so the secret stays out of URLs and the web
+	# server's access logs (brief 0050).
+	secret_args: bool = False
 
 	def as_dict(self) -> dict:
 		return {
@@ -87,6 +90,7 @@ def vecto_tool(
 	name: str | None = None,
 	private: tuple[str, ...] = (),
 	record: tuple[str, str] | None = None,
+	secret_args: bool = False,
 ):
 	"""Register a function in `vecto/api/<noun>.py` as a Vecto tool. See the module docstring."""
 
@@ -110,6 +114,7 @@ def vecto_tool(
 			signature=inspect.signature(fn),
 			private=tuple(private),
 			record=tuple(record) if record else _module_record(fn),
+			secret_args=secret_args,
 		)
 
 		@functools.wraps(fn)
@@ -164,7 +169,7 @@ def check_whitelist(spec: ToolSpec) -> None:
 	Checked in the source, as Frappe's discovery reads it, not by function identity: test runners
 	re-import modules, which makes identity checks against `frappe.whitelisted` unreliable.
 	"""
-	expected = ["GET"] if spec.read_only else ["POST"]
+	expected = ["GET"] if spec.read_only and not spec.secret_args else ["POST"]
 	node = _function_node(inspect.getsourcefile(spec.fn), spec.fn.__name__)
 	names = [_decorator_name(d) for d in node.decorator_list] if node else []
 	if "frappe.whitelist" not in names or names.index("frappe.whitelist") + 1 >= len(names):

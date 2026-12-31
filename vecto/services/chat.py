@@ -40,8 +40,10 @@ LOAD_TOOLS = "load_tools"
 TOOL_SAVEPOINT = "vecto_chat_tool"
 CONFIRM_SAVEPOINT = "vecto_chat_confirm"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
-# Tools for the chat itself: never offered to the model.
-OWN_PREFIX = "vecto_chat_"
+# Tools for the chat itself and for setting up its models, keys and usage (brief 0050): never offered to the model.
+OWN_PREFIX = ("vecto_chat_", "vecto_ai_models_", "vecto_ai_keys_", "vecto_ai_usage_")
+# Provider errors after which If a Provider Fails may try the next model (not a model that isn't set up).
+FALLBACK_CODES = frozenset({"AI_AUTH", "AI_RATE_LIMIT", "AI_TIMEOUT", "AI_FAILED", "AI_MODEL_NOT_FOUND"})
 # The model's provider errors, as the person sees them (board 127).
 PROBLEMS = {
 	"AI_AUTH": "KEY_FAILED",
@@ -151,29 +153,74 @@ def _may_use(model: dict, roles: set) -> bool:
 
 
 def models_for(user: str | None = None, values: dict | None = None) -> list[dict]:
-	"""The models this person may chat with now: {name, title, provider}."""
+	"""The models this person may chat with now, in the picker's order: {name, title, provider, tag, note}."""
+	return _picker(user, values)[0]
+
+
+def _picker(user: str | None = None, values: dict | None = None) -> tuple[list[dict], list[dict], set]:
+	"""(the models this person may use, the active models they may not (greyed in the picker, with the roles that
+	may), their roles). Names, tags, notes and order come from Vecto AI Model (brief 0050)."""
+	from vecto.services.ai_models import picker_rows
+
 	user = user or frappe.session.user
 	values = values if values is not None else frappe.db.get_singles_dict("TMS Settings")
 	agreed = _consent(values)
 	roles = _roles(user)
 	if user == "Administrator":
 		roles |= ADMIN_ROLES
-	return [
-		{"name": m["name"], "title": m["title"] or m["name"], "provider": m["provider"]}
-		for m in _flow_models()
-		if m["destination"] in agreed and _may_use(m, roles)
-	]
+	shown = picker_rows()
+	allowed, others = [], []
+	for m in _flow_models():
+		if m["destination"] not in agreed:
+			continue
+		row = shown.get(m["name"]) or {}
+		entry = {
+			"name": m["name"],
+			"title": row.get("title") or m["title"] or m["name"],
+			"provider": m["provider"],
+			"tag": row.get("tag") or "",
+			"note": row.get("note") or "",
+			"sort_order": row.get("sort_order") or 0,
+			"default_for": row.get("default_for") or set(),
+		}
+		if _may_use(m, roles):
+			allowed.append(entry)
+		else:
+			others.append({**entry, "roles": sorted(m["roles"]) or sorted(ADMIN_ROLES - {"System Manager"})})
+
+	def order(e):
+		return (e["sort_order"] == 0, e["sort_order"], e["title"].lower(), e["name"])
+
+	allowed.sort(key=order)
+	others.sort(key=order)
+	return allowed, others, roles
+
+
+def _shown(entry: dict) -> dict:
+	return {k: v for k, v in entry.items() if k not in ("sort_order", "default_for")}
+
+
+def _default_model(models: list[dict], roles: set, chat_model: str | None) -> str | None:
+	"""The model a new chat starts with: the first (in the picker's order) whose Default For has one of the person's
+	roles, else the company's Chat Model, else the first model they may use."""
+	for m in models:
+		if m["default_for"] & roles:
+			return m["name"]
+	if any(m["name"] == chat_model for m in models):
+		return chat_model
+	return models[0]["name"] if models else None
 
 
 def state(user: str | None = None) -> dict:
-	"""Whether this person can chat now: {ready, reason, models, default, can_manage, max_tool_calls, max_tokens,
-	tokens_today}.
+	"""Whether this person can chat now: {ready, reason, models, unavailable, default, choose, can_manage,
+	max_tool_calls, max_tokens, tokens_today}. `default` is their role's default model (brief 0050), else the Chat
+	Model; with `choose` off everyone chats with it.
 	`reason` (None when ready) says what to do; `can_manage` sends a TMS Admin to Settings (board 177)."""
 	user = user or frappe.session.user
 	values = frappe.db.get_singles_dict("TMS Settings")
 	roles = _roles(user)
 	can_manage = user == "Administrator" or bool(ADMIN_ROLES & roles)
-	models = models_for(user, values) if cint(values.get("chat_sends_data")) else []
+	models, others = _picker(user, values)[:2] if cint(values.get("chat_sends_data")) else ([], [])
 	default = values.get("chat_model") or None
 	reason = None
 	if not _desk_user(user):
@@ -184,13 +231,15 @@ def state(user: str | None = None) -> dict:
 		reason = _("Vecto AI chat is off. A TMS Admin turns on Chat Sends Data to the Provider.")
 	elif not models:
 		reason = _("You may not use any chat model. Ask a TMS Admin to allow one for your role.")
+	if reason:
+		others = []
 	return {
 		"ready": reason is None,
 		"reason": reason,
-		"models": models,
-		"default": default
-		if any(m["name"] == default for m in models)
-		else (models[0]["name"] if models else None),
+		"models": [_shown(m) for m in models],
+		"unavailable": [_shown(m) for m in others],
+		"default": _default_model(models, roles, default),
+		"choose": _int(values, "chat_let_choose") == 1,
 		"can_manage": can_manage,
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
@@ -247,6 +296,13 @@ def validate_settings(doc) -> None:
 		return
 	if was_on:
 		doc.chat_consent = before.chat_consent
+		added = doc.flags.get("chat_add_destinations")
+		if added:
+			# Connecting a provider from AI Models (brief 0050) agrees to where its new models send chats: the
+			# Connect preview named the provider. Only destinations a model can reach now are kept.
+			now = {d["destination"] for d in destinations()}
+			kept = set(_consent({"chat_sends_data": 1, "chat_consent": before.chat_consent}))
+			doc.chat_consent = json.dumps(sorted(kept | (set(added) & now)))
 		return
 	shown = doc.flags.get("chat_destinations")
 	if shown is None:
@@ -655,6 +711,8 @@ def send(
 	if not now["ready"]:
 		result["errors"] = [_error("NOT_SET_UP", now["reason"])]
 		return result
+	if not now["choose"]:
+		model = None  # Let People Choose a Model is off: everyone chats with their role's default
 	model = model or now["default"]
 	chosen = next((m for m in now["models"] if m["name"] == model), None)
 	if not chosen:
@@ -714,6 +772,10 @@ def send(
 	)
 	result.update(ok=True, conversation=doc.name, message=answer.name)
 	return result
+
+
+def _title_of(now: dict, model: str) -> str:
+	return next((m["title"] for m in now["models"] if m["name"] == model), model)
 
 
 def _title(text: str) -> str:
@@ -952,27 +1014,31 @@ class Answer:
 			return self.fail("NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model))
 		max_steps, max_tokens = now["max_tool_calls"], now["max_tokens"]
 		agreed = _consent(self.values)
+		tried = {model}
 		self.loaded = _page_tools(_page(self.conversation))
 		messages = [{"role": "system", "content": _system_prompt(self.conversation)}, *self._history()]
-		turns = 0
+		turns = requests = 0
 		while True:
 			remaining = max_tokens - self.output_tokens
 			if remaining <= 0:
 				return self.finish("failed", "TOO_LONG")
 			turns += 1
+			requests += 1
 			if turns > max_steps + MAX_EXTRA_TURNS:
 				# load_tools and refused calls aren't steps: this bounds the requests whatever the model asks for.
 				return self.finish("failed", "TOO_MANY_STEPS")
 			if self._stopped():
 				return self.finish("stopped")  # nothing more goes to the provider
-			if turns > 1:
-				# Settings may have changed while tools ran: chat turned off, the model's roles, the destinations.
+			if requests > 1:
+				# Settings may have changed while tools ran or a provider failed: chat turned off, the model's roles,
+				# the destinations.
 				now = state(self.doc.person)
 				if not now["ready"] or not any(m["name"] == model for m in now["models"]):
 					return self.fail(
 						"NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model)
 					)
 				agreed = _consent(frappe.db.get_singles_dict("TMS Settings"))
+			streamed = len(self.text)
 			try:
 				turn = llm.chat_turn(
 					model,
@@ -984,7 +1050,28 @@ class Answer:
 					should_stop=self._stopped,
 				)
 			except VectoError as e:
-				return self.fail(PROBLEMS.get(e.code, "PROVIDER_BUSY"), e.message)
+				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
+				# the person never reads half an answer from one model and the rest from another.
+				fallback = (
+					self._next_model(now, tried, model)
+					if e.code in FALLBACK_CODES and len(self.text) == streamed
+					else None
+				)
+				if not fallback:
+					return self.fail(PROBLEMS.get(e.code, "PROVIDER_BUSY"), e.message)
+				tried.add(fallback["name"])
+				self._add_part(
+					{
+						"type": "notice",
+						"text": _("{0} didn't answer, so {1} is answering instead.").format(
+							_title_of(now, model), fallback["title"]
+						),
+					},
+					save_first=True,
+				)
+				model = self.doc.model = fallback["name"]
+				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
+				continue
 			self.input_tokens += turn.input_tokens
 			# A provider that sends no usage still counts against the cap: about four characters a token.
 			self.output_tokens += turn.output_tokens or _estimated_tokens(turn)
@@ -1067,6 +1154,17 @@ class Answer:
 					}
 				)
 		return out
+
+	def _next_model(self, now: dict, tried: set, failed: str | None = None) -> dict | None:
+		"""The model after the one that failed, in the picker's order, going round to the start; one not tried yet
+		in this answer, when TMS Settings says to try it."""
+		values = frappe.db.get_singles_dict("TMS Settings")
+		if (values.get("chat_on_failure") or "Show the Problem") != "Try the Next Model":
+			return None
+		models = now["models"]
+		at = next((i for i, m in enumerate(models) if m["name"] == failed), -1)
+		after = models[at + 1 :] + models[: at + 1]
+		return next((m for m in after if m["name"] not in tried), None)
 
 	def _on_text(self, piece: str) -> None:
 		self._add_text(piece)  # kept as it arrives: a stream that fails later keeps what the person saw
@@ -1209,7 +1307,14 @@ class Answer:
 		# Locked: settle_preview may save the same message at this moment (it locks it too).
 		doc = frappe.get_doc("Vecto AI Message", self.doc.name, for_update=True)
 		self._keep_outcomes(doc)
-		doc.update({"content": self.text, "parts": json.dumps(self.parts), "tool_calls": self.steps})
+		doc.update(
+			{
+				"content": self.text,
+				"parts": json.dumps(self.parts),
+				"tool_calls": self.steps,
+				"model": self.doc.model,  # the next model's, after If a Provider Fails tried it
+			}
+		)
 		_save(doc)
 		_commit()
 
@@ -1232,6 +1337,7 @@ class Answer:
 				"input_tokens": self.input_tokens,
 				"output_tokens": self.output_tokens,
 				"tool_calls": self.steps,
+				"model": self.doc.model,
 			}
 		)
 		_save(doc)

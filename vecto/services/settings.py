@@ -78,6 +78,8 @@ SECTIONS = {
 		"chat_sends_data",
 		"chat_max_tool_calls",
 		"chat_max_tokens",
+		"chat_on_failure",
+		"chat_let_choose",
 	),
 	"edi": ("edi_isa_qualifier", "edi_isa_id", "edi_gs_id", "edi_scac"),
 }

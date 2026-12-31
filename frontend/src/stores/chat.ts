@@ -88,6 +88,8 @@ export const useChat = defineStore("chat", {
 			state.status?.models.find((m) => m.name === name)?.title ?? name ?? "",
 		chosenModel(state): string | null {
 			const models = state.status?.models ?? []
+			// Choosing off: the default is what answers, whatever an earlier chat used.
+			if (state.status?.choose === false) return state.status.default ?? null
 			return models.some((m) => m.name === state.model) ? state.model : (state.status?.default ?? null)
 		},
 	},
@@ -181,6 +183,7 @@ export const useChat = defineStore("chat", {
 			this.failedOpen = null
 			this.gaps = []
 			this.conversation = null
+			this.model = null // a new chat starts with the person's default, not the last conversation's model
 			this.messages = []
 			this.error = null
 			this.sendError = null

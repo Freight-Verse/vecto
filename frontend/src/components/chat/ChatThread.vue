@@ -43,6 +43,13 @@
 							@confirm="chat.confirmCard(row.message, block.index)"
 							@cancel="chat.cancelCard(row.message, block.index)"
 						/>
+						<p
+							v-else-if="block.kind === 'notice'"
+							class="text-meta text-vecto-ink-muted"
+							data-part="vecto.chat.notice"
+						>
+							{{ block.text }}
+						</p>
 						<ChatProblem
 							v-else
 							:part="block.part"

@@ -1,0 +1,104 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-31 10:00:00.000000",
+ "description": "How Vecto AI shows a Flow Model (brief 0050): its name in Vecto, tag, note, order and the roles it is the default for. Who may use the model stays the Flow Model's roles.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "flow_model",
+  "display_name",
+  "tag",
+  "note",
+  "column_break_main",
+  "sort_order",
+  "reads_files",
+  "default_for"
+ ],
+ "fields": [
+  {
+   "fieldname": "flow_model",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Flow Model",
+   "options": "Flow Model",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "description": "The name people see in Vecto. Empty: the Flow Model's title.",
+   "fieldname": "display_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Display Name"
+  },
+  {
+   "fieldname": "tag",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Tag",
+   "options": "\nBest\nBalanced\nFast"
+  },
+  {
+   "description": "Shown under the name in the model picker.",
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "label": "Shown Under the Name"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "description": "The model picker lists models in this order.",
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "label": "Order"
+  },
+  {
+   "default": "0",
+   "description": "Reads images and PDFs. Stored for files in chat, which come in a later release.",
+   "fieldname": "reads_files",
+   "fieldtype": "Check",
+   "label": "Reads Images and PDFs"
+  },
+  {
+   "description": "People with these roles start new chats with this model. A role has one default model.",
+   "fieldname": "default_for",
+   "fieldtype": "Table MultiSelect",
+   "label": "Default For",
+   "options": "Has Role"
+  }
+ ],
+ "in_create": 0,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-31 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Model",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "TMS Admin",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "sort_order",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "display_name",
+ "track_changes": 1
+}

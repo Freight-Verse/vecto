@@ -1032,6 +1032,45 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(set(card["errors"][0]), {"code", "message", "hint", "field"})
 		self.assertEqual(card["errors"][0]["code"], "NOT_FOUND")
 
+	def test_ai_models_tools(self):
+		"""Settings → AI Models (brief 0050): the overview, a key test, dry runs and the error shape. Nothing commits."""
+		refused = self.call("vecto.api.ai_models.connect", kind="anthropic", models=["m1"], dry_run=True)
+		self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")
+		self._as_admin()
+		data = self.call("vecto.api.ai_models.providers")
+		self.assertLessEqual({"providers", "models", "defaults", "roles", "chat_on", "modified"}, set(data))
+		self.assertEqual({p["kind"] for p in data["providers"]}, {"anthropic", "openai", "openai_compatible"})
+		found = [{"model_id": "claude-opus-5-5", "title": "Claude Opus 5.5"}]
+		with patch("vecto.integrations.llm.list_models", return_value=found):
+			tested = self.call("vecto.api.ai_models.test_provider", kind="anthropic", api_key="sk-test-0000")
+		self.assertEqual(set(tested), {"ok", "models", "skipped", "errors"})
+		self.assertEqual(set(tested["models"][0]), {"model_id", "title", "tag", "tools", "known"})
+		shape = {"ok", "dry_run", "replayed", "preview", "errors"}
+		with patch("vecto.integrations.llm.list_models", return_value=found):
+			connected = self.call(
+				"vecto.api.ai_models.connect",
+				kind="anthropic",
+				api_key="sk-test-0000",
+				models=found,
+				default_model="claude-opus-5-5",
+				dry_run=True,
+			)
+		self.assertEqual(set(connected), shape | {"destinations", "version"})
+		self.assertTrue(connected["ok"], connected["errors"])
+		self.assertNotIn("sk-test-0000", json.dumps(connected))
+		empty = self.call("vecto.api.ai_models.connect", kind="anthropic", models=[], dry_run=True)
+		self.assertEqual(set(empty["errors"][0]), {"code", "message", "hint", "field"})
+		self.assertEqual(empty["errors"][0]["code"], "INVALID_VALUE")
+		gone = self.call("vecto.api.ai_models.save_model", name="no-such-model", values={"tag": "Fast"})
+		self.assertEqual((set(gone), gone["errors"][0]["code"]), (shape, "NOT_FOUND"))
+		extra = self.call("vecto.api.ai_models.save_defaults", values={"chat_sends_data": 1})
+		self.assertEqual(extra["errors"][0]["code"], "FIELD_NOT_EDITABLE")
+		key = self.call("vecto.api.ai_models.set_provider_key", kind="openai", api_key="sk-x", dry_run=True)
+		self.assertEqual(set(key), shape)
+		with patch("vecto.integrations.llm.list_models", return_value=[]):
+			fetched = self.call("vecto.api.ai_models.fetch_models", kind="openai", dry_run=True)
+		self.assertEqual(set(fetched), shape | {"added", "model_ids"})
+
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
 		name = registry.write_audit(

@@ -292,6 +292,7 @@ class TestSpaces(FrappeTestCase):
 				"settings-fuel": "no_access",
 				"settings-layouts": "no_access",
 				"settings-vecto": "no_access",
+				"settings-ai-models": "no_access",
 			},
 		)
 
