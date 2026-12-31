@@ -1051,7 +1051,7 @@ class Answer:
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
 				fallback = (
-					self._next_model(now, tried)
+					self._next_model(now, tried, model)
 					if e.code in FALLBACK_CODES and len(self.text) == streamed
 					else None
 				)
@@ -1152,12 +1152,16 @@ class Answer:
 				)
 		return out
 
-	def _next_model(self, now: dict, tried: set) -> dict | None:
-		"""The next model in the picker's order the person may use, when TMS Settings says to try it."""
+	def _next_model(self, now: dict, tried: set, failed: str | None = None) -> dict | None:
+		"""The model after the one that failed, in the picker's order, going round to the start; one not tried yet
+		in this answer, when TMS Settings says to try it."""
 		values = frappe.db.get_singles_dict("TMS Settings")
 		if (values.get("chat_on_failure") or "Show the Problem") != "Try the Next Model":
 			return None
-		return next((m for m in now["models"] if m["name"] not in tried), None)
+		models = now["models"]
+		at = next((i for i, m in enumerate(models) if m["name"] == failed), -1)
+		after = models[at + 1 :] + models[: at + 1]
+		return next((m for m in after if m["name"] not in tried), None)
 
 	def _on_text(self, piece: str) -> None:
 		self._add_text(piece)  # kept as it arrives: a stream that fails later keeps what the person saw

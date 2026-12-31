@@ -137,6 +137,14 @@ class TestAIModels(FrappeTestCase):
 		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
 		return ai_models.connect(args.pop("kind", "anthropic"), dry_run=dry_run, **args)
 
+	def remove_models_of(self, provider, *model_ids):
+		frappe.set_user("Administrator")
+		for model_id in model_ids:
+			name = self.flow_model(model_id, provider)
+			if name:
+				frappe.db.delete("Vecto AI Model", {"flow_model": name})
+				frappe.delete_doc("Flow Model", name, force=True)
+
 	def remove_models(self, *model_ids):
 		frappe.set_user("Administrator")
 		for model_id in model_ids:
@@ -419,6 +427,44 @@ class TestAIModels(FrappeTestCase):
 		changed = self.connect(dry_run=True, models=[{**FOUND[0], "tag": "Balanced"}])
 		tags = [c for c in changed["preview"]["changes"] if c["field"] == "tag"]
 		self.assertEqual([(c["from"], c["to"]) for c in tags], [("Fast", "Balanced")])
+
+	def test_moving_a_provider_is_refused_while_a_model_has_its_own_key(self):
+		kind = "openai_compatible"
+		name = ai_models.provider_name(kind)
+		with patch(
+			"vecto.integrations.llm.list_models", return_value=[{"model_id": "own-key", "title": "own"}]
+		):
+			self.assertTrue(
+				self.connect(kind=kind, base_url="https://mk1.example.com/v1", models=["own-key"])["ok"]
+			)
+		model = self.flow_model("own-key", name)
+		doc = frappe.get_doc("Flow Model", model)
+		doc.api_key = "_test-model-own-key"
+		doc.save(ignore_permissions=True)
+		self.addCleanup(self.remove_models_of, name, "own-key")
+		moved = self.connect(
+			kind=kind, api_key="k2", base_url="https://mk2.example.com/v1", models=["own-key"]
+		)
+		self.assertEqual(moved["errors"][0]["code"], "MODEL_KEY")
+		self.assertEqual(moved["errors"][0]["field"], "base_url")
+		self.assertEqual(frappe.db.get_value("Flow Provider", name, "base_url"), "https://mk1.example.com/v1")
+
+	def test_ids_flow_cant_hold_are_left_out_not_failing_the_rest(self):
+		self.connect()
+		listed = [
+			*FOUND[:2],
+			{"model_id": "bad id@1", "title": "Bad"},
+			{"model_id": "test-ok-1", "title": "OK"},
+		]
+		self.addCleanup(self.remove_models, "test-ok-1")
+		with patch("vecto.integrations.llm.list_models", return_value=listed):
+			tested = ai_models.test_provider("anthropic", api_key=KEY)
+			fetched = ai_models.fetch_models("anthropic", dry_run=False)
+		self.assertEqual(tested["skipped"], ["bad id@1"])
+		self.assertNotIn("bad id@1", [m["model_id"] for m in tested["models"]])
+		self.assertTrue(fetched["ok"], fetched["errors"])
+		self.assertEqual(fetched["model_ids"], ["test-ok-1"])
+		self.assertTrue(any("bad id@1" in n for n in fetched["preview"]["notifications"]))
 
 	def test_a_stale_screen_cant_save_a_model(self):
 		self.connect()

@@ -157,6 +157,13 @@ def _check_here(kind: str) -> None:
 		)
 
 
+def _flow_takes(name: str, model_id: str) -> bool:
+	"""Whether Flow Model accepts `<provider>/<id>` (its own pattern): a server may list IDs it can't hold."""
+	from frappe.flow.doctype.flow_model.flow_model import MODEL_ID_PATTERN
+
+	return bool(MODEL_ID_PATTERN.match(f"{name}/{model_id}"))
+
+
 def guess_tag(model_id: str) -> str:
 	"""A first tag for a model found at a provider; the admin changes it."""
 	name = _bare(model_id).lower()
@@ -417,6 +424,9 @@ def test_provider(
 		# A model Vecto has keeps the tag an admin gave it; a new one gets a first guess.
 		return saved_tags.get(known[model_id]) or "" if model_id in known else guess_tag(model_id)
 
+	name = provider_name(kind)
+	out["skipped"] = [m["model_id"] for m in found if not _flow_takes(name, m["model_id"])][:50]
+	found = [m for m in found if _flow_takes(name, m["model_id"])]
 	out["models"] = [
 		{**m, "tag": tag_of(m["model_id"]), "tools": tools, "known": m["model_id"] in known}
 		for m in found[:500]
@@ -467,7 +477,7 @@ def connect(
 	models on, and makes one the default for everyone if asked. New models are for TMS Admins until roles are added.
 
 	`models`: [{model_id, title?, tag?}]. `default_model`: one of their model IDs. Returns {ok, dry_run, replayed,
-	preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, VALIDATION)."""
+	preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, MODEL_KEY, VALIDATION)."""
 	result = _result(dry_run)
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
@@ -525,7 +535,14 @@ def connect(
 		rollback_quietly(SAVEPOINT, mark)
 		frappe.clear_last_message()
 		code = getattr(e, "code", None) or "VALIDATION"
-		result["errors"] = [_error(code, cstr(getattr(e, "message", None) or e))]
+		result["errors"] = [
+			_error(
+				code,
+				cstr(getattr(e, "message", None) or e),
+				getattr(e, "hint", None),
+				field=getattr(e, "field", None),
+			)
+		]
 		return result
 	if chat_on:
 		# Each destination the agreement adds, as the request is routed (a model may have its own endpoint).
@@ -580,6 +597,8 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 	if kind == "openai_compatible" and _custom_api():
 		provider.api = "chat_completions"
 	moved = kind == "openai_compatible" and existing and not _same_url(existing.base_url, url)
+	if moved:
+		_check_model_keys(name)
 	provider.enabled = 1
 	if kind == "openai_compatible":
 		provider.base_url = url
@@ -686,6 +705,28 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 		notes.append(_("Only TMS Admins can use these models until you allow more roles in AI Models."))
 	notes.extend(kept)
 	return changes, notes, made
+
+
+def _check_model_keys(provider: str) -> None:
+	"""A model with a key of its own and no Base URL follows its provider's address: moving the provider would send
+	that key to the new server. Refused until the model has its own address or a new key."""
+	if not frappe.get_meta("Flow Model").has_field("api_key"):
+		return
+	held = []
+	for row in frappe.get_all("Flow Model", filters={"provider": provider}, fields=["name", "base_url"]):
+		if cstr(row.base_url).strip():
+			continue
+		if frappe.get_doc("Flow Model", row.name).get_password("api_key", raise_exception=False):
+			held.append(row.name)
+	if held:
+		raise _bad(
+			"MODEL_KEY",
+			_("{0} have keys of their own that would go to the new address.").format(", ".join(held[:5])),
+			hint=_(
+				"In Frappe's Settings → Models, give them their own Base URL or clear their keys, then connect again."
+			),
+			field="base_url",
+		)
 
 
 def _flow_save(doc, *, insert: bool = False) -> None:
@@ -1100,7 +1141,8 @@ def fetch_models(kind: str, *, model_ids: list[str] | None = None, dry_run: bool
 		result["errors"] = [_error(e.code, e.message, e.hint, field=getattr(e, "field", None))]
 		return result
 	known = _known(kind)
-	new = [m for m in found if m["model_id"] not in known][:MAX_FETCHED]
+	skipped = [m["model_id"] for m in found if not _flow_takes(name, m["model_id"])]
+	new = [m for m in found if m["model_id"] not in known and _flow_takes(name, m["model_id"])][:MAX_FETCHED]
 	if not new:
 		result["errors"] = [
 			_error("NO_CHANGE", _("Vecto has every model {0} offers.").format(_(KINDS[kind]["label"])))
@@ -1155,7 +1197,18 @@ def fetch_models(kind: str, *, model_ids: list[str] | None = None, dry_run: bool
 				_("{0} added, off: {1}").format(len(new), ", ".join(result["added"])),
 			)
 		],
-		notifications=[_("Turn a model on in Models People Can Choose before anyone can use it.")],
+		notifications=[
+			_("Turn a model on in Models People Can Choose before anyone can use it."),
+			*(
+				[
+					_("Left out, as their IDs can't be saved: {0}.").format(
+						", ".join(skipped[:10]) + ("…" if len(skipped) > 10 else "")
+					)
+				]
+				if skipped
+				else []
+			),
+		],
 	)
 	if dry_run:
 		rollback_quietly(SAVEPOINT, mark)

@@ -93,7 +93,7 @@ def connect(
 
 	Returns:
 		{ok, dry_run, replayed, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
-		INVALID_BASE_URL, NO_KEY, VALIDATION.
+		INVALID_BASE_URL, NO_KEY, MODEL_KEY (a model with its own key would follow a moved Base URL), VALIDATION.
 	"""
 	return ai_models.connect(
 		kind,

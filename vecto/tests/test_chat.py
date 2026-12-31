@@ -1342,6 +1342,14 @@ class TestChat(FrappeTestCase):
 		self.assertNotIn(KEY, doc.parts)
 		self.assertEqual(len(calls), 2)
 
+	def test_the_next_model_is_the_one_after_the_failed_one(self):
+		self.setting("chat_on_failure", "Try the Next Model")
+		now = {"models": [{"name": n, "title": n} for n in ("A", "B", "C")]}
+		pick = chat.Answer._next_model
+		self.assertEqual(pick(None, now, {"B"}, "B")["name"], "C")
+		self.assertEqual(pick(None, now, {"C"}, "C")["name"], "A")  # round to the start
+		self.assertIsNone(pick(None, now, {"A", "B", "C"}, "C"))
+
 	def test_the_next_model_isnt_tried_after_text_was_written(self):
 		self.setting("chat_on_failure", "Try the Next Model")
 		message = self.ask()["message"]
