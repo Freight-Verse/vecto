@@ -1,0 +1,377 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Settings → AI Models (brief 0050 part 1): connecting a provider, testing its key, choosing models and who uses them.
+No network: `requests.get` and `llm.list_models` are faked."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+import requests
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.exceptions import VectoError
+from vecto.integrations import llm
+from vecto.services import ai_models
+from vecto.tests.test_roles import user_with
+
+KEY = "sk-ant-_test-connect-key-1234"
+NEW_KEY = "sk-ant-_test-new-key-5678"
+FOUND = [
+	{"model_id": "claude-opus-5-5", "title": "Claude Opus 5.5"},
+	{"model_id": "claude-sonnet-5-5", "title": "Claude Sonnet 5.5"},
+	{"model_id": "claude-haiku-5-5", "title": "Claude Haiku 5.5"},
+]
+
+
+class FakeResponse:
+	def __init__(self, status=200, body=None, raw=None):
+		self.status_code = status
+		self._body = raw if raw is not None else json.dumps(body or {}).encode()
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *a):
+		return False
+
+	def iter_content(self, size):
+		yield self._body
+
+
+class TestListModels(FrappeTestCase):
+	def test_anthropic_sends_its_key_to_anthropic_only_without_redirects(self):
+		body = {"data": [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5"}]}
+		with patch("requests.get", return_value=FakeResponse(body=body)) as get:
+			found = llm.list_models("anthropic", KEY)
+		self.assertEqual(found, [{"model_id": "claude-opus-5-5", "title": "Claude Opus 5.5"}])
+		url, kw = get.call_args.args[0], get.call_args.kwargs
+		self.assertTrue(url.startswith("https://api.anthropic.com/v1/models"))
+		self.assertEqual(kw["headers"]["x-api-key"], KEY)
+		self.assertFalse(kw["allow_redirects"])
+		self.assertEqual(kw["timeout"], llm.LIST_TIMEOUT_SECONDS)
+
+	def test_openai_leaves_out_models_that_dont_chat(self):
+		body = {"data": [{"id": "gpt-6.2-sol"}, {"id": "text-embedding-3-large"}, {"id": "whisper-1"}]}
+		with patch("requests.get", return_value=FakeResponse(body=body)) as get:
+			found = llm.list_models("openai", "sk-openai")
+		self.assertEqual([m["model_id"] for m in found], ["gpt-6.2-sol"])
+		self.assertEqual(get.call_args.kwargs["headers"]["Authorization"], "Bearer sk-openai")
+
+	def test_each_problem_has_its_code_and_never_the_key(self):
+		cases = [
+			(FakeResponse(401), "AI_AUTH"),
+			(FakeResponse(429), "AI_RATE_LIMIT"),
+			(FakeResponse(302), "AI_NOT_OPENAI"),
+			(FakeResponse(500), "AI_FAILED"),
+			(FakeResponse(raw=b"<html>hello</html>"), "AI_NOT_OPENAI"),
+			(FakeResponse(body={"models": []}), "AI_NOT_OPENAI"),
+			(requests.Timeout(f"timed out {KEY}"), "AI_UNREACHABLE"),
+			(requests.ConnectionError(f"no route {KEY}"), "AI_UNREACHABLE"),
+		]
+		for answer, code in cases:
+			kw = {"side_effect": answer} if isinstance(answer, Exception) else {"return_value": answer}
+			with patch("requests.get", **kw), self.assertRaises(VectoError) as e:
+				llm.list_models("anthropic", KEY)
+			self.assertEqual(e.exception.code, code, answer)
+			self.assertNotIn(KEY, f"{e.exception.message} {e.exception.hint}")
+
+	def test_a_compatible_server_needs_an_https_address_without_credentials(self):
+		for url in (
+			"http://llm.example.com/v1",
+			"https://user:pass@llm.example.com/v1",
+			"https://llm.example.com/v1?key=1",
+			"llm.example.com",
+			"https://llm.example.com:port/v1",
+			"",
+		):
+			with patch("requests.get") as get, self.assertRaises(VectoError) as e:
+				llm.list_models("custom_openai", None, url)
+			self.assertEqual(e.exception.code, "INVALID_BASE_URL", url)
+			get.assert_not_called()
+		with patch("requests.get", return_value=FakeResponse(body={"data": [{"id": "m1"}]})) as get:
+			llm.list_models("custom_openai", None, "https://llm.example.com/v1/")
+		self.assertEqual(get.call_args.args[0], "https://llm.example.com/v1/models")
+		self.assertNotIn("Authorization", get.call_args.kwargs["headers"])  # no key: none sent
+
+	def test_a_compatible_server_with_no_model_list_says_so(self):
+		with patch("requests.get", return_value=FakeResponse(404)), self.assertRaises(VectoError) as e:
+			llm.list_models("custom_openai", None, "https://llm.example.com/v1")
+		self.assertEqual(e.exception.code, "AI_NOT_OPENAI")
+
+	def test_a_hosted_provider_needs_a_key(self):
+		with patch("requests.get") as get, self.assertRaises(VectoError) as e:
+			llm.list_models("openai", None)
+		self.assertEqual(e.exception.code, "AI_AUTH")
+		get.assert_not_called()
+
+
+class TestAIModels(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		cls.admin = user_with("TMS Admin")
+		cls.dispatcher = user_with("Dispatcher")
+
+	def setUp(self):
+		frappe.set_user(self.admin)
+		self.saved = {
+			name: frappe.get_doc("Flow Provider", name).as_dict()
+			for name in ("anthropic", ai_models.provider_name("openai_compatible"))
+			if frappe.db.exists("Flow Provider", name)
+		}
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def connect(self, dry_run=False, **kw):
+		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
+		return ai_models.connect(args.pop("kind", "anthropic"), dry_run=dry_run, **args)
+
+	def flow_model(self, model_id, provider="anthropic"):
+		return frappe.db.get_value("Flow Model", {"provider": provider, "model_id": f"{provider}/{model_id}"})
+
+	# --- who -------------------------------------------------------------------------------------------------------
+
+	def test_only_tms_admins_connect_or_see_ai_models(self):
+		frappe.set_user(self.dispatcher)
+		with self.assertRaises(VectoError):
+			ai_models.overview()
+		for result in (
+			self.connect(dry_run=True),
+			ai_models.test_provider("anthropic", api_key=KEY),
+			ai_models.save_model("anything", {"tag": "Fast"}),
+			ai_models.save_defaults({"chat_let_choose": 0}),
+			ai_models.set_provider_key("anthropic", api_key=KEY),
+			ai_models.fetch_models("anthropic"),
+		):
+			self.assertEqual(result["errors"][0]["code"], "NOT_PERMITTED")
+
+	# --- testing -----------------------------------------------------------------------------------------------------
+
+	def test_testing_lists_the_models_and_saves_nothing(self):
+		before = frappe.db.count("Flow Model")
+		with patch("vecto.integrations.llm.list_models", return_value=FOUND) as listed:
+			result = ai_models.test_provider("anthropic", api_key=KEY)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual(listed.call_args.args, ("anthropic", KEY, None))
+		self.assertEqual([m["tag"] for m in result["models"]], ["Best", "Balanced", "Fast"])
+		self.assertTrue(all(m["tools"] for m in result["models"]))
+		self.assertEqual(frappe.db.count("Flow Model"), before)
+
+	def test_a_refused_key_is_a_problem_not_an_exception(self):
+		error = VectoError("AI_AUTH", "Anthropic refused the key.", "Check the key.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error):
+			result = ai_models.test_provider("anthropic", api_key="bad")
+		self.assertEqual(result["errors"][0]["code"], "AI_AUTH")
+
+	def test_a_saved_key_never_goes_to_a_new_address(self):
+		kind = "openai_compatible"
+		with patch("vecto.integrations.llm.list_models", return_value=[{"model_id": "m1", "title": "m1"}]):
+			ok = self.connect(kind=kind, base_url="https://one.example.com/v1", models=["m1"])
+		self.assertTrue(ok["ok"], ok["errors"])
+		with patch("vecto.integrations.llm.list_models", return_value=[]) as listed:
+			ai_models.test_provider(kind, base_url="https://one.example.com/v1")
+			self.assertEqual(listed.call_args.args[1], KEY)  # its own address: the saved key
+			ai_models.test_provider(kind, base_url="https://two.example.com/v1")
+			self.assertIsNone(listed.call_args.args[1])  # another address: no key
+		moved = self.connect(kind=kind, api_key=None, base_url="https://two.example.com/v1", models=["m1"])
+		self.assertTrue(moved["ok"], moved["errors"])
+		provider = frappe.get_doc("Flow Provider", ai_models.provider_name(kind))
+		self.assertFalse(provider.get_password("api_key", raise_exception=False))
+		self.assertIn("Cleared", json.dumps(moved["preview"]))
+
+	def test_typed_model_ids_work_without_a_model_list(self):
+		error = VectoError("AI_NOT_OPENAI", "No /models list.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error):
+			result = ai_models.test_provider(
+				"openai_compatible", base_url="https://llm.example.com/v1", model_ids="m1, m2"
+			)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual([m["model_id"] for m in result["models"]], ["m1", "m2"])
+		self.assertIsNone(result["models"][0]["tools"])
+
+	# --- connecting ------------------------------------------------------------------------------------------------
+
+	def test_a_dry_run_previews_and_writes_nothing(self):
+		before = (frappe.db.count("Flow Model"), frappe.db.count("Vecto AI Model"))
+		result = self.connect(dry_run=True, default_model="claude-sonnet-5-5")
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual((frappe.db.count("Flow Model"), frappe.db.count("Vecto AI Model")), before)
+		fields = {c["field"] for c in result["preview"]["changes"]}
+		self.assertTrue({"provider", "enabled", "chat_model"} <= fields)
+		self.assertNotIn(KEY, json.dumps(result))
+		self.assertTrue(any("Only TMS Admins" in n for n in result["preview"]["notifications"]))
+
+	def test_connecting_saves_the_provider_its_models_and_their_vecto_rows(self):
+		result = self.connect(default_model="claude-sonnet-5-5")
+		self.assertTrue(result["ok"], result["errors"])
+		provider = frappe.get_doc("Flow Provider", "anthropic")
+		self.assertEqual(provider.get_password("api_key"), KEY)
+		self.assertTrue(provider.enabled)
+		sonnet = self.flow_model("claude-sonnet-5-5")
+		self.assertTrue(sonnet)
+		self.assertEqual(frappe.db.get_value("Flow Model", sonnet, "enabled"), 1)
+		self.assertFalse(frappe.get_doc("Flow Model", sonnet).roles)  # TMS Admins only until roles are added
+		row = frappe.get_doc("Vecto AI Model", {"flow_model": sonnet})
+		self.assertEqual(row.tag, "Balanced")
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", "chat_model"), sonnet)
+		again = self.connect()  # the same models again: no second copy
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertEqual(frappe.db.count("Flow Model", {"model_id": "anthropic/claude-sonnet-5-5"}), 1)
+
+	def test_the_overview_shows_a_key_only_by_its_last_four(self):
+		self.connect()
+		data = ai_models.overview()
+		card = next(p for p in data["providers"] if p["kind"] == "anthropic")
+		self.assertEqual((card["state"], card["key_set"], card["key_last4"]), ("connected", True, KEY[-4:]))
+		self.assertNotIn(KEY, json.dumps(data, default=str))
+		self.assertIn(self.flow_model("claude-opus-5-5"), {m["name"] for m in data["models"]})
+
+	def test_connecting_needs_a_key_and_models(self):
+		from frappe.utils.password import delete_all_passwords_for
+
+		delete_all_passwords_for("Flow Provider", "anthropic")
+		self.assertEqual(self.connect(api_key="", dry_run=True)["errors"][0]["code"], "NO_KEY")
+		self.assertEqual(self.connect(models=[], dry_run=True)["errors"][0]["code"], "INVALID_VALUE")
+		wrong = self.connect(default_model="claude-haiku-5-5", dry_run=True)
+		self.assertEqual(wrong["errors"][0]["field"], "default_model")
+		bad = self.connect(kind="openai_compatible", base_url="http://llm.example.com", dry_run=True)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_BASE_URL")
+
+	def test_with_chat_on_a_new_providers_models_can_chat(self):
+		from vecto.services import chat
+
+		self.connect(default_model="claude-sonnet-5-5")
+		sonnet = self.flow_model("claude-sonnet-5-5")
+		frappe.db.set_single_value("TMS Settings", {"chat_sends_data": 1, "chat_consent": json.dumps([])})
+		result = self.connect(
+			kind="openai_compatible", api_key="k", base_url="https://llm.example.com/v1", models=["m1"]
+		)
+		self.assertTrue(result["ok"], result["errors"])
+		agreed = set(json.loads(frappe.db.get_single_value("TMS Settings", "chat_consent")))
+		m1 = self.flow_model("m1", ai_models.provider_name("openai_compatible"))
+		self.assertIn(llm.describe(m1)["destination"], agreed)
+		self.assertNotIn(llm.describe(sonnet)["destination"], agreed)  # only what this connect named
+		self.assertIn(m1, {m["name"] for m in chat.models_for()})
+
+	# --- a model ----------------------------------------------------------------------------------------------------
+
+	def test_saving_a_model_previews_then_changes_who_can_use_it(self):
+		self.connect()
+		opus = self.flow_model("claude-opus-5-5")
+		values = {"display_name": "Opus", "roles": ["Dispatcher"], "note": "Hard problems"}
+		preview = ai_models.save_model(opus, values, dry_run=True)
+		self.assertTrue(preview["ok"], preview["errors"])
+		self.assertFalse(frappe.get_doc("Flow Model", opus).roles)
+		done = ai_models.save_model(opus, values, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual([r.role for r in frappe.get_doc("Flow Model", opus).roles], ["Dispatcher"])
+		self.assertEqual(frappe.db.get_value("Vecto AI Model", {"flow_model": opus}, "display_name"), "Opus")
+		self.assertEqual(ai_models.save_model(opus, values)["errors"][0]["code"], "NO_CHANGE")
+
+	def test_a_role_moves_its_default_from_another_model(self):
+		self.connect()
+		opus, sonnet = self.flow_model("claude-opus-5-5"), self.flow_model("claude-sonnet-5-5")
+		self.assertTrue(ai_models.save_model(opus, {"default_for": ["Dispatcher"]}, dry_run=False)["ok"])
+		moved = ai_models.save_model(sonnet, {"default_for": ["Dispatcher"]}, dry_run=False)
+		self.assertTrue(moved["ok"], moved["errors"])
+		self.assertTrue(any("no longer the default" in n for n in moved["preview"]["notifications"]))
+		self.assertFalse(frappe.get_doc("Vecto AI Model", {"flow_model": opus}).default_for)
+
+	def test_a_stale_screen_cant_save_a_model(self):
+		self.connect()
+		opus = self.flow_model("claude-opus-5-5")
+		version = next(m["version"] for m in ai_models.overview()["models"] if m["name"] == opus)
+		self.assertTrue(ai_models.save_model(opus, {"tag": "Fast"}, version=version, dry_run=False)["ok"])
+		stale = ai_models.save_model(opus, {"tag": "Best"}, version=version)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+
+	def test_bad_model_values_are_refused(self):
+		self.connect()
+		opus = self.flow_model("claude-opus-5-5")
+		for values, code in (
+			({"model_id": "x"}, "FIELD_NOT_EDITABLE"),
+			({"tag": "Cheap"}, "INVALID_VALUE"),
+			({"roles": ["No Such Role"]}, "INVALID_VALUE"),
+			({"roles": "Dispatcher"}, "INVALID_VALUE"),
+		):
+			self.assertEqual(ai_models.save_model(opus, values)["errors"][0]["code"], code, values)
+		self.assertEqual(ai_models.save_model("nope", {"tag": "Fast"})["errors"][0]["code"], "NOT_FOUND")
+
+	# --- defaults, keys, fetching ----------------------------------------------------------------------------------
+
+	def test_chat_defaults_change_only_their_fields(self):
+		modified = str(frappe.db.get_single_value("TMS Settings", "modified"))
+		bad = ai_models.save_defaults({"chat_sends_data": 1}, modified=modified)
+		self.assertEqual(bad["errors"][0]["code"], "FIELD_NOT_EDITABLE")
+		bad = ai_models.save_defaults({"chat_on_failure": "Retry Forever"}, modified=modified)
+		self.assertEqual(bad["errors"][0]["code"], "INVALID_VALUE")
+		before = frappe.db.get_single_value("TMS Settings", "chat_on_failure") or "Show the Problem"
+		after = "Try the Next Model" if before == "Show the Problem" else "Show the Problem"
+		ok = ai_models.save_defaults({"chat_on_failure": after}, modified=modified, dry_run=False)
+		self.assertTrue(ok["ok"], ok["errors"])
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", "chat_on_failure"), after)
+
+	def test_replacing_a_key_and_turning_a_provider_off(self):
+		self.connect()
+		replaced = ai_models.set_provider_key("anthropic", api_key=NEW_KEY, dry_run=False)
+		self.assertTrue(replaced["ok"], replaced["errors"])
+		self.assertNotIn(NEW_KEY, json.dumps(replaced))
+		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), NEW_KEY)
+		off = ai_models.set_provider_key("anthropic", enabled=False, dry_run=False)
+		self.assertTrue(off["ok"], off["errors"])
+		card = next(p for p in ai_models.overview()["providers"] if p["kind"] == "anthropic")
+		self.assertEqual(card["state"], "off")
+		self.assertEqual(ai_models.set_provider_key("anthropic")["errors"][0]["code"], "NO_CHANGE")
+
+	def test_fetching_adds_new_models_off(self):
+		self.connect()
+		more = [*FOUND, {"model_id": "claude-fable-5-2", "title": "Claude Fable 5.2"}]
+		with patch("vecto.integrations.llm.list_models", return_value=more) as listed:
+			result = ai_models.fetch_models("anthropic", dry_run=False)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertEqual(listed.call_args.args[1], KEY)
+		added = {self.flow_model(m) for m in ("claude-haiku-5-5", "claude-fable-5-2")}
+		self.assertTrue(all(added))
+		self.assertEqual({frappe.db.get_value("Flow Model", m, "enabled") for m in added}, {0})
+		with patch("vecto.integrations.llm.list_models", return_value=more):
+			self.assertEqual(ai_models.fetch_models("anthropic")["errors"][0]["code"], "NO_CHANGE")
+
+
+class TestAIModelsAudit(FrappeTestCase):
+	def test_the_audit_keeps_neither_the_key_nor_the_base_url(self):
+		from vecto.mcp import registry
+
+		frappe.set_user("Administrator")
+		rows = []
+
+		def capture(method, *a, **kw):
+			if method == "vecto.mcp.registry.write_audit":
+				rows.append(kw["row"])
+
+		url = "https://llm.example.com/gateway-token-abc/v1"
+		with (
+			patch.object(registry.frappe, "enqueue", side_effect=capture),
+			patch("vecto.integrations.llm.list_models", return_value=[]),
+		):
+			registry.call_tool(
+				"vecto_ai_models_test_provider",
+				{"kind": "openai_compatible", "api_key": KEY, "base_url": url},
+			)
+		self.assertTrue(rows)
+		kept = json.dumps(rows, default=str)
+		self.assertNotIn(KEY, kept)
+		self.assertNotIn("gateway-token-abc", kept)
+
+	def test_the_chat_model_is_never_offered_these_tools(self):
+		from vecto.mcp import registry
+		from vecto.services import chat
+
+		registry.get_tools()
+		names = [n for n in registry._REGISTRY if n.startswith("vecto_ai_models_")]
+		self.assertTrue(names)
+		self.assertTrue(all(n.startswith(chat.OWN_PREFIX) for n in names))
+		self.assertNotIn("vecto_ai_models_", chat.catalog())

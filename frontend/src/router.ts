@@ -95,6 +95,12 @@ export default createRouter({
 			props: { legacyPath: "/settings/shipment-order-statuses" },
 		},
 		{
+			path: "/settings/ai-models",
+			name: "settings-ai-models",
+			component: SpacePage,
+			props: { legacyPath: "/settings/ai-models" },
+		},
+		{
 			path: "/settings/trading-partners",
 			name: "settings-trading-partners",
 			component: SpacePage,

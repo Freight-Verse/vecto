@@ -19,7 +19,7 @@
 				@keydown.enter.exact.prevent="submit"
 			/>
 			<div class="flex items-center gap-2 px-2 pb-2">
-				<Dropdown v-if="ready && models.length > 1" :options="modelOptions" placement="left">
+				<Dropdown v-if="groups.length" :options="modelOptions" side="top" align="start">
 					<Button
 						variant="ghost"
 						size="sm"
@@ -28,6 +28,23 @@
 						:aria-label="__('Model: {0}', [chat.modelTitle(chat.chosenModel)])"
 						data-part="vecto.chat.model"
 					/>
+					<template #group-label="{ group }">
+						<span class="flex w-full items-center justify-between gap-4">
+							<span>{{ group.group }}</span>
+							<span class="font-normal">{{ noteOf(group.group) }}</span>
+						</span>
+					</template>
+					<template #item-label="{ item }">
+						<span class="flex items-center gap-1.5" data-part="vecto.chat.model.option">
+							<span class="truncate">{{ item.label }}</span>
+							<span
+								v-if="item.tag"
+								class="rounded-2 border border-vecto-line px-1 text-label text-vecto-ink-muted"
+							>
+								{{ __(String(item.tag)) }}
+							</span>
+						</span>
+					</template>
 				</Dropdown>
 				<span v-else-if="ready" class="px-1.5 text-meta text-vecto-ink-muted">
 					{{ chat.modelTitle(chat.chosenModel) }}
@@ -65,6 +82,7 @@
 import { computed, ref } from "vue"
 import { Button, Dropdown, Textarea } from "frappe-ui"
 import VIcon from "@/components/VIcon.vue"
+import { pickerGroups } from "@/chat"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
 
@@ -73,17 +91,25 @@ const chat = useChat()
 const text = ref("")
 const input = ref<{ focus?: () => void } | null>(null)
 const ready = computed(() => !!chat.status?.ready)
-const models = computed(() => chat.status?.models ?? [])
+const groups = computed(() => pickerGroups(chat.status, chat.chosenModel))
 const answer = computed(
 	() => chat.messages.find((m) => m.role === "assistant" && m.status === "streaming")?.name ?? null,
 )
 const tokens = computed(() => new Intl.NumberFormat().format(chat.status?.tokens_today ?? 0))
 const modelOptions = computed(() =>
-	models.value.map((m) => ({
-		label: `${m.title} · ${m.provider}`,
-		onClick: () => (chat.model = m.name),
+	groups.value.map((g) => ({
+		group: g.group,
+		options: g.rows.map((r) => ({
+			label: r.label,
+			tag: r.tag,
+			description: r.description,
+			selected: r.selected,
+			disabled: r.disabled,
+			onClick: () => (chat.model = r.name),
+		})),
 	})),
 )
+const noteOf = (group: string) => groups.value.find((g) => g.group === group)?.note ?? ""
 
 function submit() {
 	const question = text.value.trim()

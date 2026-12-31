@@ -566,3 +566,154 @@ def _error_for(e: Exception) -> VectoError:
 			_("A System Manager checks the Model ID in Settings → Models."),
 		)
 	return VectoError("AI_FAILED", _("The AI model couldn't be reached."), _("Try again later."))
+
+
+# --- a provider's model list (brief 0050) -------------------------------------------------------------------------
+
+LIST_TIMEOUT_SECONDS = 10
+LIST_MAX_BYTES = 2_000_000
+LIST_URLS = {
+	"anthropic": "https://api.anthropic.com/v1/models?limit=1000",
+	"openai": "https://api.openai.com/v1/models",
+}
+# OpenAI lists every model it has; these aren't chat models.
+NOT_CHAT = (
+	"embedding",
+	"tts",
+	"whisper",
+	"dall-e",
+	"audio",
+	"realtime",
+	"transcribe",
+	"image",
+	"moderation",
+	"search",
+	"davinci",
+	"babbage",
+	"sora",
+)
+
+
+def endpoint_url(base_url: str | None) -> str:
+	"""An OpenAI-compatible Base URL as Vecto stores it: https, a host, no user, password, query or fragment (a key
+	there would be stored and shown), no trailing slash. Raises VectoError INVALID_BASE_URL."""
+	from urllib.parse import urlsplit
+
+	url = str(base_url or "").strip()
+	try:
+		parts = urlsplit(url)
+		parts.port  # a port that isn't a number raises here
+	except ValueError:
+		parts = None
+	if (
+		not parts
+		or parts.scheme != "https"
+		or not parts.hostname
+		or parts.username
+		or parts.password
+		or parts.query
+		or parts.fragment
+	):
+		raise VectoError(
+			"INVALID_BASE_URL",
+			_("The Base URL must be an https address with no user, password or query, such as {0}.").format(
+				"https://llm.example.com/v1"
+			),
+			_("Check the address your server answers on."),
+		)
+	return url.rstrip("/")
+
+
+def list_models(route: str, api_key: str | None = None, base_url: str | None = None) -> list[dict]:
+	"""The models a provider offers this key: [{model_id, title}]. One GET to the provider's model list (Anthropic's
+	and OpenAI's own, or `base_url`/models for an OpenAI-compatible server), with a short timeout, no redirects (the
+	key goes to that address only) and nothing logged. Raises VectoError: INVALID_BASE_URL, AI_AUTH (key refused or
+	missing), AI_UNREACHABLE, AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED."""
+	import requests
+
+	if route not in ROUTES:
+		raise VectoError("AI_NOT_SET_UP", _("Vecto can't connect this provider."))
+	if route in NEEDS_ENDPOINT:
+		url = endpoint_url(base_url) + "/models"
+		shown = endpoint_url(base_url)
+	else:
+		url, shown = LIST_URLS[route], LIST_URLS[route].split("/v1")[0]
+		if not api_key:
+			raise VectoError(
+				"AI_AUTH", _("Add the API key."), _("Paste the key from your provider's console.")
+			)
+	headers = {"Accept": "application/json"}
+	if route == "anthropic":
+		headers.update({"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+	elif api_key:
+		headers["Authorization"] = f"Bearer {api_key}"
+	try:
+		with requests.get(
+			url, headers=headers, timeout=LIST_TIMEOUT_SECONDS, allow_redirects=False, stream=True
+		) as response:
+			status = response.status_code
+			body = b""
+			if 200 <= status < 300:
+				for piece in response.iter_content(65536):
+					body += piece
+					if len(body) > LIST_MAX_BYTES:
+						raise VectoError(
+							"AI_NOT_OPENAI",
+							_("{0} sent back more than a model list.").format(shown),
+							_("Check the Base URL."),
+						)
+	except VectoError:
+		raise
+	except requests.Timeout:
+		raise VectoError(
+			"AI_UNREACHABLE",
+			_("{0} didn't answer in {1} seconds.").format(shown, LIST_TIMEOUT_SECONDS),
+			_("Check that the server running Vecto can reach it."),
+		) from None
+	except Exception:
+		raise VectoError(
+			"AI_UNREACHABLE",
+			_("Vecto couldn't reach {0}.").format(shown),
+			_("Check the address and that the server running Vecto can reach it."),
+		) from None
+	if status in (401, 403):
+		raise VectoError(
+			"AI_AUTH",
+			_("{0} refused the key.").format(shown),
+			_("Check the key, or create a new one in your provider's console."),
+		)
+	if status == 429:
+		raise VectoError("AI_RATE_LIMIT", _("{0} is busy.").format(shown), _("Try again in a minute."))
+	if 300 <= status < 400:
+		raise VectoError(
+			"AI_NOT_OPENAI",
+			_("{0} sent Vecto somewhere else.").format(shown),
+			_("Use the address the server answers on, without redirects."),
+		)
+	if status == 404 and route in NEEDS_ENDPOINT:
+		raise VectoError(
+			"AI_NOT_OPENAI",
+			_("{0} has no /models list.").format(shown),
+			_("Check the Base URL (it usually ends in /v1), or type the Model IDs."),
+		)
+	if status >= 400:
+		raise VectoError(
+			"AI_FAILED", _("{0} answered with an error ({1}).").format(shown, status), _("Try again later.")
+		)
+	try:
+		data = json.loads(body)
+		rows = data["data"]
+		found = [
+			{"model_id": str(r["id"]), "title": str(r.get("display_name") or r["id"])}
+			for r in rows
+			if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"].strip()
+		]
+	except Exception:
+		raise VectoError(
+			"AI_NOT_OPENAI",
+			_("{0} didn't answer like an OpenAI-style server.").format(shown),
+			_("The server must support /v1/models and /v1/chat/completions."),
+		) from None
+	if route == "openai":
+		found = [m for m in found if not any(w in m["model_id"].lower() for w in NOT_CHAT)]
+	return found

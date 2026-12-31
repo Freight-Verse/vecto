@@ -5,12 +5,18 @@ import { __ } from "@/translate"
 
 export const CHAT_EVENT = "vecto_chat"
 
-export type ChatModel = { name: string; title: string; provider: string }
+// tag (Best, Balanced, Fast) and note come from AI Models (brief 0050); both may be empty.
+export type ChatModel = { name: string; title: string; provider: string; tag?: string; note?: string }
+// A model the person may not use: greyed in the picker, with the roles that may (board 123).
+export type UnavailableModel = ChatModel & { roles: string[] }
 export type ChatStatus = {
 	ready: boolean
 	reason: string | null
 	models: ChatModel[]
+	unavailable?: UnavailableModel[]
 	default: string | null
+	// Let People Choose a Model: off, everyone chats with their role's default and the picker is hidden.
+	choose?: boolean
 	can_manage: boolean
 	max_tool_calls: number
 	max_tokens: number
@@ -43,6 +49,8 @@ export type PreviewMoney = {
 	margin_delta?: number | null
 }
 export type ProblemPart = { type: "problem"; code: string; message: string }
+// If a Provider Fails tried the next model: says which one answered instead (brief 0050).
+export type NoticePart = { type: "notice"; text: string }
 
 /** A card's money lines: each total that changes, signed, in its currency. */
 export function moneyLines(
@@ -59,7 +67,7 @@ export function moneyLines(
 		.filter(([, v]) => v != null && v !== 0)
 		.map(([label, v]) => ({ label, value: `${v! > 0 ? "+" : "−"}${format(Math.abs(v!), money.currency)}` }))
 }
-export type Part = TextPart | StepPart | PreviewPart | ProblemPart
+export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart
 
 export type ChatMessage = {
 	name: string
@@ -146,6 +154,7 @@ export type Block =
 	| { kind: "text"; text: string; key: string }
 	| { kind: "preview"; part: PreviewPart; index: number; key: string }
 	| { kind: "problem"; part: ProblemPart; key: string }
+	| { kind: "notice"; text: string; key: string }
 
 export function blocks(parts: Part[]): Block[] {
 	const out: Block[] = []
@@ -159,6 +168,7 @@ export function blocks(parts: Part[]): Block[] {
 			if (part.text.trim()) out.push({ kind: "text", text: part.text, key })
 		} else if (part.type === "preview") out.push({ kind: "preview", part, index, key })
 		else if (part.type === "problem") out.push({ kind: "problem", part, key })
+		else if (part.type === "notice") out.push({ kind: "notice", text: part.text, key })
 	})
 	return out
 }
@@ -412,4 +422,46 @@ export function siteStamp(
 		p = parts()
 	}
 	return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`
+}
+
+/** One row of the model picker (board 123): the model, the line under it, and whether the person may pick it. */
+export type PickerRow = {
+	name: string
+	label: string
+	tag: string
+	description: string
+	selected: boolean
+	disabled: boolean
+}
+
+/** The picker's groups: Company (the models the person's roles allow, then the active ones they may not, greyed with
+ * the roles that may). My Models joins with personal keys. Empty when choosing is off or there's one model only. */
+export function pickerGroups(
+	status: ChatStatus | null,
+	chosen: string | null,
+): { group: string; note: string; rows: PickerRow[] }[] {
+	if (!status?.ready || status.choose === false) return []
+	const allowed = status.models ?? []
+	const others = status.unavailable ?? []
+	if (allowed.length + others.length < 2) return []
+	const line = (m: ChatModel, extra?: string) => [m.provider, m.note, extra].filter(Boolean).join(" · ")
+	const rows: PickerRow[] = [
+		...allowed.map((m) => ({
+			name: m.name,
+			label: m.title,
+			tag: m.tag ?? "",
+			description: line(m),
+			selected: m.name === chosen,
+			disabled: false,
+		})),
+		...others.map((m) => ({
+			name: m.name,
+			label: m.title,
+			tag: m.tag ?? "",
+			description: line(m, __("{0} only", [m.roles.join(", ")])),
+			selected: false,
+			disabled: true,
+		})),
+	]
+	return [{ group: __("Company"), note: __("Paid by your company"), rows }]
 }

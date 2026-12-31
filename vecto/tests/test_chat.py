@@ -1262,6 +1262,103 @@ class TestChat(FrappeTestCase):
 		with self.assertRaises(frappe.ValidationError):  # REST and MCP still get a plain validation error
 			registry.get_spec("vecto_testchat_missing").wrapper(number="L-9")
 
+	# --- models from AI Models (brief 0050) ------------------------------------------------------------------------
+
+	def shown_as(self, model, **values):
+		row = frappe.get_doc({"doctype": "Vecto AI Model", "flow_model": model, **values}).insert()
+		self.addCleanup(lambda: frappe.delete_doc("Vecto AI Model", row.name, force=True))
+		return row
+
+	def setting(self, field, value):
+		before = frappe.db.get_single_value("TMS Settings", field)
+		frappe.db.set_single_value("TMS Settings", field, value)
+		self.addCleanup(lambda: frappe.db.set_single_value("TMS Settings", field, before))
+
+	def test_the_picker_shows_ai_models_names_tags_and_order(self):
+		self.shown_as(
+			MODEL, display_name="Company Sonnet", tag="Balanced", note="Everyday work", sort_order=20
+		)
+		self.shown_as(ROLE_MODEL, tag="Fast", sort_order=10)
+		models = chat.state()["models"]
+		self.assertEqual([m["name"] for m in models][:2], [ROLE_MODEL, MODEL])
+		self.assertEqual(
+			{k: models[1][k] for k in ("title", "tag", "note")},
+			{"title": "Company Sonnet", "tag": "Balanced", "note": "Everyday work"},
+		)
+		self.assertNotIn("default_for", models[0])
+
+	def test_models_a_person_may_not_use_show_greyed_with_who_may(self):
+		frappe.set_user(self.dispatcher)
+		now = chat.state()
+		greyed = {m["name"]: m for m in now["unavailable"]}
+		self.assertIn(MODEL, greyed)
+		self.assertEqual(greyed[MODEL]["roles"], ["TMS Admin"])
+		self.assertNotIn(ROLE_MODEL, greyed)
+
+	def test_a_roles_default_model_is_where_its_new_chats_start(self):
+		self.assertEqual(chat.state()["default"], MODEL)  # the company's Chat Model
+		self.shown_as(ROLE_MODEL, default_for=[{"role": "Dispatcher"}])
+		self.assertEqual(chat.state()["default"], ROLE_MODEL)  # Administrator has the Dispatcher role too
+		frappe.set_user(self.dispatcher)
+		self.assertEqual(chat.state()["default"], ROLE_MODEL)
+
+	def test_one_default_per_role_even_from_desk(self):
+		self.shown_as(MODEL, default_for=[{"role": "Dispatcher"}])
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{
+					"doctype": "Vecto AI Model",
+					"flow_model": ROLE_MODEL,
+					"default_for": [{"role": "Dispatcher"}],
+				}
+			).insert()
+
+	def test_with_choosing_off_everyone_chats_with_their_default(self):
+		self.setting("chat_let_choose", 0)
+		self.assertFalse(chat.state()["choose"])
+		result = self.ask(model=ROLE_MODEL)
+		self.assertEqual(frappe.db.get_value("Vecto AI Conversation", result["conversation"], "model"), MODEL)
+
+	def test_a_failing_provider_tries_the_next_model_and_says_so(self):
+		self.setting("chat_on_failure", "Try the Next Model")
+		message = self.ask()["message"]
+		calls = []
+
+		def completion(**kw):
+			calls.append(kw["model"])
+			if len(calls) == 1:
+				raise type("AuthenticationError", (Exception,), {})(f"bad key {KEY}")
+			return iter(says("From the next model."))
+
+		with (
+			patch("litellm.completion", side_effect=completion),
+			patch("vecto.services.chat.frappe.publish_realtime"),
+		):
+			chat.run(message)
+		doc = frappe.get_doc("Vecto AI Message", message)
+		self.assertEqual((doc.status, doc.model, doc.content), ("done", ROLE_MODEL, "From the next model."))
+		notice = [p for p in json.loads(doc.parts) if p["type"] == "notice"]
+		self.assertIn(ROLE_MODEL, notice[0]["text"])
+		self.assertNotIn(KEY, doc.parts)
+		self.assertEqual(len(calls), 2)
+
+	def test_the_next_model_isnt_tried_after_text_was_written(self):
+		self.setting("chat_on_failure", "Try the Next Model")
+		message = self.ask()["message"]
+
+		def stream():
+			yield chunk("Half")
+			raise type("RateLimitError", (Exception,), {})("busy")
+
+		with (
+			patch("litellm.completion", side_effect=lambda **kw: stream()) as model,
+			patch("vecto.services.chat.frappe.publish_realtime"),
+		):
+			chat.run(message)
+		doc = frappe.get_doc("Vecto AI Message", message)
+		self.assertEqual((doc.status, doc.model), ("failed", MODEL))
+		self.assertEqual(model.call_count, 1)
+
 
 def refuse(number: str):
 	raise frappe.PermissionError("no")

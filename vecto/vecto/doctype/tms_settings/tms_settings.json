@@ -68,6 +68,8 @@
   "chat_consent",
   "chat_max_tool_calls",
   "chat_max_tokens",
+  "chat_on_failure",
+  "chat_let_choose",
   "edi_section",
   "edi_isa_qualifier",
   "edi_isa_id",
@@ -495,6 +497,21 @@
    "description": "The longest answer Vecto AI may write, in tokens."
   },
   {
+   "fieldname": "chat_on_failure",
+   "fieldtype": "Select",
+   "label": "If a Provider Fails",
+   "options": "Show the Problem\nTry the Next Model",
+   "default": "Show the Problem",
+   "description": "When a chat model's provider refuses the key, is busy or doesn't answer: show the problem, or answer with the next active model the person may use and say so (brief 0050)."
+  },
+  {
+   "fieldname": "chat_let_choose",
+   "fieldtype": "Check",
+   "label": "Let People Choose a Model",
+   "default": "1",
+   "description": "Off: everyone chats with the default model for their role."
+  },
+  {
    "fieldname": "edi_section",
    "fieldtype": "Section Break",
    "label": "EDI"
@@ -586,7 +603,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-30 20:00:00.000000",
+ "modified": "2026-12-31 10:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

@@ -6,6 +6,15 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Settings → AI Models (Vecto AI group): a TMS Admin connects Anthropic, OpenAI or an OpenAI-compatible URL from
+  Vecto, without Frappe's own Settings → Models. Test Connection lists the models the key may use (or says why it
+  couldn't connect); the admin turns some on, picks the default for everyone and sees a preview before Connect.
+  Keys are never shown again: cards show only their last four characters. Each model gets a display name, a tag
+  (Best, Balanced, Fast), a note, who can use it and the roles it's the default for. Chat Defaults: the default
+  model, If a Provider Fails (show the problem, or try the next model and say so), Let People Choose a Model and
+  Tool Calls per Answer. Fetch Models adds a provider's new models, off. The chat's model picker now lists models
+  in that order with their tags and notes, and greys out the ones your roles can't use. TMS Admins can connect a
+  provider from the chat panel's Set Up screen too.
 - Vecto AI page (sidebar → Vecto AI, `/vecto/ai`): your chats by day (Today, Yesterday, Earlier) with search, and
   Rename or Delete from each chat's menu, each with a preview first. The chat in the middle is the same as the
   panel's; on the right, Working On shows the page a chat started from and the tools it used (Read, or Confirm for

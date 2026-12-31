@@ -34,6 +34,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	{ page: "settings-trading-partners", label: __("Trading Partners"), group: __("Integrations") },
 	{ page: "settings-layouts", label: __("Layouts and Locks"), group: __("App") },
 	{ page: "settings-vecto", label: __("Vecto Settings"), group: __("App") },
+	{ page: "settings-ai-models", label: __("AI Models"), group: __("Vecto AI") },
 ]
 
 export type SettingsLink = SettingsSection & { to: string }

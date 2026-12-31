@@ -99,6 +99,8 @@ three fixes, released on 2026-12-19.
 | #89–#92, #97, #101, #105 | Briefs 0003–0007, 0009; README, CONTRIBUTING |
 
 ## In progress
+- Brief 0050 (AI models, personal keys, usage): part 1 (Settings → AI Models, Connect a Provider, the grouped
+  picker) is in review on `feat/0050-ai-models`; parts 2 (personal keys) and 3 (usage and the daily limit) follow.
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending

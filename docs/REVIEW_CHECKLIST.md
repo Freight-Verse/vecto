@@ -11,7 +11,7 @@ session that wrote the code. On GitHub, post review *comments* only: never submi
 - [ ] Load status changes only through the lifecycle service; illegal transitions rejected.
 - [ ] No hard-coded status names or configurable vocabulary; rules use status categories (ADR-0006).
 - [ ] Money, time zone and UOM rules from AGENTS.md followed.
-- [ ] Write methods support `dry_run` (default True) and `idempotency_key`; reads whitelisted for GET only.
+- [ ] Write methods support `dry_run` (default True) and `idempotency_key`; reads whitelisted for GET only (a read that takes a secret: POST with `secret_args=True`).
 - [ ] Guards hold through Frappe's `/api/v2/mcp` generic tools (ADR-0007 §6).
 - [ ] No MCP endpoint, transport or `frappe-mcp` dependency added (ADR-0007).
 - [ ] No secrets, no raw string SQL, no N+1 queries in list endpoints.

@@ -489,6 +489,21 @@
    ]
   },
   {
+   "id": "vecto.settings.ai_models",
+   "version": "1.0.0",
+   "title": "AI Models",
+   "description": "Vecto AI's model providers and models: connect Anthropic, OpenAI or an OpenAI-compatible URL, who can use each model, each role's default, and the chat defaults. Keys are never shown again.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto AI Model",
+     "ptype": "write"
+    }
+   ]
+  },
+  {
    "id": "vecto.claims.list",
    "version": "1.0.0",
    "title": "Claims",

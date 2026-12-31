@@ -1,6 +1,6 @@
 <template>
-	<!-- Vecto AI isn't on for this person (boards 177, 178). A TMS Admin is sent to Settings → Vecto AI; others see
-	who can turn it on. Connecting a model from here and asking a TMS Admin come in a later brief. -->
+	<!-- Vecto AI isn't on for this person (boards 177, 178, 179). A TMS Admin connects a provider here (brief 0050)
+	or opens Settings; others see who can turn it on. -->
 	<div class="min-h-0 flex-1 overflow-auto px-3.5 py-6" data-part="vecto.chat.not-set-up">
 		<div class="flex flex-col items-center gap-2 text-center">
 			<AiMark :size="84" />
@@ -12,19 +12,41 @@
 				<p class="text-meta text-vecto-ink-muted">
 					{{
 						__(
-							"Pick the Chat Model and turn on Chat Sends Data to the Provider. Models and their keys are set up in Frappe's Settings → Models.",
+							"Connect a provider and add its key, then turn on Chat Sends Data to the Provider in Vecto Settings.",
 						)
 					}}
 				</p>
-				<div class="flex flex-wrap justify-center gap-2 pt-2">
+				<div class="grid w-full grid-cols-2 gap-2 pt-2" data-part="vecto.chat.not-set-up.connect">
+					<button
+						v-for="k in KINDS"
+						:key="k.kind"
+						type="button"
+						class="flex flex-col items-start gap-0.5 rounded-4 border border-vecto-line bg-vecto-raised px-3 py-2.5 text-left hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
+						@click="connecting = k.kind"
+					>
+						<span class="font-medium">{{ k.label }}</span>
+						<span class="text-label text-vecto-ink-muted">{{ k.hint }}</span>
+					</button>
+				</div>
+				<p class="text-label text-vecto-ink-muted">
+					{{ __("Keys are hidden after saving. Manage them in Settings · AI Models.") }}
+				</p>
+				<div class="flex flex-wrap justify-center gap-2 pt-1">
 					<Button
 						variant="solid"
 						:label="__('Open Settings')"
 						data-part="vecto.chat.not-set-up.settings"
 						@click="emit('settings')"
 					/>
-					<Button :label="__('Open Models')" href="/app/flow-model" />
 				</div>
+				<ConnectProviderDialog
+					v-if="connecting"
+					:key="connecting"
+					:open="!!connecting"
+					:kind="connecting"
+					@update:open="(v: boolean) => !v && (connecting = null)"
+					@done="onConnected"
+				/>
 			</template>
 			<p v-else class="text-meta text-vecto-ink-muted">
 				{{ __("A TMS Admin turns it on in Settings → Vecto AI.") }}
@@ -42,12 +64,23 @@
 </template>
 
 <script setup lang="ts">
-import { Button } from "frappe-ui"
+import { ref } from "vue"
+import { Button, toast } from "frappe-ui"
 import AiMark from "./AiMark.vue"
+import ConnectProviderDialog from "@/components/settings/ConnectProviderDialog.vue"
+import { KINDS, type ProviderKind } from "@/modules/aiModels"
+import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
 
 defineProps<{ reason: string; canManage: boolean }>()
 const emit = defineEmits<{ settings: [] }>()
 // Connecting an MCP client works without chat (docs/CONNECT_AI_CLIENT.md).
 const GUIDE = "https://github.com/Freight-Verse/vecto/blob/develop/docs/CONNECT_AI_CLIENT.md"
+const connecting = ref<ProviderKind | null>(null)
+
+function onConnected() {
+	connecting.value = null
+	toast.success(__("Provider connected"))
+	void useChat().loadStatus(true)
+}
 </script>

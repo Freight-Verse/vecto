@@ -175,7 +175,7 @@
 							class="shrink-0 rounded-3 border px-1.5 text-label"
 							:class="
 								t.use === 'confirm'
-									? 'border-vecto-warning bg-vecto-warning-soft text-vecto-warning-ink'
+									? 'border-vecto-warning bg-vecto-warning-tint text-vecto-warning-ink'
 									: t.use === 'failed'
 										? 'border-vecto-line text-vecto-danger-ink'
 										: 'border-vecto-line text-vecto-ink-secondary'
