@@ -45,6 +45,7 @@ const tryInChat = vi.fn()
 vi.mock("@/stores/chat", () => ({ useChat: () => ({ tryInChat }) }))
 
 import SettingsSuggestedActions from "./SettingsSuggestedActions.vue"
+import { useLayout } from "@/stores/layout"
 import {
 	actionAfterRefresh,
 	actionChanges,
@@ -379,6 +380,34 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect(opened("reset_defaults")).toBe("false") // the new order still waits
 		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
 		expect(opened("reorder")).toBe("true")
+	})
+
+	it("deletes the version it opened, and waits for a pending order; Try in Chat keeps work when it would leave", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
+		await rows()[1].trigger("click")
+		const del = () => w.find('[data-method="vecto.api.ai_actions.delete"]')
+		expect(JSON.parse(del().attributes("data-args")!)).toEqual({
+			action: "a2",
+			modified: "2026-12-31 10:00:00",
+		})
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		await w.find('[data-part="vecto.settings.suggested_actions.delete"]').trigger("click")
+		expect(del().attributes("data-open")).toBe("false")
+		// The panel is locked closed: Try in Chat would leave the page with the order unsaved.
+		useLayout().$patch({ lockedPaths: ["chat.open"], chat: { open: false, fullScreen: false, width: 384 } })
+		await w.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
+		expect(tryInChat).not.toHaveBeenCalled()
+		await w
+			.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
+			.findAll("button")[0]
+			.trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
+		expect(tryInChat).toHaveBeenCalledWith("Show Loads List.")
+		await w.find('[data-part="vecto.settings.suggested_actions.delete"]').trigger("click")
+		expect(del().attributes("data-open")).toBe("true")
 	})
 
 	it("drops a reply older than the last", async () => {

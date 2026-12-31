@@ -288,7 +288,7 @@
 						variant="ghost"
 						:label="__('Delete')"
 						data-part="vecto.settings.suggested_actions.delete"
-						@click="deleting = true"
+						@click="openDelete"
 					/>
 					<Button
 						v-if="unsavedDraft()"
@@ -343,7 +343,7 @@
 			v-if="editing?.name"
 			v-model:open="deleting"
 			method="vecto.api.ai_actions.delete"
-			:args="{ action: editing.name }"
+			:args="{ action: editing.name, modified: editing.modified }"
 			:pin="pinModified"
 			:title="__('Delete {0}', [editing.label])"
 			:subtitle="__('Suggested Actions')"
@@ -399,6 +399,7 @@ import type { ActionKind } from "@/aiActions"
 import { useLive } from "@/realtime"
 import { TABLE_WRAP, TD, TH, notesOf, shown } from "@/settings"
 import { useChat } from "@/stores/chat"
+import { useLayout } from "@/stores/layout"
 import type { PreviewChange, WriteResult } from "@/writeFlow"
 import { __ } from "@/translate"
 import {
@@ -437,6 +438,7 @@ const SEND_OPTIONS = [
 ]
 
 const chat = useChat()
+const layout = useLayout()
 const data = ref<ActionsOverview | null>(null)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
@@ -630,7 +632,22 @@ function openNew() {
 
 /** The question in a new chat's box, nothing sent; {view} reads as the page, {record} and {customer} stay for the
  * person to replace (there's no record open here). */
+// Deleting changes the page's set of actions, which drops a pending order: it waits until the order is saved.
+function openDelete() {
+	if (reordered.value) return keepOrder()
+	deleting.value = true
+	return true
+}
+
 function tryInChat() {
+	// A role layout that locks the panel closed sends Try in Chat to the Vecto AI page, which leaves this one.
+	const leaves = layout.locked("chat.open") && !layout.chat.open
+	if (leaves && (unsavedDraft() || reordered.value)) {
+		toast.error(
+			__("Your chat panel is locked, so Try in Chat opens the Vecto AI page. Save or discard first."),
+		)
+		return
+	}
 	chat.tryInChat(draft.value.prompt.trim().replace(/\{\s*view\s*\}/g, labelOf(draft.value.page)))
 }
 
