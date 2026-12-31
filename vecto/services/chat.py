@@ -257,8 +257,11 @@ def state(user: str | None = None) -> dict:
 		"reason": reason,
 		"models": [_shown(m) for m in models],
 		"unavailable": [_shown(m) for m in others],
-		# The person's Start New Chats With, while they may use it; else their role's default.
-		"default": saved if any(m["name"] == saved for m in models) else company_default,
+		# The person's Start New Chats With, while they may use it; else their role's default; else, for someone whose
+		# roles allow no company model, their first own model.
+		"default": saved
+		if any(m["name"] == saved for m in models)
+		else company_default or next((m["name"] for m in models if m.get("own")), None),
 		"company_default": company_default,
 		"choose": choose,
 		"can_manage": can_manage,

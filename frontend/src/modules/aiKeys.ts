@@ -19,7 +19,8 @@ export type MyAiModels = {
 	company_models: ChatModel[]
 	unavailable: { title: string; roles: string[] }[]
 	choices: ChatModel[]
-	defaults: { default_model: string | null; on_failure: string }
+	// default_model: what they saved (null: their role's default, role_default).
+	defaults: { default_model: string | null; role_default: string | null; on_failure: string }
 }
 // A model a key offers, from a key test.
 export type ListedModel = { model_id: string; title: string; company: boolean }

@@ -100,7 +100,7 @@ const DATA: MyAiModels = {
 		{ name: "Claude Sonnet 5.5", title: "Claude Sonnet 5.5", provider: "Anthropic" },
 		{ name: "own:anthropic:claude-fable-5-2", title: "Claude Fable 5.2", provider: "Anthropic", own: true },
 	],
-	defaults: { default_model: null, on_failure: "Show the Problem" },
+	defaults: { default_model: null, role_default: "Claude Sonnet 5.5", on_failure: "Show the Problem" },
 }
 
 const mountPage = () =>
@@ -138,6 +138,18 @@ describe("Settings · My AI Models (board 132)", () => {
 		expect(w.text()).toContain("••••••••c210")
 		expect(w.text()).toContain("One more company model needs the TMS Admin role.")
 		expect(w.text()).toContain("Hidden: your company already gives you this one")
+	})
+
+	it("names the role's default when nothing is picked", async () => {
+		get.mockResolvedValueOnce(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			startOptions: { label: string; value: string }[]
+			startWith: string | null
+		}
+		expect(vm.startWith).toBe(null)
+		expect(vm.startOptions[0].label).toBe("My Role's Default (Claude Sonnet 5.5)")
 	})
 
 	it("says when personal keys aren't on for the role, and offers no Add Key", async () => {

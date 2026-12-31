@@ -186,6 +186,7 @@ def mine() -> dict:
 	user = frappe.session.user
 	values = frappe.db.get_singles_dict("TMS Settings")
 	now = state(user)
+	saved = saved_default(user)
 	company = [m for m in now["models"] if not m.get("own")]
 	given = _company_ids(user)
 	keys = []
@@ -216,7 +217,9 @@ def mine() -> dict:
 		"unavailable": [{"title": m["title"], "roles": m["roles"]} for m in now["unavailable"]],
 		"choices": now["models"],
 		"defaults": {
-			"default_model": now["default"],
+			# What they saved, while they may still use it; None means their role's default (`role_default`).
+			"default_model": saved if any(m["name"] == saved for m in now["models"]) else None,
+			"role_default": now["company_default"],
 			"on_failure": values.get("personal_on_failure") or ON_FAILURE[0],
 		},
 	}

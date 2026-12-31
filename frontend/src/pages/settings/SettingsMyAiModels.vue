@@ -349,13 +349,19 @@ const freeKinds = computed(() =>
 	(data.value?.kinds ?? []).filter((k) => !data.value?.keys.some((x) => x.kind === k.kind)),
 )
 const kindOptions = computed(() => freeKinds.value.map((k) => ({ label: k.label, value: k.kind })))
-const startOptions = computed(() => [
-	{ label: __("My Role's Default"), value: ROLE_DEFAULT },
-	...(data.value?.choices ?? []).map((m) => ({
-		label: m.own ? __("{0} · your key", [m.title]) : m.title,
-		value: m.name,
-	})),
-])
+const startOptions = computed(() => {
+	const role = data.value?.choices.find((m) => m.name === data.value?.defaults.role_default)
+	return [
+		{
+			label: role ? __("My Role's Default ({0})", [role.title]) : __("My Role's Default"),
+			value: ROLE_DEFAULT,
+		},
+		...(data.value?.choices ?? []).map((m) => ({
+			label: m.own ? __("{0} · your key", [m.title]) : m.title,
+			value: m.name,
+		})),
+	]
+})
 const isOn = (k: OwnKey, m: OwnModel) => toggles.value[k.kind]?.has(m.model_id) ?? m.enabled
 const dirtyKinds = computed(() =>
 	Object.entries(toggles.value)

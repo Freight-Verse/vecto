@@ -323,6 +323,26 @@ class TestPersonalKeys(FrappeTestCase):
 		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
 		self.assertEqual(chat.state()["default"], chat.state()["company_default"])  # not while keys are off
 
+	def test_with_only_my_models_a_new_chat_starts_on_my_key(self):
+		self.add_key(self.dispatcher)
+		with patch.object(
+			chat, "_picker", return_value=([], [], set())
+		):  # their roles allow no company model
+			now = chat.state()
+			self.assertTrue(now["ready"], now["reason"])
+			self.assertEqual((now["default"], now["company_default"]), (FABLE, None))
+			with patch("vecto.services.chat.frappe.enqueue"):
+				sent = chat.send("Where is L-00042?", dry_run=False)
+			self.assertTrue(sent["ok"], sent["errors"])
+
+	def test_my_defaults_say_role_default_until_i_pick_one(self):
+		self.add_key(self.dispatcher)
+		defaults = ai_keys.mine()["defaults"]
+		self.assertEqual(defaults["default_model"], None)
+		self.assertEqual(defaults["role_default"], chat.state()["company_default"])
+		ai_keys.save_defaults(FABLE, dry_run=False)
+		self.assertEqual(ai_keys.mine()["defaults"]["default_model"], FABLE)
+
 	# --- the admin's switch -------------------------------------------------------------------------------------
 
 	def test_turning_personal_keys_on_names_where_chats_go(self):
