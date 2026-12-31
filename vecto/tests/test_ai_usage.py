@@ -573,3 +573,33 @@ class TestAiUsage(FrappeTestCase):
 			self.run_answer(message, provider)
 		self.assertIn("check", order)
 		self.assertEqual(order[order.index("check") - 1 : order.index("check")], ["commit"])
+
+	def test_a_stream_that_fails_keeps_the_counts_the_provider_sent(self):
+		from vecto.tests.test_chat import chunk, usage
+
+		timeout = type("Timeout", (Exception,), {})
+
+		def provider(**kw):
+			def stream():
+				yield chunk(usage=usage(prompt=7000, completion=900))
+				raise timeout("the connection dropped")
+
+			return stream()
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		self.run_answer(message, provider)
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertEqual((row.input_tokens, row.output_tokens), (7000, 900))
+
+	def test_my_preview_counts_follow_the_key_filter(self):
+		self.used(self.dispatcher, 100)
+		message = frappe.get_all("Vecto AI Message", filters={"person": self.dispatcher}, pluck="name")[0]
+		card = {"type": "preview", "method": "vecto.api.load.tender", "args": {"idempotency_key": "k"}}
+		parts = [{**card, "key_kind": "Company", "outcome": "confirmed"}, {**card, "key_kind": "Personal"}]
+		frappe.db.set_value("Vecto AI Message", message, "parts", json.dumps(parts), update_modified=False)
+		frappe.set_user(self.dispatcher)
+		mine = {k: ai_usage.summary("today", keys=k)["me"] for k in ("all", "company", "personal")}
+		self.assertEqual(
+			[(m["previews"], m["changes_confirmed"]) for m in mine.values()], [(2, 1), (1, 1), (1, 0)]
+		)

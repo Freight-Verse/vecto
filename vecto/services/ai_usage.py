@@ -253,10 +253,16 @@ def _mine(user: str, start, keys: str = "all") -> dict:
 	messages = frappe.get_all(
 		"Vecto AI Message",
 		filters={"person": user, "role": "assistant", "creation": (">=", start)},
-		fields=["name", "parts"],
+		fields=["name", "parts", "key_kind"],
 	)
 	chat._mark_committed(messages, user)
-	cards = [p for m in messages for p in m.parts if p.get("type") == "preview"]
+	kind = None if keys == "all" else ("Personal" if keys == "personal" else "Company")
+	cards = [
+		p
+		for m in messages
+		for p in m.parts
+		if p.get("type") == "preview" and (not kind or (p.get("key_kind") or m.key_kind) == kind)
+	]
 	return {
 		"company_tokens_today": chat.tokens_today(user, company_only=True),
 		"daily_limit": chat._int(values, "chat_daily_tokens"),

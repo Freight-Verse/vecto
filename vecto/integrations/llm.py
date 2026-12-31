@@ -559,6 +559,8 @@ def _stream(model_id, api_base, config, messages, tools, max_tokens, on_text, sh
 	except Exception as e:
 		error = _error_for(e)
 		# What the provider wrote before it failed (text and tool-call arguments), so the caller can count it.
+		# The counts the provider sent before it failed, if any.
+		error.usage = (turn.input_tokens, turn.output_tokens)
 		error.partial_chars = len(turn.text) + sum(
 			len(c["name"]) + len(c["arguments"]) for c in calls.values()
 		)

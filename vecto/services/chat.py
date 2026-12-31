@@ -1147,8 +1147,16 @@ class Answer:
 				# It failed after writing (text, or only a tool call's arguments): the provider took the prompt and
 				# wrote this much, so it counts.
 				wrote = max(getattr(e, "partial_chars", 0) or 0, len(self.text) - streamed)
-				if wrote:
-					self._count(model, _estimated_prompt(messages, tools), max(1, wrote // 4))
+				used_in, used_out = getattr(e, "usage", None) or (
+					0,
+					0,
+				)  # what the provider reported before failing
+				if wrote or used_in or used_out:
+					self._count(
+						model,
+						used_in or _estimated_prompt(messages, tools),
+						used_out or max(1, wrote // 4),
+					)
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
 				fallback = (
@@ -1392,6 +1400,8 @@ class Answer:
 					# The record a change is on when no change names one (a new comment on a load).
 					"about": _about(spec, card_args, result["preview"].get("changes") or []),
 					"outcome": None,
+					# Whose tokens proposed it (My AI Usage's key filter); an answer can change key on a fallback.
+					"key_kind": self.key_kind,
 				},
 				save_first=True,
 			)
