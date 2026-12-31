@@ -270,18 +270,41 @@ def state(user: str | None = None) -> dict:
 		"max_tool_calls": _int(values, "chat_max_tool_calls"),
 		"max_tokens": _int(values, "chat_max_tokens"),
 		"tokens_today": tokens_today(user),
+		# Board 128: today's company tokens against Daily Tokens per User; own keys aren't counted.
+		"company_tokens_today": tokens_today(user, company_only=True),
+		"daily_limit": _int(values, "chat_daily_tokens"),
 	}
 
 
-def tokens_today(user: str) -> int:
-	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it)."""
-	message = frappe.qb.DocType("Vecto AI Message")
+def tokens_today(user: str, *, company_only: bool = False) -> int:
+	"""The tokens this person's answers used today, in the site's time zone (the welcome shows it). `company_only`:
+	on company keys only, which the daily limit counts (brief 0050). Read from Vecto AI Usage, which deleting a chat
+	keeps."""
+	usage = frappe.qb.DocType("Vecto AI Usage")
+	where = (usage.person == user) & (usage.day == getdate())
+	if company_only:
+		where &= usage.key_kind != "Personal"
 	used = (
-		frappe.qb.from_(message)
-		.select(frappe.qb.functions("SUM", message.input_tokens + message.output_tokens))
-		.where((message.person == user) & (message.creation >= getdate()))
+		frappe.qb.from_(usage)
+		.select(frappe.qb.functions("SUM", usage.input_tokens + usage.output_tokens))
+		.where(where)
 	).run()
 	return cint(used[0][0]) if used else 0
+
+
+def limit_reached(user: str, values: dict | None = None) -> bool:
+	"""Whether this person used today's company tokens (Daily Tokens per User). Checked before a company model is
+	asked: an answer already running may finish past it, the next one is refused (brief 0050)."""
+	values = values if values is not None else frappe.db.get_singles_dict("TMS Settings")
+	return tokens_today(user, company_only=True) >= _int(values, "chat_daily_tokens")
+
+
+def daily_limit_error() -> dict:
+	return _error(
+		"DAILY_LIMIT",
+		_("You've used today's company AI tokens. They reset at midnight."),
+		_("Use one of your own models, or ask a TMS Admin for more."),
+	)
 
 
 def _int(values: dict, field: str) -> int:
@@ -296,7 +319,7 @@ def validate_settings(doc) -> None:
 	off clears them; still on keeps what was agreed, whatever a save sends."""
 	from vecto.services.settings import RANGES
 
-	for field in ("chat_max_tool_calls", "chat_max_tokens"):
+	for field in ("chat_max_tool_calls", "chat_max_tokens", "chat_daily_tokens"):
 		# The same limits as Vecto Settings, on every save. Never stored (an older site) or empty: the default.
 		if not cint(doc.get(field)):
 			doc.set(field, cint(doc.meta.get_field(field).default))
@@ -638,7 +661,8 @@ def rename(name: str, title: str, *, dry_run: bool = True) -> dict:
 
 
 def delete(name: str, *, dry_run: bool = True) -> dict:
-	"""Deletes one of this person's chats and its messages. Its tool calls stay in the AI Audit Log."""
+	"""Deletes one of this person's chats and its messages. Its tool calls stay in the AI Audit Log, and the tokens it
+	used stay in Vecto AI Usage (the daily limit and AI Usage count them)."""
 	result = _result(dry_run)
 	try:
 		doc = _own(name)
@@ -762,6 +786,9 @@ def send(
 				field="model",
 			)
 		]
+		return result
+	if not chosen.get("own") and limit_reached(frappe.session.user):
+		result["errors"] = [daily_limit_error()]  # own keys aren't counted or refused
 		return result
 	doc = None
 	if conversation:
@@ -1042,6 +1069,8 @@ class Answer:
 		self.steps = 0
 		self.key_kind: str | None = None  # whose key the request being answered goes on
 		self.input_tokens = self.output_tokens = 0
+		# Tokens by the model whose key each request used: an own key that fails over to the company splits by key.
+		self.usage: dict[str, list[int]] = {}
 		self.loaded: list[str] = []
 		self.model = _model_of(doc)
 
@@ -1091,17 +1120,22 @@ class Answer:
 			streamed = len(self.text)
 			own = None
 			self.key_kind = "Personal" if ai_keys.parse(model) else "Company"
+			if requests == 1 and self.key_kind == "Company" and limit_reached(self.doc.person, self.values):
+				# Queued while under the limit (another chat's answer may have used it up since): only an answer
+				# already running may finish past it.
+				return self.fail("DAILY_LIMIT", daily_limit_error()["message"])
 			if ai_keys.parse(model):
 				# The person's own key (brief 0050), read now: removed or turned off meanwhile, it isn't used.
 				try:
 					own = ai_keys.credentials(self.doc.person, model)
 				except VectoError as e:
 					return self.fail("NOT_SET_UP", e.message)
+			tools = self._tools()
 			try:
 				turn = llm.chat_turn(
 					model,
 					list(messages),
-					tools=self._tools(),
+					tools=tools,
 					max_tokens=remaining,
 					# Turning personal keys on agreed to their providers' public endpoints (DECISION_LOG 2026-12-31).
 					agreed=agreed | ai_keys.own_destinations() if own else agreed,
@@ -1110,6 +1144,17 @@ class Answer:
 					own=own,
 				)
 			except VectoError as e:
+				# It failed after writing (text, or only a tool call's arguments): the provider took the prompt and
+				# wrote this much, so it counts.
+				wrote = max(getattr(e, "partial_chars", 0) or 0, len(self.text) - streamed)
+				# What the provider reported before failing (None: not reported), estimated where missing.
+				used_in, used_out = getattr(e, "usage", None) or (None, None)
+				if wrote or used_in is not None or used_out is not None:
+					self._count(
+						model,
+						used_in if used_in is not None else _estimated_prompt(messages, tools),
+						used_out if used_out is not None else (max(1, wrote // 4) if wrote else 0),
+					)
 				# If a Provider Fails: Try the Next Model (brief 0050). Only before this request wrote any text, so
 				# the person never reads half an answer from one model and the rest from another.
 				fallback = (
@@ -1132,9 +1177,13 @@ class Answer:
 				model = self.model = fallback["name"]
 				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
 				continue
-			self.input_tokens += turn.input_tokens
-			# A provider that sends no usage still counts against the cap: about four characters a token.
-			self.output_tokens += turn.output_tokens or _estimated_tokens(turn)
+			# A stopped stream or a provider that sends no usage still counts: about four characters a token, so the
+			# daily limit isn't undercounted.
+			self._count(
+				model,
+				turn.input_tokens if turn.input_tokens is not None else _estimated_prompt(messages, tools),
+				turn.output_tokens if turn.output_tokens is not None else _estimated_tokens(turn),
+			)
 			if turn.stopped or self._stopped():
 				return self.finish("stopped")
 			if turn.finish_reason == "length":
@@ -1223,6 +1272,12 @@ class Answer:
 			# If Your Key Fails (brief 0050): the company default for this message, when the admin says so.
 			if (values.get("personal_on_failure") or "Show the Problem") != "Use the Company Default":
 				return None
+			# A fresh snapshot first (MariaDB's REPEATABLE READ): another chat may have used the rest while the own key
+			# was answering. The answer's work so far is committed with it, as a job's always is.
+			_commit()
+			values = frappe.db.get_singles_dict("TMS Settings")  # the limit too, from the same fresh snapshot
+			if limit_reached(self.doc.person, values):
+				return None  # the company's tokens for today are used up: the own key's problem shows
 			return next(
 				(m for m in now["models"] if m["name"] == now["company_default"] and m["name"] not in tried),
 				None,
@@ -1343,6 +1398,8 @@ class Answer:
 					# The record a change is on when no change names one (a new comment on a load).
 					"about": _about(spec, card_args, result["preview"].get("changes") or []),
 					"outcome": None,
+					# Whose tokens proposed it (My AI Usage's key filter); an answer can change key on a fallback.
+					"key_kind": self.key_kind,
 				},
 				save_first=True,
 			)
@@ -1414,11 +1471,44 @@ class Answer:
 			}
 		)
 		_save(doc)
+		self._record_usage()
 		self.conversation.reload()
 		self.conversation.last_message_at = now_datetime()
 		_save(self.conversation)
 		_commit()
 		self._publish("done", status=status, error_code=code, parts=self.parts)
+
+	def _count(self, model: str, used_in: int, used_out: int) -> None:
+		"""Adds one request's tokens to the answer's total (the per-answer cap) and to its model's key."""
+		self.input_tokens += used_in
+		self.output_tokens += used_out
+		split = self.usage.setdefault(model, [0, 0])
+		split[0] += used_in
+		split[1] += used_out
+
+	def _record_usage(self) -> None:
+		"""One Vecto AI Usage row per model this answer used: what the daily limit and AI Usage count, kept when the
+		chat is deleted. Once per answer, even if finish runs again."""
+		if frappe.db.exists("Vecto AI Usage", {"answer": self.doc.name}):
+			return
+		for model, (used_in, used_out) in self.usage.items():
+			if not used_in and not used_out:
+				continue
+			row = frappe.get_doc(
+				{
+					"doctype": "Vecto AI Usage",
+					"person": self.doc.person,
+					# The answer's day, as the backfill and My AI Usage's cards: one finishing after midnight stays
+					# on the day it started.
+					"day": getdate(self.doc.creation),
+					"answer": self.doc.name,
+					"conversation": self.doc.conversation,
+					**_model_fields(model),
+					"input_tokens": used_in,
+					"output_tokens": used_out,
+				}
+			)
+			_save(row, insert=True)
 
 
 def _carries_secret(value) -> bool:
@@ -1445,6 +1535,14 @@ def _secret_name(key: str) -> bool:
 	return bool(SECRET_KEY.search(name)) and not (name.endswith("tokens") or "_tokens_" in name)
 
 
+def _estimated_prompt(messages: list, tools: list | None) -> int:
+	# Characters, not escapes: `ensure_ascii` would count "é" as six.
+	size = len(json.dumps(messages, default=str, ensure_ascii=False)) + len(
+		json.dumps(tools or [], default=str, ensure_ascii=False)
+	)
+	return max(1, size // 4)
+
+
 def _estimated_tokens(turn) -> int:
 	size = len(turn.text) + sum(len(c.name) + len(c.arguments or "") for c in turn.tool_calls)
 	return max(1, size // 4)
@@ -1468,6 +1566,7 @@ def _problem_text(code: str) -> str:
 		"KEY_FAILED": _("The model's key didn't work. A System Manager checks it in Settings → Models."),
 		"PROVIDER_BUSY": _("The model's provider is busy or didn't answer. Try again."),
 		"NOT_SET_UP": _("Vecto AI chat isn't set up."),
+		"DAILY_LIMIT": _("You've used today's company AI tokens. They reset at midnight."),
 	}.get(code, _("Vecto AI couldn't finish this answer."))
 
 

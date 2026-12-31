@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- AI usage and a daily limit: Settings → AI Usage shows TMS Admins everyone's Vecto AI tokens by period and key, per
+  day, by model and by person, with Export; own-key tokens show as one total per person, never their models.
+  Settings → My AI Usage shows each person today's company tokens against their daily limit, this month's company and
+  own-key tokens, changes confirmed from chat, and their largest chats. Daily Tokens per User (Settings → AI Models →
+  Chat Defaults, 200,000 by default) limits company-key tokens per person per day; when they're used up, the chat
+  says so until midnight, with Use My Models and Ask for More (a notification to the TMS Admins).
 - Personal keys: a TMS Admin can let people add their own Anthropic or OpenAI key (Settings → AI Models → Personal
   Keys), for the roles they pick, and choose what happens when a person's key fails. Settings → My AI Models shows the
   company models a person can use, their own keys (only the last four characters) with the models each shows under

@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "",
+ "creation": "2026-12-31 23:30:00.000000",
+ "description": "Tokens one Vecto AI answer used on one key (brief 0050 part 3): what the daily limit and the usage screens count. No chat text; kept when a chat is deleted. Append-only.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "person",
+  "day",
+  "answer",
+  "conversation",
+  "key_kind",
+  "model",
+  "own_model",
+  "input_tokens",
+  "output_tokens"
+ ],
+ "fields": [
+  {
+   "fieldname": "person",
+   "fieldtype": "Link",
+   "label": "Person",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "day",
+   "fieldtype": "Date",
+   "label": "Day",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1,
+   "description": "The answer's day in the site's time zone."
+  },
+  {
+   "fieldname": "answer",
+   "fieldtype": "Data",
+   "label": "Answer",
+   "read_only": 1,
+   "description": "The Vecto AI Message's ID; kept after the chat is deleted.",
+   "search_index": 1
+  },
+  {
+   "fieldname": "conversation",
+   "fieldtype": "Data",
+   "label": "Conversation",
+   "read_only": 1,
+   "description": "The chat's ID; kept after the chat is deleted."
+  },
+  {
+   "fieldname": "key_kind",
+   "fieldtype": "Select",
+   "label": "Key",
+   "options": "Company\nPersonal",
+   "default": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model",
+   "read_only": 1,
+   "description": "The Flow Model's name (a company key)."
+  },
+  {
+   "fieldname": "own_model",
+   "fieldtype": "Data",
+   "label": "Own Model",
+   "read_only": 1,
+   "description": "The person's own model (a personal key). Model is empty then."
+  },
+  {
+   "fieldname": "input_tokens",
+   "fieldtype": "Int",
+   "label": "Input Tokens",
+   "read_only": 1
+  },
+  {
+   "fieldname": "output_tokens",
+   "fieldtype": "Int",
+   "label": "Output Tokens",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "issingle": 0,
+ "links": [],
+ "modified": "2026-12-31 23:50:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Usage",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Desk User",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "person",
+ "track_changes": 0
+}

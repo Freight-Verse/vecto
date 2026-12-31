@@ -1,6 +1,8 @@
 <template>
 	<!-- The composer (boards 176, 21): Enter sends, Shift+Enter adds a line; the model picker; Stop while answering. -->
 	<div class="shrink-0 border-t border-vecto-line px-3.5 pb-2.5 pt-2.5" data-part="vecto.chat.input">
+		<!-- Company models wait for midnight; a question to an own key still goes (board 128). -->
+		<ChatLimitBanner v-if="ready && chat.limitReached && !chat.chosenOwn" />
 		<p v-if="chat.sendError" role="alert" class="pb-2 text-meta text-vecto-danger-ink">
 			{{ chat.sendError }}
 		</p>
@@ -62,7 +64,9 @@
 					v-else
 					variant="solid"
 					:label="__('Send')"
-					:disabled="!ready || !text.trim() || chat.sending || chat.loading || !!chat.failedOpen"
+					:disabled="
+						!ready || !text.trim() || chat.sending || chat.loading || !!chat.failedOpen || held
+					"
 					:loading="chat.sending"
 					data-part="vecto.chat.send"
 					@click="submit"
@@ -82,6 +86,7 @@
 import { computed, ref } from "vue"
 import { Button, Dropdown, Textarea } from "frappe-ui"
 import VIcon from "@/components/VIcon.vue"
+import ChatLimitBanner from "@/components/chat/ChatLimitBanner.vue"
 import { pickerGroups } from "@/chat"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
@@ -111,9 +116,14 @@ const modelOptions = computed(() =>
 )
 const noteOf = (group: string) => groups.value.find((g) => g.group === group)?.note ?? ""
 
+// Company questions wait for midnight; the same question sent again with its key (an answer whose reply was lost) still
+// goes: the server replays it without spending tokens.
+const held = computed(() => chat.limitReached && !chat.chosenOwn && chat.pending?.text !== text.value.trim())
+
 function submit() {
 	const question = text.value.trim()
 	if (!question || !ready.value || chat.sending || chat.loading || answer.value) return
+	if (held.value) return // the banner says why
 	emit("send", question)
 }
 

@@ -50,7 +50,13 @@ MAX_MODELS = 50  # models one connect may turn on
 MAX_FETCHED = 100  # new models one fetch may add
 SAVEPOINT = "vecto_ai_models"
 ON_FAILURE = ("Show the Problem", "Try the Next Model")
-DEFAULT_FIELDS = ("chat_model", "chat_on_failure", "chat_let_choose", "chat_max_tool_calls")
+DEFAULT_FIELDS = (
+	"chat_model",
+	"chat_on_failure",
+	"chat_let_choose",
+	"chat_max_tool_calls",
+	"chat_daily_tokens",
+)
 
 
 # --- who and what -----------------------------------------------------------------------------------------------

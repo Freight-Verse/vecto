@@ -169,7 +169,8 @@ def save_defaults(
 
 	Args:
 		values: Any of chat_model (a Flow Model), chat_on_failure ("Show the Problem" or "Try the Next Model"),
-			chat_let_choose (0 or 1), chat_max_tool_calls (1 to 50).
+			chat_let_choose (0 or 1), chat_max_tool_calls (1 to 50), chat_daily_tokens (1,000 to 100,000,000: company
+			tokens per person per day).
 		modified: TMS Settings' `modified` from providers: refused if someone changed the settings since.
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.

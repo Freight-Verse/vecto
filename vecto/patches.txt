@@ -25,3 +25,4 @@ vecto.patches.v0_2.finance_reads
 vecto.patches.v0_2.edi_event_codes
 vecto.patches.v0_2.tool_call_numbers
 vecto.patches.v0_2.tool_call_counts
+vecto.patches.v0_2.ai_usage_from_messages

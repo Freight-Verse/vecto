@@ -177,6 +177,13 @@
 						<span :class="LBL">{{ __("Tool Calls per Answer") }}</span>
 						<TextInput v-model="defaults.chat_max_tool_calls" type="number" inputmode="numeric" />
 					</label>
+					<label class="flex flex-col gap-1" data-part="vecto.settings.ai_models.daily_tokens">
+						<span :class="LBL">{{ __("Daily Tokens per User") }}</span>
+						<TextInput v-model="defaults.chat_daily_tokens" type="number" inputmode="numeric" />
+						<span :class="HELP">{{
+							__("Company keys only; resets at midnight. Own keys aren't counted.")
+						}}</span>
+					</label>
 				</div>
 				<p :class="HELP">{{ __("Set each role's default on the model (Default For).") }}</p>
 				<div>
@@ -419,6 +426,7 @@ const LABELS: Record<string, string> = {
 	chat_on_failure: __("If a Provider Fails"),
 	chat_let_choose: __("Let People Choose a Model"),
 	chat_max_tool_calls: __("Tool Calls per Answer"),
+	chat_daily_tokens: __("Daily Tokens per User"),
 }
 
 type Write = {
@@ -454,6 +462,7 @@ const defaults = ref<AiModelsData["defaults"]>({
 	chat_on_failure: "Show the Problem",
 	chat_let_choose: 1,
 	chat_max_tool_calls: 10,
+	chat_daily_tokens: 200000,
 })
 
 const values = computed(() => (editing.value ? modelValues(editing.value, draft.value) : {}))
@@ -480,6 +489,8 @@ const defaultValues = computed(() => {
 		out.chat_let_choose = now.chat_let_choose
 	if (Number(now.chat_max_tool_calls) !== Number(saved.chat_max_tool_calls))
 		out.chat_max_tool_calls = Number(now.chat_max_tool_calls)
+	if (Number(now.chat_daily_tokens) !== Number(saved.chat_daily_tokens))
+		out.chat_daily_tokens = Number(now.chat_daily_tokens)
 	return out
 })
 const modelTitle = (v: unknown) =>

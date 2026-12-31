@@ -45,6 +45,7 @@ export type AiModelsData = {
 		chat_on_failure: string
 		chat_let_choose: number
 		chat_max_tool_calls: number
+		chat_daily_tokens: number
 	}
 	on_failure_options: string[]
 	roles: string[]

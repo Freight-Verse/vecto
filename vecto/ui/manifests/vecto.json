@@ -519,6 +519,36 @@
    ]
   },
   {
+   "id": "vecto.settings.ai_usage",
+   "version": "1.0.0",
+   "title": "AI Usage",
+   "description": "Everyone's Vecto AI token use for TMS Admins: by period and key, tokens per day, by model and by person. Own-key tokens show as one total per person, never their models.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto AI Model",
+     "ptype": "write"
+    }
+   ]
+  },
+  {
+   "id": "vecto.settings.my_ai_usage",
+   "version": "1.0.0",
+   "title": "My AI Usage",
+   "description": "A person's own Vecto AI token use this month: today against the daily limit, company and own-key tokens, changes confirmed, by model and their largest chats.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto AI Message",
+     "ptype": "read"
+    }
+   ]
+  },
+  {
    "id": "vecto.claims.list",
    "version": "1.0.0",
    "title": "Claims",

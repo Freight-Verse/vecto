@@ -46,7 +46,10 @@ three fixes, released on 2026-12-19.
 17. Vecto AI chat (brief 0049, three PRs): part 1, the backend (Vecto AI Conversation and Message, Settings → Vecto
     AI chat fields with the consent, the answer loop over Vecto's tools with preview cards, `vecto_chat_*` tools,
     Cancelled in the AI Audit Log), is merged (#297). Part 2, the panel (boards 21, 120, 124, 127, 176–178), is merged
-    (#298). Part 3, the Vecto AI page (21, 129), is in review; with it, brief 0049 is done.
+    (#298). Part 3, the Vecto AI page (21, 129), is merged (#299); brief 0049 is done.
+18. AI models, personal keys and usage (brief 0050, three PRs): part 1, Settings → AI Models and Connect a Provider,
+    is merged (#300); part 2, personal keys, is merged (#301). Part 3, usage and the daily limit (boards 128, 133,
+    134), is in review; with it, brief 0050 is done.
 
 ## Recently completed (merged to `develop`)
 | PR | What |

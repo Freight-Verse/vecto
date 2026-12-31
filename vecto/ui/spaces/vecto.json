@@ -672,6 +672,42 @@
    ]
   },
   {
+   "id": "settings-ai-usage",
+   "slug": "settings-ai-usage",
+   "title": "AI Usage",
+   "legacy_path": "/settings/ai-usage",
+   "blocks": [
+    {
+     "instance": "83a49e51-a066-4a6d-90b0-c265d895357f",
+     "component": "vecto.settings.ai_usage",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
+   "id": "settings-my-ai-usage",
+   "slug": "settings-my-ai-usage",
+   "title": "My AI Usage",
+   "legacy_path": "/settings/my-ai-usage",
+   "blocks": [
+    {
+     "instance": "474663cb-c926-49d4-a4e9-e7499597111a",
+     "component": "vecto.settings.my_ai_usage",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "exceptions",
    "slug": "exceptions",
    "title": "Exceptions",

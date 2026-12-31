@@ -78,6 +78,7 @@ SECTIONS = {
 		"chat_sends_data",
 		"chat_max_tool_calls",
 		"chat_max_tokens",
+		"chat_daily_tokens",
 		"chat_on_failure",
 		"chat_let_choose",
 	),
@@ -108,6 +109,7 @@ RANGES = {
 	"claim_decide_within_days": (1, 730),
 	"chat_max_tool_calls": (1, 50),
 	"chat_max_tokens": (500, 64000),
+	"chat_daily_tokens": (1000, 100_000_000),
 }
 MAX_DIGITS = 10
 ADMIN_ROLES = {"TMS Admin", "System Manager"}

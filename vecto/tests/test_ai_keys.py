@@ -40,60 +40,65 @@ def peek(number: str) -> dict:
 PEEK = registry._REGISTRY.pop("vecto_testkeys_peek")  # offered only in the test that uses it
 
 
+def setup_people(cls):
+	"""Flow models, people and settings the personal-key and usage tests share."""
+	frappe.set_user("Administrator")
+	provider = frappe.db.exists("Flow Provider", "anthropic")
+	if provider:
+		doc = frappe.get_doc("Flow Provider", "anthropic")
+		doc.update({"enabled": 1, "api_key": KEY, "base_url": None})
+		doc.save()
+	else:
+		frappe.get_doc(
+			{"doctype": "Flow Provider", "provider": "anthropic", "enabled": 1, "api_key": KEY}
+		).insert()
+	for title, roles in ((MODEL, []), (ROLE_MODEL, [{"role": "Dispatcher"}])):
+		if not frappe.db.exists("Flow Model", title):
+			frappe.get_doc(
+				{
+					"doctype": "Flow Model",
+					"title": title,
+					"enabled": 1,
+					"provider": "anthropic",
+					"model_id": "anthropic/claude-opus-5-5",
+					"api_key": KEY,
+					"roles": roles,
+				}
+			).insert()
+	cls.dispatcher = user_with("Dispatcher")
+	cls.finance = user_with("TMS Finance")
+	cls.other = "_test_other_dispatcher@example.com"  # a second person in the same role
+	if not frappe.db.exists("User", cls.other):
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": cls.other,
+				"first_name": "Other",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Dispatcher"}],
+			}
+		).insert(ignore_permissions=True)
+	cls.admin = user_with("TMS Admin")
+	cls.website = (
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": "_test-own-key-website@example.com",
+				"first_name": "Web",
+				"user_type": "Website User",
+				"send_welcome_email": 0,
+			}
+		)
+		.insert(ignore_if_duplicate=True, ignore_permissions=True)
+		.name
+	)
+
+
 class TestPersonalKeys(FrappeTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
-		frappe.set_user("Administrator")
-		provider = frappe.db.exists("Flow Provider", "anthropic")
-		if provider:
-			doc = frappe.get_doc("Flow Provider", "anthropic")
-			doc.update({"enabled": 1, "api_key": KEY, "base_url": None})
-			doc.save()
-		else:
-			frappe.get_doc(
-				{"doctype": "Flow Provider", "provider": "anthropic", "enabled": 1, "api_key": KEY}
-			).insert()
-		for title, roles in ((MODEL, []), (ROLE_MODEL, [{"role": "Dispatcher"}])):
-			if not frappe.db.exists("Flow Model", title):
-				frappe.get_doc(
-					{
-						"doctype": "Flow Model",
-						"title": title,
-						"enabled": 1,
-						"provider": "anthropic",
-						"model_id": "anthropic/claude-opus-5-5",
-						"api_key": KEY,
-						"roles": roles,
-					}
-				).insert()
-		cls.dispatcher = user_with("Dispatcher")
-		cls.finance = user_with("TMS Finance")
-		cls.other = "_test_other_dispatcher@example.com"  # a second person in the same role
-		if not frappe.db.exists("User", cls.other):
-			frappe.get_doc(
-				{
-					"doctype": "User",
-					"email": cls.other,
-					"first_name": "Other",
-					"send_welcome_email": 0,
-					"roles": [{"role": "Dispatcher"}],
-				}
-			).insert(ignore_permissions=True)
-		cls.admin = user_with("TMS Admin")
-		cls.website = (
-			frappe.get_doc(
-				{
-					"doctype": "User",
-					"email": "_test-own-key-website@example.com",
-					"first_name": "Web",
-					"user_type": "Website User",
-					"send_welcome_email": 0,
-				}
-			)
-			.insert(ignore_if_duplicate=True, ignore_permissions=True)
-			.name
-		)
+		setup_people(cls)
 
 	def setUp(self):
 		frappe.set_user("Administrator")
@@ -122,8 +127,10 @@ class TestPersonalKeys(FrappeTestCase):
 			},
 		)
 		self.set_roles(["Dispatcher"])
-		frappe.db.delete(ai_keys.DOCTYPE)
-		frappe.db.delete("Vecto Layout", {"page": ai_keys.LAYOUT_PAGE})
+		# Only the test people's keys and choices: the site's own stay (answers commit, so a wider delete would stick).
+		people = [self.dispatcher, self.finance, self.other, self.admin, self.website]
+		frappe.db.delete(ai_keys.DOCTYPE, {"person": ("in", people)})
+		frappe.db.delete("Vecto Layout", {"page": ai_keys.LAYOUT_PAGE, "user": ("in", people)})
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

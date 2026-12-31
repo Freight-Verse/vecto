@@ -364,3 +364,89 @@ describe("a chat", () => {
 		w.unmount()
 	})
 })
+
+describe("today's company tokens used up (board 128)", () => {
+	const SPENT: ChatStatus = {
+		...READY,
+		models: [
+			{ name: "m1", title: "Model One", provider: "anthropic" },
+			{ name: "own:anthropic:x", title: "My Model", provider: "anthropic", own: true },
+		],
+		company_tokens_today: 200000,
+		daily_limit: 200000,
+	}
+
+	it("shows the banner, holds company questions, and Use My Models still answers", async () => {
+		const { w } = await panel(SPENT)
+		expect(w.find('[data-part="vecto.chat.limit"]').text()).toContain("They reset at midnight")
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		expect(api.post).not.toHaveBeenCalled()
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		await w.find('[data-part="vecto.chat.limit.own"]').trigger("click")
+		expect(useChat().chosenModel).toBe("own:anthropic:x")
+		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+		w.unmount()
+	})
+
+	it("still sends the same question again when its reply was lost", async () => {
+		const { w } = await panel(SPENT)
+		const body = { question: "Which loads are late?", idempotency_key: "k1" }
+		useChat().pending = { text: "Which loads are late?", key: "k1", body }
+		api.post.mockResolvedValue({ ok: true, replayed: true, message: "m1", conversation: "c1" })
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ idempotency_key: "k1" }),
+		)
+		w.unmount()
+	})
+
+	it("offers no own model when the person has none, and hides under the limit", async () => {
+		const { w } = await panel({ ...SPENT, models: READY.models })
+		expect(w.find('[data-part="vecto.chat.limit.own"]').exists()).toBe(false)
+		expect(w.find('[data-part="vecto.chat.limit.ask"]').exists()).toBe(true)
+		w.unmount()
+		const under = await panel({ ...SPENT, company_tokens_today: 199999 })
+		expect(under.w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+		under.w.unmount()
+	})
+
+	it("reads the counts again each minute, so midnight or a raised limit clears it", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }) // promises and timeouts stay real
+		try {
+			const { w } = await panel(SPENT)
+			expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
+			const real = api.get.getMockImplementation()!
+			// The site's day changed: the next read says nothing is used yet.
+			api.get.mockImplementation(async (method: string, ...rest: unknown[]) =>
+				method === "vecto.api.chat.status" ? { ...SPENT, company_tokens_today: 0 } : real(method, ...rest),
+			)
+			vi.advanceTimersByTime(60_000)
+			await flushPromises()
+			expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(false)
+			w.unmount()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("a DAILY_LIMIT refusal brings the banner instead of an error line", async () => {
+		const status = { ...SPENT, company_tokens_today: 10 }
+		const { w } = await panel(status)
+		status.company_tokens_today = 200000 // the server's count once the limit is reached
+		const { ApiError } = await import("@/api")
+		api.post.mockRejectedValue(
+			// A write tool's ok: false answer (its result), as the api module throws it.
+			new ApiError([{ code: "DAILY_LIMIT", message: "used up", hint: "" }], { ok: false }),
+		)
+		await w.find("textarea").setValue("Which loads are late?")
+		await w.find("textarea").trigger("keydown", { key: "Enter" })
+		await flushPromises()
+		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
+		expect(useChat().sendError).toBeNull()
+		w.unmount()
+	})
+})

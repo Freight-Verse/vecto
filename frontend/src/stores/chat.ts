@@ -92,6 +92,18 @@ export const useChat = defineStore("chat", {
 			if (state.status?.choose === false) return state.status.default ?? null
 			return models.some((m) => m.name === state.model) ? state.model : (state.status?.default ?? null)
 		},
+		/** Today's company tokens are used up (board 128): company models wait until midnight, own keys still answer. */
+		limitReached(state): boolean {
+			const s = state.status
+			return !!s?.daily_limit && (s.company_tokens_today ?? 0) >= s.daily_limit
+		},
+		/** The model a new question goes to answers with the person's own key. */
+		chosenOwn(): boolean {
+			const name = this.chosenModel
+			return !!this.status?.models.find((m) => m.name === name)?.own
+		},
+		/** The first of the person's own models, for Use My Models. */
+		firstOwnModel: (state): string | null => state.status?.models.find((m) => m.own)?.name ?? null,
 	},
 	actions: {
 		/** Listens for answers once per tab, and reads the open chat again after a reconnect. */
@@ -324,6 +336,13 @@ export const useChat = defineStore("chat", {
 				// The person moved to another chat meanwhile: this question's retry belongs to the chat it left.
 				if (mine !== opened) return false
 				if (refused(e)) this.pending = null
+				// The daily limit was reached meanwhile: the banner says so (board 128), from fresh counts.
+				if (refused(e) && (e as ApiError).errors.some((x) => x.code === "DAILY_LIMIT")) {
+					void this.loadStatus(true)
+					if (this.status)
+						this.status = { ...this.status, company_tokens_today: this.status.daily_limit ?? 0 }
+					return false
+				}
 				this.sendError = refused(e)
 					? (e as ApiError).message
 					: __("No clear answer came from the server. Send it again: it won't be asked twice.")

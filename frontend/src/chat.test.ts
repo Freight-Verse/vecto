@@ -128,6 +128,7 @@ describe("how an answer reads", () => {
 		expect(stepOutcome({ type: "step", tool: "x", ok: false, code: "RECORD_CHANGED" })).toBe("record changed")
 		expect(problemView("KEY_FAILED", true)).toMatchObject({ tone: "warning", action: "settings" })
 		expect(problemView("KEY_FAILED", false).action).toBeNull()
+		expect(problemView("DAILY_LIMIT", true)).toMatchObject({ tone: "warning", action: null }) // no Try Again
 		expect(problemView("PROVIDER_BUSY", false)).toMatchObject({ tone: "danger", action: "retry" })
 		expect(problemView("SOMETHING_NEW", false).action).toBe("retry")
 	})
