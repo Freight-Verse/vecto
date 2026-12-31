@@ -43,6 +43,9 @@ export interface UsageSummary {
 		company_tokens_today: number
 		daily_limit: number
 		changes_confirmed: number
+		// Answers on each key, each once (an answer that two company models finished counts one).
+		company_answers: number
+		own_answers: number
 		previews: number
 		// conversation: null for a chat that was deleted (its tokens still count).
 		largest_conversations: {

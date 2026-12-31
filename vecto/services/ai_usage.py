@@ -188,7 +188,7 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		out["tiles"]["people_total"] = _people_total({r.person for r in rows})
 		out["by_person"] = _by_person(rows, titles)
 	else:
-		out["me"] = _mine(user, start)
+		out["me"] = _mine(user, start, keys)
 	return out
 
 
@@ -242,7 +242,7 @@ def _by_person(rows: list, titles: dict) -> list:
 	return out
 
 
-def _mine(user: str, start) -> dict:
+def _mine(user: str, start, keys: str = "all") -> dict:
 	values = frappe.db.get_singles_dict("TMS Settings")
 	# Each chat proposal once, by the key its card carries: confirming re-runs the preview, and a retry repeats it.
 	call = frappe.qb.DocType("Vecto Tool Call")
@@ -265,11 +265,14 @@ def _mine(user: str, start) -> dict:
 		"daily_limit": chat._int(values, "chat_daily_tokens"),
 		"changes_confirmed": counts.get("Confirmed", 0),
 		"previews": counts.get("Preview", 0),
-		"largest_conversations": _largest(user, start),
+		# Answers per key, each once: an answer that two models of one key finished counts one.
+		"company_answers": 0 if keys == "personal" else _answers(start, person=user, keys="company"),
+		"own_answers": 0 if keys == "company" else _answers(start, person=user, keys="personal"),
+		"largest_conversations": _largest(user, start, keys),
 	}
 
 
-def _largest(user: str, start) -> list:
+def _largest(user: str, start, keys: str = "all") -> list:
 	"""The person's chats that used the most tokens since `start`; a deleted one still counts, without its title."""
 	rows = frappe.db.sql(
 		"""
@@ -278,12 +281,17 @@ def _largest(user: str, start) -> list:
 			SUM(COALESCE(u.input_tokens, 0) + COALESCE(u.output_tokens, 0)) AS tokens
 		FROM `tabVecto AI Usage` u
 		LEFT JOIN `tabVecto AI Conversation` c ON c.name = u.conversation AND c.person = u.person
-		WHERE u.person = %(user)s AND u.day >= %(start)s
+		WHERE u.person = %(user)s AND u.day >= %(start)s AND (%(kind)s IS NULL OR u.key_kind = %(kind)s)
 		GROUP BY u.conversation, c.name, c.title, c.model, c.own_model
 		ORDER BY tokens DESC, u.conversation
 		LIMIT %(limit)s
 		""",
-		{"user": user, "start": start, "limit": MAX_CONVERSATIONS},
+		{
+			"user": user,
+			"start": start,
+			"limit": MAX_CONVERSATIONS,
+			"kind": None if keys == "all" else ("Personal" if keys == "personal" else "Company"),
+		},
 		as_dict=True,
 	)
 	titles = _company_titles({r.model or r.used_model for r in rows})
@@ -337,9 +345,12 @@ def ask_for_more(*, dry_run: bool = True) -> dict:
 	if not dry_run:
 		# Once a day, also for two requests at the same moment: a reservation in Redis until the site's midnight,
 		# taken atomically; the notifications stay the record once it expires.
-		if not _reserve_today(user):
+		key = _reserve_today(user)
+		if not key:
 			result["errors"] = [_error("NO_CHANGE", _("You already asked today."), _("A TMS Admin has it."))]
 			return result
+		# Nothing sent if the request rolls back: free the reservation so the person can ask again.
+		frappe.db.after_rollback.add(lambda: frappe.cache.delete(key))
 		make_notification_logs(
 			frappe._dict(
 				{
@@ -369,10 +380,11 @@ def _admins() -> list[str]:
 	]
 
 
-def _reserve_today(user: str) -> bool:
+def _reserve_today(user: str) -> str | None:
+	"""Today's reservation for this person, taken atomically: its Redis key, or None when it was taken already."""
 	left = time_diff_in_seconds(get_datetime(add_days(getdate(), 1)), now_datetime())
 	key = frappe.cache.make_key(f"vecto:ai_usage:asked:{user}:{getdate()}")
-	return bool(frappe.cache.set(key, 1, nx=True, ex=max(1, int(left))))
+	return key if frappe.cache.set(key, 1, nx=True, ex=max(1, int(left))) else None
 
 
 def _asked_today(user: str) -> bool:

@@ -103,6 +103,8 @@ const MINE: UsageSummary = {
 		company_tokens_today: 150_000,
 		daily_limit: 200_000,
 		changes_confirmed: 12,
+		company_answers: 39,
+		own_answers: 4,
 		previews: 44,
 		largest_conversations: [
 			{
@@ -207,6 +209,7 @@ describe("Settings · My AI Usage (board 133)", () => {
 		const tiles = w.find('[data-part="vecto.settings.my_ai_usage.tiles"]').text()
 		expect(tiles).toContain("82k")
 		expect(tiles).toContain("18k")
+		expect(tiles).toContain("39 answers") // the service's distinct count, not the sum of model rows (40)
 		expect(tiles).toContain("from 44 previews this month")
 		await w.find('[data-part="vecto.settings.my_ai_usage.largest"] button').trigger("click")
 		expect(open).toHaveBeenCalledWith("c1")

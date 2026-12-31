@@ -159,16 +159,16 @@ const tiles = computed(() => {
 	if (!d || !d.me) return []
 	const company = d.by_model.filter((m) => m.key_kind === "Company")
 	const own = d.by_model.filter((m) => m.key_kind === "Personal")
-	const sum = (rows: typeof company, f: "tokens" | "answers") => rows.reduce((n, m) => n + m[f], 0)
+	const sum = (rows: typeof company) => rows.reduce((n, m) => n + m.tokens, 0)
 	return [
 		{
 			label: __("This Month · Company Keys"),
-			value: tokens(sum(company, "tokens")),
-			note: __("{0} answers", [sum(company, "answers")]),
+			value: tokens(sum(company)),
+			note: __("{0} answers", [d.me.company_answers]),
 		},
 		{
 			label: __("This Month · Your Key"),
-			value: tokens(sum(own, "tokens")),
+			value: tokens(sum(own)),
 			note: own.length ? __("billed to you") : __("no own key used"),
 		},
 		{

@@ -164,7 +164,11 @@ const tiles = computed(() => {
 	if (!t) return []
 	const share = t.tokens ? Math.round((t.personal_tokens * 100) / t.tokens) : 0
 	return [
-		{ label: __("Tokens"), value: tokens(t.tokens), note: __("{0} answers", [t.answers]) },
+		{
+			label: __("Tokens"),
+			value: tokens(t.tokens),
+			note: PERIODS.find((p) => p.value === data.value?.period)?.label ?? "",
+		},
 		{ label: __("Answers"), value: String(t.answers), note: __("Vecto AI chat") },
 		{
 			label: __("People Using Vecto AI"),

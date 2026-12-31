@@ -407,3 +407,41 @@ class TestAiUsage(FrappeTestCase):
 		self.assertFalse(
 			frappe.db.exists("Notification Log", {"from_user": self.dispatcher, "document_type": "User"})
 		)
+
+	def test_the_key_filter_holds_for_my_largest_chats_and_answers(self):
+		self.add_key(self.dispatcher)
+		self.used(self.dispatcher, 300, title="Company chat")
+		self.used(self.dispatcher, 900, own=FABLE, title="My key chat")
+		frappe.set_user(self.dispatcher)
+		me = ai_usage.summary("today", keys="company")["me"]
+		self.assertEqual([c["title"] for c in me["largest_conversations"]], ["Company chat"])
+		self.assertEqual((me["company_answers"], me["own_answers"]), (1, 0))
+		# One answer that two company models finished (Try the Next Model) counts once.
+		answer = frappe.db.get_value(
+			"Vecto AI Usage", {"person": self.dispatcher, "key_kind": "Company"}, "answer"
+		)
+		chat._save(
+			frappe.get_doc(
+				{
+					"doctype": "Vecto AI Usage",
+					"person": self.dispatcher,
+					"day": getdate(),
+					"answer": answer,
+					"key_kind": "Company",
+					"model": MODEL,
+					"input_tokens": 1,
+					"output_tokens": 1,
+				}
+			),
+			insert=True,
+		)
+		self.assertEqual(ai_usage.summary("today")["me"]["company_answers"], 1)
+
+	def test_a_rolled_back_request_can_ask_again(self):
+		self.used(self.dispatcher, 1000)
+		frappe.set_user(self.dispatcher)
+		with patch.object(ai_usage, "_admins", return_value=[self.admin]):
+			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
+			frappe.db.rollback()  # the request failed after asking: nothing was sent
+			frappe.set_user(self.dispatcher)
+			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
