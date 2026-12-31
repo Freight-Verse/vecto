@@ -283,6 +283,56 @@ describe("the Vecto AI page", () => {
 		w.unmount()
 	})
 
+	it("hides the chips while another chat opens, and holds a Send chip at the daily limit (Codex)", async () => {
+		let release: (v: unknown) => void = () => {}
+		const chip = {
+			name: "a1",
+			label: "Late Loads",
+			prompt: "Which loads are late?",
+			kind: "Ask",
+			send: "Send",
+		}
+		api.get.mockImplementation(async (method: string, args: Record<string, unknown> = {}) => {
+			if (method === "vecto.api.chat.status") return READY
+			if (method === "vecto.api.chat.conversations")
+				return { items: ROWS, next_cursor: null, has_more: false }
+			if (method === "vecto.api.ai_actions.for_page")
+				return { actions: [chip], can_manage: false, load: null }
+			if (method === "vecto.api.chat.conversation") {
+				if (args.name === "c2") return new Promise((r) => (release = r))
+				return structuredClone(CHAT)
+			}
+			throw new Error(`unexpected ${method}`)
+		})
+		const router = makeRouter()
+		await router.push("/ai")
+		document.body.innerHTML = '<div id="page-actions"></div>'
+		const w = mount(VectoAi, { global: { plugins: [router] }, attachTo: document.body })
+		await flushPromises()
+		await w.findAll('[data-part="vecto.ai.chat"] button')[0].trigger("click")
+		await flushPromises()
+		const chips = () => w.find('[data-part="vecto.ai.actions"]')
+		expect(chips().exists()).toBe(true)
+
+		// The company's tokens are used up: the chip sends nothing, as the box's own Send wouldn't.
+		const chat = useChat()
+		chat.status = { ...READY, daily_limit: 100, company_tokens_today: 100 }
+		await flushPromises()
+		await chips().find("button").trigger("click")
+		await flushPromises()
+		expect(api.post).not.toHaveBeenCalled()
+		chat.status = READY
+
+		// Another chat is opening: the last one's actions aren't offered for it.
+		await w.findAll('[data-part="vecto.ai.chat"]')[1].find("button").trigger("click")
+		await flushPromises()
+		expect(chips().exists()).toBe(false)
+		release({ ...structuredClone(CHAT), name: "c2", title: "Exceptions and rates" })
+		await flushPromises()
+		expect(chips().exists()).toBe(true)
+		w.unmount()
+	})
+
 	it("lists the person's chats by day and opens one with what it is working on and its tools", async () => {
 		const { w } = await mountPage()
 		const groups = w.findAll('[data-part="vecto.ai.chats"] h3').map((g) => g.text())

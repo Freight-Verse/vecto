@@ -202,6 +202,8 @@ function send(value: string) {
 /** The parent clears the box once the question is on its way, and fills it to edit a suggestion. */
 defineExpose({
 	text: () => text.value,
+	/** Sends through the box's own checks (ready, a chat opening, the daily limit), as a Send chip must. */
+	send,
 	clear: () => (text.value = ""),
 	fill: (value: string) => {
 		text.value = value

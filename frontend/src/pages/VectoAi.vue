@@ -136,7 +136,7 @@
 				/>
 				<!-- The chat's page's suggested actions as chips (board 130); the full list is in the composer's menu. -->
 				<div
-					v-if="screen === 'thread' && actions.length"
+					v-if="screen === 'thread' && actions.length && !chat.loading && !chat.failedOpen"
 					class="flex flex-wrap gap-1.5 px-3.5 pt-2"
 					data-part="vecto.ai.actions"
 				>
@@ -146,7 +146,7 @@
 						size="sm"
 						:label="a.label"
 						:title="a.text"
-						@click="a.send === 'Send' ? ask(a.text) : composer?.fill(a.text)"
+						@click="a.send === 'Send' ? composer?.send(a.text) : composer?.fill(a.text)"
 					/>
 				</div>
 				<ChatInput
@@ -501,7 +501,12 @@ const suggested = useSuggestedActions(
 	where,
 	computed(() => !!chat.status?.ready),
 )
-const actions = computed(() => fillActions(suggested.actions.value, where.value, suggested.view.value))
+// While another chat opens, the last one's record-specific actions would be offered for it: none until it opens.
+const actions = computed(() =>
+	chat.loading || chat.failedOpen
+		? []
+		: fillActions(suggested.actions.value, where.value, suggested.view.value),
+)
 
 onMounted(() => {
 	chat.start()
