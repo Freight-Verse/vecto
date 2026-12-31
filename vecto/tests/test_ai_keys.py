@@ -290,6 +290,31 @@ class TestPersonalKeys(FrappeTestCase):
 		)
 		self.assertNotIn("nthropic", json.dumps(shown))
 
+	def test_the_whole_audit_row_of_a_key_edit_keeps_nothing_of_my_key(self):
+		import json
+
+		from vecto.mcp import registry
+
+		self.add_key(self.dispatcher)
+		spec = registry.get_spec("vecto_ai_keys_remove")
+		bound = {"kind": "anthropic", "dry_run": True}
+		row = registry._captured(spec, bound, ai_keys.remove("anthropic"))
+		self.assertEqual(row.get("record_doctype"), ai_keys.DOCTYPE)  # the record is named, by its ID only
+		self.assertNotIn("nthropic", json.dumps(row, default=str))
+
+	def test_two_models_with_one_title_can_be_switched(self):
+		twins = [
+			{"model_id": "gpt-x-2026-01", "title": "GPT X"},
+			{"model_id": "gpt-x-2026-06", "title": "GPT X"},
+		]
+		frappe.set_user(self.dispatcher)
+		with patch("vecto.integrations.llm.list_models", return_value=twins):
+			ai_keys.save("openai", api_key="sk-openai-test-9999", models=["gpt-x-2026-01"], dry_run=False)
+		switched = ai_keys.save("openai", models=["gpt-x-2026-06"])
+		self.assertTrue(switched["ok"], switched["errors"])
+		change = switched["preview"]["changes"][0]
+		self.assertEqual((change["from"], change["to"]), ("GPT X (gpt-x-2026-01)", "GPT X (gpt-x-2026-06)"))
+
 	def test_refusals_dont_name_my_provider(self):
 		from vecto.exceptions import VectoError
 

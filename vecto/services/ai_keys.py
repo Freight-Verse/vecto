@@ -383,12 +383,16 @@ def save(
 				DOCTYPE, name, "api_key", _("Set") if name else None, _("Replaced") if name else _("Set")
 			)
 		)
-	now_on = sorted(offered[m] for m in on)
-	before_on = sorted(t for m, (t, enabled) in was.items() if enabled and m in offered)
-	if now_on != before_on or set(offered) != set(was):
+	before = {m for m, (_t, enabled) in was.items() if enabled and m in offered}
+	if on != before or set(offered) != set(was):  # by Model ID: two models may share a title
+		titles = list(offered.values())
+
+		def shown(ids):  # a title two of the key's models share shows its Model ID too
+			return sorted(f"{offered[m]} ({m})" if titles.count(offered[m]) > 1 else offered[m] for m in ids)
+
 		changes.append(
 			field_change(
-				DOCTYPE, name, "models", ", ".join(before_on) or None, ", ".join(now_on) or _("None")
+				DOCTYPE, name, "models", ", ".join(shown(before)) or None, ", ".join(shown(on)) or _("None")
 			)
 		)
 	if not changes:

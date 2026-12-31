@@ -274,6 +274,7 @@
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
 			@update:open="(v: boolean) => !v && (writing = null)"
+			@confirming="committed = writing"
 			@done="onSaved"
 		>
 			<template #preview="{ result }">
@@ -339,6 +340,7 @@ const data = ref<MyAiModels | null>(null)
 const loading = ref(false)
 const error = ref<ApiErrorType | null>(null)
 const writing = ref<Write | null>(null)
+const committed = ref<Write | null>(null) // the write being confirmed, until onSaved has handled it
 const testing = ref<OwnKind | "new" | null>(null)
 // Switches being changed, per key: the Model IDs on, until saved.
 const toggles = ref<Record<string, Set<string>>>({})
@@ -477,7 +479,9 @@ async function load() {
 }
 
 async function onSaved() {
-	const w = writing.value
+	// The dialog closes (clearing `writing`) before it says the write is done: the write is kept from Confirm.
+	const w = committed.value ?? writing.value
+	committed.value = null
 	writing.value = null
 	adding.value = false
 	newKey.value = ""

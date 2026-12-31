@@ -186,6 +186,25 @@ describe("Settings · My AI Models (board 132)", () => {
 		expect(vm.dirtyKinds).toEqual(["anthropic"])
 	})
 
+	it("a saved key's switches show what's stored, though the dialog closed first", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			toggle: (k: unknown, m: unknown, on: boolean) => void
+			writing: unknown
+			committed: unknown
+			onSaved: () => Promise<void>
+			toggles: Record<string, unknown>
+		}
+		vm.toggle(DATA.keys[0], DATA.keys[0].models[1], true)
+		vm.writing = { kind: "models", key: DATA.keys[0] }
+		vm.committed = vm.writing // Confirm
+		vm.writing = null // the dialog closed before saying it's done
+		await vm.onSaved()
+		expect(vm.toggles).toEqual({})
+	})
+
 	it("switching the provider clears the key typed for the other one", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()
