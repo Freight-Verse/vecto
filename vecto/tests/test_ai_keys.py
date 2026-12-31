@@ -416,7 +416,13 @@ class TestPersonalKeys(FrappeTestCase):
 		frappe.set_user(self.dispatcher)
 		real = chat.state()
 		with patch("vecto.services.chat.state", return_value={**real, "company_default": None}):
-			self.assertEqual(ai_keys.mine()["defaults"]["fallback"], FABLE)
+			mine = ai_keys.mine()
+		self.assertEqual(mine["defaults"]["fallback"], FABLE)
+		# The audit keeps none of it: which of my models answers names my provider.
+		spec = registry.get_spec("vecto_ai_keys_mine")
+		self.assertNotIn(
+			"own:", json.dumps(registry._masked_result(mine, spec.private, spec.opaque), default=str)
+		)
 
 	def test_two_models_with_one_title_can_be_switched(self):
 		twins = [

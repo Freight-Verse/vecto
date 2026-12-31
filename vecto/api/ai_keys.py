@@ -23,6 +23,7 @@ PRIVATE = (
 	"model_ids",
 	"choices",
 	"default_model",
+	"fallback",
 )
 # All of it withheld without its size: a size alone can tell Anthropic from OpenAI (a provider's name, a model's ID).
 OPAQUE = ("kind", "provider_kind", *PRIVATE)
