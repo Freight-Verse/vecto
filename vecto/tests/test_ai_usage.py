@@ -603,3 +603,14 @@ class TestAiUsage(FrappeTestCase):
 		self.assertEqual(
 			[(m["previews"], m["changes_confirmed"]) for m in mine.values()], [(2, 1), (1, 1), (1, 0)]
 		)
+
+	def test_the_patch_copies_in_batches_and_resumes(self):
+		from vecto.patches.v0_2 import ai_usage_from_messages as backfill
+
+		answers = [self.used(self.dispatcher, 100 * (i + 1)) for i in range(3)]
+		frappe.db.delete("Vecto AI Usage", {"answer": ("in", answers)})
+		total = frappe.db.count("Vecto AI Message", {"role": "assistant"})
+		with patch.object(backfill, "BATCH", 1), patch.object(backfill, "_commit") as commit:
+			backfill.execute()
+		self.assertEqual(commit.call_count, total)  # one transaction a batch
+		self.assertEqual(frappe.db.count("Vecto AI Usage", {"answer": ("in", answers)}), 3)
