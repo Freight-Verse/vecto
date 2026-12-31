@@ -1068,6 +1068,7 @@ class Answer:
 					save_first=True,
 				)
 				model = self.doc.model = fallback["name"]
+				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
 				continue
 			self.input_tokens += turn.input_tokens
 			# A provider that sends no usage still counts against the cap: about four characters a token.

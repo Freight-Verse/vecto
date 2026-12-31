@@ -466,6 +466,31 @@ class TestAIModels(FrappeTestCase):
 		self.assertEqual(fetched["model_ids"], ["test-ok-1"])
 		self.assertTrue(any("bad id@1" in n for n in fetched["preview"]["notifications"]))
 
+	def test_a_model_with_no_provider_link_is_still_the_providers(self):
+		self.connect()
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc(
+			{
+				"doctype": "Flow Model",
+				"title": "_Test Unlinked",
+				"model_id": "anthropic/test-unlinked-1",
+				"enabled": 0,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, "Flow Model", doc.name, force=True)
+		self.assertFalse(doc.provider)
+		frappe.set_user(self.admin)
+		with patch(
+			"vecto.integrations.llm.list_models", return_value=[{"model_id": "test-unlinked-1", "title": "x"}]
+		):
+			tested = ai_models.test_provider("anthropic", api_key=KEY)
+		self.assertTrue(tested["models"][0]["known"])
+		before = frappe.db.count("Flow Model")
+		done = self.connect(models=[{"model_id": "test-unlinked-1"}])
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(frappe.db.count("Flow Model"), before)  # reused, not a second one
+		frappe.db.delete("Vecto AI Model", {"flow_model": doc.name})
+
 	def test_a_stale_screen_cant_save_a_model(self):
 		self.connect()
 		opus = self.flow_model("claude-opus-5-5")

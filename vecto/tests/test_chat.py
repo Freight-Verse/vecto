@@ -1342,6 +1342,26 @@ class TestChat(FrappeTestCase):
 		self.assertNotIn(KEY, doc.parts)
 		self.assertEqual(len(calls), 2)
 
+	def test_a_failed_provider_takes_no_step(self):
+		self.setting("chat_on_failure", "Try the Next Model")
+		self.setting("chat_max_tool_calls", 1)
+		message = self.ask()["message"]
+		calls = []
+
+		def completion(**kw):
+			calls.append(kw["model"])
+			if len(calls) == 1:
+				raise type("AuthenticationError", (Exception,), {})("bad key")
+			return iter(says("Answered."))
+
+		with (
+			patch("vecto.services.chat.MAX_EXTRA_TURNS", 0),  # one request allowed
+			patch("litellm.completion", side_effect=completion),
+			patch("vecto.services.chat.frappe.publish_realtime"),
+		):
+			chat.run(message)
+		self.assertEqual(frappe.db.get_value("Vecto AI Message", message, "status"), "done")
+
 	def test_the_next_model_is_the_one_after_the_failed_one(self):
 		self.setting("chat_on_failure", "Try the Next Model")
 		now = {"models": [{"name": n, "title": n} for n in ("A", "B", "C")]}

@@ -448,17 +448,28 @@ def _model_ids(value) -> list[str]:
 	return ids
 
 
+def _models_of(name: str, fields: list[str], **filters) -> list:
+	"""A provider's Flow Models: linked to it, or with no link and a model ID Flow resolves to it."""
+	fields = list({"name", "model_id", "provider", "creation", *fields})
+	linked = frappe.get_all(
+		"Flow Model", filters={"provider": name, **filters}, fields=fields, order_by="creation asc"
+	)
+	unlinked = frappe.get_all(
+		"Flow Model",
+		filters={"provider": ("is", "not set"), "model_id": ("like", f"{name}/%"), **filters},
+		fields=fields,
+		order_by="creation asc",
+	)
+	rows = linked + [r for r in unlinked if llm._inferred_provider(r.model_id) == name]
+	return sorted(rows, key=lambda r: (r.creation, r.name))
+
+
 def _known(kind: str) -> dict[str, str]:
-	"""The provider's models Vecto already has: {bare model ID: Flow Model}."""
-	return {
-		_bare(r.model_id): r.name
-		for r in frappe.get_all(
-			"Flow Model",
-			filters={"provider": provider_name(kind), "embedding": 0},
-			fields=["name", "model_id"],
-			order_by="creation asc",
-		)
-	}
+	"""The provider's models Vecto already has: {bare model ID: Flow Model} (the oldest for an ID)."""
+	known: dict[str, str] = {}
+	for r in _models_of(provider_name(kind), [], embedding=0):
+		known.setdefault(_bare(r.model_id), r.name)
+	return known
 
 
 # --- connecting -------------------------------------------------------------------------------------------------
@@ -713,7 +724,7 @@ def _check_model_keys(provider: str) -> None:
 	if not frappe.get_meta("Flow Model").has_field("api_key"):
 		return
 	held = []
-	for row in frappe.get_all("Flow Model", filters={"provider": provider}, fields=["name", "base_url"]):
+	for row in _models_of(provider, ["base_url"]):
 		if cstr(row.base_url).strip():
 			continue
 		if frappe.get_doc("Flow Model", row.name).get_password("api_key", raise_exception=False):
