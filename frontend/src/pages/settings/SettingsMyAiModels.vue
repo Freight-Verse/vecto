@@ -222,7 +222,7 @@
 				<div class="grid grid-cols-2 gap-3">
 					<label class="flex flex-col gap-1">
 						<span :class="LBL">{{ __("Provider") }}</span>
-						<Select v-model="addKind" :options="kindOptions" @update:model-value="listed = []" />
+						<Select v-model="addKind" :options="kindOptions" @update:model-value="kindChanged" />
 					</label>
 					<label class="flex flex-col gap-1">
 						<span :class="LBL">{{ __("API Key") }}</span>
@@ -399,6 +399,14 @@ function setAdd(id: string, on: boolean) {
 	if (on) now.add(id)
 	else now.delete(id)
 	addOn.value = now
+}
+
+// Another provider: the key typed and its test go, so a key is never sent to a provider it isn't for.
+function kindChanged() {
+	newKey.value = ""
+	listed.value = []
+	addOn.value = new Set()
+	testError.value = null
 }
 
 function startAdd() {

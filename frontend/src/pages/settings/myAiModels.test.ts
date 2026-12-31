@@ -186,6 +186,21 @@ describe("Settings · My AI Models (board 132)", () => {
 		expect(vm.dirtyKinds).toEqual(["anthropic"])
 	})
 
+	it("switching the provider clears the key typed for the other one", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const vm = (w.vm.$ as unknown as { setupState: unknown }).setupState as {
+			newKey: string
+			listed: unknown[]
+			kindChanged: () => void
+		}
+		vm.newKey = "sk-ant-typed"
+		vm.listed = [{ model_id: "m", title: "M", company: false }]
+		vm.kindChanged()
+		expect([vm.newKey, vm.listed]).toEqual(["", []])
+	})
+
 	it("drops a key test's answer when the key changed while it was tested", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()

@@ -263,8 +263,19 @@ def _typed(api_key: str | None) -> str | None:
 
 
 def _listed(kind: str, key: str) -> list[dict]:
-	"""The models the provider offers this key that can chat ([{model_id, title}]): raises the provider's problem."""
-	return [m for m in llm.list_models(kind, key)[:MAX_MODELS] if m.get("model_id")]
+	"""The models the provider offers this key that can chat ([{model_id, title}]): raises the provider's problem, in
+	words that don't name the provider (the AI Audit Log keeps error messages, and which provider is the person's)."""
+	try:
+		return [m for m in llm.list_models(kind, key)[:MAX_MODELS] if m.get("model_id")]
+	except VectoError as e:
+		neutral = {
+			"AI_AUTH": _("The provider refused the key."),
+			"AI_UNREACHABLE": _("Vecto couldn't reach the provider."),
+			"AI_RATE_LIMIT": _("The provider is busy."),
+		}
+		raise VectoError(
+			e.code, neutral.get(e.code, _("The provider couldn't list the key's models.")), e.hint
+		) from None
 
 
 def test(kind: str, *, api_key: str | None = None) -> dict:
@@ -451,7 +462,7 @@ def remove(kind: str, *, dry_run: bool = True) -> dict:
 		return result
 	name = _key_name(user, kind)  # anyone may remove their own key, even after losing the role
 	if not name:
-		result["errors"] = [_error("NOT_FOUND", _("You have no {0} key.").format(_(KINDS[kind])))]
+		result["errors"] = [_error("NOT_FOUND", _("You have no key for that provider."))]
 		return result
 	doc = frappe.get_doc(DOCTYPE, name)
 	on = sum(1 for r in doc.models if cint(r.enabled))

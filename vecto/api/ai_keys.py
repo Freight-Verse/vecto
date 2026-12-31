@@ -17,8 +17,6 @@ from vecto.services import ai_keys
 # TMS Admins read.
 PRIVATE = (
 	"api_key",
-	"kind",
-	"provider_kind",
 	"keys",
 	"models",
 	"last_four",
@@ -26,6 +24,8 @@ PRIVATE = (
 	"choices",
 	"default_model",
 )
+# The provider: withheld without its size, which would tell Anthropic from OpenAI.
+OPAQUE = ("kind", "provider_kind")
 Kind = Literal["anthropic", "openai"]
 
 
@@ -34,7 +34,7 @@ def _json(value):
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, opaque=OPAQUE)
 def mine() -> dict:
 	"""READ: The person's own AI keys and the models they can chat with (My AI Models).
 
@@ -50,7 +50,7 @@ def mine() -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=True, private=PRIVATE, secret_args=True)
+@vecto_tool(read_only=True, private=PRIVATE, opaque=OPAQUE, secret_args=True)
 def test(kind: Kind, api_key: str | None = None) -> dict:
 	"""READ: Tests the person's own key and lists the models it offers. Saves nothing.
 
@@ -68,7 +68,7 @@ def test(kind: Kind, api_key: str | None = None) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE, opaque=OPAQUE)
 def save(
 	kind: Kind,
 	api_key: str | None = None,
@@ -97,7 +97,7 @@ def save(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, destructive=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, destructive=True, private=PRIVATE, opaque=OPAQUE)
 def remove(kind: Kind, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
 	"""WRITE: Removes the person's own key for a provider; its models leave My Models. Chats it answered stay.
 
@@ -116,7 +116,7 @@ def remove(kind: Kind, dry_run: bool | str = True, idempotency_key: str | None =
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE, opaque=OPAQUE)
 def save_defaults(
 	default_model: str | None = None,
 	dry_run: bool | str = True,

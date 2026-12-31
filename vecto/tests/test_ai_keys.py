@@ -274,12 +274,35 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertTrue(stored)
 		for private in ("Claude Fable", "claude-fable-5-2", "Anthropic", "anthropic"):
 			self.assertNotIn(private, stored)
-		args = registry.redact({"kind": "anthropic"}, private=registry.get_spec("vecto_ai_keys_test").private)
-		self.assertNotIn("anthropic", args)
+		spec = registry.get_spec("vecto_ai_keys_test")
+		# Withheld without its size, which would tell Anthropic (9) from OpenAI (6).
+		self.assertEqual(
+			json.loads(registry.redact({"kind": "anthropic"}, private=spec.private, opaque=spec.opaque)),
+			{"kind": "<withheld>"},
+		)
+		with patch("vecto.integrations.llm.list_models", return_value=LISTED):
+			adding = ai_keys.save("openai", api_key="sk-openai-test-9999")
+		save_spec = registry.get_spec("vecto_ai_keys_save")
+		changes = registry._masked_result(adding, save_spec.private, save_spec.opaque)["preview"]["changes"]
+		self.assertEqual(next(c for c in changes if c["field"] == "provider_kind")["to"], "<withheld>")
 		shown = registry._masked_result(
 			ai_keys.remove("anthropic"), registry.get_spec("vecto_ai_keys_remove").private
 		)
 		self.assertNotIn("nthropic", json.dumps(shown))
+
+	def test_refusals_dont_name_my_provider(self):
+		from vecto.exceptions import VectoError
+
+		frappe.set_user(self.dispatcher)
+		self.assertNotIn("nthropic", frappe.as_json(ai_keys.remove("anthropic")["errors"]))
+		refused = VectoError("AI_AUTH", "Anthropic refused the key.", "Check the key.")
+		with patch("vecto.integrations.llm.list_models", side_effect=refused):
+			for answer in (
+				ai_keys.test("anthropic", api_key=OWN_KEY),
+				ai_keys.save("anthropic", api_key=OWN_KEY),
+			):
+				self.assertEqual(answer["errors"][0]["code"], "AI_AUTH")
+				self.assertNotIn("nthropic", frappe.as_json(answer["errors"]))
 
 	def test_one_key_per_provider_even_when_two_saves_race(self):
 		self.add_key(self.dispatcher)
