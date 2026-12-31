@@ -907,7 +907,12 @@ def confirm_preview(message: str, part: int, *, dry_run: bool = True) -> dict:
 	from vecto.mcp import registry
 
 	args = card.get("args") or {}
-	frappe.flags.vecto_chat = {"conversation": doc.conversation, "chat_message": doc.name}
+	# Whose key proposed the change: kept on the confirm's audit rows, which outlive a deleted chat.
+	frappe.flags.vecto_chat = {
+		"conversation": doc.conversation,
+		"chat_message": doc.name,
+		"key_kind": doc.get("key_kind"),
+	}
 	# The card's own savepoint: a tool refused after writing (a hook raising, a permission checked late) leaves nothing.
 	mark = realtime_mark()
 	frappe.db.savepoint(CONFIRM_SAVEPOINT)

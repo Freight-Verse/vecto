@@ -114,9 +114,9 @@ def _key_name(user: str, kind: str) -> str | None:
 	return frappe.db.get_value(DOCTYPE, {"person": user, "provider_kind": kind})
 
 
-def _keys(user: str) -> list:
+def _keys(user: str, for_update: bool = False) -> list:
 	names = frappe.get_all(DOCTYPE, filters={"person": user}, pluck="name", order_by="provider_kind asc")
-	return [frappe.get_doc(DOCTYPE, n) for n in names]
+	return [frappe.get_doc(DOCTYPE, n, for_update=for_update) for n in names]
 
 
 # --- what the chat uses -------------------------------------------------------------------------------------------
@@ -549,8 +549,13 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		]
 	)
 	if not dry_run:
+		# One default change at a time for this person, across their keys and their layout: two at once could each
+		# set a flag on another key's row. Their User row is the lock (by primary key); the keys are read again under it.
+		frappe.db.get_value("User", user, "name", for_update=True)
 		own = parse(default_model) if default_model else None
-		for doc in _keys(user):  # an own model's default is on its row; every other row's flag is cleared
+		for doc in _keys(
+			user, for_update=True
+		):  # an own model's default is on its row; every other row's is cleared
 			flags = {
 				r.name: int(bool(own) and doc.provider_kind == own[0] and r.model_id == own[1])
 				for r in doc.models

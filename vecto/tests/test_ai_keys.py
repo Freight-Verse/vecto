@@ -416,6 +416,26 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertEqual([e["code"] for e in raced["errors"]], ["RECORD_CHANGED"])
 		self.assertEqual(frappe.db.count(ai_keys.DOCTYPE, {"person": self.dispatcher}), 1)
 
+	def test_default_changes_for_a_person_wait_for_each_other(self):
+		self.add_key(self.dispatcher)
+		frappe.set_user(self.dispatcher)
+		locks = []
+		real_get_value = frappe.db.get_value
+
+		def get_value(*args, **kw):
+			if args[:1] == ("User",) and kw.get("for_update"):
+				locks.append(args[1])
+			return real_get_value(*args, **kw)
+
+		with (
+			patch.object(frappe.db, "get_value", side_effect=get_value),
+			patch.object(ai_keys, "_keys", wraps=ai_keys._keys) as keys,
+		):
+			self.assertTrue(ai_keys.save_defaults(FABLE, dry_run=False)["ok"])
+		# The person's row is locked first, and their keys are read again under it, not from an older snapshot.
+		self.assertEqual(locks, [self.dispatcher])
+		self.assertTrue(keys.call_args.kwargs.get("for_update"))
+
 	def test_no_saved_default_while_choosing_is_off(self):
 		self.add_key(self.dispatcher)
 		frappe.db.set_single_value("TMS Settings", "chat_let_choose", 0)

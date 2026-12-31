@@ -564,6 +564,14 @@ describe("review fixes, round 9", () => {
 		chat.stopPolling()
 	})
 
+	it("opening a chat whose model is gone starts on the default, not the model picked before", () => {
+		const own = "own:anthropic:claude-fable-5-2"
+		chat.status = { ready: true, models: [{ name: "m1" }, { name: own }], default: "m1" } as never
+		chat.model = own // picked for another chat: the person's own key
+		chat.show(convo("c1", { model: "gone" }), true)
+		expect(chat.model).toBe("m1")
+	})
+
 	it("the answer shows the model the question was sent with, not one picked since", async () => {
 		chat.status = { ready: true, models: [{ name: "m1" }, { name: "m2" }], default: "m1" } as never
 		let answer!: (v: unknown) => void
