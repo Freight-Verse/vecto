@@ -479,10 +479,18 @@ class TestAiUsage(FrappeTestCase):
 	def test_a_rolled_back_request_can_ask_again(self):
 		self.used(self.dispatcher, 1000)
 		frappe.set_user(self.dispatcher)
-		with patch.object(ai_usage, "_admins", return_value=[self.admin]):
+		from frappe.utils import CallbackManager
+
+		on_rollback = CallbackManager()
+		with (
+			patch.object(ai_usage, "_admins", return_value=[self.admin]),
+			patch.object(frappe.db, "after_rollback", on_rollback),
+		):
 			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
-			frappe.db.rollback()  # the request failed after asking: nothing was sent
-			frappe.set_user(self.dispatcher)
+			# The request failed after asking: its rollback runs what the request registered and drops the
+			# notifications. (A real rollback here would also undo the test's people and models.)
+			on_rollback.run()
+			frappe.db.delete("Notification Log", {"from_user": self.dispatcher, "document_type": "User"})
 			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
 
 	def test_a_chat_that_switched_keys_shows_the_model_its_filtered_tokens_went_to(self):
