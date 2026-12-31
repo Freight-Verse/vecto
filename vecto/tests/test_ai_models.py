@@ -130,6 +130,12 @@ class TestAIModels(FrappeTestCase):
 		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
 		return ai_models.connect(args.pop("kind", "anthropic"), dry_run=dry_run, **args)
 
+	def clear_roles(self, flow_model):
+		doc = frappe.get_doc("Flow Model", flow_model)
+		doc.set("roles", [])
+		doc.enabled = 1
+		doc.save(ignore_permissions=True)
+
 	def flow_model(self, model_id, provider="anthropic"):
 		return frappe.db.get_value("Flow Model", {"provider": provider, "model_id": f"{provider}/{model_id}"})
 
@@ -256,6 +262,63 @@ class TestAIModels(FrappeTestCase):
 		self.assertIn(llm.describe(m1)["destination"], agreed)
 		self.assertNotIn(llm.describe(sonnet)["destination"], agreed)  # only what this connect named
 		self.assertIn(m1, {m["name"] for m in chat.models_for()})
+
+	def test_the_preview_names_where_each_model_sends_chats(self):
+		# A Flow Model may route to an endpoint of its own; the agreement covers it only because the preview says so.
+		frappe.db.set_single_value("TMS Settings", {"chat_sends_data": 1, "chat_consent": json.dumps([])})
+		own = {"provider": "anthropic", "endpoint": "https://own.example.com/…", "destination": "fp-own"}
+		with (
+			patch("vecto.integrations.llm.model_ready", return_value=True),
+			patch("vecto.integrations.llm.describe", return_value=own),
+		):
+			result = self.connect(dry_run=True)
+		self.assertTrue(result["ok"], result["errors"])
+		notes = result["preview"]["notifications"]
+		self.assertEqual(sum("https://own.example.com/…" in n for n in notes), 1, notes)
+
+	def test_reconnecting_a_model_says_who_can_already_use_it(self):
+		self.connect(models=FOUND[:1])
+		opus = self.flow_model("claude-opus-5-5")
+		doc = frappe.get_doc("Flow Model", opus)
+		doc.set("roles", [{"role": "Dispatcher"}])
+		doc.enabled = 0
+		doc.save(ignore_permissions=True)
+		self.addCleanup(self.clear_roles, opus)
+		result = self.connect(dry_run=True, models=FOUND[:1])
+		notes = " ".join(result["preview"]["notifications"])
+		self.assertIn("keeps who can use it: Dispatcher", notes)
+		self.assertNotIn("Only TMS Admins", notes)
+
+	def test_a_gateway_path_is_never_shown_but_still_matched_whole(self):
+		kind = "openai_compatible"
+		url = "https://gw.example.com/t0ken-abc/v1"
+		with patch("vecto.integrations.llm.list_models", return_value=[{"model_id": "m1", "title": "m1"}]):
+			done = self.connect(kind=kind, base_url=url, models=["m1"])
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertNotIn("t0ken-abc", json.dumps(done["preview"]))
+		card = next(p for p in ai_models.overview()["providers"] if p["kind"] == kind)
+		self.assertEqual(card["base_url"], "https://gw.example.com/…")
+		with patch("vecto.integrations.llm.list_models", return_value=[]) as listed:
+			ai_models.test_provider(kind, base_url=url)
+			self.assertEqual(listed.call_args.args[1], KEY)  # the same address: its saved key
+			ai_models.test_provider(kind, base_url="https://gw.example.com/other/v1")
+			self.assertIsNone(listed.call_args.args[1])  # same host, another path: no key
+
+	def test_anthropic_with_its_own_base_url_is_left_to_frappe(self):
+		self.connect()
+		frappe.db.set_value("Flow Provider", "anthropic", "base_url", "https://gw.example.com/x")
+		self.addCleanup(frappe.db.set_value, "Flow Provider", "anthropic", "base_url", None)
+		card = next(p for p in ai_models.overview()["providers"] if p["kind"] == "anthropic")
+		self.assertEqual(card["state"], "elsewhere")
+		with patch("vecto.integrations.llm.list_models") as listed:
+			for result in (
+				ai_models.test_provider("anthropic"),
+				ai_models.fetch_models("anthropic"),
+				ai_models.set_provider_key("anthropic", api_key=NEW_KEY),
+				self.connect(dry_run=True, api_key=None),
+			):
+				self.assertEqual(result["errors"][0]["code"], "MANAGED_ELSEWHERE")
+		listed.assert_not_called()  # its saved key never goes to Anthropic's public address
 
 	# --- a model ----------------------------------------------------------------------------------------------------
 

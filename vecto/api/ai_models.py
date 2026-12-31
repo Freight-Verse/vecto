@@ -58,7 +58,7 @@ def test_provider(
 
 	Returns:
 		{ok, models: [{model_id, title, tag (a first guess), tools (whether it calls tools; null: not known), known
-		(Vecto has it already)}], errors}. Codes: NOT_PERMITTED, INVALID_VALUE, INVALID_BASE_URL, AI_AUTH (key
+		(Vecto has it already)}], errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, AI_AUTH (key
 		refused or missing), AI_UNREACHABLE, AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED.
 	"""
 	return ai_models.test_provider(kind, api_key=api_key, base_url=base_url, model_ids=_json(model_ids))
@@ -92,7 +92,7 @@ def connect(
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, INVALID_VALUE,
+		{ok, dry_run, replayed, preview: {changes, notifications}, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
 		INVALID_BASE_URL, NO_KEY, VALIDATION.
 	"""
 	return ai_models.connect(
@@ -185,7 +185,7 @@ def set_provider_key(
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED, INVALID_VALUE, NOT_FOUND, NO_CHANGE,
+		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND, NO_CHANGE,
 		VALIDATION.
 	"""
 	return ai_models.set_provider_key(
@@ -211,7 +211,7 @@ def fetch_models(kind: Kind, dry_run: bool | str = True, idempotency_key: str | 
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, added (titles), errors}. Codes: NOT_PERMITTED, INVALID_VALUE, NOT_FOUND,
+		{ok, dry_run, replayed, preview, added (titles), errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND,
 		NO_CHANGE, AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI, AI_RATE_LIMIT, AI_FAILED.
 	"""
 	return ai_models.fetch_models(kind, dry_run=sbool(dry_run))

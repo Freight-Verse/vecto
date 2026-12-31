@@ -3,7 +3,7 @@
 import { __ } from "@/translate"
 
 export type ProviderKind = "anthropic" | "openai" | "openai_compatible"
-export type ProviderState = "connected" | "no_key" | "off" | "not_set_up"
+export type ProviderState = "connected" | "no_key" | "off" | "not_set_up" | "elsewhere"
 
 export type AiProvider = {
 	kind: ProviderKind
@@ -79,6 +79,7 @@ export function providerBadge(state: ProviderState): {
 	if (state === "connected") return { label: __("Connected"), tone: "success" }
 	if (state === "no_key") return { label: __("No Key"), tone: "warning" }
 	if (state === "off") return { label: __("Off"), tone: "neutral" }
+	if (state === "elsewhere") return { label: __("Set Up in Frappe"), tone: "neutral" }
 	return { label: __("Not Set Up"), tone: "neutral" }
 }
 

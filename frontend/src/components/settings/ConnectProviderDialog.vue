@@ -211,7 +211,9 @@ const LABELS: Record<string, string> = {
 }
 
 const apiKey = ref("")
-const baseUrl = ref(props.saved?.base_url ?? "")
+// The saved address is shown without its path ("/…"): retype it whole to keep the saved key.
+const savedUrl = props.saved?.base_url ?? ""
+const baseUrl = ref(savedUrl.includes("…") ? "" : savedUrl)
 const modelIds = ref("")
 const testing = ref(false)
 const result = ref<Tested | null>(null)

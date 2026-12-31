@@ -122,17 +122,39 @@ def _provider_key(name: str) -> str | None:
 
 
 def _shown_url(url: str | None) -> str:
-	"""A Base URL as screens show it: scheme, host, port and path; never a user, password or query."""
-	from urllib.parse import urlsplit
-
-	if not cstr(url).strip():
-		return ""
+	"""A Base URL as screens and previews show it: scheme, host and port, with "/…" for a path (a gateway may carry a
+	token in its path); never a user, password, path or query. Only for showing: compare with `_same_url`."""
 	try:
-		parts = urlsplit(cstr(url).strip())
-		port = f":{parts.port}" if parts.port else ""
+		return llm._shown_endpoint(cstr(url))
 	except ValueError:
 		return ""
-	return f"{parts.scheme}://{parts.hostname or ''}{port}{parts.path}".rstrip("/")
+
+
+def _same_url(a: str | None, b: str | None) -> bool:
+	"""Whether two Base URLs are the same address, path included: a saved key goes only to the address it was
+	saved with."""
+	return cstr(a).strip().rstrip("/") == cstr(b).strip().rstrip("/")
+
+
+def _elsewhere(kind: str, base_url: str | None = None) -> bool:
+	"""Anthropic or OpenAI set up in Frappe with a Base URL of its own (a gateway): Vecto doesn't manage that one, so
+	its saved key never goes to the provider's public address."""
+	if kind == "openai_compatible":
+		return False
+	if base_url is None:
+		base_url = frappe.db.get_value("Flow Provider", provider_name(kind), "base_url")
+	return bool(cstr(base_url).strip())
+
+
+def _check_here(kind: str) -> None:
+	if _elsewhere(kind):
+		raise VectoError(
+			"MANAGED_ELSEWHERE",
+			_("{0} uses its own Base URL, set in Frappe's Settings → Models.").format(
+				_(KINDS[kind]["label"])
+			),
+			_("Change it there, or clear its Base URL to manage it here."),
+		)
 
 
 def guess_tag(model_id: str) -> str:
@@ -167,6 +189,8 @@ def overview() -> dict:
 		mine = [m for m in models if m["provider"] == name]
 		if not row:
 			state = "not_set_up"
+		elif _elsewhere(kind, row.base_url):
+			state = "elsewhere"
 		elif not cint(row.enabled):
 			state = "off"
 		elif kind == "openai_compatible":
@@ -321,6 +345,7 @@ def picker_rows() -> dict:
 def _key_and_url(kind: str, api_key: str | None, base_url: str | None) -> tuple[str | None, str | None, bool]:
 	"""The key and address a test or connect uses: the one typed, else the saved key, but only at the address it was
 	saved with (a saved key never goes to a new address). Returns (key, base_url, saved_key_used)."""
+	_check_here(kind)
 	name = provider_name(kind)
 	key = cstr(api_key).strip() or None
 	url = llm.endpoint_url(base_url) if kind == "openai_compatible" else None
@@ -329,7 +354,7 @@ def _key_and_url(kind: str, api_key: str | None, base_url: str | None) -> tuple[
 	saved_url = (
 		frappe.db.get_value("Flow Provider", name, "base_url") if kind == "openai_compatible" else None
 	)
-	if kind == "openai_compatible" and _shown_url(saved_url) != _shown_url(url):
+	if kind == "openai_compatible" and not _same_url(saved_url, url):
 		return None, url, False  # no saved key, or one saved for another address
 	saved = _provider_key(name)
 	return saved, url, bool(saved)
@@ -342,7 +367,7 @@ def test_provider(
 	model_ids: list[str] | None = None,
 ) -> dict:
 	"""Asks the provider which models this key may use. Nothing is saved. Returns {ok, models: [{model_id, title,
-	tag, tools, known (a Flow Model already has it)}], errors} (codes: NOT_PERMITTED, INVALID_VALUE,
+	tag, tools, known (a Flow Model already has it)}], errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
 	INVALID_BASE_URL, AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI, AI_RATE_LIMIT, AI_FAILED)."""
 	out = {"ok": False, "models": [], "errors": []}
 	if not can_manage():
@@ -417,7 +442,7 @@ def connect(
 	models on, and makes one the default for everyone if asked. New models are for TMS Admins until roles are added.
 
 	`models`: [{model_id, title?, tag?}]. `default_model`: one of their model IDs. Returns {ok, dry_run, replayed,
-	preview, errors} (codes: NOT_PERMITTED, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, VALIDATION)."""
+	preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, NO_KEY, VALIDATION)."""
 	result = _result(dry_run)
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
@@ -468,20 +493,23 @@ def connect(
 						_model_title(flow),
 					)
 				)
-		_save_settings(default_model and made[default_model], list(made.values()) if chat_on else [])
+		sent_to = _save_settings(
+			default_model and made[default_model], list(made.values()) if chat_on else []
+		)
 	except (frappe.ValidationError, VectoError) as e:
 		rollback_quietly(SAVEPOINT, mark)
 		frappe.clear_last_message()
 		code = getattr(e, "code", None) or "VALIDATION"
 		result["errors"] = [_error(code, cstr(getattr(e, "message", None) or e))]
 		return result
-	notes.append(_("Only TMS Admins can use the new models until you allow more roles in AI Models."))
 	if chat_on:
-		notes.append(
-			_(
-				"Chats with these models will be sent to {0}: only what the person can see, per question."
-			).format(_(spec["label"]))
-		)
+		# Each destination the agreement adds, as the request is routed (a model may have its own endpoint).
+		for where in sent_to:
+			notes.append(
+				_(
+					"Chats with these models will be sent to {0} at {1}: only what the person can see, per question."
+				).format(where["provider"], where["endpoint"] or _("its public API"))
+			)
 	else:
 		notes.append(
 			_("Nothing is sent to {0} until chat is turned on in Vecto Settings.").format(_(spec["label"]))
@@ -526,7 +554,7 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 		provider.provider = name
 	if kind == "openai_compatible" and _custom_api():
 		provider.api = "chat_completions"
-	moved = kind == "openai_compatible" and existing and _shown_url(existing.base_url) != _shown_url(url)
+	moved = kind == "openai_compatible" and existing and not _same_url(existing.base_url, url)
 	provider.enabled = 1
 	if kind == "openai_compatible":
 		provider.base_url = url
@@ -567,11 +595,20 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 	_flow_save(provider)
 	known = _known(kind)
 	made, turned_on = {}, []
+	admins_only, kept = [], []
 	next_order = _next_order()
 	for m in chosen:
 		flow_name = known.get(m["model_id"])
 		if flow_name:
 			flow = frappe.get_doc("Flow Model", flow_name)
+			roles = [r.role for r in flow.get("roles") or []]
+			if roles:
+				# Turned on again with the roles it already had: they can use it at once.
+				kept.append(
+					_("{0} keeps who can use it: {1}.").format(_model_title(flow.name), ", ".join(roles))
+				)
+			else:
+				admins_only.append(flow.name)
 			if not cint(flow.enabled):
 				flow.enabled = 1
 				_flow_save(flow)
@@ -589,6 +626,7 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 			)
 			_flow_save(flow, insert=True)
 			turned_on.append(flow.title)
+			admins_only.append(flow.name)
 		made[m["model_id"]] = flow.name
 		if not frappe.db.exists("Vecto AI Model", {"flow_model": flow.name}):
 			row = frappe.new_doc("Vecto AI Model")
@@ -618,6 +656,9 @@ def _write_connect(kind, name, key, url, saved_used, chosen, existing, had_key):
 		)
 	else:
 		notes.append(_("Every model you chose is on already."))
+	if admins_only:
+		notes.append(_("Only TMS Admins can use these models until you allow more roles in AI Models."))
+	notes.extend(kept)
 	return changes, notes, made
 
 
@@ -655,21 +696,27 @@ def _model_title(flow_model: str | None) -> str | None:
 	return shown or frappe.db.get_value("Flow Model", flow_model, "title") or flow_model
 
 
-def _save_settings(chat_model: str | None, new_models: list[str]) -> None:
+def _save_settings(chat_model: str | None, new_models: list[str]) -> list[dict]:
 	"""Inside the caller's savepoint: makes `chat_model` the default, and, with chat on, agrees to the new models'
-	destinations (the preview named them)."""
+	destinations. Returns those destinations ({provider, endpoint, destination}, one each), for the preview to name
+	every one it agrees to."""
 	if not chat_model and not new_models:
-		return
+		return []
 	from vecto.services.settings import _fill_defaults
 
 	doc = frappe.get_doc("TMS Settings")
 	_fill_defaults(doc)
 	if chat_model:
 		doc.chat_model = chat_model
-	where = [w["destination"] for w in (llm.describe(m) for m in new_models if llm.model_ready(m)) if w]
-	doc.flags.chat_add_destinations = where
+	seen: dict[str, dict] = {}
+	for m in new_models:
+		w = llm.describe(m) if llm.model_ready(m) else None
+		if w and w["destination"] not in seen:
+			seen[w["destination"]] = w
+	doc.flags.chat_add_destinations = list(seen)
 	doc.save(ignore_permissions=True)  # can_manage was checked; TMS Admins write TMS Settings anyway
 	frappe.clear_document_cache("TMS Settings", "TMS Settings")
+	return list(seen.values())
 
 
 # --- a model's settings -----------------------------------------------------------------------------------------
@@ -904,7 +951,7 @@ def set_provider_key(
 	kind: str, *, api_key: str | None = None, enabled: bool | None = None, dry_run: bool = True
 ) -> dict:
 	"""Adds or replaces a connected provider's key, or turns the provider on or off (board 125's cards). An empty key
-	leaves the saved one. Returns {ok, dry_run, replayed, preview, errors} (codes: NOT_PERMITTED, INVALID_VALUE,
+	leaves the saved one. Returns {ok, dry_run, replayed, preview, errors} (codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE,
 	NOT_FOUND, NO_CHANGE, VALIDATION)."""
 	result = _result(dry_run)
 	if not can_manage():
@@ -914,6 +961,11 @@ def set_provider_key(
 		_check_kind(kind)
 	except VectoError as e:
 		result["errors"] = [_error(e.code, e.message, field="kind")]
+		return result
+	try:
+		_check_here(kind)
+	except VectoError as e:
+		result["errors"] = [_error(e.code, e.message, e.hint)]
 		return result
 	name = provider_name(kind)
 	if not frappe.db.exists("Flow Provider", name):
@@ -968,7 +1020,7 @@ def set_provider_key(
 def fetch_models(kind: str, *, dry_run: bool = True) -> dict:
 	"""Reads a connected provider's current model list with its saved key and adds the models Vecto doesn't have yet,
 	off (board 125: new models need no code change). Returns {ok, dry_run, replayed, preview, added, errors} (codes:
-	NOT_PERMITTED, INVALID_VALUE, NOT_FOUND, NO_CHANGE, and the provider's: AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI,
+	NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND, NO_CHANGE, and the provider's: AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI,
 	AI_RATE_LIMIT, AI_FAILED)."""
 	result = {**_result(dry_run), "added": []}
 	if not can_manage():
@@ -981,6 +1033,7 @@ def fetch_models(kind: str, *, dry_run: bool = True) -> dict:
 			raise VectoError(
 				"NOT_FOUND", _("{0} isn't connected.").format(_(KINDS[kind]["label"])), _("Connect it first.")
 			)
+		_check_here(kind)
 		url = frappe.db.get_value("Flow Provider", name, "base_url") if kind == "openai_compatible" else None
 		found = llm.list_models(KINDS[kind]["route"], _provider_key(name), url)
 	except VectoError as e:

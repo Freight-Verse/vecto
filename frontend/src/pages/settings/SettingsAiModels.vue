@@ -49,7 +49,10 @@
 							}}
 						</div>
 						<div class="flex flex-wrap gap-2 pt-1">
-							<template v-if="p.state === 'not_set_up'">
+							<span v-if="p.state === 'elsewhere'" class="text-meta text-vecto-ink-muted">{{
+								__("It has its own Base URL: manage it in Frappe's Settings → Models.")
+							}}</span>
+							<template v-else-if="p.state === 'not_set_up'">
 								<Button :label="__('Set Up')" @click="connectKind = p.kind" />
 							</template>
 							<template v-else>
