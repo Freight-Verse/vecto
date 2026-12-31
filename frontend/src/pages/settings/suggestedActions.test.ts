@@ -420,6 +420,21 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		).toBe("2026-12-31 12:00:00")
 	})
 
+	it("closes a Delete preview when another admin deletes that action, so the next form doesn't open one (Codex)", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
+		await rows()[1].trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.delete"]').trigger("click")
+		get.mockResolvedValue({ ...DATA, actions: DATA.actions.filter((a) => a.name !== "a2") })
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		await rows()[0].trigger("click")
+		const del = w.find('[data-method="vecto.api.ai_actions.delete"]')
+		expect(del.exists() ? del.attributes("data-open") : "false").toBe("false")
+	})
+
 	it("closes the order preview when another admin's change undoes the order (Codex)", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()

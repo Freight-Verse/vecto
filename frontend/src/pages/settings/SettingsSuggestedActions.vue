@@ -387,7 +387,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 import { Button, FormControl, Switch, toast } from "frappe-ui"
 import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
@@ -451,6 +451,15 @@ const deleting = ref(false)
 const resetting = ref(false)
 const order = ref<ActionRow[] | null>(null) // this page's rows in a new, unsaved order
 const ordering = ref(false)
+// A Save or Delete preview is for the action it opened on. When the form closes or another action opens (a live
+// refresh after someone else deleted it, too), it closes, so the next action's form never opens one by itself.
+watch(
+	() => editing.value?.name ?? null,
+	() => {
+		saving.value = false
+		deleting.value = false
+	},
+)
 const dragging = ref<string | null>(null)
 let ticket = 0
 
