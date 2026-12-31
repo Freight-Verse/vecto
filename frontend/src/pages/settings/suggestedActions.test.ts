@@ -229,6 +229,7 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		)
 		await form.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
 		expect(tryInChat).toHaveBeenCalledWith("Summarize the exceptions in Loads List.")
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
 		await w.findAll('[data-part="vecto.settings.suggested_actions.row"]')[1].trigger("click")
 		expect(w.find('[data-part="vecto.settings.suggested_actions.delete"]').exists()).toBe(true)
 		// Delete confirms the action its preview read.
@@ -290,6 +291,35 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		await flushPromises()
 		const reset = w.find('[data-method="vecto.api.ai_actions.reset_defaults"]')
 		expect(JSON.parse(reset.attributes("data-pin")!)).toEqual({ version: "v1" })
+	})
+
+	it("keeps unsaved work: a new order and an edited action must be saved or discarded first", async () => {
+		get.mockResolvedValue(DATA)
+		const w = mountPage()
+		await flushPromises()
+		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
+		const pills = () => w.find('[data-part="vecto.settings.suggested_actions.pages"]').findAll("button")
+		// A new order stays when another page is picked.
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		await pills()[1].trigger("click")
+		expect(w.find('[data-part="vecto.settings.suggested_actions.order-bar"]').exists()).toBe(true)
+		expect(rows().map((r) => r.text())[0]).toContain("Mine")
+		await w
+			.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
+			.findAll("button")[0]
+			.trigger("click")
+		// An edited action stays open when another row or Add Action is clicked.
+		await rows()[0].trigger("click")
+		const label = () => w.find('input[aria-label="Button Label *"]')
+		await label().setValue("Edited")
+		await rows()[1].trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.add"]').trigger("click")
+		await w.find('[data-part="vecto.settings.suggested_actions.form"]').trigger("keydown", { key: "Escape" })
+		expect((label().element as HTMLInputElement).value).toBe("Edited")
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
+		expect((label().element as HTMLInputElement).value).toBe("Summarize exceptions")
+		await rows()[1].trigger("click")
+		expect((label().element as HTMLInputElement).value).toBe("Mine")
 	})
 
 	it("drops a reply older than the last", async () => {

@@ -150,7 +150,7 @@
 				:aria-label="editing.name ? editing.label : __('New Action')"
 				class="flex w-[21rem] shrink-0 flex-col border-l border-vecto-line bg-vecto-raised"
 				data-part="vecto.settings.suggested_actions.form"
-				@keydown.esc="editing = null"
+				@keydown.esc="closeForm"
 			>
 				<div class="flex items-center gap-2 border-b border-vecto-line px-3.5 py-3">
 					<span class="flex-1 truncate font-semibold">
@@ -284,6 +284,13 @@
 						:label="__('Delete')"
 						data-part="vecto.settings.suggested_actions.delete"
 						@click="deleting = true"
+					/>
+					<Button
+						v-if="unsavedDraft()"
+						variant="ghost"
+						:label="__('Discard Changes')"
+						data-part="vecto.settings.suggested_actions.discard"
+						@click="discardDraft"
 					/>
 					<span class="flex-1" />
 					<Button
@@ -442,7 +449,7 @@ const reordered = computed(
 	() => !!order.value && order.value.some((r, i) => r.name !== pageRows.value[i]?.name),
 )
 const values = computed(() => actionChanges(editing.value, draft.value))
-const pending = computed(() => reordered.value || (!!editing.value && !!Object.keys(values.value).length))
+const pending = computed(() => reordered.value || unsavedDraft())
 const unknown = computed(() =>
 	unknownPlaceholders(draft.value.prompt, data.value?.placeholders ?? []).map((p) => `{${p}}`),
 )
@@ -500,10 +507,40 @@ async function load() {
 	}
 }
 
-function pickPage(id: string) {
-	if (id === page.value) return
+// Unsaved work is never dropped by a click: a new order or an edited action must be saved or discarded first.
+const keepOrder = () => {
+	toast.error(__("Save or discard the new order first."))
+	return false
+}
+const keepDraft = () => {
+	toast.error(__("Save or discard your changes to this action first."))
+	return false
+}
+// A new action counts as unsaved once something is typed; an existing one once a value differs.
+const unsavedDraft = () =>
+	!!editing.value &&
+	(editing.value.name
+		? !!Object.keys(values.value).length
+		: !!(draft.value.label.trim() || draft.value.prompt.trim()))
+
+function pickPage(id: string, force = false) {
+	if (id === page.value) return true
+	if (reordered.value && !force) return keepOrder()
 	page.value = id
 	order.value = null // an order belongs to one page
+	return true
+}
+
+function closeForm() {
+	if (unsavedDraft()) return keepDraft()
+	editing.value = null
+	return true
+}
+
+function discardDraft() {
+	if (!editing.value?.name)
+		editing.value = null // a new action: close it
+	else draft.value = actionDraft(editing.value)
 }
 
 function toggleRole(role: string) {
@@ -537,11 +574,14 @@ function onDragOver(e: DragEvent, i: number) {
 }
 
 function openEdit(a: ActionRow) {
+	if (editing.value?.name === a.name) return
+	if (unsavedDraft()) return keepDraft()
 	editing.value = a
 	draft.value = actionDraft(a)
 }
 
 function openNew() {
+	if (unsavedDraft()) return keepDraft()
 	editing.value = {
 		name: "",
 		label: "",
@@ -567,7 +607,7 @@ function tryInChat() {
 
 async function onSaved(result: WriteResult) {
 	toast.success(__("Saved {0}", [draft.value.label.trim()]))
-	if (draft.value.page !== page.value) pickPage(draft.value.page)
+	if (draft.value.page !== page.value) pickPage(draft.value.page, true)
 	editing.value = null
 	void result
 	await load()

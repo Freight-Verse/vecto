@@ -89,7 +89,7 @@
    "fieldname": "roles",
    "fieldtype": "Table MultiSelect",
    "label": "Roles",
-   "options": "Has Role",
+   "options": "Vecto AI Suggested Action Role",
    "description": "Empty: everyone who can chat with Vecto AI."
   },
   {
@@ -104,7 +104,7 @@
  "in_create": 0,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-31 18:00:00.000000",
+ "modified": "2026-12-31 23:45:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto AI",
  "name": "Vecto AI Suggested Action",

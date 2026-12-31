@@ -302,6 +302,13 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertTrue(ai_actions.delete(own, modified=again["modified"], dry_run=False)["ok"])
 		self.assertFalse(frappe.db.exists(ai_actions.DOCTYPE, own))
 
+	def test_disabling_a_role_never_opens_its_actions_to_everyone(self):
+		# Frappe deletes a disabled role's Has Role rows everywhere; an action's roles live in their own table.
+		finance_only = self.add(roles=["TMS Finance"])
+		frappe.db.delete("Has Role", {"role": "TMS Finance", "parenttype": ("!=", "User")})
+		self.assertEqual(ai_actions._roles_of([finance_only]), {finance_only: ["TMS Finance"]})
+		self.assertNotIn(f"{LABEL}", self.labels("loads"))  # the dispatcher still doesn't see it
+
 	def test_the_editor_offers_a_role_an_action_already_uses(self):
 		self.add(roles=["Sales User"])
 		frappe.set_user(self.admin)

@@ -296,9 +296,14 @@ def refuse_default_delete(doc) -> None:
 		)
 
 
+ROLE_TABLE = (
+	"Vecto AI Suggested Action Role"  # not Has Role: disabling a role deletes its Has Role rows everywhere
+)
+
+
 def _roles_of(names: list[str]) -> dict[str, list[str]]:
 	rows = frappe.get_all(
-		"Has Role",
+		ROLE_TABLE,
 		filters={"parenttype": DOCTYPE, "parent": ["in", names or [""]]},
 		fields=["parent", "role"],
 		order_by="idx asc",
@@ -381,7 +386,7 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 		return ""
 	roles = ", ".join(frappe.db.escape(r) for r in sorted(_roles(user)))
 	table = f"`tab{DOCTYPE}`"
-	rows = f"from `tabHas Role` hr where hr.parenttype = {frappe.db.escape(DOCTYPE)} and hr.parent = {table}.`name`"
+	rows = f"from `tab{ROLE_TABLE}` hr where hr.parenttype = {frappe.db.escape(DOCTYPE)} and hr.parent = {table}.`name`"
 	return (
 		f"({table}.`active` = 1 and (not exists (select 1 {rows})"
 		f" or exists (select 1 {rows} and hr.`role` in ({roles}))))"
