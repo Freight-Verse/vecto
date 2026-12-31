@@ -320,7 +320,12 @@ class TestSpaces(FrappeTestCase):
 		# Only their own chats and calls: everyone may read their own (briefs 0048 and 0049).
 		self.assertEqual(
 			[c["id"] for c in ui_api.registry()],
-			["vecto.ai.page", "vecto.audit.list", "vecto.settings.my_ai_models", "vecto.settings.my_ai_usage"],
+			[
+				"vecto.ai.page",
+				"vecto.audit.list",
+				"vecto.settings.my_ai_models",
+				"vecto.settings.my_ai_usage",
+			],
 		)
 		json.dumps(ui_api.space())  # plain data only
 
