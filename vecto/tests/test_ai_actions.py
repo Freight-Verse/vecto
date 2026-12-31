@@ -133,7 +133,7 @@ class TestSuggestedActions(FrappeTestCase):
 	def test_roles_must_be_a_list(self):
 		name = self.add(label=f"{LABEL} limited", roles=["TMS Finance"])
 		frappe.set_user(self.admin)
-		for bad in (False, 0, ""):
+		for bad in (False, 0, "", [" "], [None], ["TMS Finance", 3]):
 			out = ai_actions.save(name, {"roles": bad})
 			self.assertEqual(out["errors"][0]["code"], "INVALID_OPTION", bad)
 		self.assertEqual(ai_actions._roles_of([name])[name], ["TMS Finance"])

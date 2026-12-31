@@ -574,13 +574,14 @@ def _clean(values: dict) -> tuple[dict, list[dict]]:
 			continue
 		v = values[k]
 		if k == "roles":
-			# Only a list: anything else (false, 0, "") would clear the roles and open the action to everyone.
-			if not isinstance(v, list | tuple):
+			# Only a list of names: anything else (false, "", [" "], [null]) read as no roles would open the action
+			# to everyone. An empty list is the one way to say "everyone who can chat".
+			if not isinstance(v, list | tuple) or not all(isinstance(r, str) and r.strip() for r in v):
 				errors.append(
 					_error("INVALID_OPTION", _("Roles must be a list of role names."), field="roles")
 				)
 				continue
-			v = [cstr(r).strip() for r in v if cstr(r).strip()]
+			v = [r.strip() for r in v]
 			unknown = [r for r in v if not frappe.db.exists("Role", r)]
 			if unknown:
 				errors.append(
