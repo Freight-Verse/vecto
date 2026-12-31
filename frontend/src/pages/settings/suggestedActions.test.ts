@@ -355,23 +355,40 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		expect((label().element as HTMLInputElement).value).toBe("Mine")
 	})
 
-	it("blocks Save while a new order is pending, pins the order's version, and discards to the latest row", async () => {
+	it("keeps an edit and an order apart, pins the order's version, and discards to the latest row", async () => {
 		get.mockResolvedValue(DATA)
 		const w = mountPage()
 		await flushPromises()
 		const rows = () => w.findAll('[data-part="vecto.settings.suggested_actions.row"]')
-		const save = () => w.find('[data-part="vecto.settings.suggested_actions.save"]')
+		const form = () => w.find('[data-part="vecto.settings.suggested_actions.form"]')
+		const bar = () => w.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
+		// An edit waits: no order starts under it.
 		await rows()[0].trigger("click")
 		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
-		expect(save().attributes("disabled")).toBeUndefined()
 		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
-		expect(save().attributes("disabled")).toBeDefined()
+		expect(bar().exists()).toBe(false)
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
+		// An order closes the unchanged form, and no action opens until it's saved or discarded.
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		expect(bar().exists()).toBe(true)
+		expect(form().exists()).toBe(false)
+		await rows()[0].trigger("click")
+		expect(form().exists()).toBe(false)
 		const reorder = w.find('[data-method="vecto.api.ai_actions.reorder"]')
 		expect(JSON.parse(reorder.attributes("data-pin")!)).toEqual({ version: "v1" })
-		await w
-			.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
-			.findAll("button")[0]
-			.trigger("click")
+		// Moved back to where it's saved: no order is left waiting.
+		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
+		expect(bar().exists()).toBe(false)
+		// Another admin then saves a new order: it shows as theirs, not as a change waiting here.
+		get.mockResolvedValue({ ...DATA, actions: [DATA.actions[1], DATA.actions[0], ...DATA.actions.slice(2)] })
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		expect(bar().exists()).toBe(false)
+		get.mockResolvedValue(DATA)
+		await (w.vm as unknown as { load: () => Promise<void> }).load()
+		await flushPromises()
+		await rows()[0].trigger("click")
+		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
 		// Another admin renames it during the edit: Discard shows their label and takes the new `modified`.
 		get.mockResolvedValue({
 			...DATA,
@@ -397,17 +414,13 @@ describe("Settings · Suggested Actions (board 126)", () => {
 		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
 		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
 		expect(opened("reset_defaults")).toBe("false") // only the edit is open
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
 		await w
 			.findAll('[data-part="vecto.settings.suggested_actions.row"]')[0]
 			.find("button")
 			.trigger("keydown", {
 				key: "ArrowDown",
 			})
-		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
-		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
-		expect(opened("reorder")).toBe("false")
-		expect(opened("reset_defaults")).toBe("false")
-		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
 		await w.find('[data-part="vecto.settings.suggested_actions.reset"]').trigger("click")
 		expect(opened("reset_defaults")).toBe("false") // the new order still waits
 		await w.find('[data-part="vecto.settings.suggested_actions.preview-order"]').trigger("click")
@@ -425,17 +438,20 @@ describe("Settings · Suggested Actions (board 126)", () => {
 			action: "a2",
 			modified: "2026-12-31 10:00:00",
 		})
+		// A new order closes the form, so neither Delete nor Try in Chat runs under it.
 		await rows()[0].find("button").trigger("keydown", { key: "ArrowDown" })
-		await w.find('[data-part="vecto.settings.suggested_actions.delete"]').trigger("click")
-		expect(del().attributes("data-open")).toBe("false")
-		// The panel is locked closed: Try in Chat would leave the page with the order unsaved.
-		useLayout().$patch({ lockedPaths: ["chat.open"], chat: { open: false, fullScreen: false, width: 384 } })
-		await w.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
-		expect(tryInChat).not.toHaveBeenCalled()
+		expect(w.find('[data-part="vecto.settings.suggested_actions.delete"]').exists()).toBe(false)
 		await w
 			.find('[data-part="vecto.settings.suggested_actions.order-bar"]')
 			.findAll("button")[0]
 			.trigger("click")
+		await rows()[1].trigger("click")
+		// The panel is locked closed: Try in Chat would leave the page with the edit unsaved.
+		useLayout().$patch({ lockedPaths: ["chat.open"], chat: { open: false, fullScreen: false, width: 384 } })
+		await w.find('input[aria-label="Button Label *"]').setValue("Edited")
+		await w.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
+		expect(tryInChat).not.toHaveBeenCalled()
+		await w.find('[data-part="vecto.settings.suggested_actions.discard"]').trigger("click")
 		await w.find('[data-part="vecto.settings.suggested_actions.try"]').trigger("click")
 		expect(tryInChat).toHaveBeenCalledWith("Show Loads List.")
 		await w.find('[data-part="vecto.settings.suggested_actions.delete"]').trigger("click")

@@ -504,10 +504,12 @@ async function load() {
 	try {
 		const out = await get<ActionsOverview>("vecto.api.ai_actions.overview")
 		if (mine !== ticket) return // a newer load is on its way
+		// Only an order still waiting to be saved follows the refresh; one moved back to as saved is no order.
+		const waiting = reordered.value ? order.value : null
 		data.value = out
 		error.value = null
 		order.value = reconcileOrder(
-			order.value,
+			waiting,
 			out.actions.filter((a) => a.page === page.value),
 		)
 		const open = actionAfterRefresh(editing.value, draft.value, out.actions)
@@ -587,9 +589,15 @@ function toggleRole(role: string) {
 	draft.value.roles = roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role].sort()
 }
 
+// An order and an edit are saved one at a time (each refuses while the other waits), so neither starts while the
+// other is unsaved. Rows moved back to where they're saved leave no order behind.
 function move(name: string, to: number) {
+	if (unsavedDraft()) return keepDraft()
 	const next = moveAction(rows.value, name, to)
-	if (next !== rows.value) order.value = next
+	if (next === rows.value) return
+	order.value = next.every((r, i) => r.name === pageRows.value[i]?.name) ? null : next
+	// An open form with nothing changed closes, so no edit can start under a pending order.
+	if (order.value) editing.value = null
 }
 
 function nudge(a: ActionRow, i: number, delta: number, e: KeyboardEvent) {
@@ -615,6 +623,7 @@ function onDragOver(e: DragEvent, i: number) {
 function openEdit(a: ActionRow) {
 	if (editing.value?.name === a.name) return
 	if (unsavedDraft()) return keepDraft()
+	if (reordered.value) return keepOrder()
 	editing.value = a
 	draft.value = actionDraft(a)
 }
@@ -627,6 +636,7 @@ const pinPosition = (r: WriteResult) =>
 
 function openNew() {
 	if (unsavedDraft()) return keepDraft()
+	if (reordered.value) return keepOrder()
 	editing.value = {
 		name: "",
 		label: "",
