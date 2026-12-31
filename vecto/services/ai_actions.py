@@ -15,6 +15,7 @@ from contextlib import contextmanager
 
 import frappe
 from frappe import _
+from frappe.query_builder import DocType
 from frappe.utils import cint, cstr, get_datetime
 from frappe.utils.messages import clear_last_message
 
@@ -384,13 +385,12 @@ def get_permission_query_conditions(user: str | None = None) -> str:
 	user = user or frappe.session.user
 	if settings.can_manage(user):
 		return ""
-	roles = ", ".join(frappe.db.escape(r) for r in sorted(_roles(user)))
-	table = f"`tab{DOCTYPE}`"
-	rows = f"from `tab{ROLE_TABLE}` hr where hr.parenttype = {frappe.db.escape(DOCTYPE)} and hr.parent = {table}.`name`"
-	return (
-		f"({table}.`active` = 1 and (not exists (select 1 {rows})"
-		f" or exists (select 1 {rows} and hr.`role` in ({roles}))))"
-	)
+	action, role = DocType(DOCTYPE), DocType(ROLE_TABLE)
+	restricted = frappe.qb.from_(role).select(role.parent).where(role.parenttype == DOCTYPE)
+	mine = restricted.where(role.role.isin(sorted(_roles(user))))
+	condition = (action.active == 1) & (action.name.notin(restricted) | action.name.isin(mine))
+	# Query Builder escapes the values; Frappe's hook takes the condition as SQL text.
+	return f"({condition.get_sql(quote_char='`', with_namespace=True)})"
 
 
 def has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
@@ -725,12 +725,16 @@ def _defaults_by_key() -> dict[str, str]:
 def _locked(names: list[str], fields: list[str], lock: bool) -> list:
 	"""The rows by name; on a confirm each is locked first (by primary key, in one order), so the check against the
 	preview and the write that follows see the same rows: another admin's save waits instead of slipping between."""
-	if lock:
-		for name in sorted(names):
-			frappe.db.get_value(DOCTYPE, name, "name", for_update=True)
-	return frappe.get_all(
-		DOCTYPE, filters={"name": ("in", names or [""])}, fields=fields, limit_page_length=0
+	if not lock:
+		return frappe.get_all(
+			DOCTYPE, filters={"name": ("in", names or [""])}, fields=fields, limit_page_length=0
+		)
+	# The values come from the locking reads themselves: MariaDB's REPEATABLE READ would give a plain read after the
+	# lock this transaction's first snapshot, missing an edit committed while the confirm waited.
+	rows = (
+		frappe.db.get_value(DOCTYPE, name, fields, as_dict=True, for_update=True) for name in sorted(names)
 	)
+	return [r for r in rows if r]
 
 
 def _version(rows) -> str:

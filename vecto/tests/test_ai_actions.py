@@ -281,6 +281,23 @@ class TestSuggestedActions(FrappeTestCase):
 			self.assertIn(self.default("loads-exceptions"), locked)
 		self.assertTrue(gone["ok"])
 
+	def test_a_confirm_checks_the_locked_rows_not_its_snapshot(self):
+		# Another admin's edit committed while the confirm waited for its lock: only the locking read sees it.
+		first, second = self.add(page="claims"), self.add(label=f"{LABEL} 2", page="claims")
+		frappe.set_user(self.admin)
+		seen = ai_actions.reorder("claims", [second, first])
+		real = frappe.db.get_value
+
+		def newer(*args, **kwargs):
+			row = real(*args, **kwargs)
+			if kwargs.get("for_update") and row and isinstance(row, dict) and "modified" in row:
+				row["modified"] = "2099-01-01 00:00:00"
+			return row
+
+		with patch.object(frappe.db, "get_value", side_effect=newer):
+			out = ai_actions.reorder("claims", [second, first], version=seen["version"], dry_run=False)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+
 	def test_own_actions_are_deleted_and_vectos_turned_off(self):
 		name = self.add()
 		frappe.set_user(self.admin)
