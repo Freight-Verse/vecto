@@ -95,6 +95,31 @@ class TestSuggestedActions(FrappeTestCase):
 		self.assertEqual((default["label"], default["prompt"]), ("Resumir excepciones", "Resume {view}."))
 		self.assertEqual(shown[mine]["prompt"], "Summarize the exceptions in {view}.")  # an admin's own stays
 
+	def test_an_edited_default_keeps_the_admins_wording(self):
+		name = self.default("loads-exceptions")
+		frappe.db.set_value(
+			ai_actions.DOCTYPE, name, "label", "Loads in transit"
+		)  # text with its own translation
+		frappe.set_user(self.dispatcher)
+		fake = {
+			"Loads in transit": "Cargas en tránsito",
+			"Summarize the exceptions in {view}.": "Resume {view}.",
+		}
+		with patch.object(ai_actions, "_", side_effect=lambda text, *a, **k: fake.get(text, text)):
+			shown = {a["name"]: a for a in ai_actions.for_page("loads")["actions"]}
+		self.assertEqual(shown[name]["label"], "Loads in transit")  # as the admin wrote it
+		self.assertEqual(shown[name]["prompt"], "Resume {view}.")  # still Vecto's: translated
+
+	def test_only_when_reads_the_load_as_the_person_asked_for(self):
+		load = make_load()
+		self.add(label=f"{LABEL} when", page="load", prompt="Tender it.", only_when="Planning")
+		frappe.set_user("Administrator")
+		with patch.object(frappe, "has_permission", wraps=frappe.has_permission) as seen:
+			ai_actions.for_page("load", load.name, user=self.dispatcher)
+		asked = [c for c in seen.call_args_list if c.args[:1] == ("Load Order",)]
+		self.assertTrue(asked)
+		self.assertTrue(all(c.kwargs.get("user") == self.dispatcher for c in asked))
+
 	def test_a_new_action_reports_its_place_for_the_confirm(self):
 		frappe.set_user(self.admin)
 		seen = ai_actions.save(None, {"label": f"{LABEL} placed", "prompt": "Help.", "page": "claims"})

@@ -233,6 +233,15 @@ DEFAULTS = (
 	),
 )
 _DEFAULT_KEYS = {d["key"] for d in DEFAULTS}
+_SHIPPED = {d["key"]: d for d in DEFAULTS}
+
+
+def _shown(r, field: str) -> str:
+	"""A field of an action as the person reads it: Vecto's shipped wording in their language; an admin's own, or
+	Vecto's once edited, exactly as written (it may match some other translated text)."""
+	value = r.get(field)
+	shipped = _SHIPPED.get(r.vecto_default)
+	return _(value) if shipped and shipped[field] == value else value
 
 
 @contextmanager
@@ -344,7 +353,7 @@ def _roles_of(names: list[str]) -> dict[str, list[str]]:
 	return out
 
 
-def _open_load(record: str | None) -> tuple[str | None, str | None]:
+def _open_load(record: str | None, user: str | None = None) -> tuple[str | None, str | None]:
 	"""The open load's ID and status category, if the person may read it."""
 	if not record:
 		return None, None
@@ -352,7 +361,7 @@ def _open_load(record: str | None) -> tuple[str | None, str | None]:
 	name = frappe.db.get_value("Load Order", {"load_number": record}, "name") or frappe.db.get_value(
 		"Load Order", record, "name"
 	)
-	if not name or not frappe.has_permission("Load Order", "read", name):
+	if not name or not frappe.has_permission("Load Order", "read", name, user=user):
 		return None, None
 	status = frappe.db.get_value("Load Order", name, "status")
 	return name, (frappe.db.get_value("Load Status", status, "category") if status else None)
@@ -389,7 +398,9 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 	roles = _roles(user)
 	allowed = _roles_of([r.name for r in rows])
 	# With Only When actions, the load's ID goes back too, so the chat refreshes them when that load changes.
-	load, category = _open_load(record) if page == "load" and any(r.only_when for r in rows) else (None, None)
+	load, category = (
+		_open_load(record, user) if page == "load" and any(r.only_when for r in rows) else (None, None)
+	)
 	actions = []
 	for r in rows:
 		if allowed.get(r.name) and not set(allowed[r.name]) & roles:
@@ -406,10 +417,8 @@ def for_page(page: str | None, record: str | None = None, user: str | None = Non
 				r.page != page,
 				{
 					"name": r.name,
-					# Vecto's own actions read in the person's language (their text is in Vecto's translations); an
-					# admin's own wording, or Vecto's once edited, has no translation and stays as written.
-					"label": _(r.label) if r.vecto_default else r.label,
-					"prompt": _(r.prompt) if r.vecto_default else r.prompt,
+					"label": _shown(r, "label"),
+					"prompt": _shown(r, "prompt"),
 					"kind": r.kind,
 					"send": r.send,
 				},
