@@ -182,6 +182,35 @@ def save_defaults(
 
 
 @frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True)
+def save_personal_keys(
+	values: dict | str,
+	modified: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
+	"""WRITE: Turns personal keys on or off, picks the roles that may add them and what happens if a key fails. TMS
+	Admins only.
+
+	Call with dry_run=true first and show the preview: turning keys on agrees that chats with people's own keys go to
+	Anthropic's and OpenAI's public endpoints. After the admin confirms, call again with dry_run=false and an
+	idempotency_key.
+
+	Args:
+		values: Any of on (true or false), roles (role names; none: TMS Admins only), on_failure ("Show the Problem"
+			or "Use the Company Default").
+		modified: TMS Settings' `modified` from providers: refused if someone changed the settings since.
+		dry_run: Preview only; nothing is written. Defaults to true.
+		idempotency_key: Required when dry_run is false. A unique string per intended change.
+
+	Returns:
+		{ok, dry_run, replayed, preview, errors}. Codes: NOT_PERMITTED, FIELD_NOT_EDITABLE, INVALID_VALUE,
+		RECORD_CHANGED, NO_CHANGE, VALIDATION.
+	"""
+	return ai_models.save_personal_keys(_json(values), modified=modified, dry_run=sbool(dry_run))
+
+
+@frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
 def set_provider_key(
 	kind: Kind,

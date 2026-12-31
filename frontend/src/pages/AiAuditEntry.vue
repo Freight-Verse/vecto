@@ -292,7 +292,7 @@ const summary = computed(() => {
 		{
 			label: __("Source"),
 			value: sourceLabel(e.source),
-			sub: e.method ?? "",
+			sub: e.key_kind === "Personal" ? __("Answered with their own key") : (e.method ?? ""),
 		},
 		{ label: __("Outcome"), value: outcomeText(e), sub: durationText(e.duration_ms) },
 	]

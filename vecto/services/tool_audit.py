@@ -326,6 +326,12 @@ def get(ref: str) -> dict:
 		chain=shape_rows(chain),
 		chain_total=chain_total,
 		conversation=_conversation_context(doc),
+		# Which key answered (brief 0050): Personal when a person's own key did. Not secret, so every reader sees it.
+		key_kind=(
+			frappe.db.get_value("Vecto AI Message", doc.chat_message, "key_kind")
+			if doc.get("chat_message")
+			else None
+		),
 	)
 	return out
 

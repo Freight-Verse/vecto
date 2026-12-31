@@ -1,0 +1,46 @@
+{
+ "actions": [],
+ "creation": "2026-12-31 18:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "description": "A model a person's own key offers (brief 0050): shown under My Models when on.",
+ "field_order": [
+  "model_id",
+  "title",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "model_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Model ID",
+   "reqd": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title"
+  },
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "On"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-31 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Personal Key Model",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

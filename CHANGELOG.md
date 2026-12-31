@@ -6,6 +6,11 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Personal keys: a TMS Admin can let people add their own Anthropic or OpenAI key (Settings → AI Models → Personal
+  Keys), for the roles they pick, and choose what happens when a person's key fails. Settings → My AI Models shows the
+  company models a person can use, their own keys (only the last four characters) with the models each shows under
+  My Models in the chat's picker, and the model new chats start with. Only the owner sees their key, not even a TMS
+  Admin; answers on an own key are billed to it and marked in the AI Audit Log.
 - Settings → AI Models (Vecto AI group): a TMS Admin connects Anthropic, OpenAI or an OpenAI-compatible URL from
   Vecto, without Frappe's own Settings → Models. Test Connection lists the models the key may use (or says why it
   couldn't connect); the admin turns some on, picks the default for everyone and sees a preview before Connect.

@@ -70,6 +70,9 @@
   "chat_max_tokens",
   "chat_on_failure",
   "chat_let_choose",
+  "personal_keys_on",
+  "personal_key_roles",
+  "personal_on_failure",
   "edi_section",
   "edi_isa_qualifier",
   "edi_isa_id",
@@ -512,6 +515,28 @@
    "description": "Off: everyone chats with the default model for their role."
   },
   {
+   "default": "0",
+   "description": "People add their own Anthropic or OpenAI key; its models show under My Models. Turning it on agrees that chats with own keys go to those providers' public endpoints (brief 0050).",
+   "fieldname": "personal_keys_on",
+   "fieldtype": "Check",
+   "label": "Let People Add Their Own Keys"
+  },
+  {
+   "description": "Who may add a key. None: TMS Admins only.",
+   "fieldname": "personal_key_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles That Can Add Keys",
+   "options": "Has Role"
+  },
+  {
+   "default": "Show the Problem",
+   "description": "When a person's own key is refused or its provider doesn't answer.",
+   "fieldname": "personal_on_failure",
+   "fieldtype": "Select",
+   "label": "If Your Key Fails",
+   "options": "Show the Problem\nUse the Company Default"
+  },
+  {
    "fieldname": "edi_section",
    "fieldtype": "Section Break",
    "label": "EDI"
@@ -603,7 +628,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-31 10:00:00.000000",
+ "modified": "2026-12-31 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

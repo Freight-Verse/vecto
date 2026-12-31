@@ -1,0 +1,474 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Personal keys (brief 0050 part 2, boards 125, 132, 123): people add their own Anthropic or OpenAI key, and its
+models show under My Models in the chat's picker.
+
+- A key is one Vecto AI Personal Key per person and provider, readable only by that person: not TMS Admins, not System
+  Managers (decision 3). It is never sent back: screens see its last four characters.
+- A TMS Admin turns personal keys on and picks the roles that may add them; none picked: TMS Admins only. Turning them
+  on is the admin's agreement that chats with own keys go to those providers' public endpoints (DECISION_LOG
+  2026-12-31). Off, or a role lost: the keys stay but aren't used.
+- A person's Start New Chats With is kept in their Vecto Layout for the chat (board 125).
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import cint, cstr, now_datetime
+
+from vecto.exceptions import VectoError
+from vecto.integrations import llm
+from vecto.services.load_edit import _error
+from vecto.services.preview import field_change, preview, realtime_mark, rollback_quietly
+
+DOCTYPE = "Vecto AI Personal Key"
+ADMIN_ROLES = {"TMS Admin", "System Manager"}
+KINDS = {"anthropic": "Anthropic", "openai": "OpenAI"}  # public endpoints only (brief 0050)
+PREFIX = "own"  # a model from an own key is named own:<kind>:<model ID> in the picker and the chat
+MAX_MODELS = 100
+SAVEPOINT = "vecto_ai_keys"
+ON_FAILURE = ("Show the Problem", "Use the Company Default")
+LAYOUT_PAGE = "vecto-ai-chat"
+
+
+# --- saving -------------------------------------------------------------------------------------------------------
+
+
+def check_service_save(doc) -> None:
+	"""Keys are saved and deleted only by this service: a plain save through Desk, REST or the generic tools is
+	refused, so nobody writes another person's key."""
+	if not doc.flags.get("vecto_ai_keys"):
+		frappe.throw(_("Your own AI keys are changed only from My AI Models."), frappe.PermissionError)
+
+
+def _save(doc, *, insert: bool = False):
+	doc.flags.vecto_ai_keys = True
+	# ignore_permissions: nobody may write keys by hand; this service checks the person and the policy (decision 3).
+	if insert:
+		return doc.insert(ignore_permissions=True)
+	return doc.save(ignore_permissions=True)
+
+
+def _delete(doc) -> None:
+	doc.flags.vecto_ai_keys = True
+	doc.delete(ignore_permissions=True)  # the person's own key, checked above (decision 3)
+
+
+def _result(dry_run: bool) -> dict:
+	return {"ok": False, "dry_run": bool(dry_run), "replayed": False, "preview": None, "errors": []}
+
+
+# --- who may ------------------------------------------------------------------------------------------------------
+
+
+def key_roles() -> list[str]:
+	"""Roles That Can Add Keys, as stored now."""
+	return frappe.get_all(
+		"Has Role",
+		filters={"parenttype": "TMS Settings", "parentfield": "personal_key_roles"},
+		pluck="role",
+		order_by="idx asc",
+	)
+
+
+def may_add(user: str | None = None, values: dict | None = None) -> bool:
+	"""Whether this person may add and use own keys now: personal keys on, a desk user, and one of the roles that may
+	(none picked: TMS Admins only)."""
+	from vecto.services.chat import _desk_user, _roles
+
+	user = user or frappe.session.user
+	values = values if values is not None else frappe.db.get_singles_dict("TMS Settings")
+	if not cint(values.get("personal_keys_on")) or not _desk_user(user):
+		return False
+	roles = _roles(user) | (ADMIN_ROLES if user == "Administrator" else set())
+	allowed = set(key_roles())
+	return bool(roles & allowed) if allowed else bool(roles & ADMIN_ROLES)
+
+
+def _not_permitted() -> dict:
+	return _error(
+		"NOT_PERMITTED",
+		_("You may not add your own AI keys."),
+		_("A TMS Admin turns on personal keys for your role in Settings → AI Models."),
+	)
+
+
+# --- names --------------------------------------------------------------------------------------------------------
+
+
+def own_name(kind: str, model_id: str) -> str:
+	return f"{PREFIX}:{kind}:{model_id}"
+
+
+def parse(name: str | None) -> tuple[str, str] | None:
+	"""(kind, model ID) of an own model's name, or None for a company model."""
+	parts = cstr(name).split(":", 2)
+	if len(parts) == 3 and parts[0] == PREFIX and parts[1] in KINDS and parts[2]:
+		return parts[1], parts[2]
+	return None
+
+
+def _key_name(user: str, kind: str) -> str | None:
+	return frappe.db.get_value(DOCTYPE, {"person": user, "provider_kind": kind})
+
+
+def _keys(user: str) -> list:
+	names = frappe.get_all(DOCTYPE, filters={"person": user}, pluck="name", order_by="provider_kind asc")
+	return [frappe.get_doc(DOCTYPE, n) for n in names]
+
+
+# --- what the chat uses -------------------------------------------------------------------------------------------
+
+
+def own_models(user: str, values: dict | None = None) -> list[dict]:
+	"""The models this person's own keys turn on, as picker entries (group My Models), when they may use them."""
+	if not may_add(user, values):
+		return []
+	out = []
+	for doc in _keys(user):
+		for row in doc.models:
+			if cint(row.enabled):
+				out.append(
+					{
+						"name": own_name(doc.provider_kind, row.model_id),
+						"title": row.title or row.model_id,
+						"provider": _(KINDS[doc.provider_kind]),
+						"tag": "",
+						"note": _("Your key"),
+						"own": True,
+					}
+				)
+	return out
+
+
+def credentials(user: str, name: str) -> tuple[str, str, str]:
+	"""(route, model ID, key) for an own model the person may use now. Raises VectoError NOT_SET_UP."""
+	parsed = parse(name)
+	doc_name = parsed and may_add(user) and _key_name(user, parsed[0])
+	if doc_name:
+		doc = frappe.get_doc(DOCTYPE, doc_name)
+		row = next((r for r in doc.models if r.model_id == parsed[1] and cint(r.enabled)), None)
+		key = doc.get_password("api_key", raise_exception=False)
+		if row and key:
+			return parsed[0], parsed[1], key
+	raise VectoError(
+		"NOT_SET_UP",
+		_("Your own key for this model can't be used now."),
+		_("Check My AI Models, or pick a company model."),
+	)
+
+
+def own_destinations() -> set[str]:
+	"""Where own keys send chats: the two providers' public endpoints (the admin's switch agreed to them)."""
+	return {llm.own_destination(k) for k in KINDS}
+
+
+def saved_default(user: str) -> str | None:
+	"""The person's Start New Chats With, from their Vecto Layout for the chat."""
+	from vecto.services.layout import _row, layout_key
+
+	row = _row(
+		layout_key("User", user, LAYOUT_PAGE)
+	)  # only the person's own row: no role or app layout sets it
+	chat = (row["layout"].get("chat") if row else None) or {}
+	return (cstr(chat.get("default_model")) or None) if isinstance(chat, dict) else None
+
+
+# --- the person's screen (board 132) ------------------------------------------------------------------------------
+
+
+def mine() -> dict:
+	"""My AI Models: {can_add, kinds, keys: [{kind, label, last_four, last_tested, added, models: [{model_id, title,
+	enabled, company}]}], company_models, unavailable (company models their roles don't allow), choices (models a new
+	chat may start with), defaults: {default_model, on_failure}}."""
+	from vecto.services.chat import state
+
+	user = frappe.session.user
+	values = frappe.db.get_singles_dict("TMS Settings")
+	now = state(user)
+	company = [m for m in now["models"] if not m.get("own")]
+	given = _company_ids(user)
+	keys = []
+	for doc in _keys(user):
+		keys.append(
+			{
+				"kind": doc.provider_kind,
+				"label": _(KINDS[doc.provider_kind]),
+				"last_four": doc.last_four or "",
+				"last_tested": cstr(doc.last_tested) or None,
+				"added": cstr(doc.creation),
+				"models": [
+					{
+						"model_id": r.model_id,
+						"title": r.title or r.model_id,
+						"enabled": bool(cint(r.enabled)),
+						"company": r.model_id in given,  # the company already gives them this one
+					}
+					for r in doc.models
+				],
+			}
+		)
+	return {
+		"can_add": may_add(user, values),
+		"kinds": [{"kind": k, "label": _(v)} for k, v in KINDS.items()],
+		"keys": keys,
+		"company_models": company,
+		"unavailable": [{"title": m["title"], "roles": m["roles"]} for m in now["unavailable"]],
+		"choices": now["models"],
+		"defaults": {
+			"default_model": now["default"],
+			"on_failure": values.get("personal_on_failure") or ON_FAILURE[0],
+		},
+	}
+
+
+def _company_ids(user: str) -> set[str]:
+	"""Model IDs (without their route) of the company models this person may use: an own key's copy of one is off at
+	first (board 132: "your company already gives you this one")."""
+	from vecto.services.chat import models_for
+
+	names = [m["name"] for m in models_for(user)]
+	if not names:
+		return set()
+	ids = frappe.get_all("Flow Model", filters={"name": ("in", names)}, pluck="model_id")
+	return {cstr(i).split("/", 1)[-1] for i in ids if i}
+
+
+def _check_kind(kind: str) -> None:
+	if kind not in KINDS:
+		e = VectoError("INVALID_VALUE", _("Pick Anthropic or OpenAI."))
+		e.field = "kind"
+		raise e
+
+
+def _typed(api_key: str | None) -> str | None:
+	from vecto.services.ai_models import _typed_key
+
+	return _typed_key(api_key)
+
+
+def _listed(kind: str, key: str) -> list[dict]:
+	"""The models the provider offers this key that can chat ([{model_id, title}]): raises the provider's problem."""
+	return [m for m in llm.list_models(kind, key)[:MAX_MODELS] if m.get("model_id")]
+
+
+def test(kind: str, *, api_key: str | None = None) -> dict:
+	"""Tests a key (the one typed, else the saved one) and lists its models; saves nothing. Returns {ok, models:
+	[{model_id, title, company}], errors} (codes: NOT_PERMITTED, INVALID_VALUE, NO_KEY and the provider's AI_*)."""
+	out = {"ok": False, "models": [], "errors": []}
+	user = frappe.session.user
+	if not may_add(user):
+		out["errors"] = [_not_permitted()]
+		return out
+	try:
+		_check_kind(kind)
+		key = _typed(api_key)
+		if not key:
+			name = _key_name(user, kind)
+			key = name and frappe.get_doc(DOCTYPE, name).get_password("api_key", raise_exception=False)
+		if not key:
+			out["errors"] = [_error("NO_KEY", _("Paste your key."), field="api_key")]
+			return out
+		listed = _listed(kind, key)
+	except VectoError as e:
+		out["errors"] = [_error(e.code, e.message, e.hint, field=getattr(e, "field", None) or "api_key")]
+		return out
+	company = _company_ids(user)
+	out["models"] = [{**m, "company": m["model_id"] in company} for m in listed]
+	out["ok"] = True
+	return out
+
+
+def _model_ids(models) -> list[str] | None:
+	if models is None:
+		return None
+	if not isinstance(models, list) or not all(isinstance(m, str) for m in models):
+		e = VectoError("INVALID_VALUE", _("models is a list of Model IDs."))
+		e.field = "models"
+		raise e
+	return list(dict.fromkeys(m.strip() for m in models if m.strip()))
+
+
+def save(
+	kind: str,
+	*,
+	api_key: str | None = None,
+	models: list | None = None,
+	dry_run: bool = True,
+) -> dict:
+	"""Adds the person's own key for a provider, replaces it, or turns its models on and off (board 132). A typed key
+	is tested at the provider first, and its models listed again; `models`: the Model IDs to turn on (none given on a
+	new key: all but the ones the company already gives them). Returns {ok, dry_run, replayed, preview, errors}
+	(codes: NOT_PERMITTED, INVALID_VALUE, NO_KEY, NO_CHANGE, VALIDATION and the provider's AI_*)."""
+	result = _result(dry_run)
+	user = frappe.session.user
+	if not may_add(user):
+		result["errors"] = [_not_permitted()]
+		return result
+	try:
+		_check_kind(kind)
+		key = _typed(api_key)
+		chosen = _model_ids(models)
+	except VectoError as e:
+		result["errors"] = [_error(e.code, e.message, e.hint, field=getattr(e, "field", None) or "api_key")]
+		return result
+	name = _key_name(user, kind)
+	if not name and not key:
+		result["errors"] = [_error("NO_KEY", _("Paste your key."), field="api_key")]
+		return result
+	label = _(KINDS[kind])
+	doc = frappe.get_doc(DOCTYPE, name) if name else frappe.new_doc(DOCTYPE)
+	was = {r.model_id: (r.title, bool(cint(r.enabled))) for r in doc.get("models") or []}
+	if key:
+		try:
+			listed = _listed(kind, key)
+		except VectoError as e:
+			result["errors"] = [_error(e.code, e.message, e.hint, field="api_key")]
+			return result
+		offered = {m["model_id"]: m.get("title") or m["model_id"] for m in listed}
+	else:
+		offered = {m: t for m, (t, _on) in was.items()}
+	if chosen is None:
+		company = _company_ids(user) if not name or key else set()
+		on = {m for m in offered if (was[m][1] if m in was else m not in company)}
+	else:
+		unknown = [m for m in chosen if m not in offered]
+		if unknown:
+			result["errors"] = [
+				_error(
+					"INVALID_VALUE",
+					_("Your key doesn't offer {0}.").format(", ".join(unknown[:5])),
+					_("Test the key and pick from its models."),
+					field="models",
+				)
+			]
+			return result
+		on = set(chosen)
+	changes = []
+	if not name:
+		changes.append(field_change(DOCTYPE, None, "provider_kind", None, label))
+	if key:
+		changes.append(
+			field_change(
+				DOCTYPE, name, "api_key", _("Set") if name else None, _("Replaced") if name else _("Set")
+			)
+		)
+	now_on = sorted(offered[m] for m in on)
+	before_on = sorted(t for m, (t, enabled) in was.items() if enabled and m in offered)
+	if now_on != before_on or set(offered) != set(was):
+		changes.append(
+			field_change(
+				DOCTYPE, name, "models", ", ".join(before_on) or None, ", ".join(now_on) or _("None")
+			)
+		)
+	if not changes:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+	notes = [
+		_("{0} bills your account for chats with these models, not the company's.").format(label),
+		_(
+			"What you ask, including company loads and customers, goes to {0}. Permissions, previews and the audit "
+			"log stay the same; your admin sees the token count, never the key."
+		).format(label),
+	]
+	result["preview"] = preview(changes=changes, notifications=notes)
+	mark = realtime_mark()
+	frappe.db.savepoint(SAVEPOINT)
+	try:
+		doc.update({"person": user, "provider_kind": kind})
+		if key:
+			doc.api_key = key
+			doc.last_four = key[-4:]
+			doc.last_tested = now_datetime()
+		doc.set(
+			"models",
+			[{"model_id": m, "title": t, "enabled": int(m in on)} for m, t in offered.items()],
+		)
+		_save(doc, insert=not name)
+	except (frappe.ValidationError, VectoError) as e:
+		rollback_quietly(SAVEPOINT, mark)
+		frappe.clear_last_message()
+		result.update(preview=None, errors=[_error("VALIDATION", cstr(getattr(e, "message", None) or e))])
+		return result
+	if dry_run:
+		rollback_quietly(SAVEPOINT, mark)
+	result["ok"] = True
+	return result
+
+
+def remove(kind: str, *, dry_run: bool = True) -> dict:
+	"""Removes the person's own key for a provider: the record goes, and its models leave My Models. Chats it answered
+	stay. Returns {ok, dry_run, replayed, preview, errors} (codes: INVALID_VALUE, NOT_FOUND)."""
+	result = _result(dry_run)
+	user = frappe.session.user
+	try:
+		_check_kind(kind)
+	except VectoError as e:
+		result["errors"] = [_error(e.code, e.message, field="kind")]
+		return result
+	name = _key_name(user, kind)  # anyone may remove their own key, even after losing the role
+	if not name:
+		result["errors"] = [_error("NOT_FOUND", _("You have no {0} key.").format(_(KINDS[kind])))]
+		return result
+	doc = frappe.get_doc(DOCTYPE, name)
+	on = [r.title or r.model_id for r in doc.models if cint(r.enabled)]
+	result["preview"] = preview(
+		changes=[field_change(DOCTYPE, name, "api_key", _("Set"), _("Removed"))],
+		notifications=[_("These leave My Models: {0}.").format(", ".join(on))] if on else [],
+	)
+	mark = realtime_mark()
+	frappe.db.savepoint(SAVEPOINT)
+	_delete(doc)
+	if dry_run:
+		rollback_quietly(SAVEPOINT, mark)
+	result["ok"] = True
+	return result
+
+
+def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
+	"""The person's Start New Chats With (board 132): a model they may chat with now, or empty for their role's
+	default. Kept in their Vecto Layout for the chat. Returns {ok, dry_run, replayed, preview, errors} (codes:
+	MODEL_NOT_ALLOWED, NO_CHANGE)."""
+	from vecto.services import layout
+	from vecto.services.chat import state
+
+	result = _result(dry_run)
+	user = frappe.session.user
+	default_model = cstr(default_model).strip() or None
+	now = state(user)
+	if default_model and not any(m["name"] == default_model for m in now["models"]):
+		result["errors"] = [
+			_error(
+				"MODEL_NOT_ALLOWED",
+				_("You may not chat with {0}.").format(default_model),
+				_("Pick one of your models."),
+				field="default_model",
+			)
+		]
+		return result
+	was = saved_default(user)
+	if was == default_model:
+		result["errors"] = [_error("NO_CHANGE", _("Nothing to change."))]
+		return result
+
+	def title(name):
+		return (
+			next((m["title"] for m in now["models"] if m["name"] == name), name)
+			if name
+			else _("Your role's default")
+		)
+
+	result["preview"] = preview(
+		changes=[
+			field_change(
+				"Vecto Layout", None, "default_model", title(was) if was else None, title(default_model)
+			)
+		]
+	)
+	if not dry_run:
+		current = layout.get_layout(LAYOUT_PAGE, user)["layout"]  # carries the layout version
+		chat = dict(current.get("chat") or {})
+		chat["default_model"] = default_model
+		layout.save_user_layout(LAYOUT_PAGE, {**current, "chat": chat})
+	result["ok"] = True
+	return result

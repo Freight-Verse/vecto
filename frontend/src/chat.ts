@@ -6,7 +6,15 @@ import { __ } from "@/translate"
 export const CHAT_EVENT = "vecto_chat"
 
 // tag (Best, Balanced, Fast) and note come from AI Models (brief 0050); both may be empty.
-export type ChatModel = { name: string; title: string; provider: string; tag?: string; note?: string }
+// `own`: a model from the person's own key (brief 0050), shown under My Models.
+export type ChatModel = {
+	name: string
+	title: string
+	provider: string
+	tag?: string
+	note?: string
+	own?: boolean
+}
 // A model the person may not use: greyed in the picker, with the roles that may (board 123).
 export type UnavailableModel = ChatModel & { roles: string[] }
 export type ChatStatus = {
@@ -15,6 +23,8 @@ export type ChatStatus = {
 	models: ChatModel[]
 	unavailable?: UnavailableModel[]
 	default: string | null
+	// Their role's default among company models (brief 0050): what answers when their own key fails.
+	company_default?: string | null
 	// Let People Choose a Model: off, everyone chats with their role's default and the picker is hidden.
 	choose?: boolean
 	can_manage: boolean
@@ -441,9 +451,10 @@ export function pickerGroups(
 	chosen: string | null,
 ): { group: string; note: string; rows: PickerRow[] }[] {
 	if (!status?.ready || status.choose === false) return []
-	const allowed = status.models ?? []
+	const allowed = (status.models ?? []).filter((m) => !m.own)
+	const mine = (status.models ?? []).filter((m) => m.own)
 	const others = status.unavailable ?? []
-	if (allowed.length + others.length < 2) return []
+	if (allowed.length + mine.length + others.length < 2) return []
 	const line = (m: ChatModel, extra?: string) => [m.provider, m.note, extra].filter(Boolean).join(" · ")
 	const rows: PickerRow[] = [
 		...allowed.map((m) => ({
@@ -463,5 +474,19 @@ export function pickerGroups(
 			disabled: true,
 		})),
 	]
-	return [{ group: __("Company"), note: __("Paid by your company"), rows }]
+	const groups = [{ group: __("Company"), note: __("Paid by your company"), rows }]
+	if (mine.length)
+		groups.push({
+			group: __("My Models"),
+			note: __("Your key"),
+			rows: mine.map((m) => ({
+				name: m.name,
+				label: m.title,
+				tag: "",
+				description: m.provider,
+				selected: m.name === chosen,
+				disabled: false,
+			})),
+		})
+	return groups.filter((g) => g.rows.length)
 }

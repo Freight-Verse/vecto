@@ -1,0 +1,346 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Personal keys (brief 0050 part 2): owner-only keys, the admin's switch and roles, My Models in the chat, the
+person's key on every request, If Your Key Fails, and Start New Chats With. No network: the provider's model list and
+litellm are patched."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from vecto.exceptions import VectoError
+from vecto.services import ai_keys, ai_models, chat
+from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says
+from vecto.tests.test_roles import user_with
+
+OWN_KEY = "sk-ant-own-test-1234"
+LISTED = [
+	{"model_id": "claude-opus-5-5", "title": "Claude Opus 5.5"},  # the company gives it too (MODEL)
+	{"model_id": "claude-fable-5-2", "title": "Claude Fable 5.2"},
+]
+FABLE = ai_keys.own_name("anthropic", "claude-fable-5-2")
+
+
+class TestPersonalKeys(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		provider = frappe.db.exists("Flow Provider", "anthropic")
+		if provider:
+			doc = frappe.get_doc("Flow Provider", "anthropic")
+			doc.update({"enabled": 1, "api_key": KEY, "base_url": None})
+			doc.save()
+		else:
+			frappe.get_doc(
+				{"doctype": "Flow Provider", "provider": "anthropic", "enabled": 1, "api_key": KEY}
+			).insert()
+		for title, roles in ((MODEL, []), (ROLE_MODEL, [{"role": "Dispatcher"}])):
+			if not frappe.db.exists("Flow Model", title):
+				frappe.get_doc(
+					{
+						"doctype": "Flow Model",
+						"title": title,
+						"enabled": 1,
+						"provider": "anthropic",
+						"model_id": "anthropic/claude-opus-5-5",
+						"api_key": KEY,
+						"roles": roles,
+					}
+				).insert()
+		cls.dispatcher = user_with("Dispatcher")
+		cls.finance = user_with("TMS Finance")
+		cls.other = "_test_other_dispatcher@example.com"  # a second person in the same role
+		if not frappe.db.exists("User", cls.other):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": cls.other,
+					"first_name": "Other",
+					"send_welcome_email": 0,
+					"roles": [{"role": "Dispatcher"}],
+				}
+			).insert(ignore_permissions=True)
+		cls.admin = user_with("TMS Admin")
+		cls.website = (
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": "_test-own-key-website@example.com",
+					"first_name": "Web",
+					"user_type": "Website User",
+					"send_welcome_email": 0,
+				}
+			)
+			.insert(ignore_if_duplicate=True, ignore_permissions=True)
+			.name
+		)
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		was = frappe.db.get_singles_dict("TMS Settings")
+		keep = (
+			"chat_model",
+			"chat_sends_data",
+			"chat_consent",
+			"chat_let_choose",
+			"personal_keys_on",
+			"personal_on_failure",
+		)
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", {f: was.get(f) for f in keep})
+		roles = ai_keys.key_roles()
+		self.addCleanup(self.set_roles, roles)
+		agreed = sorted(d["destination"] for d in chat.destinations())
+		frappe.db.set_single_value(
+			"TMS Settings",
+			{
+				"chat_model": MODEL,
+				"chat_sends_data": 1,
+				"chat_consent": json.dumps(agreed),
+				"chat_let_choose": 1,
+				"personal_keys_on": 1,
+				"personal_on_failure": "Show the Problem",
+			},
+		)
+		self.set_roles(["Dispatcher"])
+		frappe.db.delete(ai_keys.DOCTYPE)
+		frappe.db.delete("Vecto Layout", {"page": ai_keys.LAYOUT_PAGE})
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def set_roles(self, roles):
+		frappe.db.delete("Has Role", {"parenttype": "TMS Settings", "parentfield": "personal_key_roles"})
+		for i, r in enumerate(roles, 1):
+			frappe.get_doc(
+				{
+					"doctype": "Has Role",
+					"parenttype": "TMS Settings",
+					"parentfield": "personal_key_roles",
+					"parent": "TMS Settings",
+					"role": r,
+					"idx": i,
+				}
+			).db_insert()
+
+	def add_key(self, user, models=None, key=OWN_KEY):
+		frappe.set_user(user)
+		with patch("vecto.integrations.llm.list_models", return_value=LISTED) as listed:
+			done = ai_keys.save("anthropic", api_key=key, models=models, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(listed.call_args.args[:2], ("anthropic", key))
+		return frappe.db.get_value(ai_keys.DOCTYPE, {"person": user})
+
+	# --- the key is the person's own ----------------------------------------------------------------------------
+
+	def test_adding_a_key_tests_it_and_turns_on_the_models_the_company_doesnt_give(self):
+		frappe.set_user(self.dispatcher)
+		with patch("vecto.integrations.llm.list_models", return_value=LISTED):
+			shown = ai_keys.save("anthropic", api_key=OWN_KEY)
+		self.assertTrue(shown["ok"], shown["errors"])
+		self.assertFalse(frappe.db.exists(ai_keys.DOCTYPE, {"person": self.dispatcher}))  # a dry run
+		self.assertNotIn(OWN_KEY, json.dumps(shown))
+		self.assertTrue(any("bills your account" in n for n in shown["preview"]["notifications"]))
+		name = self.add_key(self.dispatcher)
+		doc = frappe.get_doc(ai_keys.DOCTYPE, name)
+		self.assertEqual(doc.last_four, "1234")
+		self.assertEqual(doc.get_password("api_key"), OWN_KEY)
+		self.assertEqual(
+			{r.model_id: r.enabled for r in doc.models}, {"claude-opus-5-5": 0, "claude-fable-5-2": 1}
+		)
+		mine = ai_keys.mine()
+		self.assertNotIn(OWN_KEY, json.dumps(mine, default=str))
+		self.assertEqual(mine["keys"][0]["last_four"], "1234")
+
+	def test_a_refused_key_saves_nothing(self):
+		frappe.set_user(self.dispatcher)
+		error = VectoError("AI_AUTH", "api.anthropic.com refused the key.", "Check the key.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error):
+			refused = ai_keys.save("anthropic", api_key="sk-bad-0000", dry_run=False)
+		self.assertEqual(refused["errors"][0]["code"], "AI_AUTH")
+		self.assertFalse(frappe.db.exists(ai_keys.DOCTYPE, {"person": self.dispatcher}))
+
+	def test_only_the_owner_can_read_a_key_anywhere(self):
+		name = self.add_key(self.dispatcher)
+		for user in (self.other, self.admin, self.website, user_with("System Manager")):
+			frappe.set_user(user)
+			try:
+				listed = frappe.get_list(ai_keys.DOCTYPE, pluck="name")
+			except frappe.PermissionError:
+				listed = []  # a Website User has no read at all
+			self.assertEqual(listed, [], user)
+			self.assertFalse(frappe.has_permission(ai_keys.DOCTYPE, "read", name), user)
+			self.assertEqual(ai_keys.mine()["keys"], [], user)
+		frappe.set_user(self.dispatcher)
+		self.assertEqual(frappe.get_list(ai_keys.DOCTYPE, pluck="name"), [name])
+
+	def test_a_key_is_never_saved_or_deleted_outside_the_service(self):
+		name = self.add_key(self.dispatcher)
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc(ai_keys.DOCTYPE, name)
+		doc.api_key = "sk-swapped-0000"
+		self.assertRaises(frappe.PermissionError, doc.save)
+		self.assertRaises(frappe.PermissionError, doc.delete)
+
+	def test_who_may_add_a_key(self):
+		frappe.set_user(self.finance)
+		self.assertEqual(ai_keys.save("anthropic", api_key=OWN_KEY)["errors"][0]["code"], "NOT_PERMITTED")
+		self.assertFalse(ai_keys.mine()["can_add"])
+		self.assertTrue(ai_keys.may_add(self.dispatcher))
+		self.set_roles([])  # none picked: TMS Admins only
+		self.assertFalse(ai_keys.may_add(self.dispatcher))
+		self.assertTrue(ai_keys.may_add(self.admin))
+		self.set_roles(["Dispatcher"])
+		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
+		self.assertFalse(ai_keys.may_add(self.dispatcher))
+
+	def test_turning_models_on_and_removing_the_key(self):
+		self.add_key(self.dispatcher)
+		self.assertEqual(ai_keys.save("anthropic", models=["nope"])["errors"][0]["code"], "INVALID_VALUE")
+		done = ai_keys.save("anthropic", models=["claude-opus-5-5", "claude-fable-5-2"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertEqual(
+			{m["model_id"] for m in ai_keys.mine()["keys"][0]["models"] if m["enabled"]},
+			{"claude-opus-5-5", "claude-fable-5-2"},
+		)
+		self.assertEqual(ai_keys.remove("anthropic")["preview"]["changes"][0]["to"], "Removed")
+		self.assertTrue(ai_keys.remove("anthropic", dry_run=False)["ok"])
+		self.assertFalse(frappe.db.exists(ai_keys.DOCTYPE, {"person": self.dispatcher}))
+		self.assertEqual(ai_keys.remove("anthropic")["errors"][0]["code"], "NOT_FOUND")
+
+	# --- the chat -----------------------------------------------------------------------------------------------
+
+	def test_my_models_join_the_picker_while_keys_are_on(self):
+		self.add_key(self.dispatcher)
+		now = chat.state()
+		own = [m for m in now["models"] if m.get("own")]
+		self.assertEqual([m["name"] for m in own], [FABLE])
+		self.assertTrue(any(m["name"] == ROLE_MODEL for m in now["models"]))
+		frappe.db.set_single_value("TMS Settings", "chat_let_choose", 0)
+		self.assertFalse(any(m.get("own") for m in chat.state()["models"]))
+		frappe.db.set_single_value("TMS Settings", {"chat_let_choose": 1, "personal_keys_on": 0})
+		self.assertFalse(any(m.get("own") for m in chat.state()["models"]))
+
+	def ask(self, model):
+		with patch("vecto.services.chat.frappe.enqueue"):
+			sent = chat.send("Where is L-00042?", model=model, dry_run=False)
+		self.assertTrue(sent["ok"], sent["errors"])
+		return sent["message"]
+
+	def run_answer(self, message, side_effect):
+		with (
+			patch("litellm.completion", side_effect=side_effect) as completion,
+			patch("vecto.services.chat.frappe.publish_realtime"),
+			patch("vecto.mcp.registry.frappe.enqueue"),
+		):
+			chat.run(message)
+		return completion, frappe.get_doc("Vecto AI Message", message)
+
+	def test_an_answer_on_my_model_uses_my_key(self):
+		self.add_key(self.dispatcher)
+		message = self.ask(FABLE)
+		row = frappe.get_doc("Vecto AI Message", message)
+		self.assertEqual((row.model, row.own_model, row.key_kind), (None, FABLE, "Personal"))
+		completion, done = self.run_answer(message, lambda **kw: iter(says("On its way.")))
+		self.assertEqual(done.status, "done", done.parts)
+		sent = completion.call_args.kwargs
+		self.assertEqual((sent["model"], sent["api_key"]), ("anthropic/claude-fable-5-2", OWN_KEY))
+		self.assertNotIn("api_base", sent)  # the provider's public endpoint
+		self.assertEqual(chat.conversation(done.conversation)["messages"][-1]["model"], FABLE)
+		# The AI Audit Log says an own key answered, to an admin too (never the key).
+		from vecto.mcp import registry
+		from vecto.services import tool_audit
+
+		frappe.set_user("Administrator")
+		audit = registry.write_audit(
+			{
+				"tool": "vecto_chat_status",
+				"source": "chat",
+				"user": self.dispatcher,
+				"status": "Success",
+				"args": "{}",
+				"conversation": done.conversation,
+				"chat_message": message,
+			}
+		)
+		frappe.set_user(self.admin)
+		entry = tool_audit.get(audit)
+		self.assertEqual(entry["key_kind"], "Personal")
+		self.assertNotIn(OWN_KEY, frappe.as_json(entry))
+
+	def test_a_key_turned_off_meanwhile_isnt_used(self):
+		self.add_key(self.dispatcher)
+		message = self.ask(FABLE)
+		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
+		completion, done = self.run_answer(message, lambda **kw: iter(says("x")))
+		completion.assert_not_called()
+		self.assertEqual(done.status, "failed")
+
+	def test_if_my_key_fails_the_company_default_answers_when_the_admin_says_so(self):
+		self.add_key(self.dispatcher)
+		refused = type("AuthenticationError", (Exception,), {})
+
+		def provider(**kw):
+			if kw["api_key"] == OWN_KEY:
+				raise refused("bad key")
+			return iter(says("From the company model."))
+
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Show the Problem")
+		_, failed = self.run_answer(self.ask(FABLE), provider)
+		self.assertEqual(failed.status, "failed")
+		frappe.db.set_single_value("TMS Settings", "personal_on_failure", "Use the Company Default")
+		completion, done = self.run_answer(self.ask(FABLE), provider)
+		self.assertEqual(done.status, "done", done.parts)
+		self.assertEqual((done.model, done.key_kind), (chat.state()["company_default"], "Company"))
+		self.assertEqual(completion.call_args.kwargs["api_key"], KEY)
+
+	def test_a_failed_company_model_never_moves_on_to_my_key(self):
+		self.add_key(self.dispatcher, models=["claude-fable-5-2"])
+		frappe.db.set_single_value("TMS Settings", "chat_on_failure", "Try the Next Model")
+		self.addCleanup(frappe.db.set_single_value, "TMS Settings", "chat_on_failure", "Show the Problem")
+		refused = type("AuthenticationError", (Exception,), {})
+
+		def provider(**kw):
+			if kw["api_key"] != OWN_KEY:
+				raise refused("bad company key")
+			return iter(says("From my key."))
+
+		completion, done = self.run_answer(self.ask(ROLE_MODEL), provider)
+		self.assertNotIn(OWN_KEY, [c.kwargs["api_key"] for c in completion.call_args_list])
+		self.assertEqual(done.status, "failed")
+
+	def test_start_new_chats_with_my_model(self):
+		self.add_key(self.dispatcher)
+		refused = ai_keys.save_defaults("own:anthropic:not-mine")
+		self.assertEqual(refused["errors"][0]["code"], "MODEL_NOT_ALLOWED")
+		self.assertFalse(ai_keys.save_defaults(FABLE)["dry_run"] is False)
+		self.assertTrue(ai_keys.save_defaults(FABLE, dry_run=False)["ok"])
+		self.assertEqual(chat.state()["default"], FABLE)
+		self.assertEqual(ai_keys.save_defaults(FABLE)["errors"][0]["code"], "NO_CHANGE")
+		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
+		self.assertEqual(chat.state()["default"], chat.state()["company_default"])  # not while keys are off
+
+	# --- the admin's switch -------------------------------------------------------------------------------------
+
+	def test_turning_personal_keys_on_names_where_chats_go(self):
+		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
+		frappe.set_user(self.dispatcher)
+		refused = ai_models.save_personal_keys({"on": 1})
+		self.assertEqual(refused["errors"][0]["code"], "NOT_PERMITTED")
+		frappe.set_user(self.admin)
+		shown = ai_models.save_personal_keys({"on": 1, "roles": ["Dispatcher", "TMS Finance"]})
+		self.assertTrue(shown["ok"], shown["errors"])
+		self.assertTrue(any("api.anthropic.com" in n for n in shown["preview"]["notifications"]))
+		self.assertFalse(frappe.db.get_single_value("TMS Settings", "personal_keys_on"))
+		self.assertEqual(ai_models.save_personal_keys({"bad": 1})["errors"][0]["code"], "FIELD_NOT_EDITABLE")
+		self.assertEqual(
+			ai_models.save_personal_keys({"on_failure": "x"})["errors"][0]["code"], "INVALID_VALUE"
+		)
+		done = ai_models.save_personal_keys({"on": 1, "roles": ["Dispatcher", "TMS Finance"]}, dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertTrue(frappe.db.get_single_value("TMS Settings", "personal_keys_on"))
+		self.assertEqual(ai_keys.key_roles(), ["Dispatcher", "TMS Finance"])
+		self.assertEqual(ai_models.overview()["personal"]["roles"], ["Dispatcher", "TMS Finance"])

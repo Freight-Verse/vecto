@@ -188,6 +188,13 @@
 					/>
 				</div>
 			</section>
+
+			<PersonalKeysSection
+				:personal="data.personal"
+				:roles="data.roles"
+				:modified="data.modified"
+				@saved="onSaved()"
+			/>
 		</template>
 
 		<template #side>
@@ -356,6 +363,7 @@ import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
 import ToneBadge from "@/components/ToneBadge.vue"
 import ConnectProviderDialog from "@/components/settings/ConnectProviderDialog.vue"
+import PersonalKeysSection from "@/components/settings/PersonalKeysSection.vue"
 import RoleChips from "@/components/settings/RoleChips.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import WritePreviewDialog from "@/components/loads/WritePreviewDialog.vue"

@@ -78,6 +78,7 @@ permission_query_conditions = {
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.get_permission_query_conditions",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.get_permission_query_conditions",
+	"Vecto AI Personal Key": "vecto.vecto_ai.doctype.vecto_ai_personal_key.vecto_ai_personal_key.get_permission_query_conditions",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.get_permission_query_conditions",
 }
 
@@ -86,6 +87,7 @@ has_permission = {
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.has_permission",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.has_permission",
+	"Vecto AI Personal Key": "vecto.vecto_ai.doctype.vecto_ai_personal_key.vecto_ai_personal_key.has_permission",
 	"Vecto Idempotency Key": "vecto.vecto_agent.doctype.vecto_idempotency_key.vecto_idempotency_key.has_permission",
 	"Vecto Layout": "vecto.vecto.doctype.vecto_layout.vecto_layout.has_permission",
 }
