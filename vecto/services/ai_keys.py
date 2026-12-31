@@ -383,12 +383,14 @@ def save(
 				DOCTYPE, name, "api_key", _("Set") if name else None, _("Replaced") if name else _("Set")
 			)
 		)
-	before = {m for m, (_t, enabled) in was.items() if enabled and m in offered}
+	# Every model on now, also one a replacement key no longer offers: the preview shows it going.
+	before = {m for m, (_t, enabled) in was.items() if enabled}
 	if on != before or set(offered) != set(was):  # by Model ID: two models may share a title
-		titles = list(offered.values())
+		known = {**{m: t for m, (t, _on) in was.items()}, **offered}
+		titles = list(known.values())
 
 		def shown(ids):  # a title two of the key's models share shows its Model ID too
-			return sorted(f"{offered[m]} ({m})" if titles.count(offered[m]) > 1 else offered[m] for m in ids)
+			return sorted(f"{known[m]} ({m})" if titles.count(known[m]) > 1 else known[m] for m in ids)
 
 		changes.append(
 			field_change(
@@ -552,7 +554,10 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 				for r in doc.models:
 					r.is_default = flags[r.name]
 				_save(doc)
-		current = layout.get_layout(LAYOUT_PAGE, user)["layout"]  # carries the layout version
+		# The person's own layout row, as saved_default reads it: not the one merged with the app's and their
+		# role's, which could already say this model (nothing would be saved) and would be copied into their row.
+		row = layout._row(layout.layout_key("User", user, LAYOUT_PAGE))
+		current = {**((row or {}).get("layout") or {}), "version": layout.LAYOUT_VERSION}
 		chat = dict(current.get("chat") or {})
 		layout_value = None if own else default_model
 		if chat.get("default_model") != layout_value:

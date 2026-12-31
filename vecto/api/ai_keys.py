@@ -24,8 +24,8 @@ PRIVATE = (
 	"choices",
 	"default_model",
 )
-# The provider: withheld without its size, which would tell Anthropic from OpenAI.
-OPAQUE = ("kind", "provider_kind")
+# All of it withheld without its size: a size alone can tell Anthropic from OpenAI (a provider's name, a model's ID).
+OPAQUE = ("kind", "provider_kind", *PRIVATE)
 Kind = Literal["anthropic", "openai"]
 
 

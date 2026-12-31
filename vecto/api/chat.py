@@ -26,10 +26,12 @@ PRIVATE = (
 	"models",
 	"default",
 )
+# The models withheld without their size, which could tell one provider's model IDs from another's.
+OPAQUE = ("model", "models", "default")
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, opaque=OPAQUE)
 def status() -> dict:
 	"""READ: Whether Vecto AI chat works for this person now, and the models they may chat with.
 
@@ -44,7 +46,7 @@ def status() -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, opaque=OPAQUE)
 def conversations(query: str | None = None, cursor: str | None = None, limit: int = 30) -> dict:
 	"""READ: This person's own Vecto AI chats, newest first.
 
@@ -62,7 +64,7 @@ def conversations(query: str | None = None, cursor: str | None = None, limit: in
 
 
 @frappe.whitelist(methods=["GET"])
-@vecto_tool(read_only=True, private=PRIVATE)
+@vecto_tool(read_only=True, private=PRIVATE, opaque=OPAQUE)
 def conversation(name: str) -> dict:
 	"""READ: One of this person's Vecto AI chats with its messages, oldest first.
 
@@ -79,7 +81,7 @@ def conversation(name: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE, opaque=OPAQUE)
 def send(
 	text: str,
 	conversation: str | None = None,
@@ -186,7 +188,7 @@ def settle_preview(
 
 
 @frappe.whitelist(methods=["POST"])
-@vecto_tool(read_only=False, idempotent=True, private=PRIVATE)
+@vecto_tool(read_only=False, idempotent=True, private=PRIVATE, opaque=OPAQUE)
 def rename(name: str, title: str, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
 	"""WRITE: Rename one of this person's Vecto AI chats.
 

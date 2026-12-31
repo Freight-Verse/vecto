@@ -302,6 +302,37 @@ class TestPersonalKeys(FrappeTestCase):
 		self.assertEqual(row.get("record_doctype"), ai_keys.DOCTYPE)  # the record is named, by its ID only
 		self.assertNotIn("nthropic", json.dumps(row, default=str))
 
+	def test_own_model_names_are_withheld_without_their_size(self):
+		import json
+
+		from vecto.mcp import registry
+
+		for tool, arg in (("vecto_chat_send", "model"), ("vecto_ai_keys_save_defaults", "default_model")):
+			spec = registry.get_spec(tool)
+			shown = json.loads(registry.redact({arg: FABLE}, private=spec.private, opaque=spec.opaque))
+			self.assertEqual(shown, {arg: "<withheld>"}, tool)
+
+	def test_a_default_my_role_already_has_is_still_saved_as_mine(self):
+		from vecto.services import layout
+
+		self.add_key(self.dispatcher)
+		merged = {
+			"version": layout.LAYOUT_VERSION,
+			"chat": {"default_model": ROLE_MODEL},
+		}  # from a role layout
+		with patch.object(layout, "get_layout", return_value={"layout": merged}):
+			self.assertTrue(ai_keys.save_defaults(ROLE_MODEL, dry_run=False)["ok"])
+		self.assertEqual(ai_keys.saved_default(self.dispatcher), ROLE_MODEL)
+
+	def test_a_replacement_key_shows_the_models_that_go(self):
+		self.add_key(self.dispatcher)  # Claude Fable 5.2 on
+		only_opus = [LISTED[0]]
+		with patch("vecto.integrations.llm.list_models", return_value=only_opus):
+			replaced = ai_keys.save("anthropic", api_key="sk-ant-own-test-5678")
+		self.assertTrue(replaced["ok"], replaced["errors"])
+		change = next(c for c in replaced["preview"]["changes"] if c["field"] == "models")
+		self.assertIn("Claude Fable 5.2", change["from"])
+
 	def test_two_models_with_one_title_can_be_switched(self):
 		twins = [
 			{"model_id": "gpt-x-2026-01", "title": "GPT X"},
