@@ -130,6 +130,25 @@ class TestSuggestedActions(FrappeTestCase):
 		deleted.assert_not_called()
 		self.assertTrue(frappe.db.exists(ai_actions.DOCTYPE, name))
 
+	def test_roles_must_be_a_list(self):
+		name = self.add(label=f"{LABEL} limited", roles=["TMS Finance"])
+		frappe.set_user(self.admin)
+		for bad in (False, 0, ""):
+			out = ai_actions.save(name, {"roles": bad})
+			self.assertEqual(out["errors"][0]["code"], "INVALID_OPTION", bad)
+		self.assertEqual(ai_actions._roles_of([name])[name], ["TMS Finance"])
+
+	def test_the_pages_old_questions_are_still_vectos_defaults(self):
+		prompts = {d["prompt"] for d in ai_actions.DEFAULTS}
+		for old in (
+			"Which loads picking up tomorrow have no carrier?",
+			"Find the customer we bill in Dallas.",
+			"Preview a new customer from this email signature.",
+			"Preview a new facility from this address.",
+			"Preview changing the dock notes of {record}.",
+		):
+			self.assertIn(old, prompts)
+
 	def test_a_new_action_reports_its_place_for_the_confirm(self):
 		frappe.set_user(self.admin)
 		seen = ai_actions.save(None, {"label": f"{LABEL} placed", "prompt": "Help.", "page": "claims"})

@@ -125,6 +125,21 @@ DEFAULTS = (
 		N_("Draft check-call texts for loads in {view} with a missed check call."),
 		order=5,
 	),
+	# The questions the Loads, Customers and Facilities pages offered before suggested actions, kept as defaults.
+	_d(
+		"loads-in-transit",
+		"loads",
+		N_("Loads in transit"),
+		N_("Show loads in transit and when they deliver."),
+		order=6,
+	),
+	_d(
+		"loads-tomorrow-uncovered",
+		"loads",
+		N_("Uncovered pickups tomorrow"),
+		N_("Which loads picking up tomorrow have no carrier?"),
+		order=7,
+	),
 	_d("load-missing", "load", N_("What's missing"), N_("What's missing on {record}?"), order=1),
 	_d(
 		"load-carriers",
@@ -190,6 +205,23 @@ DEFAULTS = (
 		order=1,
 	),
 	_d(
+		"customers-billed-in",
+		"customers",
+		N_("Customer billed in a city"),
+		N_("Find the customer we bill in Dallas."),
+		send="Fill In",
+		order=2,
+	),
+	_d(
+		"customers-from-signature",
+		"customers",
+		N_("New customer from a signature"),
+		N_("Preview a new customer from this email signature."),
+		kind="Change",
+		send="Fill In",
+		order=3,
+	),
+	_d(
 		"customer-credit",
 		"customer",
 		N_("Credit left"),
@@ -223,6 +255,15 @@ DEFAULTS = (
 		N_("Which facilities need an appointment for delivery?"),
 		order=2,
 	),
+	_d(
+		"facilities-from-address",
+		"facilities",
+		N_("New facility from an address"),
+		N_("Preview a new facility from this address."),
+		kind="Change",
+		send="Fill In",
+		order=3,
+	),
 	_d("facility-hours", "facility", N_("Open this week"), N_("When is {record} open this week?"), order=1),
 	_d(
 		"facility-wait",
@@ -230,6 +271,15 @@ DEFAULTS = (
 		N_("Driver wait times"),
 		N_("How long did drivers wait at {record} in the last 90 days?"),
 		order=2,
+	),
+	_d(
+		"facility-dock-notes",
+		"facility",
+		N_("Change dock notes"),
+		N_("Preview changing the dock notes of {record}."),
+		kind="Change",
+		send="Fill In",
+		order=3,
 	),
 )
 _DEFAULT_KEYS = {d["key"] for d in DEFAULTS}
@@ -524,7 +574,13 @@ def _clean(values: dict) -> tuple[dict, list[dict]]:
 			continue
 		v = values[k]
 		if k == "roles":
-			v = [cstr(r).strip() for r in (v or []) if cstr(r).strip()]
+			# Only a list: anything else (false, 0, "") would clear the roles and open the action to everyone.
+			if not isinstance(v, list | tuple):
+				errors.append(
+					_error("INVALID_OPTION", _("Roles must be a list of role names."), field="roles")
+				)
+				continue
+			v = [cstr(r).strip() for r in v if cstr(r).strip()]
 			unknown = [r for r in v if not frappe.db.exists("Role", r)]
 			if unknown:
 				errors.append(
