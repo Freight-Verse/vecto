@@ -127,8 +127,10 @@ class TestPersonalKeys(FrappeTestCase):
 			},
 		)
 		self.set_roles(["Dispatcher"])
-		frappe.db.delete(ai_keys.DOCTYPE)
-		frappe.db.delete("Vecto Layout", {"page": ai_keys.LAYOUT_PAGE})
+		# Only the test people's keys and choices: the site's own stay (answers commit, so a wider delete would stick).
+		people = [self.dispatcher, self.finance, self.other, self.admin, self.website]
+		frappe.db.delete(ai_keys.DOCTYPE, {"person": ("in", people)})
+		frappe.db.delete("Vecto Layout", {"page": ai_keys.LAYOUT_PAGE, "user": ("in", people)})
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

@@ -1130,11 +1130,12 @@ class Answer:
 					own = ai_keys.credentials(self.doc.person, model)
 				except VectoError as e:
 					return self.fail("NOT_SET_UP", e.message)
+			tools = self._tools()
 			try:
 				turn = llm.chat_turn(
 					model,
 					list(messages),
-					tools=self._tools(),
+					tools=tools,
 					max_tokens=remaining,
 					# Turning personal keys on agreed to their providers' public endpoints (DECISION_LOG 2026-12-31).
 					agreed=agreed | ai_keys.own_destinations() if own else agreed,
@@ -1165,7 +1166,10 @@ class Answer:
 				model = self.model = fallback["name"]
 				turns -= 1  # a provider that failed took no step; `tried` bounds the retries
 				continue
-			used_in, used_out = turn.input_tokens or 0, turn.output_tokens or _estimated_tokens(turn)
+			# A stopped stream or a provider that sends no usage still counts: about four characters a token, so the
+			# daily limit isn't undercounted.
+			used_in = turn.input_tokens or _estimated_prompt(messages, tools)
+			used_out = turn.output_tokens or _estimated_tokens(turn)
 			self.input_tokens += used_in
 			# A provider that sends no usage still counts against the cap: about four characters a token.
 			self.output_tokens += used_out
@@ -1505,6 +1509,11 @@ def _secret_name(key: str) -> bool:
 
 	name = key.lower()
 	return bool(SECRET_KEY.search(name)) and not (name.endswith("tokens") or "_tokens_" in name)
+
+
+def _estimated_prompt(messages: list, tools: list | None) -> int:
+	size = len(json.dumps(messages, default=str)) + len(json.dumps(tools or [], default=str))
+	return max(1, size // 4)
 
 
 def _estimated_tokens(turn) -> int:

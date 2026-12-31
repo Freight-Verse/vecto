@@ -315,3 +315,62 @@ class TestAiUsage(FrappeTestCase):
 		)
 		self.assertEqual([(r.key_kind, r.model, r.day) for r in rows], [("Company", ROLE_MODEL, getdate())])
 		self.assertEqual(chat.tokens_today(self.dispatcher, company_only=True), 700)
+
+	def test_a_stream_with_no_usage_still_counts_its_prompt(self):
+		from vecto.tests.test_chat import chunk
+
+		frappe.set_user(self.dispatcher)
+		message = self.ask(ROLE_MODEL)
+		# A stopped stream, or a provider that sends no usage: no prompt or completion counts come back.
+		self.run_answer(message, lambda **kw: iter([chunk("Late loads."), chunk(finish="stop")]))
+		row = frappe.get_doc("Vecto AI Usage", {"answer": message})
+		self.assertGreater(
+			row.input_tokens, 100
+		)  # the system prompt and the tools, about four characters a token
+
+	def test_a_preview_and_its_confirm_recheck_count_once(self):
+		from vecto.mcp import registry
+
+		def call(mode, key, dry_run):
+			registry.write_audit(
+				{
+					"tool": "vecto_ai_usage_ask_for_more",  # a write tool: its commit is Confirmed
+					"method": "vecto.api.ai_usage.ask_for_more",
+					"source": "chat",
+					"user": self.dispatcher,
+					"called_at": now_datetime(),
+					"status": "Success",
+					"mode": mode,
+					"dry_run": dry_run,
+					"idempotency_key": key,
+				}
+			)
+
+		frappe.db.delete("Vecto Tool Call", {"user": self.dispatcher, "source": "chat"})
+		call("Preview", "k1", 1)  # the model's preview
+		call("Preview", "k1", 1)  # Confirm checks it again first
+		call("Confirmed", "k1", 0)
+		call("Preview", "k2", 1)
+		frappe.set_user(self.dispatcher)
+		me = ai_usage.summary("today")["me"]
+		self.assertEqual((me["previews"], me["changes_confirmed"]), (2, 1))
+
+	def test_the_people_tile_counts_someone_who_used_it_and_left(self):
+		self.used(self.other, 100)
+		frappe.db.set_value("User", self.other, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", self.other, "enabled", 1)
+		frappe.set_user(self.admin)
+		tiles = ai_usage.summary("today", everyone=True)["tiles"]
+		self.assertGreaterEqual(tiles["people_total"], tiles["people"])
+		enabled = frappe.db.count("User", {"enabled": 1, "user_type": "System User", "name": ("!=", "Guest")})
+		self.assertEqual(tiles["people_total"], enabled + 1)  # the disabled person who used it
+
+	def test_asking_with_no_admin_who_gets_notifications_is_refused(self):
+		self.used(self.dispatcher, 1000)
+		frappe.set_user(self.dispatcher)
+		with patch.object(ai_usage, "is_notifications_enabled", return_value=False):
+			asked = ai_usage.ask_for_more(dry_run=False)
+		self.assertEqual([e["code"] for e in asked["errors"]], ["NOT_PERMITTED"])
+		self.assertFalse(
+			frappe.db.exists("Notification Log", {"from_user": self.dispatcher, "document_type": "User"})
+		)

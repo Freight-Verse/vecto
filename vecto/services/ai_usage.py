@@ -8,6 +8,7 @@ models and provider stay theirs (DECISION_LOG 2026-12-31): admins see own-key to
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
+from frappe.desk.doctype.notification_settings.notification_settings import is_notifications_enabled
 from frappe.query_builder.functions import Count
 from frappe.utils import add_days, cint, get_first_day, get_fullname, getdate
 
@@ -110,25 +111,13 @@ def _main_role(roles: set) -> str | None:
 	return next((r for r in OFFICE_ROLES if r in roles), None)
 
 
-def _people_total() -> int:
-	"""Enabled office users: who could use Vecto AI."""
-	has_role = frappe.qb.DocType("Has Role")
-	user = frappe.qb.DocType("User")
-	rows = (
-		frappe.qb.from_(has_role)
-		.join(user)
-		.on(user.name == has_role.parent)
-		.select(has_role.parent)
-		.distinct()
-		.where(
-			(has_role.parenttype == "User")
-			& has_role.role.isin([*OFFICE_ROLES, "System Manager"])
-			& (user.enabled == 1)
-			& (user.user_type == "System User")
-			& (user.name.notin(["Administrator", "Guest"]))
-		)
-	).run()
-	return len(rows)
+def _people_total(used: set) -> int:
+	"""Who could use Vecto AI: enabled desk users (chat is for them), and anyone who used it in the period, so the
+	tile never reads "3 of 2"."""
+	desk = frappe.get_all(
+		"User", filters={"enabled": 1, "user_type": "System User", "name": ("!=", "Guest")}, pluck="name"
+	)
+	return len(set(desk) | used)
 
 
 def summary(period: str = "this_month", keys: str = "all", everyone: bool = False) -> dict:
@@ -187,7 +176,7 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		"by_model": models,
 	}
 	if everyone:
-		out["tiles"]["people_total"] = _people_total()
+		out["tiles"]["people_total"] = _people_total({r.person for r in rows})
 		out["by_person"] = _by_person(rows, titles)
 	else:
 		out["me"] = _mine(user, start)
@@ -246,18 +235,22 @@ def _by_person(rows: list, titles: dict) -> list:
 
 def _mine(user: str, start) -> dict:
 	values = frappe.db.get_singles_dict("TMS Settings")
-	calls = frappe.get_all(
-		"Vecto Tool Call",
-		filters={
-			"user": user,
-			"source": "chat",
-			"called_at": (">=", start),
-			"mode": ("in", ["Preview", "Confirmed"]),
-		},
-		fields=["mode", {"COUNT": "*", "as": "n"}],
-		group_by="mode",
-	)
-	counts = {c.mode: cint(c.n) for c in calls}
+	# Each chat proposal once, by the key its card carries: confirming re-runs the preview, and a retry repeats it.
+	call = frappe.qb.DocType("Vecto Tool Call")
+	calls = (
+		frappe.qb.from_(call)
+		.select(call.mode, Count(call.idempotency_key).distinct())
+		.where(
+			(call.user == user)
+			& (call.source == "chat")
+			& (call.called_at >= start)
+			& call.mode.isin(["Preview", "Confirmed"])
+			& call.idempotency_key.isnotnull()
+			& (call.idempotency_key != "")
+		)
+		.groupby(call.mode)
+	).run()
+	counts = {mode: cint(n) for mode, n in calls}
 	return {
 		"company_tokens_today": chat.tokens_today(user, company_only=True),
 		"daily_limit": chat._int(values, "chat_daily_tokens"),
@@ -315,7 +308,13 @@ def ask_for_more(*, dry_run: bool = True) -> dict:
 		return result
 	admins = _admins()
 	if not admins:
-		result["errors"] = [_error("NOT_PERMITTED", _("No TMS Admin to ask."))]
+		result["errors"] = [
+			_error(
+				"NOT_PERMITTED",
+				_("No TMS Admin gets notifications to ask."),
+				_("Ask a TMS Admin directly, or ask one to turn their notifications on."),
+			)
+		]
 		return result
 	values = frappe.db.get_singles_dict("TMS Settings")
 	used, limit = chat.tokens_today(user, company_only=True), chat._int(values, "chat_daily_tokens")
@@ -344,12 +343,15 @@ def ask_for_more(*, dry_run: bool = True) -> dict:
 
 
 def _admins() -> list[str]:
+	"""Enabled TMS Admins who get notifications: Frappe skips the rest, so they can't be asked."""
 	return [
 		u
 		for u in frappe.get_all(
 			"Has Role", filters={"parenttype": "User", "role": "TMS Admin"}, pluck="parent", distinct=True
 		)
-		if u not in ("Administrator", "Guest") and frappe.db.get_value("User", u, "enabled")
+		if u not in ("Administrator", "Guest")
+		and frappe.db.get_value("User", u, "enabled")
+		and is_notifications_enabled(u)
 	]
 
 
