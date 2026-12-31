@@ -166,14 +166,21 @@ def own_destinations() -> set[str]:
 
 
 def saved_default(user: str) -> str | None:
-	"""The person's Start New Chats With, from their Vecto Layout for the chat."""
+	"""The person's Start New Chats With. An own model's is on their own key's model row, which only they read and only
+	this service saves; a company model's is in their Vecto Layout for the chat. An own model named in a layout is
+	ignored: TMS Admins can edit layouts, and must not pick what bills a person's key."""
 	from vecto.services.layout import _row, layout_key
 
+	for doc in _keys(user):
+		for r in doc.models:
+			if cint(r.is_default):
+				return own_name(doc.provider_kind, r.model_id)
 	row = _row(
 		layout_key("User", user, LAYOUT_PAGE)
 	)  # only the person's own row: no role or app layout sets it
 	chat = (row["layout"].get("chat") if row else None) or {}
-	return (cstr(chat.get("default_model")) or None) if isinstance(chat, dict) else None
+	value = (cstr(chat.get("default_model")) or None) if isinstance(chat, dict) else None
+	return None if value and parse(value) else value
 
 
 # --- the person's screen (board 132) ------------------------------------------------------------------------------
@@ -327,6 +334,7 @@ def save(
 	label = _(KINDS[kind])
 	doc = frappe.get_doc(DOCTYPE, name, for_update=True) if name else frappe.new_doc(DOCTYPE)
 	was = {r.model_id: (r.title, bool(cint(r.enabled))) for r in doc.get("models") or []}
+	defaults = {r.model_id for r in doc.get("models") or [] if cint(r.is_default)}
 	if key:
 		try:
 			listed = _listed(kind, key)
@@ -345,7 +353,10 @@ def save(
 			result["errors"] = [
 				_error(
 					"INVALID_VALUE",
-					_("Your key doesn't offer {0}.").format(", ".join(unknown[:5])),
+					# Not named: the AI Audit Log keeps error messages, and these are the person's own.
+					_("Your key doesn't offer 1 of these models.")
+					if len(unknown) == 1
+					else _("Your key doesn't offer {0} of these models.").format(len(unknown)),
 					_("Test the key and pick from its models."),
 					field="models",
 				)
@@ -390,7 +401,16 @@ def save(
 			doc.last_tested = now_datetime()
 		doc.set(
 			"models",
-			[{"model_id": m, "title": t, "enabled": int(m in on)} for m, t in offered.items()],
+			[
+				# Start New Chats With stays on a model that's still on.
+				{
+					"model_id": m,
+					"title": t,
+					"enabled": int(m in on),
+					"is_default": int(m in on and m in defaults),
+				}
+				for m, t in offered.items()
+			],
 		)
 		_save(doc, insert=not name)
 	except frappe.UniqueValidationError:  # another save added this provider's key meanwhile (the unique key)
@@ -477,7 +497,10 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		result["errors"] = [
 			_error(
 				"MODEL_NOT_ALLOWED",
-				_("You may not chat with {0}.").format(default_model),
+				# An own model isn't named: the AI Audit Log keeps error messages.
+				_("You may not chat with that model.")
+				if parse(default_model)
+				else _("You may not chat with {0}.").format(default_model),
 				_("Pick one of your models."),
 				field="default_model",
 			)
@@ -503,9 +526,21 @@ def save_defaults(default_model: str | None, *, dry_run: bool = True) -> dict:
 		]
 	)
 	if not dry_run:
+		own = parse(default_model) if default_model else None
+		for doc in _keys(user):  # an own model's default is on its row; every other row's flag is cleared
+			flags = {
+				r.name: int(bool(own) and doc.provider_kind == own[0] and r.model_id == own[1])
+				for r in doc.models
+			}
+			if any(cint(r.is_default) != flags[r.name] for r in doc.models):
+				for r in doc.models:
+					r.is_default = flags[r.name]
+				_save(doc)
 		current = layout.get_layout(LAYOUT_PAGE, user)["layout"]  # carries the layout version
 		chat = dict(current.get("chat") or {})
-		chat["default_model"] = default_model
-		layout.save_user_layout(LAYOUT_PAGE, {**current, "chat": chat})
+		layout_value = None if own else default_model
+		if chat.get("default_model") != layout_value:
+			chat["default_model"] = layout_value
+			layout.save_user_layout(LAYOUT_PAGE, {**current, "chat": chat})
 	result["ok"] = True
 	return result

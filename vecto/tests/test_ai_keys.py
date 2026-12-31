@@ -383,6 +383,40 @@ class TestPersonalKeys(FrappeTestCase):
 		frappe.db.set_single_value("TMS Settings", "personal_keys_on", 0)
 		self.assertEqual(chat.state()["default"], chat.state()["company_default"])  # not while keys are off
 
+	def test_my_own_model_default_is_mine_alone(self):
+		from vecto.services import layout
+
+		self.add_key(self.dispatcher)
+		self.assertTrue(ai_keys.save_defaults(FABLE, dry_run=False)["ok"])
+		# Kept on my key's row, not in my layout, which TMS Admins can read and edit.
+		self.assertNotIn(FABLE, frappe.as_json(layout.get_layout(ai_keys.LAYOUT_PAGE, self.dispatcher)))
+		# A layout naming an own model is ignored: an admin can't pick what bills my key.
+		ai_keys.save_defaults(None, dry_run=False)
+		current = layout.get_layout(ai_keys.LAYOUT_PAGE, self.dispatcher)["layout"]
+		layout.save_user_layout(ai_keys.LAYOUT_PAGE, {**current, "chat": {"default_model": FABLE}})
+		self.assertIsNone(ai_keys.saved_default(self.dispatcher))
+		self.assertNotEqual(chat.state()["default"], FABLE)
+		# A company default clears my own one; turning the model off clears it too.
+		ai_keys.save_defaults(FABLE, dry_run=False)
+		ai_keys.save_defaults(ROLE_MODEL, dry_run=False)
+		self.assertEqual(ai_keys.saved_default(self.dispatcher), ROLE_MODEL)
+		ai_keys.save_defaults(FABLE, dry_run=False)
+		ai_keys.save("anthropic", models=["claude-opus-5-5"], dry_run=False)
+		self.assertNotEqual(ai_keys.saved_default(self.dispatcher), FABLE)
+
+	def test_refusals_dont_name_my_models(self):
+		self.add_key(self.dispatcher)
+		gone = ai_keys.own_name("anthropic", "claude-gone-1")
+		with patch("vecto.services.chat.frappe.enqueue"):
+			refusals = [
+				ai_keys.save_defaults(gone),
+				ai_keys.save("anthropic", models=["claude-gone-1"]),
+				chat.send("Where is L-00042?", model=gone),
+			]
+		for refused in refusals:
+			self.assertTrue(refused["errors"], refused)
+			self.assertNotIn("claude-gone-1", frappe.as_json(refused["errors"]))
+
 	def test_with_only_my_models_a_new_chat_starts_on_my_key(self):
 		self.add_key(self.dispatcher)
 		with patch.object(

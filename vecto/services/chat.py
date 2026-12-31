@@ -752,7 +752,10 @@ def send(
 		result["errors"] = [
 			_error(
 				"MODEL_NOT_ALLOWED",
-				_("You may not chat with {0}.").format(model),
+				# An own model isn't named: the AI Audit Log keeps error messages, and TMS Admins read it.
+				_("You may not chat with that model.")
+				if ai_keys.parse(model)
+				else _("You may not chat with {0}.").format(model),
 				_("Pick another model."),
 				field="model",
 			)
