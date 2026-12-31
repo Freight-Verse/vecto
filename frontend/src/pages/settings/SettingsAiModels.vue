@@ -326,6 +326,7 @@
 			:title="writing.title"
 			:confirm-label="writing.confirm"
 			:disabled="writing.kind === 'key' && !newKey.trim()"
+			:pin="writing.kind === 'fetch' ? pinFetched : undefined"
 			:label="(f: string) => LABELS[f] ?? f"
 			:show="(_f: string, v: unknown) => shown(v)"
 			@update:open="(v: boolean) => !v && (writing = null)"
@@ -373,6 +374,7 @@ import {
 	type ProviderKind,
 } from "@/modules/aiModels"
 import { useLive } from "@/realtime"
+import type { WriteResult } from "@/writeFlow"
 import { ROW, TD, TH, notesOf, shown } from "@/settings"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
@@ -533,6 +535,11 @@ function startWrite(kind: Write["kind"], p: AiProvider) {
 		}
 	}
 }
+
+// Confirm adds only the models the preview listed: a provider list that changed in between is refused.
+const pinFetched = (r: WriteResult) => ({
+	model_ids: (r as WriteResult & { model_ids?: string[] }).model_ids ?? [],
+})
 
 async function testSaved(p: AiProvider) {
 	testingKind.value = p.kind

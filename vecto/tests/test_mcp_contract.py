@@ -1068,7 +1068,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(set(key), shape)
 		with patch("vecto.integrations.llm.list_models", return_value=[]):
 			fetched = self.call("vecto.api.ai_models.fetch_models", kind="openai", dry_run=True)
-		self.assertEqual(set(fetched), shape | {"added"})
+		self.assertEqual(set(fetched), shape | {"added", "model_ids"})
 
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.

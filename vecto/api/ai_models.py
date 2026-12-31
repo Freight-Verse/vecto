@@ -59,7 +59,7 @@ def test_provider(
 	Returns:
 		{ok, models: [{model_id, title, tag (a first guess), tools (whether it calls tools; null: not known), known
 		(Vecto has it already)}], errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, INVALID_BASE_URL, AI_AUTH (key
-		refused or missing), AI_UNREACHABLE, AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED.
+		refused or missing), AI_UNREACHABLE, AI_NO_MODEL_LIST (no /models: type the Model IDs), AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED.
 	"""
 	return ai_models.test_provider(kind, api_key=api_key, base_url=base_url, model_ids=_json(model_ids))
 
@@ -198,7 +198,12 @@ def set_provider_key(
 
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
-def fetch_models(kind: Kind, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
+def fetch_models(
+	kind: Kind,
+	model_ids: list[str] | str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
 	"""WRITE: Reads a connected provider's current model list and adds the models Vecto doesn't have, off. TMS Admins
 	only.
 
@@ -207,11 +212,15 @@ def fetch_models(kind: Kind, dry_run: bool | str = True, idempotency_key: str | 
 
 	Args:
 		kind: anthropic, openai or openai_compatible.
+		model_ids: With dry_run=false, the preview's model_ids: if the provider's list changed since, nothing is
+			added (MODELS_CHANGED).
 		dry_run: Preview only; nothing is written. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per intended change.
 
 	Returns:
-		{ok, dry_run, replayed, preview, added (titles), errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND,
-		NO_CHANGE, AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI, AI_RATE_LIMIT, AI_FAILED.
+		{ok, dry_run, replayed, preview, added (titles), model_ids, errors}. Codes: NOT_PERMITTED, MANAGED_ELSEWHERE,
+		INVALID_VALUE, NOT_FOUND, NO_CHANGE, MODELS_CHANGED, AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI, AI_RATE_LIMIT, AI_FAILED.
 	"""
-	return ai_models.fetch_models(kind, dry_run=sbool(dry_run))
+	if isinstance(model_ids, str):
+		model_ids = frappe.parse_json(model_ids)
+	return ai_models.fetch_models(kind, model_ids=model_ids, dry_run=sbool(dry_run))

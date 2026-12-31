@@ -628,14 +628,15 @@ def list_models(route: str, api_key: str | None = None, base_url: str | None = N
 	"""The models a provider offers this key: [{model_id, title}]. One GET to the provider's model list (Anthropic's
 	and OpenAI's own, or `base_url`/models for an OpenAI-compatible server), with a short timeout, no redirects (the
 	key goes to that address only) and nothing logged. Raises VectoError: INVALID_BASE_URL, AI_AUTH (key refused or
-	missing), AI_UNREACHABLE, AI_NOT_OPENAI (not an OpenAI-style answer), AI_RATE_LIMIT, AI_FAILED."""
+	missing), AI_UNREACHABLE, AI_NO_MODEL_LIST (a compatible server without /models), AI_NOT_OPENAI (not an OpenAI-style answer),
+	AI_RATE_LIMIT, AI_FAILED."""
 	import requests
 
 	if route not in ROUTES:
 		raise VectoError("AI_NOT_SET_UP", _("Vecto can't connect this provider."))
 	if route in NEEDS_ENDPOINT:
 		url = endpoint_url(base_url) + "/models"
-		shown = endpoint_url(base_url)
+		shown = _shown_endpoint(endpoint_url(base_url))  # a path may carry a token: never in a message
 	else:
 		url, shown = LIST_URLS[route], LIST_URLS[route].split("/v1")[0]
 		if not api_key:
@@ -690,9 +691,9 @@ def list_models(route: str, api_key: str | None = None, base_url: str | None = N
 			_("{0} sent Vecto somewhere else.").format(shown),
 			_("Use the address the server answers on, without redirects."),
 		)
-	if status == 404 and route in NEEDS_ENDPOINT:
+	if status in (404, 405) and route in NEEDS_ENDPOINT:
 		raise VectoError(
-			"AI_NOT_OPENAI",
+			"AI_NO_MODEL_LIST",
 			_("{0} has no /models list.").format(shown),
 			_("Check the Base URL (it usually ends in /v1), or type the Model IDs."),
 		)

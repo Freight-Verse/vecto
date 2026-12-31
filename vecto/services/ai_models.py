@@ -381,7 +381,7 @@ def test_provider(
 			found = llm.list_models(KINDS[kind]["route"], key, url)
 		except VectoError as e:
 			# A server with no model list still works when the admin typed its Model IDs (board 183).
-			if not (ids and e.code == "AI_NOT_OPENAI" and kind == "openai_compatible"):
+			if not (ids and e.code == "AI_NO_MODEL_LIST" and kind == "openai_compatible"):
 				raise
 			found = []
 	except VectoError as e:
@@ -1017,17 +1017,22 @@ def set_provider_key(
 	return result
 
 
-def fetch_models(kind: str, *, dry_run: bool = True) -> dict:
+def fetch_models(kind: str, *, model_ids: list[str] | None = None, dry_run: bool = True) -> dict:
 	"""Reads a connected provider's current model list with its saved key and adds the models Vecto doesn't have yet,
-	off (board 125: new models need no code change). Returns {ok, dry_run, replayed, preview, added, errors} (codes:
-	NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND, NO_CHANGE, and the provider's: AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI,
+	off (board 125: new models need no code change). `model_ids`: the preview's, sent with Confirm, so a list that
+	changed in between adds nothing. Returns {ok, dry_run, replayed, preview, added, model_ids, errors} (codes:
+	NOT_PERMITTED, MANAGED_ELSEWHERE, INVALID_VALUE, NOT_FOUND, NO_CHANGE, MODELS_CHANGED, and the provider's: AI_AUTH, AI_UNREACHABLE, AI_NOT_OPENAI,
 	AI_RATE_LIMIT, AI_FAILED)."""
-	result = {**_result(dry_run), "added": []}
+	result = {**_result(dry_run), "added": [], "model_ids": []}
 	if not can_manage():
 		result["errors"] = [_not_permitted()]
 		return result
 	try:
 		_check_kind(kind)
+		if model_ids is not None and not (
+			isinstance(model_ids, list) and all(isinstance(i, str) for i in model_ids)
+		):
+			raise _bad("INVALID_VALUE", _("model_ids must be a list of model IDs."), field="model_ids")
 		name = provider_name(kind)
 		if not frappe.db.exists("Flow Provider", name):
 			raise VectoError(
@@ -1037,7 +1042,7 @@ def fetch_models(kind: str, *, dry_run: bool = True) -> dict:
 		url = frappe.db.get_value("Flow Provider", name, "base_url") if kind == "openai_compatible" else None
 		found = llm.list_models(KINDS[kind]["route"], _provider_key(name), url)
 	except VectoError as e:
-		result["errors"] = [_error(e.code, e.message, e.hint)]
+		result["errors"] = [_error(e.code, e.message, e.hint, field=getattr(e, "field", None))]
 		return result
 	known = _known(kind)
 	new = [m for m in found if m["model_id"] not in known][:MAX_FETCHED]
@@ -1046,6 +1051,18 @@ def fetch_models(kind: str, *, dry_run: bool = True) -> dict:
 			_error("NO_CHANGE", _("Vecto has every model {0} offers.").format(_(KINDS[kind]["label"])))
 		]
 		return result
+	ids = [m["model_id"] for m in new]
+	if model_ids is not None and sorted(model_ids) != sorted(ids):
+		# The provider's list changed since the preview: confirm adds only what the admin saw.
+		result["errors"] = [
+			_error(
+				"MODELS_CHANGED",
+				_("{0}'s model list changed since the preview.").format(_(KINDS[kind]["label"])),
+				_("Fetch the models again."),
+			)
+		]
+		return result
+	result["model_ids"] = ids
 	mark = realtime_mark()
 	frappe.db.savepoint(SAVEPOINT)
 	order = _next_order()

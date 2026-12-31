@@ -98,7 +98,14 @@ class TestListModels(FrappeTestCase):
 	def test_a_compatible_server_with_no_model_list_says_so(self):
 		with patch("requests.get", return_value=FakeResponse(404)), self.assertRaises(VectoError) as e:
 			llm.list_models("custom_openai", None, "https://llm.example.com/v1")
-		self.assertEqual(e.exception.code, "AI_NOT_OPENAI")
+		self.assertEqual(e.exception.code, "AI_NO_MODEL_LIST")
+
+	def test_a_problem_never_shows_the_base_urls_path(self):
+		for answer in (FakeResponse(401), FakeResponse(404), FakeResponse(raw=b"<html/>")):
+			with patch("requests.get", return_value=answer), self.assertRaises(VectoError) as e:
+				llm.list_models("custom_openai", None, "https://gw.example.com/t0ken-abc/v1")
+			self.assertNotIn("t0ken-abc", f"{e.exception.message} {e.exception.hint}")
+			self.assertIn("gw.example.com/…", e.exception.message)
 
 	def test_a_hosted_provider_needs_a_key(self):
 		with patch("requests.get") as get, self.assertRaises(VectoError) as e:
@@ -129,6 +136,14 @@ class TestAIModels(FrappeTestCase):
 	def connect(self, dry_run=False, **kw):
 		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
 		return ai_models.connect(args.pop("kind", "anthropic"), dry_run=dry_run, **args)
+
+	def remove_models(self, *model_ids):
+		frappe.set_user("Administrator")
+		for model_id in model_ids:
+			name = self.flow_model(model_id)
+			if name:
+				frappe.db.delete("Vecto AI Model", {"flow_model": name})
+				frappe.delete_doc("Flow Model", name, force=True)
 
 	def clear_roles(self, flow_model):
 		doc = frappe.get_doc("Flow Model", flow_model)
@@ -189,8 +204,17 @@ class TestAIModels(FrappeTestCase):
 		self.assertFalse(provider.get_password("api_key", raise_exception=False))
 		self.assertIn("Cleared", json.dumps(moved["preview"]))
 
+	def test_typed_model_ids_dont_hide_a_server_that_isnt_openai_style(self):
+		error = VectoError("AI_NOT_OPENAI", "That isn't an OpenAI-style server.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error):
+			result = ai_models.test_provider(
+				"openai_compatible", base_url="https://www.example.com", model_ids="m1"
+			)
+		self.assertFalse(result["ok"])
+		self.assertEqual(result["errors"][0]["code"], "AI_NOT_OPENAI")
+
 	def test_typed_model_ids_work_without_a_model_list(self):
-		error = VectoError("AI_NOT_OPENAI", "No /models list.")
+		error = VectoError("AI_NO_MODEL_LIST", "No /models list.")
 		with patch("vecto.integrations.llm.list_models", side_effect=error):
 			result = ai_models.test_provider(
 				"openai_compatible", base_url="https://llm.example.com/v1", model_ids="m1, m2"
@@ -402,6 +426,25 @@ class TestAIModels(FrappeTestCase):
 		self.assertEqual({frappe.db.get_value("Flow Model", m, "enabled") for m in added}, {0})
 		with patch("vecto.integrations.llm.list_models", return_value=more):
 			self.assertEqual(ai_models.fetch_models("anthropic")["errors"][0]["code"], "NO_CHANGE")
+
+	def test_confirming_a_fetch_adds_only_what_the_preview_showed(self):
+		self.connect()
+		first = [*FOUND[:2], {"model_id": "test-fetch-a", "title": "_Test Fetch A"}]
+		self.addCleanup(self.remove_models, "test-fetch-a", "test-fetch-b")
+		with patch("vecto.integrations.llm.list_models", return_value=first):
+			shown = ai_models.fetch_models("anthropic")
+		self.assertEqual(shown["model_ids"], ["test-fetch-a"])
+		later = [*first, {"model_id": "test-fetch-b", "title": "_Test Fetch B"}]
+		with patch("vecto.integrations.llm.list_models", return_value=later):
+			changed = ai_models.fetch_models("anthropic", model_ids=shown["model_ids"], dry_run=False)
+		self.assertEqual(changed["errors"][0]["code"], "MODELS_CHANGED")
+		self.assertFalse(self.flow_model("test-fetch-a"))
+		with patch("vecto.integrations.llm.list_models", return_value=first):
+			done = ai_models.fetch_models("anthropic", model_ids=shown["model_ids"], dry_run=False)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertTrue(self.flow_model("test-fetch-a"))
+		bad = ai_models.fetch_models("anthropic", model_ids="test-fetch-a")
+		self.assertEqual(bad["errors"][0]["field"], "model_ids")
 
 
 class TestAIModelsAudit(FrappeTestCase):
