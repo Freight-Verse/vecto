@@ -183,6 +183,7 @@ export const useChat = defineStore("chat", {
 			this.failedOpen = null
 			this.gaps = []
 			this.conversation = null
+			this.model = null // a new chat starts with the person's default, not the last conversation's model
 			this.messages = []
 			this.error = null
 			this.sendError = null

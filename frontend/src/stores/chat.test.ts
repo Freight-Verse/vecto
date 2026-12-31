@@ -107,6 +107,12 @@ describe("asking", () => {
 		chat.status = { ...READY, choose: false }
 		expect(chat.chosenModel).toBe("m1")
 	})
+
+	it("starts a new chat with the default, not the model the last conversation used", () => {
+		chat.model = "m2" // the conversation just opened used Model Two
+		chat.newChat()
+		expect(chat.chosenModel).toBe("m1")
+	})
 })
 
 describe("the open chat", () => {

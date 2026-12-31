@@ -5,7 +5,7 @@
 No network: `requests.get` and `llm.list_models` are faked."""
 
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 import requests
@@ -147,6 +147,11 @@ class TestAIModels(FrappeTestCase):
 	def connect(self, dry_run=False, **kw):
 		args = {"api_key": KEY, "models": FOUND[:2], "default_model": None, **kw}
 		kind = args.pop("kind", "anthropic")
+		if not isinstance(
+			llm.list_models, Mock
+		):  # the provider accepts the key, unless a test says otherwise
+			with patch("vecto.integrations.llm.list_models", return_value=[]):
+				return self.connect(dry_run=dry_run, kind=kind, **args)
 		if not dry_run and "version" not in args:
 			# As the screen does: Confirm sends back what the preview saw.
 			shown = ai_models.connect(kind, dry_run=True, **args)
@@ -594,8 +599,31 @@ class TestAIModels(FrappeTestCase):
 		self.assertEqual(listed.call_args.args[1], "sk-mistyped-0000")
 		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), KEY)
 
+	def test_connect_never_saves_a_key_the_provider_refuses(self):
+		self.connect()
+		error = VectoError("AI_AUTH", "Anthropic refused the key.", "Check the key.")
+		with patch("vecto.integrations.llm.list_models", side_effect=error):
+			refused = self.connect(api_key="sk-mistyped-0000")
+		self.assertEqual(refused["errors"][0]["code"], "AI_AUTH")
+		self.assertEqual(frappe.get_doc("Flow Provider", "anthropic").get_password("api_key"), KEY)
+
+	def test_connect_confirms_against_the_models_its_preview_saw(self):
+		self.connect()
+		opus = self.flow_model("claude-opus-5-5")
+		self.addCleanup(self.clear_roles, opus)
+		with patch("vecto.integrations.llm.list_models", return_value=[]):
+			shown = ai_models.connect("anthropic", api_key=KEY, models=FOUND[:1], dry_run=True)
+			self.assertTrue(
+				self.save_model(opus, {"roles": ["TMS Finance"]})["ok"]
+			)  # another admin, meanwhile
+			stale = ai_models.connect(
+				"anthropic", api_key=KEY, models=FOUND[:1], version=shown["version"], dry_run=False
+			)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+
 	def test_connect_confirms_against_the_provider_its_preview_saw(self):
 		self.connect()
+		self.enterContext(patch("vecto.integrations.llm.list_models", return_value=[]))
 		shown = ai_models.connect("anthropic", api_key=NEW_KEY, models=FOUND[:1], dry_run=True)
 		frappe.db.set_value("Flow Provider", "anthropic", "enabled", 1, update_modified=True)  # another admin
 		stale = ai_models.connect(

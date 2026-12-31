@@ -1046,14 +1046,15 @@ class TestVectoToolsOverMcp(McpTestCase):
 		self.assertEqual(set(tested), {"ok", "models", "skipped", "errors"})
 		self.assertEqual(set(tested["models"][0]), {"model_id", "title", "tag", "tools", "known"})
 		shape = {"ok", "dry_run", "replayed", "preview", "errors"}
-		connected = self.call(
-			"vecto.api.ai_models.connect",
-			kind="anthropic",
-			api_key="sk-test-0000",
-			models=found,
-			default_model="claude-opus-5-5",
-			dry_run=True,
-		)
+		with patch("vecto.integrations.llm.list_models", return_value=found):
+			connected = self.call(
+				"vecto.api.ai_models.connect",
+				kind="anthropic",
+				api_key="sk-test-0000",
+				models=found,
+				default_model="claude-opus-5-5",
+				dry_run=True,
+			)
 		self.assertEqual(set(connected), shape | {"destinations", "version"})
 		self.assertTrue(connected["ok"], connected["errors"])
 		self.assertNotIn("sk-test-0000", json.dumps(connected))

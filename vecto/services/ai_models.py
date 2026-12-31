@@ -12,6 +12,7 @@ without opening Frappe's own Settings → Models.
   address it was saved with.
 """
 
+import hashlib
 import json
 
 import frappe
@@ -523,9 +524,9 @@ def connect(
 		return result
 	spec, name = KINDS[kind], provider_name(kind)
 	existing = frappe.db.get_value("Flow Provider", name, ["enabled", "base_url", "modified"], as_dict=True)
-	# Confirm applies to the provider the preview saw ("new" when there was none): one another admin changed since
-	# is refused, so nobody's address or key is overwritten unseen.
-	result["version"] = str(existing.modified) if existing else "new"
+	# Confirm applies to the provider and models the preview saw ("new" when there was none): one another admin
+	# changed since (an address, a key, a model's access or tag) is refused, so nothing changes unseen.
+	result["version"] = _connect_version(name, existing)
 	if not dry_run and version != result["version"]:
 		result["errors"] = [
 			_error(
@@ -535,6 +536,17 @@ def connect(
 			)
 		]
 		return result
+	# A key or address nobody tested here is checked at the provider before it's saved, so a refused key never
+	# replaces a working one (a compatible server without a model list still connects: board 183).
+	if (api_key or "").strip() or (kind == "openai_compatible" and not saved_used and url):
+		try:
+			llm.list_models(spec["route"], key, url)
+		except VectoError as e:
+			if not (kind == "openai_compatible" and e.code == "AI_NO_MODEL_LIST"):
+				result["errors"] = [
+					_error(e.code, e.message, e.hint, field=getattr(e, "field", None) or "api_key")
+				]
+				return result
 	had_key = bool(_provider_key(name)) if existing else False
 	values = frappe.db.get_singles_dict("TMS Settings")
 	chat_on = bool(cint(values.get("chat_sends_data")))
@@ -1031,6 +1043,20 @@ def _check_model_values(values: dict) -> list[dict]:
 		elif field == "sort_order" and not (0 <= cint(value) <= 100000):
 			errors.append(_error("INVALID_VALUE", _("The order is from 0 to 100,000."), field=field))
 	return errors
+
+
+def _connect_version(name: str, existing) -> str:
+	"""The provider's and its models' state as one value: Confirm must match what the preview read."""
+	if not existing:
+		return "new"
+	models = _models_of(name, ["modified"])
+	rows = frappe.get_all(
+		"Vecto AI Model",
+		filters={"flow_model": ("in", [m.name for m in models] or [""])},
+		fields=["name", "modified"],
+	)
+	parts = [str(existing.modified), *sorted(f"{r.name}@{r.modified}" for r in [*models, *rows])]
+	return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
 def _holders(model: str, roles: list[str]) -> list[str]:
