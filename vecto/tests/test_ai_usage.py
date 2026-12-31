@@ -489,3 +489,7 @@ class TestAiUsage(FrappeTestCase):
 		frappe.set_user(self.dispatcher)
 		with patch.object(ai_usage, "_admins", return_value=[self.admin]):
 			self.assertTrue(ai_usage.ask_for_more(dry_run=False)["ok"])
+
+	def test_the_prompt_estimate_counts_characters_not_escapes(self):
+		messages = [{"role": "user", "content": "配送の遅れ" * 40}]
+		self.assertLess(chat._estimated_prompt(messages, None), 80)  # 200 characters, not 1,200 escapes

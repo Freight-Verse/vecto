@@ -119,3 +119,8 @@ export function usageCsv(summary: UsageSummary): string {
 	)
 	return `${models}\r\n${people}`
 }
+
+/** A By Model row's key: unique even when two rows share a title ("A removed model" for removed own models). */
+export function modelRowKey(m: { key_kind: string; title: string }, i: number): string {
+	return `${i}:${m.key_kind}:${m.title}`
+}

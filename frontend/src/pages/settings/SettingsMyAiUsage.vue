@@ -65,7 +65,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								<tr v-for="m in data.by_model" :key="`${m.key_kind}:${m.title}`" :class="ROW">
+								<tr v-for="(m, i) in data.by_model" :key="modelRowKey(m, i)" :class="ROW">
 									<td :class="[TD, 'font-medium']">{{ m.title }}</td>
 									<td :class="TD">
 										<ToneBadge
@@ -136,7 +136,7 @@ import ToneBadge from "@/components/ToneBadge.vue"
 import DayBars from "@/components/settings/DayBars.vue"
 import SettingsFrame from "@/components/settings/SettingsFrame.vue"
 import { get, type ApiError } from "@/api"
-import { limitShare, tokens, type UsageSummary } from "@/modules/aiUsage"
+import { limitShare, tokens, type UsageSummary, modelRowKey } from "@/modules/aiUsage"
 import { ROW, TD, TH } from "@/settings"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"

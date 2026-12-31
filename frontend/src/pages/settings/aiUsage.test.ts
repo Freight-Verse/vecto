@@ -42,7 +42,7 @@ vi.mock("@/stores/chat", () => ({ useChat: () => ({ open }) }))
 
 import SettingsAiUsage from "./SettingsAiUsage.vue"
 import SettingsMyAiUsage from "./SettingsMyAiUsage.vue"
-import { dayHeights, limitShare, tokens, usageCsv, type UsageSummary } from "@/modules/aiUsage"
+import { dayHeights, limitShare, tokens, usageCsv, type UsageSummary, modelRowKey } from "@/modules/aiUsage"
 
 const Frame = defineComponent({
 	setup:
@@ -130,6 +130,10 @@ describe("AI usage helpers", () => {
 	it("scales days to the busiest and keeps a day with tokens visible", () => {
 		expect(dayHeights([{ tokens: 0 }, { tokens: 1 }, { tokens: 1000 }])).toEqual([0, 2, 100])
 		expect(dayHeights([{ tokens: 0 }])).toEqual([0])
+	})
+	it("keys two removed own models apart", () => {
+		const removed = { key_kind: "Personal", title: "A removed model" }
+		expect(modelRowKey(removed, 0)).not.toBe(modelRowKey(removed, 1))
 	})
 	it("caps the limit bar at 100", () => {
 		expect([limitShare(150, 200), limitShare(500, 200), limitShare(5, 0)]).toEqual([75, 100, 0])

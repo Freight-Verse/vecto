@@ -1522,7 +1522,10 @@ def _secret_name(key: str) -> bool:
 
 
 def _estimated_prompt(messages: list, tools: list | None) -> int:
-	size = len(json.dumps(messages, default=str)) + len(json.dumps(tools or [], default=str))
+	# Characters, not escapes: `ensure_ascii` would count "é" as six.
+	size = len(json.dumps(messages, default=str, ensure_ascii=False)) + len(
+		json.dumps(tools or [], default=str, ensure_ascii=False)
+	)
 	return max(1, size // 4)
 
 
