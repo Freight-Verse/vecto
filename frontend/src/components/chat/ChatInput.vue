@@ -313,8 +313,17 @@ function picked(e: Event) {
 function addFiles(list: File[]) {
 	if (!ready.value) return
 	const inChat = sentInChat(chat.messages)
+	// Files past the limits make one chip that says how many, not one each: a big drop never buries the box.
+	let over = 0
 	for (const file of list) {
 		const reason = refusal(file, limits.value, kept.value.length, inChat)
+		if (
+			reason &&
+			files.value.filter((f) => f.state === "refused").length >= limits.value.max_per_message
+		) {
+			over++
+			continue
+		}
 		const entry: Attached = {
 			id: `f${++seq}`,
 			file_name: file.name,
@@ -324,6 +333,19 @@ function addFiles(list: File[]) {
 		}
 		files.value.push(entry)
 		if (!reason) void start(entry.id, file)
+	}
+	if (over) {
+		const earlier = files.value.find((f) => f.id === "over")
+		files.value = files.value.filter((f) => f.id !== "over")
+		const count = over + (earlier?.count ?? 0)
+		files.value.push({
+			id: "over",
+			file_name: __("{0} more files", [count]),
+			size: 0,
+			count,
+			state: "refused",
+			reason: __("Not added: at most {0} files a question", [limits.value.max_per_message]),
+		})
 	}
 }
 

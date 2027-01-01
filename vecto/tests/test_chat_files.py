@@ -375,6 +375,16 @@ class TestChatFiles(FrappeTestCase):
 		self.assertTrue(other.name)
 		(files,) = chat_files.attachments(first["conversation"]).values()
 		self.assertEqual([f.name for f in files], ["sent.pdf"])
+		# …and it doesn't count against the chat's files either (Codex).
+		self.assertEqual([r.file_name for r in chat_files.in_chat(first["conversation"])], ["sent.pdf"])
+
+	def test_files_from_earlier_questions_go_oldest_first(self):
+		first = self.send([self.upload(name="first.pdf")])
+		self.answer(first["message"], says("Read."))
+		later = self.send([self.upload(name="second.pdf")], conversation=first["conversation"])
+		self.assertTrue(later["ok"], later["errors"])
+		order = [f.name for files in chat_files.attachments(first["conversation"]).values() for f in files]
+		self.assertEqual(order, ["first.pdf", "second.pdf"])
 
 	def test_a_missing_usage_counts_a_file_as_a_set_amount(self):
 		messages = [

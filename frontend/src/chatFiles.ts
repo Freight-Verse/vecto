@@ -26,6 +26,7 @@ export type Attached = {
 	reason?: string
 	name?: string // the uploaded File's name, sent with the question
 	url?: string
+	count?: number // the chip that stands for files past the limits: how many
 }
 
 export const DEFAULT_LIMITS: FileLimits = {

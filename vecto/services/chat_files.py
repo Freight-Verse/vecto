@@ -78,23 +78,52 @@ def reads_files(model: str | None) -> bool:
 	return bool(cint(frappe.db.get_value("Vecto AI Model", {"flow_model": model}, "reads_files")))
 
 
+def _listed(conversation: str) -> list[tuple[str, str]]:
+	"""(question, file) for every file the chat's questions list in their parts, oldest question first and in each
+	question's own order: the one list the count, the checks and the model all read."""
+	listed: list[tuple[str, str]] = []
+	for m in frappe.get_all(
+		"Vecto AI Message",
+		filters={"conversation": conversation, "role": "user"},
+		fields=["name", "parts"],
+		order_by="creation asc, name asc",
+	):
+		try:
+			parts = json.loads(m.parts or "[]")
+		except ValueError:
+			parts = []
+		listed += [
+			(m.name, p["file"])
+			for p in parts
+			if isinstance(p, dict) and p.get("type") == "file" and isinstance(p.get("file"), str)
+		]
+	return listed
+
+
 def in_chat(conversation: str | None) -> list[dict]:
-	"""The files already sent in a chat, oldest first: {name, message, file_name, file_size}."""
+	"""The files the person sent in a chat, oldest first: {name, message, file_name, file_size}. Only files its
+	questions list, still attached to them; a file attached to a message any other way isn't one."""
 	if not conversation:
 		return []
-	messages = frappe.get_all("Vecto AI Message", filters={"conversation": conversation}, pluck="name")
-	if not messages:
+	listed = _listed(conversation)
+	if not listed:
 		return []
-	return frappe.get_all(
-		"File",
-		filters={
-			"attached_to_doctype": "Vecto AI Message",
-			"attached_to_name": ("in", messages),
-			"is_folder": 0,
-		},
-		fields=["name", "attached_to_name as message", "file_name", "file_size"],
-		order_by="creation asc, name asc",
-	)
+	rows = {
+		r.name: r
+		for r in frappe.get_all(
+			"File",
+			filters={
+				"name": ("in", list({f for _m, f in listed})),
+				"attached_to_doctype": "Vecto AI Message",
+			},
+			fields=["name", "attached_to_name", "file_name", "file_size"],
+		)
+	}
+	return [
+		frappe._dict(name=f, message=m, file_name=rows[f].file_name, file_size=rows[f].file_size)
+		for m, f in listed
+		if f in rows and rows[f].attached_to_name == m
+	]
 
 
 def check(names, *, model: str | None, conversation: str | None, user: str) -> tuple[list, list[dict]]:
@@ -296,22 +325,7 @@ def attachments(conversation: str) -> dict[str, list]:
 	file" means the same to the model as on screen. Raises VectoError FILE_MISSING when one can't be read any more:
 	an answer never goes on quietly without a file the chat shows."""
 	owner = frappe.db.get_value("Vecto AI Conversation", conversation, "owner")
-	questions = frappe.get_all(
-		"Vecto AI Message",
-		filters={"conversation": conversation, "role": "user"},
-		fields=["name", "parts"],
-	)
-	listed: list[tuple[str, str]] = []
-	for m in questions:
-		try:
-			parts = json.loads(m.parts or "[]")
-		except ValueError:
-			parts = []
-		listed += [
-			(m.name, p["file"])
-			for p in parts
-			if isinstance(p, dict) and p.get("type") == "file" and isinstance(p.get("file"), str)
-		]
+	listed = _listed(conversation)
 	if not listed:
 		return {}
 	files = {

@@ -715,6 +715,24 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	it("a big drop makes one chip for the files past the limit, not one each (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		await pick(
+			w,
+			Array.from({ length: 40 }, (_, i) => pdf(`f${i}.pdf`, 10)),
+		)
+		const chips = w.findAll('[data-part="vecto.chat.file"]')
+		expect(chips.length).toBeLessThanOrEqual(11)
+		expect(chips.at(-1)!.text()).toContain("more files")
+		await chips.at(-1)!.find("button").trigger("click") // one click clears them
+		expect(w.findAll('[data-part="vecto.chat.file"]').length).toBe(chips.length - 1)
+		w.unmount()
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {
