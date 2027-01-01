@@ -279,6 +279,15 @@ class TestChatFiles(FrappeTestCase):
 		sent = self.sent_content()
 		self.assertTrue(any(isinstance(m["content"], list) for m in sent if m["role"] == "user"))
 
+	def test_the_model_reads_a_questions_files_in_the_order_it_shows_them(self):
+		first = self.upload(name="first.pdf")
+		second = self.upload(PNG, name="second.png")
+		# Uploaded side by side: the one shown second was stored first.
+		frappe.db.set_value("File", second, "creation", add_days(now_datetime(), -1), update_modified=False)
+		result = self.send([first, second], text="Compare the first with the second")
+		(files,) = chat_files.attachments(result["conversation"]).values()
+		self.assertEqual([f.name for f in files], ["first.pdf", "second.png"])
+
 	def test_files_older_than_the_history_still_go(self):
 		pdf = self.upload()
 		first = self.send([pdf])

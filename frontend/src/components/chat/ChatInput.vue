@@ -288,12 +288,17 @@ const filesReady = computed(() => !files.value.some((f) => f.state !== "ready") 
 // New Chat or another chat opened: the files picked for the last one don't follow. Only the chat this box's own
 // question just started (none → its own) keeps anything added while it was sending; opening a recent chat from the
 // welcome is none → another, and drops them.
-let starting = false
+// "Its own" is what the store says the send in progress started, not a flag of this box: a send that failed leaves
+// nothing behind to mistake a later open for.
 watch(
 	() => chat.conversation?.name ?? null,
 	(now, before) => {
-		const ours = starting && before === null && now !== null
-		starting = false
+		const ours =
+			before === null &&
+			now !== null &&
+			chat.sending &&
+			chat.lastSent?.started === true &&
+			chat.lastSent.conversation === now
 		if (now !== before && !ours) files.value = []
 	},
 )
@@ -353,7 +358,6 @@ function send(value: string, withFiles = false) {
 	// Company questions wait for midnight (the banner says why); a question resent with its key still goes.
 	if (chat.limitReached && !chat.chosenOwn && chat.pending?.text !== question) return
 	if (withFiles && !filesReady.value) return
-	starting = !chat.conversation
 	emit("send", question, withFiles ? sent() : [])
 }
 

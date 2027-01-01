@@ -13,6 +13,8 @@
 - Unsent uploads older than a day are removed by a daily job.
 """
 
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, cstr, now_datetime
@@ -271,8 +273,26 @@ def attach(docs: list, message: str) -> None:
 def attachments(conversation: str) -> dict[str, list]:
 	"""The chat's files as the model reads them, by question: {message: [llm.Attachment]}. A file that can't be read
 	any more (removed from disk) is left out."""
+	rows = in_chat(conversation)
+	if not rows:
+		return {}
+	# In the order the question lists them (its parts), not upload order: the browser uploads side by side, so "the
+	# first file" means the same to the model as on screen.
+	place: dict[tuple, int] = {}
+	for m in frappe.get_all(
+		"Vecto AI Message",
+		filters={"name": ("in", list({r.message for r in rows}))},
+		fields=["name", "parts"],
+	):
+		try:
+			parts = json.loads(m.parts or "[]")
+		except ValueError:
+			parts = []
+		files = [p.get("file") for p in parts if isinstance(p, dict) and p.get("type") == "file"]
+		place.update({(m.name, f): i for i, f in enumerate(files)})
+	rows = sorted(rows, key=lambda r: place.get((r.message, r.name), len(place)))
 	out: dict[str, list] = {}
-	for row in in_chat(conversation):
+	for row in rows:
 		try:
 			data = frappe.get_doc("File", row.name).get_content()
 		except Exception:

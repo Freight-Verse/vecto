@@ -675,6 +675,26 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	it("after a failed first send, opening a recent chat still drops the files (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		api.post.mockRejectedValueOnce(new Error("network"))
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1) // kept for the retry
+		api.get.mockImplementation(async (method: string) => {
+			if (method === "vecto.api.chat.conversation") return withFile()
+			if (method === "vecto.api.chat.status") return READS
+			return { items: [], actions: [] }
+		})
+		await useChat().open("c1")
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {
