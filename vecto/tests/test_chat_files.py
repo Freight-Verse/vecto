@@ -493,13 +493,13 @@ class TestChatFiles(FrappeTestCase):
 		pdf = self.upload()
 		first = self.send([pdf])
 		self.answer(first["message"], says("Read."))
-		frappe.db.set_value("File", pdf, {"attached_to_doctype": None, "attached_to_name": None})
 		before = frappe.db.count("Vecto AI Message")
-		later = self.send(None, text="And the weight?", conversation=first["conversation"])
-		self.assertEqual(self.codes(later), ["FILE_MISSING"])
-		self.assertEqual(
-			frappe.db.count("Vecto AI Message"), before
-		)  # no question saved that can't be answered
+		# Made public, then detached: either way its answers would fail, so the question isn't saved.
+		for change in ({"is_private": 0}, {"attached_to_doctype": None, "attached_to_name": None}):
+			frappe.db.set_value("File", pdf, change, update_modified=False)
+			later = self.send(None, text="And the weight?", conversation=first["conversation"])
+			self.assertEqual(self.codes(later), ["FILE_MISSING"], change)
+			self.assertEqual(frappe.db.count("Vecto AI Message"), before)
 
 	def test_the_cleanup_keeps_a_file_sent_after_it_looked(self):
 		pdf = self.upload()

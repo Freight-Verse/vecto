@@ -733,6 +733,21 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	it("files still waiting don't upload once the box has closed (Codex)", async () => {
+		const { w } = await panel(READS)
+		let finish!: () => void
+		files.upload.mockImplementationOnce(
+			() => new Promise((r) => (finish = () => r({ name: "f1", file_url: "/private/files/a.pdf" }))),
+		)
+		files.upload.mockResolvedValue({ name: "f2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("a.pdf", 10), pdf("b.pdf", 10), pdf("c.pdf", 10)])
+		expect(files.upload).toHaveBeenCalledTimes(1) // the rest wait their turn
+		w.unmount()
+		finish()
+		await flushPromises()
+		expect(files.upload).toHaveBeenCalledTimes(1)
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {

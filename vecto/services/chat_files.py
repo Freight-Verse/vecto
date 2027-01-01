@@ -47,7 +47,7 @@ def ensure_folder() -> None:
 	folder.file_name = FOLDER_NAME
 	folder.is_folder = 1
 	folder.folder = "Home"
-	# ignore_permissions: an install and migrate step, not a person's request.
+	# ignore_permissions: an install and migrate step, not a person's request (ADR-0002: system action).
 	folder.insert(ignore_permissions=True, ignore_if_duplicate=True)
 
 
@@ -116,13 +116,19 @@ def in_chat(conversation: str | None) -> list[dict]:
 				"name": ("in", list({f for _m, f in listed})),
 				"attached_to_doctype": "Vecto AI Message",
 			},
-			fields=["name", "attached_to_name", "file_name", "file_size"],
+			fields=["name", "attached_to_name", "file_name", "file_size", "owner", "is_private", "is_folder"],
 		)
 	}
+	owner = frappe.db.get_value("Vecto AI Conversation", conversation, "owner")
+	# The same test the model's files pass (attachments): still attached to its question, private, the owner's.
 	return [
 		frappe._dict(name=f, message=m, file_name=rows[f].file_name, file_size=rows[f].file_size)
 		for m, f in listed
-		if f in rows and rows[f].attached_to_name == m
+		if f in rows
+		and rows[f].attached_to_name == m
+		and rows[f].owner == owner
+		and cint(rows[f].is_private)
+		and not cint(rows[f].is_folder)
 	]
 
 
@@ -415,7 +421,7 @@ def remove_unsent() -> None:
 			or cint(row.is_folder)
 		):
 			continue
-		# ignore_permissions: a scheduled cleanup of Vecto AI's own uploads, not a person's request.
+		# ignore_permissions: a scheduled cleanup of Vecto AI's own uploads (ADR-0002: system action).
 		frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
 
 

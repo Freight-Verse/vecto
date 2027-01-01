@@ -180,7 +180,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { Button, Dropdown, Textarea } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
@@ -359,8 +359,16 @@ function start(id: string, file: File) {
 	return turn
 }
 
+// The box closed (another page, the panel shut): files still waiting never upload, so none are left behind that
+// nobody can send or remove. One already on its way finishes; the daily cleanup removes it if it isn't sent.
+let closed = false
+onBeforeUnmount(() => {
+	closed = true
+	files.value = []
+})
+
 async function upload(id: string, file: File) {
-	if (!files.value.some((f) => f.id === id)) return // removed while it waited its turn
+	if (closed || !files.value.some((f) => f.id === id)) return // removed, or the box closed, while it waited
 	try {
 		const done = await uploadFile(file, limits.value)
 		update(id, { state: "ready", name: done.name, url: done.url })
