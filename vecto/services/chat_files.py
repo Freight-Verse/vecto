@@ -44,12 +44,20 @@ def ensure_folder() -> None:
 	folder.insert(ignore_permissions=True, ignore_if_duplicate=True)
 
 
+def max_bytes() -> int:
+	"""20 MB, or less when the site's Max File Size (System Settings) is lower: Frappe refuses larger uploads."""
+	from frappe.core.api.file import get_max_file_size
+
+	site = cint(get_max_file_size())
+	return min(MAX_BYTES, site) if site > 0 else MAX_BYTES
+
+
 def limits() -> dict:
 	"""What the chat takes, for the paperclip and the drop zone."""
 	return {
 		"folder": FOLDER,
 		"types": list(TYPES),
-		"max_bytes": MAX_BYTES,
+		"max_bytes": max_bytes(),
 		"max_per_message": MAX_PER_MESSAGE,
 		"max_per_chat": MAX_PER_CHAT,
 	}

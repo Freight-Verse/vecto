@@ -1,6 +1,7 @@
 import { defineStore } from "pinia"
 import { ApiError, get, post } from "@/api"
 import {
+	type ChatModel,
 	CHAT_EVENT,
 	applyEvent,
 	isChatEvent,
@@ -13,6 +14,7 @@ import {
 } from "@/chat"
 import { onConnect, onEvent, status as realtimeStatus } from "@/realtime/socket"
 import { refused, type WriteResult } from "@/writeFlow"
+import type { FilePart } from "@/chatFiles"
 import { __ } from "@/translate"
 
 // Vecto AI chat (brief 0049): one open chat shared by the panel and the Vecto AI page. Answers stream in over
@@ -103,6 +105,11 @@ export const useChat = defineStore("chat", {
 		chosenOwn(): boolean {
 			const name = this.chosenModel
 			return !!this.status?.models.find((m) => m.name === name)?.own
+		},
+		/** The model a new question goes to, for the file checks (brief 0051). */
+		chosen(): ChatModel | undefined {
+			const name = this.chosenModel
+			return this.status?.models?.find((m) => m.name === name)
 		},
 		/** The first of the person's own models, for Use My Models. */
 		firstOwnModel: (state): string | null => state.status?.models.find((m) => m.own)?.name ?? null,
@@ -281,7 +288,8 @@ export const useChat = defineStore("chat", {
 			pollTimer = null
 		},
 		/** `pageContext`: the page the question was asked on; null keeps the chat's own (the Vecto AI page). */
-		async send(text: string, pageContext: Record<string, unknown> | null) {
+		/** `files`: the uploaded files that go with it (brief 0051); they show on the question. */
+		async send(text: string, pageContext: Record<string, unknown> | null, files: FilePart[] = []) {
 			const question = text.trim()
 			// While a chat opens, the question would go to the chat shown before it.
 			// After a chat failed to open, the question would go to the chat shown before it: Try Again or New Chat first.
@@ -302,6 +310,7 @@ export const useChat = defineStore("chat", {
 							conversation: this.conversation?.name ?? null,
 							model: this.chosenModel,
 							page_context: pageContext,
+							...(files.length ? { files: files.map((f) => f.file) } : {}),
 							dry_run: false,
 							idempotency_key: key(),
 						}
@@ -337,6 +346,7 @@ export const useChat = defineStore("chat", {
 					question,
 					body.model as string | null,
 					body.page_context as Record<string, unknown> | null,
+					files,
 				)
 				return true
 			} catch (e) {
@@ -365,6 +375,7 @@ export const useChat = defineStore("chat", {
 			question: string,
 			sentWith?: string | null,
 			sentFrom?: Record<string, unknown> | null,
+			files: FilePart[] = [],
 		) {
 			const model = sentWith === undefined ? this.chosenModel : sentWith
 			asked++
@@ -388,7 +399,7 @@ export const useChat = defineStore("chat", {
 						role: "user",
 						status: "done",
 						content: question,
-						parts: [],
+						parts: [...files],
 						error_code: null,
 						model: null,
 						time: now,

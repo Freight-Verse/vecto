@@ -49,9 +49,11 @@ vi.mock("frappe-ui", async () => {
 					h("div", slots.default?.()),
 		}),
 		toast: { success: vi.fn(), error: vi.fn() },
+		upload: files.upload,
 	}
 })
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const files = vi.hoisted(() => ({ upload: vi.fn() }))
 vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
 vi.mock("@/realtime/socket", async () => {
 	const { ref } = await import("vue")
@@ -487,6 +489,128 @@ describe("today's company tokens used up (board 128)", () => {
 		await flushPromises()
 		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
 		expect(useChat().sendError).toBeNull()
+		w.unmount()
+	})
+})
+
+describe("files in chat (boards 130, 131)", () => {
+	const READS: ChatStatus = {
+		...READY,
+		models: [{ name: "m1", title: "Model One", provider: "anthropic", reads_files: true }],
+	}
+	const pick = async (w: Awaited<ReturnType<typeof panel>>["w"], list: File[]) => {
+		const input = w.find('[data-part="vecto.chat.attach.input"]')
+		Object.defineProperty(input.element, "files", { value: list, configurable: true })
+		await input.trigger("change")
+		await flushPromises()
+	}
+	const pdf = (name = "RateCon_Ridgeline.pdf", size = 184 * 1024) =>
+		new File([new Uint8Array(size)], name, { type: "application/pdf" })
+
+	beforeEach(() => {
+		files.upload.mockReset()
+	})
+
+	it("uploads a picked file as a private chat upload and sends it with the question", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/ratecon.pdf", file_name: "x" })
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		await pick(w, [pdf()])
+		expect(files.upload).toHaveBeenCalledWith(expect.any(File), { private: true, folder: "Home/Vecto AI" })
+		const chip = w.find('[data-part="vecto.chat.file"]')
+		expect(chip.text()).toContain("RateCon_Ridgeline.pdf")
+		expect(chip.text()).toContain("184 KB")
+		await w.find("textarea").setValue("Create a load from this rate confirmation")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ files: ["file1"] }),
+		)
+		// The box empties, and the question shows its file (board 130).
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		const sent = w.find('[data-part="vecto.chat.question.file"]')
+		expect(sent.text()).toContain("RateCon_Ridgeline.pdf")
+		expect(sent.find("a").attributes("href")).toBe("/private/files/ratecon.pdf")
+		expect(sent.find("a").attributes("target")).toBe("_blank")
+		w.unmount()
+	})
+
+	it("shows why a file is refused, uploads nothing for it, and Send waits until it's removed", async () => {
+		const { w } = await panel(READS)
+		await pick(w, [new File(["x"], "notes.docx", { type: "application/msword" })])
+		expect(files.upload).not.toHaveBeenCalled()
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("Only PDFs and images")
+		await w.find("textarea").setValue("Read it")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		await w.find('[data-part="vecto.chat.file"] button').trigger("click")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeUndefined()
+		w.unmount()
+	})
+
+	it("takes at most five files a question", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		await pick(
+			w,
+			[1, 2, 3, 4, 5, 6].map((i) => pdf(`f${i}.pdf`, 10)),
+		)
+		const chips = w.findAll('[data-part="vecto.chat.file"]')
+		expect(chips).toHaveLength(6)
+		expect(chips[5].text()).toContain("At most 5 files")
+		expect(files.upload).toHaveBeenCalledTimes(5)
+		w.unmount()
+	})
+
+	it("a model that doesn't read files says so and holds the question", async () => {
+		const { w } = await panel(READY) // Model One isn't marked Reads Files
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		await pick(w, [pdf()])
+		expect(w.find('[data-part="vecto.chat.files.problem"]').text()).toContain("doesn't read files")
+		await w.find("textarea").setValue("Read it")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		w.unmount()
+	})
+
+	it("a failed upload shows on its chip", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async () => {
+			throw new Error("File too big for the server")
+		})
+		await pick(w, [pdf()])
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("File too big for the server")
+		w.unmount()
+	})
+
+	it("dropping files on the chat shows the drop zone and attaches them", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		const aside = w.find("aside")
+		const dataTransfer = { types: ["Files"], files: [pdf("BOL_L-00042_signed.pdf")], dropEffect: "" }
+		const fire = async (type: string) => {
+			const e = new Event(type, { bubbles: true, cancelable: true })
+			Object.defineProperty(e, "dataTransfer", { value: dataTransfer })
+			aside.element.dispatchEvent(e)
+			await flushPromises()
+		}
+		await fire("dragenter")
+		expect(w.find('[data-part="vecto.chat.dropzone"]').text()).toContain("Drop Files to Attach")
+		await fire("drop")
+		expect(w.find('[data-part="vecto.chat.dropzone"]').exists()).toBe(false)
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("BOL_L-00042_signed.pdf")
+		w.unmount()
+	})
+
+	it("a text drag shows no drop zone", async () => {
+		const { w } = await panel(READS)
+		const e = new Event("dragenter", { bubbles: true, cancelable: true })
+		Object.defineProperty(e, "dataTransfer", { value: { types: ["text/plain"], files: [] } })
+		w.find("aside").element.dispatchEvent(e)
+		await flushPromises()
+		expect(w.find('[data-part="vecto.chat.dropzone"]').exists()).toBe(false)
 		w.unmount()
 	})
 })

@@ -167,6 +167,12 @@ class TestChatFiles(FrappeTestCase):
 		)  # the model reads GIFs; the chat takes PDF, PNG, JPG
 		self.assertEqual(self.codes(self.send([gif])), ["FILE_TYPE"])
 
+	def test_the_size_shown_is_the_lower_of_20_mb_and_the_sites_max_file_size(self):
+		with patch("frappe.core.api.file.get_max_file_size", return_value=10 * 1024 * 1024):
+			self.assertEqual(chat_files.limits()["max_bytes"], 10 * 1024 * 1024)
+		with patch("frappe.core.api.file.get_max_file_size", return_value=50 * 1024 * 1024):
+			self.assertEqual(chat_files.limits()["max_bytes"], chat_files.MAX_BYTES)
+
 	def test_a_file_over_20_mb_is_refused(self):
 		big = self.upload(PDF)
 		with patch("vecto.services.chat_files.MAX_BYTES", len(PDF) - 1):

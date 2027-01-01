@@ -96,6 +96,11 @@
 			@send="ask"
 			@manage="manageActions"
 		/>
+		<ChatDropZone
+			:enabled="!!chat.status?.ready"
+			:max-bytes="chat.status?.files?.max_bytes"
+			@files="(f) => composer?.addFiles(f)"
+		/>
 	</aside>
 </template>
 
@@ -107,7 +112,9 @@ import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import VectoSparkle from "@/components/VectoSparkle.vue"
+import ChatDropZone from "@/components/chat/ChatDropZone.vue"
 import ChatInput from "@/components/chat/ChatInput.vue"
+import type { FilePart } from "@/chatFiles"
 import ChatNotSetUp from "@/components/chat/ChatNotSetUp.vue"
 import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
@@ -187,7 +194,7 @@ function retryLoad() {
 	else void chat.loadStatus()
 }
 
-async function ask(question: string) {
+async function ask(question: string, files: FilePart[] = []) {
 	const record = recordTitle.value?.path === route?.path ? recordTitle.value.title : null
 	// The page as the actions read it: a Space address (`space-page`) is saved as its page, so the Vecto AI page
 	// offers that page's actions when the chat is opened there.
@@ -200,7 +207,7 @@ async function ask(question: string) {
 		route: where.value.page,
 	}
 	// Clear only the question sent: a draft typed while it was on its way stays.
-	if ((await chat.send(question, context)) && composer.value?.text().trim() === question.trim())
+	if ((await chat.send(question, context, files)) && composer.value?.text().trim() === question.trim())
 		composer.value?.clear()
 }
 

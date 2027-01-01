@@ -6,6 +6,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Files in Vecto AI chat: attach PDFs and images (PNG, JPG) with the paperclip or drop them on the chat, up to 20 MB
+  each, 5 a question and 10 a chat, and Vecto AI reads them, for example turning a rate confirmation into a load
+  preview you confirm. Only models marked Reads Files take files. Only you can open the files you send; deleting the
+  chat deletes them, and uploads never sent are removed after a day.
 - Suggested actions for Vecto AI: each page offers ready questions and changes in the chat's welcome, a Suggested
   Actions menu next to the message box and chips on the Vecto AI page, filled in with the open load, customer or
   view. TMS Admins edit them in Settings → Suggested Actions: what each asks, where and for whom it shows, the

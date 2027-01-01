@@ -17,10 +17,36 @@
 				</p>
 				<div
 					v-else-if="row.message.role === 'user'"
-					class="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-4 bg-vecto-hover px-3 py-1.5"
+					class="flex max-w-[85%] flex-col items-end gap-1.5 self-end"
 					data-part="vecto.chat.question"
 				>
-					{{ row.message.content }}
+					<!-- The files sent with it (board 130): each opens in a new tab, for its owner only. -->
+					<ul
+						v-if="filesOf(row.message).length"
+						class="flex flex-wrap justify-end gap-1.5"
+						:aria-label="__('Attached Files')"
+					>
+						<li
+							v-for="f in filesOf(row.message)"
+							:key="f.file"
+							data-part="vecto.chat.question.file"
+						>
+							<component
+								:is="f.url ? 'a' : 'span'"
+								:href="f.url || undefined"
+								:target="f.url ? '_blank' : undefined"
+								:rel="f.url ? 'noopener' : undefined"
+								class="flex items-center gap-1.5 rounded-3 border border-vecto-line bg-vecto-raised px-2 py-1 text-meta text-vecto-ink hover:bg-vecto-hover"
+							>
+								<VIcon name="file" :size="12" :stroke-width="2" />
+								<span class="max-w-56 truncate">{{ f.file_name }}</span>
+								<span class="text-label text-vecto-ink-muted">{{ fileSize(f.size) }}</span>
+							</component>
+						</li>
+					</ul>
+					<div class="whitespace-pre-wrap break-words rounded-4 bg-vecto-hover px-3 py-1.5">
+						{{ row.message.content }}
+					</div>
 				</div>
 				<article
 					v-else
@@ -103,12 +129,14 @@ import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import VectoSparkle from "@/components/VectoSparkle.vue"
 import { blocks, threadRows, type ChatMessage } from "@/chat"
+import { fileSize, sentFiles } from "@/chatFiles"
 import { useChat } from "@/stores/chat"
 import { __ } from "@/translate"
 
 const emit = defineEmits<{ retry: [question: string]; settings: [] }>()
 const chat = useChat()
 const rows = computed(() => threadRows(chat.messages, (m) => chat.modelTitle(m)))
+const filesOf = (m: ChatMessage) => sentFiles(m.parts)
 const scroller = ref<HTMLElement | null>(null)
 const atBottom = ref(true)
 

@@ -2,6 +2,7 @@
 // from realtime events, and how a thread reads. No Vue here, so it is tested on its own.
 import type { PreviewChange } from "@/writeFlow"
 import { __ } from "@/translate"
+import type { FileLimits, FilePart } from "@/chatFiles"
 
 export const CHAT_EVENT = "vecto_chat"
 
@@ -14,6 +15,8 @@ export type ChatModel = {
 	tag?: string
 	note?: string
 	own?: boolean
+	// Reads Files (brief 0051): only these take files in a chat.
+	reads_files?: boolean
 }
 // A model the person may not use: greyed in the picker, with the roles that may (board 123).
 export type UnavailableModel = ChatModel & { roles: string[] }
@@ -34,6 +37,8 @@ export type ChatStatus = {
 	// Today's company-key tokens and the daily limit (brief 0050 part 3): own keys aren't counted.
 	company_tokens_today?: number
 	daily_limit?: number
+	// What the paperclip takes (brief 0051).
+	files?: FileLimits
 }
 
 export type TextPart = { type: "text"; text: string }
@@ -80,7 +85,7 @@ export function moneyLines(
 		.filter(([, v]) => v != null && v !== 0)
 		.map(([label, v]) => ({ label, value: `${v! > 0 ? "+" : "−"}${format(Math.abs(v!), money.currency)}` }))
 }
-export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart
+export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart | FilePart
 
 export type ChatMessage = {
 	name: string
