@@ -414,6 +414,28 @@ class TestChatFiles(FrappeTestCase):
 		frappe.set_user(self.dispatcher)
 		self.assertTrue(file.has_permission("read"))
 
+	def test_someone_else_cant_list_a_sent_file(self):
+		pdf = self.upload()
+		self.send([pdf])
+		frappe.set_user(self.other)
+		# Frappe's File list follows the message's role permission, not its hook: owner-only there too (Codex).
+		self.assertNotIn(pdf, frappe.get_list("File", pluck="name", limit_page_length=0))
+		frappe.set_user(self.dispatcher)
+		self.assertIn(pdf, frappe.get_list("File", pluck="name", limit_page_length=0))
+
+	def test_a_follow_up_preview_counts_the_files_already_in_the_chat(self):
+		first = self.send([self.upload(), self.upload(PNG, name="b.png")])
+		self.answer(first["message"], says("Read."))
+		none_new = chat.send("And the weight?", conversation=first["conversation"], dry_run=True)
+		self.assertIn("2 files go with it.", none_new["preview"]["notifications"])
+		one_new = chat.send(
+			"And this one?",
+			conversation=first["conversation"],
+			files=[self.upload(name="c.pdf")],
+			dry_run=True,
+		)
+		self.assertIn("3 files go with it.", one_new["preview"]["notifications"])
+
 	def test_deleting_the_chat_deletes_its_files(self):
 		pdf = self.upload()
 		result = self.send([pdf])

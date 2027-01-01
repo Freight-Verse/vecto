@@ -822,6 +822,7 @@ def send(
 		e = chat_files.model_error()
 		result["errors"] = [_error(e.code, e.message, e.hint, field="model")]
 		return result
+	earlier = chat_files.in_chat(doc.name) if doc else []
 	result["preview"] = preview(
 		changes=[],
 		# An own key's model isn't named: the AI Audit Log keeps this note, and TMS Admins read it.
@@ -829,7 +830,8 @@ def send(
 			_("Your question goes to your own key's provider.")
 			if chosen.get("own")
 			else _("Your question goes to {0} ({1}).").format(chosen["title"], chosen["provider"]),
-			*([_("{0} files go with it.").format(len(uploads))] if uploads else []),
+			# Every file the chat has goes with every answer, not just this question's (brief 0051).
+			*([_("{0} files go with it.").format(total)] if (total := len(uploads) + len(earlier)) else []),
 		],
 	)
 	if dry_run:
