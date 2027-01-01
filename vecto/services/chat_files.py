@@ -150,7 +150,7 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 	)
 	found = {r.name: r for r in rows}
 	docs, errors = [], []
-	for name in names:
+	for place, name in enumerate(names, start=1):
 		row = found.get(name)
 		# Someone else's, sent already, public or from elsewhere: all read as not found, so nothing about others' files
 		# is told.
@@ -174,7 +174,8 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 			)
 			continue
 		doc = frappe.get_doc("File", name)
-		label = doc.file_name or _("A file")
+		# By its place in the question, not its name: errors are kept in the AI Audit Log, which TMS Admins read.
+		label = _("File {0}").format(place)
 		try:
 			data = doc.get_content()
 		except Exception:

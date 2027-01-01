@@ -180,7 +180,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue"
+import { computed, ref, watch } from "vue"
 import { Button, Dropdown, Textarea } from "frappe-ui"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
@@ -278,10 +278,20 @@ const files = ref<Attached[]>([])
 const picker = ref<HTMLInputElement | null>(null)
 let seq = 0
 const kept = computed(() => files.value.filter((f) => f.state !== "refused"))
-const fileProblem = computed(() => modelRefusal(chat.chosen, kept.value.length > 0) ?? "")
+// The chat's files go with every answer, so a model that can't read them can't answer here either (brief 0051).
+const fileProblem = computed(
+	() => modelRefusal(chat.chosen, kept.value.length > 0, sentInChat(chat.messages) > 0) ?? "",
+)
 // Send waits for uploads to finish, and for refused chips to be removed (their reason shows on them).
-const filesReady = computed(
-	() => !files.value.some((f) => f.state !== "ready") && (!files.value.length || !fileProblem.value),
+const filesReady = computed(() => !files.value.some((f) => f.state !== "ready") && !fileProblem.value)
+
+// New Chat or another chat opened: the files picked for the last one don't follow. The chat a question has just
+// started (none → its own) keeps anything added while it was sending.
+watch(
+	() => chat.conversation?.name ?? null,
+	(now, before) => {
+		if (now === null || (before !== null && now !== before)) files.value = []
+	},
 )
 
 function picked(e: Event) {
@@ -354,7 +364,11 @@ defineExpose({
 		files.value = files.value.filter((f) => !f.name || !gone.has(f.name))
 		if (text.value.trim() === question.trim()) text.value = ""
 	},
-	clear: () => (text.value = ""),
+	/** A new or another chat: the draft and its files go, so a file never lands in a chat it wasn't meant for. */
+	clear: () => {
+		text.value = ""
+		files.value = []
+	},
 	addFiles,
 	fill: (value: string) => {
 		text.value = value

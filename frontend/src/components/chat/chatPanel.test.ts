@@ -619,6 +619,46 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	// A chat whose question brought a file.
+	const withFile = (): Conversation => ({
+		name: "c1",
+		title: "Rate confirmation",
+		model: "m1",
+		page_context: {},
+		messages: [
+			{
+				name: "q1",
+				role: "user",
+				status: "done",
+				content: "Read it",
+				parts: [{ type: "file", file: "f1", file_name: "a.pdf", size: 10, url: "/private/files/a.pdf" }],
+				error_code: null,
+				model: null,
+				time: "",
+				tool_calls: 0,
+			},
+		],
+	})
+
+	it("a chat with files on a model that can't read them says so, even with nothing new attached (Codex)", async () => {
+		const { w } = await panel(READY, withFile()) // Model One isn't marked Reads Files
+		expect(w.find('[data-part="vecto.chat.files.problem"]').text()).toContain("This chat has files")
+		await w.find("textarea").setValue("And the weight?")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		w.unmount()
+	})
+
+	it("New Chat drops the files picked for the last chat (Codex)", async () => {
+		const { w } = await panel(READS, withFile())
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1)
+		useChat().newChat()
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {

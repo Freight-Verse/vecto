@@ -164,8 +164,11 @@ class TestChatFiles(FrappeTestCase):
 		self.assertFalse(frappe.db.get_value("File", pdf, "attached_to_name"))
 
 	def test_the_type_is_read_from_the_content_not_the_name(self):
-		fake = self.upload(b"MZ\x90\x00 not a pdf", name="ratecon.txt")
-		self.assertEqual(self.codes(self.send([fake])), ["FILE_TYPE"])
+		fake = self.upload(b"MZ\x90\x00 not a pdf", name="ratecon_acme.txt")
+		refused = self.send([fake])
+		self.assertEqual(self.codes(refused), ["FILE_TYPE"])
+		# By place, not name: the error is kept in the AI Audit Log, which TMS Admins read (Codex).
+		self.assertEqual(refused["errors"][0]["message"], "File 1 isn't a PDF, PNG or JPG.")
 		png = self.upload(PNG, name="scan.jpg")  # named .jpg, but a PNG: read as the PNG it is
 		jpg = self.upload(JPG, name="pod.jpg")
 		self.assertTrue(self.send([png, jpg])["ok"])

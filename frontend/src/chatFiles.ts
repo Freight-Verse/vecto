@@ -97,11 +97,15 @@ export async function uploadFile(file: File, limits: FileLimits): Promise<{ name
 export function modelRefusal(
 	model: { reads_files?: boolean; own?: boolean } | undefined,
 	hasFiles: boolean,
+	chatHasFiles = false,
 ): string | null {
-	if (!hasFiles || !model || model.reads_files) return null
-	return model.own
-		? __("Your own key's models don't read files yet. Pick a model marked Reads Files.")
-		: __("This model doesn't read files. Pick one marked Reads Files, or remove the files.")
+	if ((!hasFiles && !chatHasFiles) || !model || model.reads_files) return null
+	if (model.own) return __("Your own key's models don't read files yet. Pick a model marked Reads Files.")
+	return hasFiles
+		? __("This model doesn't read files. Pick one marked Reads Files, or remove the files.")
+		: __(
+				"This chat has files, and this model doesn't read files. Pick one marked Reads Files, or start a new chat.",
+			)
 }
 
 /** Whether a drag carries files (not text or a link dragged from the page). */
