@@ -285,12 +285,16 @@ const fileProblem = computed(
 // Send waits for uploads to finish, and for refused chips to be removed (their reason shows on them).
 const filesReady = computed(() => !files.value.some((f) => f.state !== "ready") && !fileProblem.value)
 
-// New Chat or another chat opened: the files picked for the last one don't follow. The chat a question has just
-// started (none → its own) keeps anything added while it was sending.
+// New Chat or another chat opened: the files picked for the last one don't follow. Only the chat this box's own
+// question just started (none → its own) keeps anything added while it was sending; opening a recent chat from the
+// welcome is none → another, and drops them.
+let starting = false
 watch(
 	() => chat.conversation?.name ?? null,
 	(now, before) => {
-		if (now === null || (before !== null && now !== before)) files.value = []
+		const ours = starting && before === null && now !== null
+		starting = false
+		if (now !== before && !ours) files.value = []
 	},
 )
 
@@ -349,6 +353,7 @@ function send(value: string, withFiles = false) {
 	// Company questions wait for midnight (the banner says why); a question resent with its key still goes.
 	if (chat.limitReached && !chat.chosenOwn && chat.pending?.text !== question) return
 	if (withFiles && !filesReady.value) return
+	starting = !chat.conversation
 	emit("send", question, withFiles ? sent() : [])
 }
 

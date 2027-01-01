@@ -659,6 +659,22 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	it("opening a recent chat from the welcome drops files picked for a new one (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1)
+		api.get.mockImplementation(async (method: string) => {
+			if (method === "vecto.api.chat.conversation") return withFile()
+			if (method === "vecto.api.chat.status") return READS
+			return { items: [], actions: [] }
+		})
+		await useChat().open("c1") // what the welcome's recent chat does
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {

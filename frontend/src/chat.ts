@@ -498,7 +498,8 @@ export function pickerGroups(
 			name: m.name,
 			label: companyTitle(m),
 			tag: m.tag ?? "",
-			description: line(m),
+			// Whether it takes files, beside the admin's own tag: the files' warnings say to pick one (brief 0051).
+			description: line(m, m.reads_files ? __("Reads Files") : undefined),
 			selected: m.name === chosen,
 			disabled: false,
 		})),
