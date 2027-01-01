@@ -473,6 +473,34 @@ class TestChatFiles(FrappeTestCase):
 			self.assertTrue(frappe.db.exists("File", name))
 		self.assertIsNone(frappe.db.get_value("File", sent, "attached_to_field"))  # the mark goes when sent
 
+	def test_the_cleanup_keeps_a_file_moved_out_after_it_looked(self):
+		pdf = self.upload()
+		frappe.db.set_value("File", pdf, "creation", add_days(now_datetime(), -2), update_modified=False)
+		real = frappe.get_all
+
+		def then_moved(doctype, *a, **kw):
+			found = real(doctype, *a, **kw)
+			if doctype == "File" and kw.get("pluck") == "name":
+				frappe.db.set_value("File", pdf, "folder", "Home")  # moved between the search and the delete
+			return found
+
+		frappe.set_user("Administrator")
+		with patch("vecto.services.chat_files.frappe.get_all", side_effect=then_moved):
+			chat_files.remove_unsent()
+		self.assertTrue(frappe.db.exists("File", pdf))
+
+	def test_a_follow_up_is_refused_when_a_file_sent_earlier_is_gone(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		self.answer(first["message"], says("Read."))
+		frappe.db.set_value("File", pdf, {"attached_to_doctype": None, "attached_to_name": None})
+		before = frappe.db.count("Vecto AI Message")
+		later = self.send(None, text="And the weight?", conversation=first["conversation"])
+		self.assertEqual(self.codes(later), ["FILE_MISSING"])
+		self.assertEqual(
+			frappe.db.count("Vecto AI Message"), before
+		)  # no question saved that can't be answered
+
 	def test_the_cleanup_keeps_a_file_sent_after_it_looked(self):
 		pdf = self.upload()
 		frappe.db.set_value("File", pdf, "creation", add_days(now_datetime(), -2), update_modified=False)

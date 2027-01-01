@@ -115,7 +115,7 @@ def send(
 		NOT_SET_UP, MODEL_NOT_ALLOWED, NOT_FOUND, BUSY, DAILY_LIMIT (today's company tokens are used up; own keys
 		aren't counted), FILE_NOT_FOUND (not one of the person's unsent uploads), FILE_TYPE, FILE_TOO_LARGE,
 		TOO_MANY_FILES, CHAT_FILES_FULL (start a new chat), MODEL_NO_FILES (the model doesn't read files, and the
-		chat or the question has some).
+		chat or the question has some), FILE_MISSING (a file sent earlier in the chat is gone: start a new chat).
 	"""
 	if isinstance(page_context, str):
 		page_context = frappe.parse_json(page_context) if page_context.strip() else None

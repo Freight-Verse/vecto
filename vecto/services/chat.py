@@ -817,6 +817,11 @@ def send(
 	if errors:
 		result["errors"] = errors
 		return result
+	if doc and chat_files.gone(doc.name):
+		# Its answers would fail: say so now, rather than save a question that can't be answered.
+		e = chat_files.missing()
+		result["errors"] = [_error(e.code, e.message, e.hint, field="files")]
+		return result
 	if doc and not uploads and chat_files.in_chat(doc.name) and not chat_files.reads_files(model):
 		# The chat's files go with every answer: a model that can't read them can't answer here.
 		e = chat_files.model_error()

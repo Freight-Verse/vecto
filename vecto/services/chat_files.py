@@ -126,6 +126,12 @@ def in_chat(conversation: str | None) -> list[dict]:
 	]
 
 
+def gone(conversation: str | None) -> bool:
+	"""Whether a file a question in the chat sent is missing now (deleted, or detached from its question): its answers
+	would fail with FILE_MISSING, so a follow-up is refused before it is saved."""
+	return bool(conversation) and len(in_chat(conversation)) < len(_listed(conversation))
+
+
 def check(names, *, model: str | None, conversation: str | None, user: str) -> tuple[list, list[dict]]:
 	"""(the File records to attach, errors) for the files a question sends. Codes: INVALID_VALUE, FILE_NOT_FOUND,
 	FILE_TYPE, FILE_TOO_LARGE, TOO_MANY_FILES, CHAT_FILES_FULL, MODEL_NO_FILES."""
@@ -355,21 +361,21 @@ def attachments(conversation: str) -> dict[str, list]:
 			and row.attached_to_doctype == "Vecto AI Message"
 			and row.attached_to_name == message
 		):
-			raise _missing()
+			raise missing()
 		try:
 			data = frappe.get_doc("File", name).get_content()
 		except Exception:
-			raise _missing() from None
+			raise missing() from None
 		if isinstance(data, str):
 			data = data.encode()
 		kind = llm.sniff_type(data or b"")
 		if kind not in TYPES:
-			raise _missing()
+			raise missing()
 		out.setdefault(message, []).append(llm.Attachment(kind, data, cstr(row.file_name)))
 	return out
 
 
-def _missing() -> VectoError:
+def missing() -> VectoError:
 	return VectoError(
 		"FILE_MISSING",
 		_("A file sent in this chat can't be read any more, so nothing was sent to the model."),
@@ -396,11 +402,18 @@ def remove_unsent() -> None:
 		row = frappe.db.get_value(
 			"File",
 			name,
-			["attached_to_doctype", "attached_to_name", "attached_to_field"],
+			["attached_to_doctype", "attached_to_name", "attached_to_field", "folder", "is_folder"],
 			as_dict=True,
 			for_update=True,
 		)
-		if not row or row.attached_to_doctype or row.attached_to_name or row.attached_to_field != MARK:
+		if (
+			not row
+			or row.attached_to_doctype
+			or row.attached_to_name
+			or row.attached_to_field != MARK
+			or row.folder != FOLDER  # moved elsewhere meanwhile: not the chat's to remove
+			or cint(row.is_folder)
+		):
 			continue
 		# ignore_permissions: a scheduled cleanup of Vecto AI's own uploads, not a person's request.
 		frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
