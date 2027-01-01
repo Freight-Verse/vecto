@@ -39,8 +39,9 @@ def status() -> dict:
 	person's roles; `reason` says what to do and `can_manage` says whether this person can fix it in Settings.
 
 	Returns:
-		{ready, reason, models: [{name, title, provider}], default, can_manage, max_tool_calls, max_tokens,
-		tokens_today (the tokens this person's answers used today)}.
+		{ready, reason, models: [{name, title, provider, reads_files}], default, can_manage, max_tool_calls,
+		max_tokens, tokens_today (the tokens this person's answers used today), files: {folder, types, max_bytes,
+		max_per_message, max_per_chat, field} (what send() takes as files)}.
 	"""
 	return chat.state()
 
@@ -87,6 +88,7 @@ def send(
 	conversation: str | None = None,
 	model: str | None = None,
 	page_context: dict | str | None = None,
+	files: list | str | None = None,
 	dry_run: bool | str = True,
 	idempotency_key: str | None = None,
 ) -> dict:
@@ -101,18 +103,31 @@ def send(
 		conversation: The chat to continue; empty starts a new one.
 		model: A model from status().models; empty uses the default.
 		page_context: {route, label, doctype, record} of the page the person is on.
+		files: Names of the person's own chat uploads to send with the question (private files uploaded to the
+			folder status().files.folder with fieldname status().files.field, and not sent yet): PDF, PNG or JPG by content, at most 20 MB each, 5 per
+			question and 10 per chat. Only a model with reads_files takes them. A chat's files go with every later
+			answer in it.
 		dry_run: Preview only; nothing is sent. Defaults to true.
 		idempotency_key: Required when dry_run is false. A unique string per question.
 
 	Returns:
 		{ok, dry_run, replayed, conversation, message (the answer's ID), preview, errors}. Codes: INVALID_VALUE,
 		NOT_SET_UP, MODEL_NOT_ALLOWED, NOT_FOUND, BUSY, DAILY_LIMIT (today's company tokens are used up; own keys
-		aren't counted).
+		aren't counted), FILE_NOT_FOUND (not one of the person's unsent uploads), FILE_TYPE, FILE_TOO_LARGE,
+		TOO_MANY_FILES, CHAT_FILES_FULL (start a new chat), MODEL_NO_FILES (the model doesn't read files, and the
+		chat or the question has some), FILE_MISSING (a file sent earlier in the chat is gone: start a new chat).
 	"""
 	if isinstance(page_context, str):
 		page_context = frappe.parse_json(page_context) if page_context.strip() else None
+	if isinstance(files, str):
+		files = frappe.parse_json(files) if files.strip() else None
 	return chat.send(
-		text, conversation=conversation, model=model, page_context=page_context, dry_run=sbool(dry_run)
+		text,
+		conversation=conversation,
+		model=model,
+		page_context=page_context,
+		files=files,
+		dry_run=sbool(dry_run),
 	)
 
 

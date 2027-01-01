@@ -373,7 +373,7 @@
 							<span :class="HELP">
 								{{
 									__(
-										"Questions, the page a person is on, and what Vecto's tools return to them go to the chat model's provider. Changes always need the person to confirm. Turn on only if your company allows these providers to see this data.",
+										"Questions, the files people attach, the page a person is on, and what Vecto's tools return to them go to the chat model's provider. Changes always need the person to confirm. Turn on only if your company allows these providers to see this data.",
 									)
 								}}
 							</span>

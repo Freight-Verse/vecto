@@ -475,7 +475,7 @@
    "fieldtype": "Check",
    "label": "Chat Sends Data to the Provider",
    "default": "0",
-   "description": "Off by default. On: Vecto AI sends chat messages, the page a person is on and the results of the tools it uses (within their permissions) to the chat models' providers. Turn on only if your company allows those providers to see that data."
+   "description": "Off by default. On: Vecto AI sends chat messages, the files people attach, the page a person is on and the results of the tools it uses (within their permissions) to the chat models' providers. Turn on only if your company allows those providers to see that data."
   },
   {
    "fieldname": "chat_consent",
@@ -636,7 +636,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2026-12-31 23:00:00.000000",
+ "modified": "2027-01-01 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

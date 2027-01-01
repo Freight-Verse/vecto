@@ -107,7 +107,12 @@
 			</div>
 		</nav>
 
-		<section class="flex min-w-0 flex-1 flex-col" :aria-label="__('Chat')">
+		<section class="relative flex min-w-0 flex-1 flex-col" :aria-label="__('Chat')">
+			<ChatDropZone
+				:enabled="!!chat.status?.ready"
+				:max-bytes="chat.status?.files?.max_bytes"
+				@files="(f) => composer?.addFiles(f)"
+			/>
 			<div class="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
 				<div v-if="screen === 'loading'" class="flex-1 px-3.5 py-6" aria-busy="true">
 					<div class="mx-auto size-20 animate-pulse rounded-full bg-vecto-hover" />
@@ -274,7 +279,9 @@ import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
 import { actionPageOf, fillActions, takeDraft, useSuggestedActions, type ActionPage } from "@/aiActions"
+import ChatDropZone from "@/components/chat/ChatDropZone.vue"
 import ChatInput from "@/components/chat/ChatInput.vue"
+import type { FilePart } from "@/chatFiles"
 import ChatNotSetUp from "@/components/chat/ChatNotSetUp.vue"
 import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
@@ -525,12 +532,11 @@ function retryLoad() {
 	else void chat.loadStatus()
 }
 
-async function ask(question: string) {
+async function ask(question: string, files: FilePart[] = []) {
 	// No page context from here: a chat started on a page keeps the page it was about.
 	askedHere = true
 	try {
-		if ((await chat.send(question, null)) && composer.value?.text().trim() === question.trim())
-			composer.value?.clear()
+		if (await chat.send(question, null, files)) composer.value?.sentOff(question, files)
 	} finally {
 		askedHere = false
 	}

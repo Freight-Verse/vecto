@@ -49,9 +49,11 @@ vi.mock("frappe-ui", async () => {
 					h("div", slots.default?.()),
 		}),
 		toast: { success: vi.fn(), error: vi.fn() },
+		upload: files.upload,
 	}
 })
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const files = vi.hoisted(() => ({ upload: vi.fn() }))
 vi.mock("@/api", async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }))
 vi.mock("@/realtime/socket", async () => {
 	const { ref } = await import("vue")
@@ -487,6 +489,301 @@ describe("today's company tokens used up (board 128)", () => {
 		await flushPromises()
 		expect(w.find('[data-part="vecto.chat.limit"]').exists()).toBe(true)
 		expect(useChat().sendError).toBeNull()
+		w.unmount()
+	})
+})
+
+describe("files in chat (boards 130, 131)", () => {
+	const READS: ChatStatus = {
+		...READY,
+		models: [{ name: "m1", title: "Model One", provider: "anthropic", reads_files: true }],
+	}
+	const pick = async (w: Awaited<ReturnType<typeof panel>>["w"], list: File[]) => {
+		const input = w.find('[data-part="vecto.chat.attach.input"]')
+		Object.defineProperty(input.element, "files", { value: list, configurable: true })
+		await input.trigger("change")
+		await flushPromises()
+	}
+	const pdf = (name = "RateCon_Ridgeline.pdf", size = 184 * 1024) =>
+		new File([new Uint8Array(size)], name, { type: "application/pdf" })
+
+	beforeEach(() => {
+		files.upload.mockReset()
+	})
+
+	it("uploads a picked file as a private chat upload and sends it with the question", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/ratecon.pdf", file_name: "x" })
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		await pick(w, [pdf()])
+		expect(files.upload).toHaveBeenCalledWith(expect.any(File), {
+			private: true,
+			folder: "Home/Vecto AI",
+			fieldname: "vecto_chat_upload", // marks it as a chat upload
+		})
+		// It travels under a unique name, so two people's RateCon.pdf can't mix in Frappe's upload (Codex).
+		expect(files.upload.mock.calls[0][0].name).toMatch(/^vcu[0-9a-f]{10}_RateCon_Ridgeline\.pdf$/)
+		const chip = w.find('[data-part="vecto.chat.file"]')
+		expect(chip.text()).toContain("RateCon_Ridgeline.pdf")
+		expect(chip.text()).toContain("184 KB")
+		await w.find("textarea").setValue("Create a load from this rate confirmation")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ files: ["file1"] }),
+		)
+		// The box empties, and the question shows its file (board 130).
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		const sent = w.find('[data-part="vecto.chat.question.file"]')
+		expect(sent.text()).toContain("RateCon_Ridgeline.pdf")
+		expect(sent.find("a").attributes("href")).toBe("/private/files/ratecon.pdf")
+		expect(sent.find("a").attributes("target")).toBe("_blank")
+		w.unmount()
+	})
+
+	it("a retry after a lost reply sends only the same files; removing one makes it a new request (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		api.post.mockRejectedValueOnce(new Error("network"))
+		await pick(w, [pdf()])
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		const first = api.post.mock.calls[0][1]
+		expect(first.files).toEqual(["file1"])
+		await w.find('[data-part="vecto.chat.file"] button').trigger("click") // the person removes the file
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a1" })
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		const second = api.post.mock.calls[1][1]
+		expect(second.files).toBeUndefined()
+		expect(second.idempotency_key).not.toBe(first.idempotency_key)
+		w.unmount()
+	})
+
+	it("a file added while the question was on its way stays in the box (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		let answer!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answer = r)))
+		await pick(w, [pdf("first.pdf", 10)])
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await pick(w, [pdf("second.pdf", 10)])
+		answer({ ok: true, conversation: "c1", message: "a1" })
+		await flushPromises()
+		const chips = w.findAll('[data-part="vecto.chat.file"]').map((c) => c.text())
+		expect(chips).toHaveLength(1)
+		expect(chips[0]).toContain("second.pdf")
+		w.unmount()
+	})
+
+	it("shows why a file is refused, uploads nothing for it, and Send waits until it's removed", async () => {
+		const { w } = await panel(READS)
+		await pick(w, [new File(["x"], "notes.docx", { type: "application/msword" })])
+		expect(files.upload).not.toHaveBeenCalled()
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("Only PDFs and images")
+		await w.find("textarea").setValue("Read it")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		await w.find('[data-part="vecto.chat.file"] button').trigger("click")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeUndefined()
+		w.unmount()
+	})
+
+	it("takes at most five files a question", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		await pick(
+			w,
+			[1, 2, 3, 4, 5, 6].map((i) => pdf(`f${i}.pdf`, 10)),
+		)
+		const chips = w.findAll('[data-part="vecto.chat.file"]')
+		expect(chips).toHaveLength(6)
+		expect(chips[5].text()).toContain("At most 5 files")
+		expect(files.upload).toHaveBeenCalledTimes(5)
+		w.unmount()
+	})
+
+	it("a model that doesn't read files says so and holds the question", async () => {
+		const { w } = await panel(READY) // Model One isn't marked Reads Files
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		await pick(w, [pdf()])
+		expect(w.find('[data-part="vecto.chat.files.problem"]').text()).toContain("doesn't read files")
+		await w.find("textarea").setValue("Read it")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		w.unmount()
+	})
+
+	// A chat whose question brought a file.
+	const withFile = (): Conversation => ({
+		name: "c1",
+		title: "Rate confirmation",
+		model: "m1",
+		page_context: {},
+		messages: [
+			{
+				name: "q1",
+				role: "user",
+				status: "done",
+				content: "Read it",
+				parts: [{ type: "file", file: "f1", file_name: "a.pdf", size: 10, url: "/private/files/a.pdf" }],
+				error_code: null,
+				model: null,
+				time: "",
+				tool_calls: 0,
+			},
+		],
+	})
+
+	it("a chat with files on a model that can't read them says so, even with nothing new attached (Codex)", async () => {
+		const { w } = await panel(READY, withFile()) // Model One isn't marked Reads Files
+		expect(w.find('[data-part="vecto.chat.files.problem"]').text()).toContain("This chat has files")
+		await w.find("textarea").setValue("And the weight?")
+		expect(w.find('[data-part="vecto.chat.send"]').attributes("disabled")).toBeDefined()
+		w.unmount()
+	})
+
+	it("New Chat drops the files picked for the last chat (Codex)", async () => {
+		const { w } = await panel(READS, withFile())
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1)
+		useChat().newChat()
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
+	it("opening a recent chat from the welcome drops files picked for a new one (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1)
+		api.get.mockImplementation(async (method: string) => {
+			if (method === "vecto.api.chat.conversation") return withFile()
+			if (method === "vecto.api.chat.status") return READS
+			return { items: [], actions: [] }
+		})
+		await useChat().open("c1") // what the welcome's recent chat does
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
+	it("after a failed first send, opening a recent chat still drops the files (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("b.pdf", 10)])
+		api.post.mockRejectedValueOnce(new Error("network"))
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(1) // kept for the retry
+		api.get.mockImplementation(async (method: string) => {
+			if (method === "vecto.api.chat.conversation") return withFile()
+			if (method === "vecto.api.chat.status") return READS
+			return { items: [], actions: [] }
+		})
+		await useChat().open("c1")
+		await flushPromises()
+		expect(w.findAll('[data-part="vecto.chat.file"]')).toHaveLength(0)
+		w.unmount()
+	})
+
+	it("uploads one file at a time, so two with one name can't mix (Codex)", async () => {
+		const { w } = await panel(READS)
+		let running = 0
+		let most = 0
+		files.upload.mockImplementation(async (f: File) => {
+			most = Math.max(most, ++running)
+			await new Promise((r) => setTimeout(r, 5))
+			running--
+			return { name: `${f.name}-${f.size}`, file_url: "/private/files/invoice.pdf" }
+		})
+		await pick(w, [pdf("invoice.pdf", 10), pdf("invoice.pdf", 20)])
+		await new Promise((r) => setTimeout(r, 30))
+		await flushPromises()
+		expect(most).toBe(1)
+		expect(files.upload).toHaveBeenCalledTimes(2)
+		w.unmount()
+	})
+
+	it("a big drop makes one chip for the files past the limit, not one each (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		await pick(
+			w,
+			Array.from({ length: 40 }, (_, i) => pdf(`f${i}.pdf`, 10)),
+		)
+		const chips = w.findAll('[data-part="vecto.chat.file"]')
+		expect(chips.length).toBeLessThanOrEqual(11)
+		expect(chips.at(-1)!.text()).toContain("more files")
+		await chips.at(-1)!.find("button").trigger("click") // one click clears them
+		expect(w.findAll('[data-part="vecto.chat.file"]').length).toBe(chips.length - 1)
+		w.unmount()
+	})
+
+	it("files still waiting don't upload once the box has closed (Codex)", async () => {
+		const { w } = await panel(READS)
+		let finish!: () => void
+		files.upload.mockImplementationOnce(
+			() => new Promise((r) => (finish = () => r({ name: "f1", file_url: "/private/files/a.pdf" }))),
+		)
+		files.upload.mockResolvedValue({ name: "f2", file_url: "/private/files/b.pdf" })
+		await pick(w, [pdf("a.pdf", 10), pdf("b.pdf", 10), pdf("c.pdf", 10)])
+		expect(files.upload).toHaveBeenCalledTimes(1) // the rest wait their turn
+		w.unmount()
+		finish()
+		await flushPromises()
+		expect(files.upload).toHaveBeenCalledTimes(1)
+	})
+
+	it("a failed upload shows on its chip", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async () => {
+			throw new Error("File too big for the server")
+		})
+		await pick(w, [pdf()])
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("File too big for the server")
+		w.unmount()
+	})
+
+	it("dropping files on the chat shows the drop zone and attaches them", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		const aside = w.find("aside")
+		const dataTransfer = { types: ["Files"], files: [pdf("BOL_L-00042_signed.pdf")], dropEffect: "" }
+		const fire = async (type: string) => {
+			const e = new Event(type, { bubbles: true, cancelable: true })
+			Object.defineProperty(e, "dataTransfer", { value: dataTransfer })
+			aside.element.dispatchEvent(e)
+			await flushPromises()
+		}
+		await fire("dragenter")
+		expect(w.find('[data-part="vecto.chat.dropzone"]').text()).toContain("Drop Files to Attach")
+		await fire("drop")
+		expect(w.find('[data-part="vecto.chat.dropzone"]').exists()).toBe(false)
+		expect(w.find('[data-part="vecto.chat.file"]').text()).toContain("BOL_L-00042_signed.pdf")
+		w.unmount()
+	})
+
+	it("a text drag shows no drop zone", async () => {
+		const { w } = await panel(READS)
+		const e = new Event("dragenter", { bubbles: true, cancelable: true })
+		Object.defineProperty(e, "dataTransfer", { value: { types: ["text/plain"], files: [] } })
+		w.find("aside").element.dispatchEvent(e)
+		await flushPromises()
+		expect(w.find('[data-part="vecto.chat.dropzone"]').exists()).toBe(false)
 		w.unmount()
 	})
 })

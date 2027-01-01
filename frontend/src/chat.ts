@@ -2,6 +2,7 @@
 // from realtime events, and how a thread reads. No Vue here, so it is tested on its own.
 import type { PreviewChange } from "@/writeFlow"
 import { __ } from "@/translate"
+import type { FileLimits, FilePart } from "@/chatFiles"
 
 export const CHAT_EVENT = "vecto_chat"
 
@@ -14,6 +15,8 @@ export type ChatModel = {
 	tag?: string
 	note?: string
 	own?: boolean
+	// Reads Files (brief 0051): only these take files in a chat.
+	reads_files?: boolean
 }
 // A model the person may not use: greyed in the picker, with the roles that may (board 123).
 export type UnavailableModel = ChatModel & { roles: string[] }
@@ -34,6 +37,8 @@ export type ChatStatus = {
 	// Today's company-key tokens and the daily limit (brief 0050 part 3): own keys aren't counted.
 	company_tokens_today?: number
 	daily_limit?: number
+	// What the paperclip takes (brief 0051).
+	files?: FileLimits
 }
 
 export type TextPart = { type: "text"; text: string }
@@ -80,7 +85,7 @@ export function moneyLines(
 		.filter(([, v]) => v != null && v !== 0)
 		.map(([label, v]) => ({ label, value: `${v! > 0 ? "+" : "−"}${format(Math.abs(v!), money.currency)}` }))
 }
-export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart
+export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart | FilePart
 
 export type ChatMessage = {
 	name: string
@@ -251,6 +256,10 @@ export function problemView(code: string, canManage: boolean): ProblemView {
 			return { title: __("The answer reached its length limit"), tone: "warning", action: "retry" }
 		case "DAILY_LIMIT":
 			return { title: __("Today's company AI tokens are used up"), tone: "warning", action: null }
+		case "FILE_MISSING":
+			return { title: __("A file in this chat is gone"), tone: "warning", action: null }
+		case "MODEL_NO_FILES":
+			return { title: __("This model doesn't read files"), tone: "warning", action: null }
 		case "TOO_MANY_STEPS":
 			return { title: __("The answer used too many tools"), tone: "warning", action: "retry" }
 		default:
@@ -493,7 +502,8 @@ export function pickerGroups(
 			name: m.name,
 			label: companyTitle(m),
 			tag: m.tag ?? "",
-			description: line(m),
+			// Whether it takes files, beside the admin's own tag: the files' warnings say to pick one (brief 0051).
+			description: line(m, m.reads_files ? __("Reads Files") : undefined),
 			selected: m.name === chosen,
 			disabled: false,
 		})),
@@ -521,4 +531,10 @@ export function pickerGroups(
 			})),
 		})
 	return groups.filter((g) => g.rows.length)
+}
+
+/** Whether two sends carry the same files: a retry must send exactly what the first try did. */
+export function sameFiles(a: unknown, b: string[]): boolean {
+	const before = Array.isArray(a) ? a : []
+	return before.length === b.length && before.every((x, i) => x === b[i])
 }

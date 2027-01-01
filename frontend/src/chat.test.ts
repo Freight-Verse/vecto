@@ -257,4 +257,22 @@ describe("models with one title", () => {
 		)
 		expect(groups[1].rows.map((r) => r.label)).toEqual(["GPT X (a)", "GPT X (b)"])
 	})
+
+	it("in the picker, a model that reads files says so beside its own tag (Codex)", () => {
+		const groups = pickerGroups(
+			{
+				ready: true,
+				choose: true,
+				models: [
+					{ name: "m1", title: "Reader", provider: "Anthropic", tag: "Fast", reads_files: true },
+					{ name: "m2", title: "Text", provider: "OpenAI" },
+				],
+			} as never,
+			null,
+		)
+		const [reader, text] = groups[0].rows
+		expect(reader.description).toBe("Anthropic · Reads Files")
+		expect(reader.tag).toBe("Fast")
+		expect(text.description).toBe("OpenAI")
+	})
 })

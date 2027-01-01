@@ -114,7 +114,7 @@ describe("the suggested actions menu", () => {
 		const w = composer()
 		await w.find("textarea").setValue("my draft")
 		await w.find('[data-item="Summarize"]').trigger("click")
-		expect(w.emitted("send")).toEqual([["Summarize Loads."]])
+		expect(w.emitted("send")).toEqual([["Summarize Loads.", []]]) // a suggested action goes without the box's files
 		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("my draft")
 		await w.find('[data-item="Price a lane"]').trigger("click")
 		expect((w.find("textarea").element as HTMLTextAreaElement).value).toBe("Price a load from …")

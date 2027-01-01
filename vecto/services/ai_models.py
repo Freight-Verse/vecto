@@ -453,11 +453,12 @@ def _version(flow_modified, row_modified) -> str:
 
 
 def picker_rows() -> dict:
-	"""For the chat: each Flow Model's display name, tag, note and order, and the roles each is the default for:
-	{flow_model: {title, tag, note, sort_order, default_for}}. Not permission-checked: the chat filters by who may
+	"""For the chat: each Flow Model's display name, tag, note, order and Reads Files, and the roles each is the
+	default for: {flow_model: {title, tag, note, sort_order, reads_files, default_for}}. Not permission-checked: the chat filters by who may
 	use each model."""
 	rows = frappe.get_all(
-		"Vecto AI Model", fields=["name", "flow_model", "display_name", "tag", "note", "sort_order"]
+		"Vecto AI Model",
+		fields=["name", "flow_model", "display_name", "tag", "note", "sort_order", "reads_files"],
 	)
 	defaults: dict[str, set] = {}
 	if rows:
@@ -473,6 +474,7 @@ def picker_rows() -> dict:
 			"tag": r.tag or "",
 			"note": r.note or "",
 			"sort_order": cint(r.sort_order),
+			"reads_files": bool(cint(r.reads_files)),
 			"default_for": defaults.get(r.name, set()),
 		}
 		for r in rows
