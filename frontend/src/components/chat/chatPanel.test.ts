@@ -521,6 +521,8 @@ describe("files in chat (boards 130, 131)", () => {
 			folder: "Home/Vecto AI",
 			fieldname: "vecto_chat_upload", // marks it as a chat upload
 		})
+		// It travels under a unique name, so two people's RateCon.pdf can't mix in Frappe's upload (Codex).
+		expect(files.upload.mock.calls[0][0].name).toMatch(/^vcu[0-9a-f]{10}_RateCon_Ridgeline\.pdf$/)
 		const chip = w.find('[data-part="vecto.chat.file"]')
 		expect(chip.text()).toContain("RateCon_Ridgeline.pdf")
 		expect(chip.text()).toContain("184 KB")

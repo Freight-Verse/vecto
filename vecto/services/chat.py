@@ -1130,7 +1130,10 @@ class Answer:
 		agreed = _consent(self.values)
 		tried = {model}
 		self.loaded = _page_tools(_page(self.conversation))
-		self.files = chat_files.attachments(self.doc.conversation)
+		try:
+			self.files = chat_files.attachments(self.doc.conversation)
+		except VectoError as e:
+			return self.fail(e.code, e.message)
 		if self.files and not chat_files.reads_files(model):
 			e = chat_files.model_error()
 			return self.fail("MODEL_NO_FILES", e.message)
@@ -1156,6 +1159,9 @@ class Answer:
 						"NOT_SET_UP", now["reason"] or _("You may not chat with {0}.").format(model)
 					)
 				agreed = _consent(frappe.db.get_singles_dict("TMS Settings"))
+				# An admin may have turned Reads Files off while tools ran: the chat's files never go to it.
+				if self.files and not chat_files.reads_files(model):
+					return self.fail("MODEL_NO_FILES", chat_files.model_error().message)
 			streamed = len(self.text)
 			own = None
 			self.key_kind = "Personal" if ai_keys.parse(model) else "Company"
@@ -1652,6 +1658,10 @@ def _problem_text(code: str) -> str:
 		"PROVIDER_BUSY": _("The model's provider is busy or didn't answer. Try again."),
 		"NOT_SET_UP": _("Vecto AI chat isn't set up."),
 		"DAILY_LIMIT": _("You've used today's company AI tokens. They reset at midnight."),
+		"FILE_MISSING": _(
+			"A file sent in this chat can't be read any more, so nothing was sent to the model."
+		),
+		"MODEL_NO_FILES": _("This chat has files, and this model doesn't read files."),
 	}.get(code, _("Vecto AI couldn't finish this answer."))
 
 

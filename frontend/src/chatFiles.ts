@@ -87,8 +87,17 @@ export function sentInChat(messages: { role: string; parts: { type: string }[] }
 }
 
 /** Uploads one file as the person's private chat upload; resolves with its File name and URL. */
+/** The name a file travels under: Frappe's upload keeps the bytes in a temporary file named after the file, shared
+ * by the whole site, so two people sending `RateCon.pdf` at once could mix them. A unique prefix keeps them apart;
+ * the server takes it off when the file is sent (chat_files.shown_name). */
+export function travelName(name: string): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(5))
+	return `vcu${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}_${name}`
+}
+
 export async function uploadFile(file: File, limits: FileLimits): Promise<{ name: string; url: string }> {
-	const done = await upload(file, { private: true, folder: limits.folder, fieldname: limits.field })
+	const sent = new File([file], travelName(file.name), { type: file.type, lastModified: file.lastModified })
+	const done = await upload(sent, { private: true, folder: limits.folder, fieldname: limits.field })
 	if (!done?.name) throw new Error(__("The upload didn't finish."))
 	return { name: done.name, url: done.file_url }
 }

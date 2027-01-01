@@ -256,6 +256,10 @@ export function problemView(code: string, canManage: boolean): ProblemView {
 			return { title: __("The answer reached its length limit"), tone: "warning", action: "retry" }
 		case "DAILY_LIMIT":
 			return { title: __("Today's company AI tokens are used up"), tone: "warning", action: null }
+		case "FILE_MISSING":
+			return { title: __("A file in this chat is gone"), tone: "warning", action: null }
+		case "MODEL_NO_FILES":
+			return { title: __("This model doesn't read files"), tone: "warning", action: null }
 		case "TOO_MANY_STEPS":
 			return { title: __("The answer used too many tools"), tone: "warning", action: "retry" }
 		default:

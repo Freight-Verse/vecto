@@ -15,7 +15,7 @@ from frappe.utils import add_days, now_datetime
 
 from vecto.mcp import registry
 from vecto.services import chat, chat_files
-from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says
+from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says, uses
 from vecto.tests.test_roles import user_with
 
 
@@ -154,6 +154,20 @@ class TestChatFiles(FrappeTestCase):
 		self.assertEqual(shown[0]["type"], "file")
 		self.assertEqual(shown[0]["file_name"], "ratecon.pdf")
 		self.assertTrue(shown[0]["url"].startswith("/private/files/"))
+
+	def test_a_file_keeps_its_own_name_once_sent_not_the_one_it_travelled_under(self):
+		pdf = self.upload(name="vcu0a1b2c3d4e_RateCon.pdf")
+		result = self.send([pdf])
+		self.assertEqual(frappe.db.get_value("File", pdf, "file_name"), "RateCon.pdf")
+		question = frappe.get_all(
+			"Vecto AI Message",
+			filters={"conversation": result["conversation"], "role": "user"},
+			pluck="parts",
+		)[0]
+		self.assertEqual(json.loads(question)[0]["file_name"], "RateCon.pdf")
+		self.assertEqual(
+			chat_files.shown_name("vcu_plain.pdf"), "vcu_plain.pdf"
+		)  # only the exact prefix goes
 
 	def test_the_dry_run_checks_the_files_and_attaches_nothing(self):
 		pdf = self.upload()
@@ -324,6 +338,43 @@ class TestChatFiles(FrappeTestCase):
 		done = self.answer(first["message"], says("never"))
 		self.model.assert_not_called()
 		self.assertEqual(done.error_code, "MODEL_NO_FILES")
+
+	def test_reads_files_turned_off_while_tools_ran_stops_before_the_next_request(self):
+		first = self.send([self.upload()])
+		calls = iter([True, False])  # the first request's check, then the one before the second
+
+		with patch("vecto.services.chat.chat_files.reads_files", side_effect=lambda m: next(calls, False)):
+			done = self.answer(first["message"], uses(("vecto_load_search", {})), says("never"))
+		self.assertEqual(self.model.call_count, 1)  # nothing more went to the model (Codex)
+		self.assertEqual(done.error_code, "MODEL_NO_FILES")
+
+	def test_a_file_that_cant_be_read_stops_the_answer_instead_of_going_without_it(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		with patch("frappe.core.doctype.file.file.File.get_content", side_effect=OSError("gone")):
+			done = self.answer(first["message"], says("never"))
+		self.model.assert_not_called()
+		self.assertEqual(done.error_code, "FILE_MISSING")
+
+	def test_only_files_the_person_sent_go_to_the_model(self):
+		first = self.send([self.upload(name="sent.pdf")])
+		self.answer(first["message"], says("Read."))
+		answer_row = first["message"]
+		# A file attached to the answer some other way: never a file the person sent with a question (Codex).
+		frappe.set_user("Administrator")
+		other = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "other.pdf",
+				"content": PDF,
+				"is_private": 1,
+				"attached_to_doctype": "Vecto AI Message",
+				"attached_to_name": answer_row,
+			}
+		).insert(ignore_permissions=True)
+		self.assertTrue(other.name)
+		(files,) = chat_files.attachments(first["conversation"]).values()
+		self.assertEqual([f.name for f in files], ["sent.pdf"])
 
 	def test_a_missing_usage_counts_a_file_as_a_set_amount(self):
 		messages = [

@@ -14,6 +14,7 @@
 """
 
 import json
+import re
 
 import frappe
 from frappe import _
@@ -211,6 +212,15 @@ def part(doc) -> dict:
 	}
 
 
+# The prefix a chat upload travels under (chatFiles.travelName), taken off when the file is sent.
+TRAVEL_PREFIX = re.compile(r"^vcu[0-9a-f]{10}_")
+
+
+def shown_name(file_name: str | None) -> str:
+	"""A chat upload's own name, without the prefix it travelled under."""
+	return TRAVEL_PREFIX.sub("", cstr(file_name), count=1)
+
+
 WAITING_FIELDS = [
 	"name",
 	"owner",
@@ -247,7 +257,7 @@ def lock(docs: list, user: str) -> list[dict]:
 	for name in sorted(by_name):
 		row = frappe.db.get_value("File", name, WAITING_FIELDS, as_dict=True, for_update=True)
 		if _waiting(row, user):
-			by_name[name].file_name, by_name[name].file_url = row.file_name, row.file_url
+			by_name[name].file_name, by_name[name].file_url = shown_name(row.file_name), row.file_url
 		else:
 			return [
 				_error(
@@ -273,45 +283,84 @@ def attach(docs: list, message: str) -> None:
 				"attached_to_doctype": "Vecto AI Message",
 				"attached_to_name": message,
 				"attached_to_field": None,
+				"file_name": shown_name(doc.file_name),
 			},
 			update_modified=False,
 		)
 
 
 def attachments(conversation: str) -> dict[str, list]:
-	"""The chat's files as the model reads them, by question: {message: [llm.Attachment]}. A file that can't be read
-	any more (removed from disk) is left out."""
-	rows = in_chat(conversation)
-	if not rows:
-		return {}
-	# In the order the question lists them (its parts), not upload order: the browser uploads side by side, so "the
-	# first file" means the same to the model as on screen.
-	place: dict[tuple, int] = {}
-	for m in frappe.get_all(
+	"""The chat's files as the model reads them, by question: {message: [llm.Attachment]}. Only the files the person
+	sent: those a question lists in its parts, still attached to it, private and the chat owner's. A file attached to
+	a message any other way never goes. Each in the order the question lists them, not upload order, so "the first
+	file" means the same to the model as on screen. Raises VectoError FILE_MISSING when one can't be read any more:
+	an answer never goes on quietly without a file the chat shows."""
+	owner = frappe.db.get_value("Vecto AI Conversation", conversation, "owner")
+	questions = frappe.get_all(
 		"Vecto AI Message",
-		filters={"name": ("in", list({r.message for r in rows}))},
+		filters={"conversation": conversation, "role": "user"},
 		fields=["name", "parts"],
-	):
+	)
+	listed: list[tuple[str, str]] = []
+	for m in questions:
 		try:
 			parts = json.loads(m.parts or "[]")
 		except ValueError:
 			parts = []
-		files = [p.get("file") for p in parts if isinstance(p, dict) and p.get("type") == "file"]
-		place.update({(m.name, f): i for i, f in enumerate(files)})
-	rows = sorted(rows, key=lambda r: place.get((r.message, r.name), len(place)))
+		listed += [
+			(m.name, p["file"])
+			for p in parts
+			if isinstance(p, dict) and p.get("type") == "file" and isinstance(p.get("file"), str)
+		]
+	if not listed:
+		return {}
+	files = {
+		f.name: f
+		for f in frappe.get_all(
+			"File",
+			filters={"name": ("in", list({f for _m, f in listed}))},
+			fields=[
+				"name",
+				"owner",
+				"is_private",
+				"is_folder",
+				"attached_to_doctype",
+				"attached_to_name",
+				"file_name",
+			],
+		)
+	}
 	out: dict[str, list] = {}
-	for row in rows:
+	for message, name in listed:
+		row = files.get(name)
+		if not (
+			row
+			and row.owner == owner
+			and cint(row.is_private)
+			and not cint(row.is_folder)
+			and row.attached_to_doctype == "Vecto AI Message"
+			and row.attached_to_name == message
+		):
+			raise _missing()
 		try:
-			data = frappe.get_doc("File", row.name).get_content()
+			data = frappe.get_doc("File", name).get_content()
 		except Exception:
-			continue
+			raise _missing() from None
 		if isinstance(data, str):
 			data = data.encode()
 		kind = llm.sniff_type(data or b"")
 		if kind not in TYPES:
-			continue
-		out.setdefault(row.message, []).append(llm.Attachment(kind, data, cstr(row.file_name)))
+			raise _missing()
+		out.setdefault(message, []).append(llm.Attachment(kind, data, cstr(row.file_name)))
 	return out
+
+
+def _missing() -> VectoError:
+	return VectoError(
+		"FILE_MISSING",
+		_("A file sent in this chat can't be read any more, so nothing was sent to the model."),
+		_("Start a new chat and attach the file again."),
+	)
 
 
 def remove_unsent() -> None:
