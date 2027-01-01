@@ -11,7 +11,10 @@
 		<p class="font-semibold">{{ __("Drop Files to Attach") }}</p>
 		<p class="max-w-sm text-meta text-vecto-ink-muted">
 			{{
-				__("PDFs and images (PNG, JPG), up to {0} MB each. Nothing is saved until you confirm.", [mb])
+				__(
+					"PDFs and images (PNG, JPG), up to {0} MB each. They upload now, only you can open them, and they go to the model when you send. Uploads you don't send are removed after a day.",
+					[mb],
+				)
 			}}
 		</p>
 	</div>

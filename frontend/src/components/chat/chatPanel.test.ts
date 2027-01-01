@@ -516,7 +516,11 @@ describe("files in chat (boards 130, 131)", () => {
 		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/ratecon.pdf", file_name: "x" })
 		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
 		await pick(w, [pdf()])
-		expect(files.upload).toHaveBeenCalledWith(expect.any(File), { private: true, folder: "Home/Vecto AI" })
+		expect(files.upload).toHaveBeenCalledWith(expect.any(File), {
+			private: true,
+			folder: "Home/Vecto AI",
+			fieldname: "vecto_chat_upload", // marks it as a chat upload
+		})
 		const chip = w.find('[data-part="vecto.chat.file"]')
 		expect(chip.text()).toContain("RateCon_Ridgeline.pdf")
 		expect(chip.text()).toContain("184 KB")
@@ -533,6 +537,46 @@ describe("files in chat (boards 130, 131)", () => {
 		expect(sent.text()).toContain("RateCon_Ridgeline.pdf")
 		expect(sent.find("a").attributes("href")).toBe("/private/files/ratecon.pdf")
 		expect(sent.find("a").attributes("target")).toBe("_blank")
+		w.unmount()
+	})
+
+	it("a retry after a lost reply sends only the same files; removing one makes it a new request (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockResolvedValue({ name: "file1", file_url: "/private/files/a.pdf" })
+		api.post.mockRejectedValueOnce(new Error("network"))
+		await pick(w, [pdf()])
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		const first = api.post.mock.calls[0][1]
+		expect(first.files).toEqual(["file1"])
+		await w.find('[data-part="vecto.chat.file"] button').trigger("click") // the person removes the file
+		api.post.mockResolvedValueOnce({ ok: true, conversation: "c1", message: "a1" })
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await flushPromises()
+		const second = api.post.mock.calls[1][1]
+		expect(second.files).toBeUndefined()
+		expect(second.idempotency_key).not.toBe(first.idempotency_key)
+		w.unmount()
+	})
+
+	it("a file added while the question was on its way stays in the box (Codex)", async () => {
+		const { w } = await panel(READS)
+		files.upload.mockImplementation(async (f: File) => ({
+			name: f.name,
+			file_url: `/private/files/${f.name}`,
+		}))
+		let answer!: (v: unknown) => void
+		api.post.mockReturnValueOnce(new Promise((r) => (answer = r)))
+		await pick(w, [pdf("first.pdf", 10)])
+		await w.find("textarea").setValue("Read it")
+		await w.find('[data-part="vecto.chat.send"]').trigger("click")
+		await pick(w, [pdf("second.pdf", 10)])
+		answer({ ok: true, conversation: "c1", message: "a1" })
+		await flushPromises()
+		const chips = w.findAll('[data-part="vecto.chat.file"]').map((c) => c.text())
+		expect(chips).toHaveLength(1)
+		expect(chips[0]).toContain("second.pdf")
 		w.unmount()
 	})
 

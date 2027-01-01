@@ -41,7 +41,7 @@ def status() -> dict:
 	Returns:
 		{ready, reason, models: [{name, title, provider, reads_files}], default, can_manage, max_tool_calls,
 		max_tokens, tokens_today (the tokens this person's answers used today), files: {folder, types, max_bytes,
-		max_per_message, max_per_chat} (what send() takes as files)}.
+		max_per_message, max_per_chat, field} (what send() takes as files)}.
 	"""
 	return chat.state()
 
@@ -104,7 +104,7 @@ def send(
 		model: A model from status().models; empty uses the default.
 		page_context: {route, label, doctype, record} of the page the person is on.
 		files: Names of the person's own chat uploads to send with the question (private files uploaded to the
-			folder status().files.folder and not sent yet): PDF, PNG or JPG by content, at most 20 MB each, 5 per
+			folder status().files.folder with fieldname status().files.field, and not sent yet): PDF, PNG or JPG by content, at most 20 MB each, 5 per
 			question and 10 per chat. Only a model with reads_files takes them. A chat's files go with every later
 			answer in it.
 		dry_run: Preview only; nothing is sent. Defaults to true.

@@ -24,6 +24,10 @@ from vecto.services.load_edit import _error
 
 FOLDER_NAME = "Vecto AI"
 FOLDER = f"Home/{FOLDER_NAME}"
+# What marks a file as a chat upload: the chat's upload sends it as Frappe's `fieldname` with no record, so it is kept
+# on the File. A file put in the folder any other way (Desk, before this feature) has none, and is never sent or
+# removed by the chat.
+MARK = "vecto_chat_upload"
 TYPES = (llm.PDF_TYPE, "image/png", "image/jpeg")
 MAX_PER_MESSAGE = ai_extract.MAX_FILES
 MAX_PER_CHAT = 10
@@ -56,6 +60,7 @@ def limits() -> dict:
 	"""What the chat takes, for the paperclip and the drop zone."""
 	return {
 		"folder": FOLDER,
+		"field": MARK,
 		"types": list(TYPES),
 		"max_bytes": max_bytes(),
 		"max_per_message": MAX_PER_MESSAGE,
@@ -140,6 +145,7 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 			"folder",
 			"attached_to_doctype",
 			"attached_to_name",
+			"attached_to_field",
 		],
 	)
 	found = {r.name: r for r in rows}
@@ -154,6 +160,7 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 			or not cint(row.is_private)
 			or cint(row.is_folder)
 			or row.folder != FOLDER
+			or row.attached_to_field != MARK
 			or row.attached_to_doctype
 			or row.attached_to_name
 		):
@@ -224,9 +231,13 @@ def lock(docs: list) -> list[dict]:
 	meanwhile: the check above read without a lock."""
 	for name in sorted(d.name for d in docs):
 		row = frappe.db.get_value(
-			"File", name, ["attached_to_doctype", "attached_to_name"], as_dict=True, for_update=True
+			"File",
+			name,
+			["attached_to_doctype", "attached_to_name", "attached_to_field"],
+			as_dict=True,
+			for_update=True,
 		)
-		if not row or row.attached_to_doctype or row.attached_to_name:
+		if not row or row.attached_to_doctype or row.attached_to_name or row.attached_to_field != MARK:
 			return [
 				_error(
 					"FILE_NOT_FOUND",
@@ -246,7 +257,12 @@ def attach(docs: list, message: str) -> None:
 		frappe.db.set_value(
 			"File",
 			doc.name,
-			{"attached_to_doctype": "Vecto AI Message", "attached_to_name": message},
+			# The mark goes: Frappe reads attached_to_field as a field of the record, which a message hasn't.
+			{
+				"attached_to_doctype": "Vecto AI Message",
+				"attached_to_name": message,
+				"attached_to_field": None,
+			},
 			update_modified=False,
 		)
 
@@ -270,18 +286,31 @@ def attachments(conversation: str) -> dict[str, list]:
 
 
 def remove_unsent() -> None:
-	"""Daily: chat uploads never sent within a day are removed, with their file on disk."""
-	for name in frappe.get_all(
-		"File",
-		filters={
-			"folder": FOLDER,
-			"is_folder": 0,
-			"attached_to_name": ("is", "not set"),
-			"creation": ("<", add_days(now_datetime(), -UNSENT_DAYS)),
-		},
-		pluck="name",
+	"""Daily: chat uploads never sent within a day are removed, with their file on disk. Only files the chat's upload
+	marked, each locked and checked again first: a question sent meanwhile keeps its file."""
+	for name in sorted(
+		frappe.get_all(
+			"File",
+			filters={
+				"folder": FOLDER,
+				"is_folder": 0,
+				"attached_to_field": MARK,
+				"attached_to_doctype": ("is", "not set"),
+				"creation": ("<", add_days(now_datetime(), -UNSENT_DAYS)),
+			},
+			pluck="name",
+		)
 	):
-		# ignore_permissions: a scheduled cleanup of Vecto AI's own folder, not a person's request.
+		row = frappe.db.get_value(
+			"File",
+			name,
+			["attached_to_doctype", "attached_to_name", "attached_to_field"],
+			as_dict=True,
+			for_update=True,
+		)
+		if not row or row.attached_to_doctype or row.attached_to_name or row.attached_to_field != MARK:
+			continue
+		# ignore_permissions: a scheduled cleanup of Vecto AI's own uploads, not a person's request.
 		frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
 
 

@@ -6,6 +6,8 @@ import { __ } from "@/translate"
 /** What vecto.api.chat.status returns as `files`. */
 export type FileLimits = {
 	folder: string
+	// Sent as the upload's fieldname: marks the file as a chat upload (the only ones the chat sends or removes).
+	field: string
 	types: string[]
 	max_bytes: number
 	max_per_message: number
@@ -28,6 +30,7 @@ export type Attached = {
 
 export const DEFAULT_LIMITS: FileLimits = {
 	folder: "Home/Vecto AI",
+	field: "vecto_chat_upload",
 	types: ["application/pdf", "image/png", "image/jpeg"],
 	max_bytes: 20 * 1024 * 1024,
 	max_per_message: 5,
@@ -85,7 +88,7 @@ export function sentInChat(messages: { role: string; parts: { type: string }[] }
 
 /** Uploads one file as the person's private chat upload; resolves with its File name and URL. */
 export async function uploadFile(file: File, limits: FileLimits): Promise<{ name: string; url: string }> {
-	const done = await upload(file, { private: true, folder: limits.folder })
+	const done = await upload(file, { private: true, folder: limits.folder, fieldname: limits.field })
 	if (!done?.name) throw new Error(__("The upload didn't finish."))
 	return { name: done.name, url: done.file_url }
 }

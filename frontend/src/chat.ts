@@ -527,3 +527,9 @@ export function pickerGroups(
 		})
 	return groups.filter((g) => g.rows.length)
 }
+
+/** Whether two sends carry the same files: a retry must send exactly what the first try did. */
+export function sameFiles(a: unknown, b: string[]): boolean {
+	const before = Array.isArray(a) ? a : []
+	return before.length === b.length && before.every((x, i) => x === b[i])
+}

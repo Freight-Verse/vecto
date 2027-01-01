@@ -100,10 +100,17 @@ class TestChatFiles(FrappeTestCase):
 		else:
 			frappe.get_doc({"doctype": "Vecto AI Model", "flow_model": model, "reads_files": on}).insert()
 
-	def upload(self, data=PDF, name="ratecon.pdf", user=None, folder=chat_files.FOLDER):
+	def upload(self, data=PDF, name="ratecon.pdf", user=None, folder=chat_files.FOLDER, mark=True):
 		frappe.set_user(user or self.dispatcher)
 		doc = frappe.get_doc(
-			{"doctype": "File", "file_name": name, "content": data, "is_private": 1, "folder": folder}
+			{
+				"doctype": "File",
+				"file_name": name,
+				"content": data,
+				"is_private": 1,
+				"folder": folder,
+				"attached_to_field": chat_files.MARK if mark else None,
+			}
 		).insert()
 		return doc.name
 
@@ -197,6 +204,11 @@ class TestChatFiles(FrappeTestCase):
 		self.assertEqual(self.codes(self.send([theirs])), ["FILE_NOT_FOUND"])
 		elsewhere = self.upload(folder="Home")
 		self.assertEqual(self.codes(self.send([elsewhere])), ["FILE_NOT_FOUND"])
+		unmarked = self.upload(mark=False)  # in the folder, but not uploaded by the chat
+		self.assertEqual(self.codes(self.send([unmarked])), ["FILE_NOT_FOUND"])
+		frappe.set_user(self.dispatcher)
+		dry = chat.send("Read it", files=[unmarked], dry_run=True)  # the check itself, before any lock
+		self.assertEqual(self.codes(dry), ["FILE_NOT_FOUND"])
 		mine = self.upload()
 		self.assertTrue(self.send([mine])["ok"])
 		self.assertEqual(self.codes(self.send([mine])), ["FILE_NOT_FOUND"])  # sent already
@@ -337,15 +349,36 @@ class TestChatFiles(FrappeTestCase):
 		old = self.upload(name="old.pdf")
 		new = self.upload(name="new.pdf")
 		elsewhere = self.upload(name="kept.pdf", folder="Home")
+		unmarked = self.upload(name="desk.pdf", mark=False)  # put in the folder another way: not the chat's
 		sent = self.upload(name="sent.pdf")
 		self.send([sent])
-		for name in (old, elsewhere, sent):
+		for name in (old, elsewhere, sent, unmarked):
 			frappe.db.set_value("File", name, "creation", add_days(now_datetime(), -2), update_modified=False)
 		frappe.set_user("Administrator")
 		chat_files.remove_unsent()
 		self.assertFalse(frappe.db.exists("File", old))
-		for name in (new, elsewhere, sent):
+		for name in (new, elsewhere, sent, unmarked):
 			self.assertTrue(frappe.db.exists("File", name))
+		self.assertIsNone(frappe.db.get_value("File", sent, "attached_to_field"))  # the mark goes when sent
+
+	def test_the_cleanup_keeps_a_file_sent_after_it_looked(self):
+		pdf = self.upload()
+		frappe.db.set_value("File", pdf, "creation", add_days(now_datetime(), -2), update_modified=False)
+		real = frappe.get_all
+
+		def then_sent(doctype, *a, **kw):
+			found = real(doctype, *a, **kw)
+			if doctype == "File" and kw.get("pluck") == "name":
+				# Sent between the cleanup's search and its delete.
+				frappe.db.set_value(
+					"File", pdf, {"attached_to_doctype": "Vecto AI Message", "attached_to_name": "m1"}
+				)
+			return found
+
+		frappe.set_user("Administrator")
+		with patch("vecto.services.chat_files.frappe.get_all", side_effect=then_sent):
+			chat_files.remove_unsent()
+		self.assertTrue(frappe.db.exists("File", pdf))
 
 	def test_the_send_tool_takes_files(self):
 		pdf = self.upload()

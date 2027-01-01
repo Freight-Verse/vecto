@@ -347,11 +347,14 @@ defineExpose({
 	text: () => text.value,
 	/** Sends through the box's own checks (ready, a chat opening, the daily limit), as a Send chip must. */
 	send,
-	/** After the question is on its way: the box and its files. */
-	clear: () => {
-		text.value = ""
-		files.value = []
+	/** After a question is on its way: the files it took go, and the text if the box still holds it. A file added or
+	 * a draft typed meanwhile stays. */
+	sentOff: (question: string, took: FilePart[]) => {
+		const gone = new Set(took.map((f) => f.file))
+		files.value = files.value.filter((f) => !f.name || !gone.has(f.name))
+		if (text.value.trim() === question.trim()) text.value = ""
 	},
+	clear: () => (text.value = ""),
 	addFiles,
 	fill: (value: string) => {
 		text.value = value

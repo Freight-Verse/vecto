@@ -536,8 +536,7 @@ async function ask(question: string, files: FilePart[] = []) {
 	// No page context from here: a chat started on a page keeps the page it was about.
 	askedHere = true
 	try {
-		if ((await chat.send(question, null, files)) && composer.value?.text().trim() === question.trim())
-			composer.value?.clear()
+		if (await chat.send(question, null, files)) composer.value?.sentOff(question, files)
 	} finally {
 		askedHere = false
 	}

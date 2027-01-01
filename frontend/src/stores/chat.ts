@@ -11,6 +11,7 @@ import {
 	type Conversation,
 	type ConversationRow,
 	type PreviewPart,
+	sameFiles,
 } from "@/chat"
 import { onConnect, onEvent, status as realtimeStatus } from "@/realtime/socket"
 import { refused, type WriteResult } from "@/writeFlow"
@@ -302,15 +303,17 @@ export const useChat = defineStore("chat", {
 				!this.status?.ready
 			)
 				return false
+			const names = files.map((f) => f.file)
+			// Only the same question with the same files is a retry: a changed one is a new request with its own key.
 			const body =
-				this.pending?.text === question
+				this.pending?.text === question && sameFiles(this.pending.body.files, names)
 					? this.pending.body
 					: {
 							text: question,
 							conversation: this.conversation?.name ?? null,
 							model: this.chosenModel,
 							page_context: pageContext,
-							...(files.length ? { files: files.map((f) => f.file) } : {}),
+							...(names.length ? { files: names } : {}),
 							dry_run: false,
 							idempotency_key: key(),
 						}

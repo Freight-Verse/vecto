@@ -207,8 +207,7 @@ async function ask(question: string, files: FilePart[] = []) {
 		route: where.value.page,
 	}
 	// Clear only the question sent: a draft typed while it was on its way stays.
-	if ((await chat.send(question, context, files)) && composer.value?.text().trim() === question.trim())
-		composer.value?.clear()
+	if (await chat.send(question, context, files)) composer.value?.sentOff(question, files)
 }
 
 // Try in Chat (Settings → Suggested Actions): the question goes in the box, nothing is sent.
