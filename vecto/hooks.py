@@ -151,7 +151,11 @@ doc_events = {
 # ---------------
 scheduler_events = {
 	"hourly": ["vecto.tasks.expire_pending_tenders"],
-	"daily": ["vecto.services.idempotency.delete_expired", "vecto.tasks.expire_quotes"],
+	"daily": [
+		"vecto.services.idempotency.delete_expired",
+		"vecto.tasks.expire_quotes",
+		"vecto.services.chat_files.remove_unsent",
+	],
 	"daily_long": ["vecto.tasks.recheck_carriers"],
 	"cron": {"*/5 * * * *": ["vecto.tasks.run_exception_rules"]},
 }

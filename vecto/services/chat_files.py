@@ -1,0 +1,285 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Files in Vecto AI chat (brief 0051, part 2).
+
+- The browser uploads each file with Frappe's upload as a private file of the person, in the Vecto AI folder, attached
+  to nothing yet. `chat.send` takes their names; `check` refuses anything that isn't the person's own unsent upload, a
+  PDF, PNG or JPEG by its content, at most 20 MB, at most 5 a question and 10 a chat.
+- Sent, a file is attached to its question's Vecto AI Message, so it follows the message's owner-only permission, and
+  deleting the chat deletes it with the message (Frappe deletes a record's attachments with it).
+- A chat's files go with every later answer: the model keeps nothing between requests.
+- Only company models marked Reads Files (Vecto AI Model) take them; an own key's model doesn't in this brief.
+- Unsent uploads older than a day are removed by a daily job.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, cint, cstr, now_datetime
+
+from vecto.exceptions import VectoError
+from vecto.integrations import llm
+from vecto.services import ai_extract, ai_keys
+from vecto.services.load_edit import _error
+
+FOLDER_NAME = "Vecto AI"
+FOLDER = f"Home/{FOLDER_NAME}"
+TYPES = (llm.PDF_TYPE, "image/png", "image/jpeg")
+MAX_PER_MESSAGE = ai_extract.MAX_FILES
+MAX_PER_CHAT = 10
+MAX_BYTES = ai_extract.MAX_FILE_BYTES
+ESTIMATED_TOKENS = 1500  # a file's tokens when the provider reports none (the daily limit isn't undercounted)
+UNSENT_DAYS = 1
+
+
+def ensure_folder() -> None:
+	"""The folder chat uploads go to: marks them as Vecto AI's, so the daily job removes only its own unsent ones."""
+	if frappe.db.exists("File", {"is_folder": 1, "name": FOLDER}):
+		return
+	folder = frappe.new_doc("File")
+	folder.file_name = FOLDER_NAME
+	folder.is_folder = 1
+	folder.folder = "Home"
+	# ignore_permissions: an install and migrate step, not a person's request.
+	folder.insert(ignore_permissions=True, ignore_if_duplicate=True)
+
+
+def limits() -> dict:
+	"""What the chat takes, for the paperclip and the drop zone."""
+	return {
+		"folder": FOLDER,
+		"types": list(TYPES),
+		"max_bytes": MAX_BYTES,
+		"max_per_message": MAX_PER_MESSAGE,
+		"max_per_chat": MAX_PER_CHAT,
+	}
+
+
+def reads_files(model: str | None) -> bool:
+	"""Whether a model takes files: a company model marked Reads Files; never an own key's model (brief 0051)."""
+	if not model or ai_keys.parse(model):
+		return False
+	return bool(cint(frappe.db.get_value("Vecto AI Model", {"flow_model": model}, "reads_files")))
+
+
+def in_chat(conversation: str | None) -> list[dict]:
+	"""The files already sent in a chat, oldest first: {name, message, file_name, file_size}."""
+	if not conversation:
+		return []
+	messages = frappe.get_all("Vecto AI Message", filters={"conversation": conversation}, pluck="name")
+	if not messages:
+		return []
+	return frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": "Vecto AI Message",
+			"attached_to_name": ("in", messages),
+			"is_folder": 0,
+		},
+		fields=["name", "attached_to_name as message", "file_name", "file_size"],
+		order_by="creation asc, name asc",
+	)
+
+
+def check(names, *, model: str | None, conversation: str | None, user: str) -> tuple[list, list[dict]]:
+	"""(the File records to attach, errors) for the files a question sends. Codes: INVALID_VALUE, FILE_NOT_FOUND,
+	FILE_TYPE, FILE_TOO_LARGE, TOO_MANY_FILES, CHAT_FILES_FULL, MODEL_NO_FILES."""
+	if names is None:
+		return [], []
+	if not isinstance(names, list) or any(not isinstance(n, str) or not n.strip() for n in names):
+		return [], [_error("INVALID_VALUE", _("Files are a list of uploaded file names."), field="files")]
+	names = list(dict.fromkeys(n.strip() for n in names))
+	if not names:
+		return [], []
+	if len(names) > MAX_PER_MESSAGE:
+		return [], [
+			_error(
+				"TOO_MANY_FILES",
+				_("At most {0} files go with one question.").format(MAX_PER_MESSAGE),
+				_("Remove some, and send them with your next question."),
+				field="files",
+			)
+		]
+	if not reads_files(model):
+		return [], [
+			_error(
+				"MODEL_NO_FILES",
+				_("Your own key's models don't read files yet.")
+				if ai_keys.parse(model)
+				else _("This model doesn't read files."),
+				_("Pick a model marked Reads Files, or remove the files."),
+				field="files",
+			)
+		]
+	sent = len(in_chat(conversation))
+	if sent + len(names) > MAX_PER_CHAT:
+		return [], [
+			_error(
+				"CHAT_FILES_FULL",
+				_("A chat takes at most {0} files; this one has {1}.").format(MAX_PER_CHAT, sent),
+				_("Start a new chat for more files."),
+				field="files",
+			)
+		]
+	rows = frappe.get_all(
+		"File",
+		filters={"name": ("in", names)},
+		fields=[
+			"name",
+			"owner",
+			"is_private",
+			"is_folder",
+			"folder",
+			"attached_to_doctype",
+			"attached_to_name",
+		],
+	)
+	found = {r.name: r for r in rows}
+	docs, errors = [], []
+	for name in names:
+		row = found.get(name)
+		# Someone else's, sent already, public or from elsewhere: all read as not found, so nothing about others' files
+		# is told.
+		if (
+			not row
+			or row.owner != user
+			or not cint(row.is_private)
+			or cint(row.is_folder)
+			or row.folder != FOLDER
+			or row.attached_to_doctype
+			or row.attached_to_name
+		):
+			errors.append(
+				_error(
+					"FILE_NOT_FOUND",
+					_("A file isn't one of your uploads waiting to be sent."),
+					_("Attach it again."),
+					field="files",
+				)
+			)
+			continue
+		doc = frappe.get_doc("File", name)
+		label = doc.file_name or _("A file")
+		try:
+			data = doc.get_content()
+		except Exception:
+			data = None
+		if isinstance(data, str):
+			data = data.encode()
+		if data is None:
+			errors.append(
+				_error(
+					"FILE_NOT_FOUND",
+					_("{0} can't be read.").format(label),
+					_("Attach it again."),
+					field="files",
+				)
+			)
+			continue
+		if len(data) > MAX_BYTES:
+			errors.append(
+				_error(
+					"FILE_TOO_LARGE",
+					_("{0} is over {1} MB.").format(label, MAX_BYTES // (1024 * 1024)),
+					_("Send a smaller copy."),
+					field="files",
+				)
+			)
+			continue
+		if llm.sniff_type(data) not in TYPES:
+			errors.append(
+				_error(
+					"FILE_TYPE",
+					_("{0} isn't a PDF, PNG or JPG.").format(label),
+					_("Vecto AI reads PDFs and images (PNG, JPG)."),
+					field="files",
+				)
+			)
+			continue
+		docs.append(doc)
+	return docs, errors
+
+
+def part(doc) -> dict:
+	"""How a sent file shows on its question (board 130): its name, size and where its owner opens it."""
+	return {
+		"type": "file",
+		"file": doc.name,
+		"file_name": doc.file_name,
+		"size": cint(doc.file_size),
+		"url": doc.file_url,
+	}
+
+
+def lock(docs: list) -> list[dict]:
+	"""Locks the checked uploads (by name, sorted) for the send that attaches them, and refuses one another send took
+	meanwhile: the check above read without a lock."""
+	for name in sorted(d.name for d in docs):
+		row = frappe.db.get_value(
+			"File", name, ["attached_to_doctype", "attached_to_name"], as_dict=True, for_update=True
+		)
+		if not row or row.attached_to_doctype or row.attached_to_name:
+			return [
+				_error(
+					"FILE_NOT_FOUND",
+					_("A file isn't one of your uploads waiting to be sent."),
+					_("Attach it again."),
+					field="files",
+				)
+			]
+	return []
+
+
+def attach(docs: list, message: str) -> None:
+	"""Attaches the checked uploads to their question, so they follow its owner-only permission."""
+	for doc in docs:
+		# Not doc.save(): Frappe's File save would move it to Home/Attachments and re-check the link as a write on the
+		# message, which nobody has (messages are saved only by the chat service). `check` confirmed the person owns it.
+		frappe.db.set_value(
+			"File",
+			doc.name,
+			{"attached_to_doctype": "Vecto AI Message", "attached_to_name": message},
+			update_modified=False,
+		)
+
+
+def attachments(conversation: str) -> dict[str, list]:
+	"""The chat's files as the model reads them, by question: {message: [llm.Attachment]}. A file that can't be read
+	any more (removed from disk) is left out."""
+	out: dict[str, list] = {}
+	for row in in_chat(conversation):
+		try:
+			data = frappe.get_doc("File", row.name).get_content()
+		except Exception:
+			continue
+		if isinstance(data, str):
+			data = data.encode()
+		kind = llm.sniff_type(data or b"")
+		if kind not in TYPES:
+			continue
+		out.setdefault(row.message, []).append(llm.Attachment(kind, data, cstr(row.file_name)))
+	return out
+
+
+def remove_unsent() -> None:
+	"""Daily: chat uploads never sent within a day are removed, with their file on disk."""
+	for name in frappe.get_all(
+		"File",
+		filters={
+			"folder": FOLDER,
+			"is_folder": 0,
+			"attached_to_name": ("is", "not set"),
+			"creation": ("<", add_days(now_datetime(), -UNSENT_DAYS)),
+		},
+		pluck="name",
+	):
+		# ignore_permissions: a scheduled cleanup of Vecto AI's own folder, not a person's request.
+		frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
+
+
+def model_error() -> VectoError:
+	return VectoError(
+		"MODEL_NO_FILES",
+		_("This chat has files, and this model doesn't read files."),
+		_("Pick a model marked Reads Files, or start a new chat."),
+	)

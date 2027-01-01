@@ -588,6 +588,27 @@ def check_attachment(attachment: Attachment) -> None:
 		)
 
 
+def sniff_type(data: bytes) -> str | None:
+	"""The type a file's first bytes say it is (not its name): PDF, PNG, JPEG, GIF or WebP; None for anything else."""
+	head = bytes(data[:16])
+	if head.startswith(b"%PDF-"):
+		return PDF_TYPE
+	if head.startswith(b"\x89PNG\r\n\x1a\n"):
+		return "image/png"
+	if head.startswith(b"\xff\xd8\xff"):
+		return "image/jpeg"
+	if head[:6] in (b"GIF87a", b"GIF89a"):
+		return "image/gif"
+	if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+		return "image/webp"
+	return None
+
+
+def file_part(attachment: Attachment) -> dict:
+	"""A file as a part of a chat message's content (brief 0051): what _part sends with a complete_json request."""
+	return _part(attachment)
+
+
 def _part(attachment: Attachment) -> dict:
 	check_attachment(attachment)
 	data = base64.b64encode(attachment.data).decode("ascii")

@@ -1,0 +1,355 @@
+# Copyright (c) 2026, Freightverse and contributors
+# For license information, please see license.txt
+
+"""Files in Vecto AI chat (brief 0051 part 2): only the person's own unsent uploads, PDF, PNG or JPG by content, at
+most 20 MB, 5 a question and 10 a chat; only models marked Reads Files; a chat's files go with every later answer;
+owner-only; deleted with the chat; unsent uploads removed after a day. No network: litellm.completion streams
+recorded chunks."""
+
+import json
+from unittest.mock import patch
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+from frappe.utils import add_days, now_datetime
+
+from vecto.mcp import registry
+from vecto.services import chat, chat_files
+from vecto.tests.test_chat import KEY, MODEL, ROLE_MODEL, says
+from vecto.tests.test_roles import user_with
+
+
+def blank_pdf() -> bytes:
+	from io import BytesIO
+
+	from pypdf import PdfWriter
+
+	writer = PdfWriter()
+	writer.add_blank_page(width=200, height=200)
+	out = BytesIO()
+	writer.write(out)
+	return out.getvalue()
+
+
+PDF = blank_pdf()
+
+
+def image(kind: str) -> bytes:
+	from io import BytesIO
+
+	from PIL import Image
+
+	out = BytesIO()
+	Image.new("RGB", (4, 4), "white").save(out, kind)
+	return out.getvalue()
+
+
+PNG = image("PNG")
+JPG = image("JPEG")
+
+
+class TestChatFiles(FrappeTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		if not frappe.db.exists("Flow Provider", "anthropic"):
+			frappe.get_doc(
+				{"doctype": "Flow Provider", "provider": "anthropic", "enabled": 1, "api_key": KEY}
+			).insert()
+		for title, roles in ((MODEL, []), (ROLE_MODEL, [{"role": "Dispatcher"}])):
+			if not frappe.db.exists("Flow Model", title):
+				frappe.get_doc(
+					{
+						"doctype": "Flow Model",
+						"title": title,
+						"enabled": 1,
+						"provider": "anthropic",
+						"model_id": "anthropic/claude-opus-5-5",
+						"api_key": KEY,
+						"roles": roles,
+					}
+				).insert()
+		chat_files.ensure_folder()
+		cls.dispatcher = user_with("Dispatcher")
+		cls.other = user_with("Account Manager")
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		agreed = sorted(d["destination"] for d in chat.destinations())
+		frappe.db.set_single_value(
+			"TMS Settings",
+			{
+				"chat_model": ROLE_MODEL,
+				"chat_sends_data": 1,
+				"chat_consent": json.dumps(agreed),
+				"chat_let_choose": 1,
+			},
+		)
+		self.reads(ROLE_MODEL, 1)
+		self.reads(MODEL, 0)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def reads(self, model, on):
+		frappe.set_user("Administrator")
+		name = frappe.db.get_value("Vecto AI Model", {"flow_model": model})
+		if name:
+			frappe.db.set_value("Vecto AI Model", name, "reads_files", on)
+		else:
+			frappe.get_doc({"doctype": "Vecto AI Model", "flow_model": model, "reads_files": on}).insert()
+
+	def upload(self, data=PDF, name="ratecon.pdf", user=None, folder=chat_files.FOLDER):
+		frappe.set_user(user or self.dispatcher)
+		doc = frappe.get_doc(
+			{"doctype": "File", "file_name": name, "content": data, "is_private": 1, "folder": folder}
+		).insert()
+		return doc.name
+
+	def send(self, files, text="Create a load from this", user=None, **kw):
+		frappe.set_user(user or self.dispatcher)
+		with patch("vecto.services.chat.frappe.enqueue"):
+			return chat.send(text, files=files, dry_run=False, **kw)
+
+	def codes(self, result):
+		return [e["code"] for e in result["errors"]]
+
+	def answer(self, message, *turns):
+		frappe.set_user(self.dispatcher)  # an answer runs as the person who asked
+		streams = iter([iter(t) for t in turns])
+		with (
+			patch("litellm.completion", side_effect=lambda **kw: next(streams)) as model,
+			patch("vecto.services.chat.frappe.publish_realtime"),
+			patch("vecto.mcp.registry.frappe.enqueue"),
+		):
+			chat.run(message)
+		self.model = model
+		return frappe.get_doc("Vecto AI Message", message)
+
+	def sent_content(self, call=0):
+		return self.model.call_args_list[call].kwargs["messages"]
+
+	# --- sending ------------------------------------------------------------------------------------------------
+
+	def test_a_sent_file_is_attached_to_its_question_and_shows_on_it(self):
+		pdf = self.upload()
+		result = self.send([pdf])
+		self.assertTrue(result["ok"], result["errors"])
+		question = frappe.get_all(
+			"Vecto AI Message",
+			filters={"conversation": result["conversation"], "role": "user"},
+			pluck="name",
+		)[0]
+		file = frappe.db.get_value("File", pdf, ["attached_to_doctype", "attached_to_name"], as_dict=True)
+		self.assertEqual((file.attached_to_doctype, file.attached_to_name), ("Vecto AI Message", question))
+		shown = chat.conversation(result["conversation"])["messages"][0]["parts"]
+		self.assertEqual(shown[0]["type"], "file")
+		self.assertEqual(shown[0]["file_name"], "ratecon.pdf")
+		self.assertTrue(shown[0]["url"].startswith("/private/files/"))
+
+	def test_the_dry_run_checks_the_files_and_attaches_nothing(self):
+		pdf = self.upload()
+		frappe.set_user(self.dispatcher)
+		result = chat.send("Read this", files=[pdf], dry_run=True)
+		self.assertTrue(result["ok"], result["errors"])
+		self.assertIn("1 files go with it.", result["preview"]["notifications"])
+		self.assertFalse(frappe.db.get_value("File", pdf, "attached_to_name"))
+
+	def test_the_type_is_read_from_the_content_not_the_name(self):
+		fake = self.upload(b"MZ\x90\x00 not a pdf", name="ratecon.txt")
+		self.assertEqual(self.codes(self.send([fake])), ["FILE_TYPE"])
+		png = self.upload(PNG, name="scan.jpg")  # named .jpg, but a PNG: read as the PNG it is
+		jpg = self.upload(JPG, name="pod.jpg")
+		self.assertTrue(self.send([png, jpg])["ok"])
+		gif = self.upload(
+			b"GIF89a" + b"\x00" * 16, name="x.gif"
+		)  # the model reads GIFs; the chat takes PDF, PNG, JPG
+		self.assertEqual(self.codes(self.send([gif])), ["FILE_TYPE"])
+
+	def test_a_file_over_20_mb_is_refused(self):
+		big = self.upload(PDF)
+		with patch("vecto.services.chat_files.MAX_BYTES", len(PDF) - 1):
+			self.assertEqual(self.codes(self.send([big])), ["FILE_TOO_LARGE"])
+
+	def test_at_most_five_files_a_question_and_ten_a_chat(self):
+		six = [self.upload(name=f"f{i}.pdf") for i in range(6)]
+		self.assertEqual(self.codes(self.send(six)), ["TOO_MANY_FILES"])
+		first = self.send(six[:5])
+		self.assertTrue(first["ok"], first["errors"])
+		frappe.db.set_value("Vecto AI Message", first["message"], "status", "done")
+		more = [self.upload(name=f"g{i}.pdf") for i in range(6)]
+		second = self.send(more[:5], conversation=first["conversation"])
+		self.assertTrue(second["ok"], second["errors"])
+		frappe.db.set_value("Vecto AI Message", second["message"], "status", "done")
+		eleventh = self.send([more[5]], conversation=first["conversation"])
+		self.assertEqual(self.codes(eleventh), ["CHAT_FILES_FULL"])
+		self.assertIn("new chat", eleventh["errors"][0]["hint"])
+
+	def test_someone_elses_upload_a_sent_one_or_one_from_elsewhere_is_refused(self):
+		theirs = self.upload(user=self.other)
+		self.assertEqual(self.codes(self.send([theirs])), ["FILE_NOT_FOUND"])
+		elsewhere = self.upload(folder="Home")
+		self.assertEqual(self.codes(self.send([elsewhere])), ["FILE_NOT_FOUND"])
+		mine = self.upload()
+		self.assertTrue(self.send([mine])["ok"])
+		self.assertEqual(self.codes(self.send([mine])), ["FILE_NOT_FOUND"])  # sent already
+		self.assertEqual(self.codes(self.send(["nope"])), ["FILE_NOT_FOUND"])
+		self.assertEqual(self.codes(self.send("x")), ["INVALID_VALUE"])
+
+	def test_a_file_another_send_took_meanwhile_is_refused_at_the_lock(self):
+		pdf = self.upload()
+		real = chat_files.check
+
+		def taken(*a, **kw):
+			docs, errors = real(*a, **kw)
+			# Another send attaches it between this one's check and its lock.
+			frappe.db.set_value(
+				"File", pdf, {"attached_to_doctype": "Vecto AI Message", "attached_to_name": "x"}
+			)
+			return docs, errors
+
+		before = frappe.db.count("Vecto AI Message")
+		with patch("vecto.services.chat.chat_files.check", side_effect=taken):
+			result = self.send([pdf])
+		self.assertEqual(self.codes(result), ["FILE_NOT_FOUND"])
+		self.assertEqual(frappe.db.count("Vecto AI Message"), before)  # no question saved without its files
+
+	def test_only_models_marked_reads_files_take_them(self):
+		pdf = self.upload()
+		self.reads(ROLE_MODEL, 0)
+		self.assertEqual(self.codes(self.send([pdf])), ["MODEL_NO_FILES"])
+		self.reads(ROLE_MODEL, 1)
+		frappe.set_user(self.dispatcher)
+		shown = {m["name"]: m for m in chat.state()["models"]}
+		self.assertTrue(shown[ROLE_MODEL]["reads_files"])
+		self.assertEqual(chat.state()["files"]["max_per_chat"], 10)
+
+	def test_an_own_keys_model_refuses_files(self):
+		pdf = self.upload()
+		with patch("vecto.services.chat_files.ai_keys.parse", return_value=("anthropic", "claude")):
+			self.assertFalse(chat_files.reads_files("own:anything"))
+			_, errors = chat_files.check([pdf], model="own:anything", conversation=None, user=self.dispatcher)
+		self.assertEqual(errors[0]["code"], "MODEL_NO_FILES")
+		self.assertIn("own key", errors[0]["message"])
+
+	def test_a_chat_with_files_refuses_a_model_that_cant_read_them(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		frappe.db.set_value("Vecto AI Message", first["message"], "status", "done")
+		self.reads(ROLE_MODEL, 0)
+		later = self.send(None, text="And the rate?", conversation=first["conversation"])
+		self.assertEqual(self.codes(later), ["MODEL_NO_FILES"])
+		self.assertEqual(later["errors"][0]["field"], "model")
+
+	# --- answering ----------------------------------------------------------------------------------------------
+
+	def test_the_files_go_with_the_answer_and_every_later_one(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		self.answer(first["message"], says("A rate confirmation."))
+		content = self.sent_content()[-1]["content"]
+		self.assertIsInstance(content, list)
+		self.assertIn("ratecon.pdf", content[0]["text"])
+		self.assertEqual(content[1]["type"], "file")
+		self.assertTrue(content[1]["file"]["file_data"].startswith("data:application/pdf;base64,"))
+		later = self.send(None, text="What's the rate?", conversation=first["conversation"])
+		self.answer(later["message"], says("$2,300."))
+		sent = self.sent_content()
+		self.assertTrue(any(isinstance(m["content"], list) for m in sent if m["role"] == "user"))
+
+	def test_files_older_than_the_history_still_go(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		self.answer(first["message"], says("Read."))
+		with patch("vecto.services.chat.HISTORY", 1):
+			later = self.send(None, text="And now?", conversation=first["conversation"])
+			self.answer(later["message"], says("Still."))
+		sent = self.sent_content()
+		earlier = [m for m in sent if isinstance(m.get("content"), list)]
+		self.assertEqual(len(earlier), 1)
+		self.assertIn("earlier", earlier[0]["content"][0]["text"])
+
+	def test_an_answer_fails_when_its_model_stopped_reading_files(self):
+		pdf = self.upload()
+		first = self.send([pdf])
+		self.reads(ROLE_MODEL, 0)
+		done = self.answer(first["message"], says("never"))
+		self.model.assert_not_called()
+		self.assertEqual(done.error_code, "MODEL_NO_FILES")
+
+	def test_a_missing_usage_counts_a_file_as_a_set_amount(self):
+		messages = [
+			{
+				"role": "user",
+				"content": [
+					{"type": "text", "text": "x"},
+					{"type": "file", "file": {"file_data": "A" * 10_000_000}},
+				],
+			}
+		]
+		self.assertLess(chat._estimated_prompt(messages, None), 2 * chat_files.ESTIMATED_TOKENS)
+
+	def test_the_system_prompt_says_files_are_data(self):
+		frappe.set_user(self.dispatcher)
+		conv = frappe._dict(page_context="{}", name=None)
+		self.assertIn("files the person attaches", chat._system_prompt(conv))
+
+	# --- who sees them, and when they go -------------------------------------------------------------------------
+
+	def test_only_the_owner_opens_a_sent_file(self):
+		pdf = self.upload()
+		self.send([pdf])
+		file = frappe.get_doc("File", pdf)
+		frappe.set_user(self.other)
+		self.assertFalse(file.has_permission("read"))
+		frappe.set_user(self.dispatcher)
+		self.assertTrue(file.has_permission("read"))
+
+	def test_deleting_the_chat_deletes_its_files(self):
+		pdf = self.upload()
+		result = self.send([pdf])
+		frappe.db.set_value("Vecto AI Message", result["message"], "status", "done")
+		messages = frappe.get_all(
+			"Vecto AI Message", filters={"conversation": result["conversation"]}, pluck="name"
+		)
+		frappe.set_user(self.dispatcher)
+		shown = chat.delete(result["conversation"], dry_run=True)
+		self.assertIn("1 files sent in it are deleted.", shown["preview"]["notifications"])
+		with patch("vecto.services.chat._streaming", return_value=None):
+			self.assertTrue(chat.delete(result["conversation"], dry_run=False)["ok"])
+		self.assertFalse(frappe.db.exists("File", pdf))
+		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_name": pdf}))
+		# Frappe deletes a message's Attachment Removed comments with it: none names the file after.
+		self.assertFalse(
+			frappe.db.exists(
+				"Comment", {"reference_doctype": "Vecto AI Message", "reference_name": ("in", messages)}
+			)
+		)
+
+	def test_unsent_uploads_go_after_a_day(self):
+		old = self.upload(name="old.pdf")
+		new = self.upload(name="new.pdf")
+		elsewhere = self.upload(name="kept.pdf", folder="Home")
+		sent = self.upload(name="sent.pdf")
+		self.send([sent])
+		for name in (old, elsewhere, sent):
+			frappe.db.set_value("File", name, "creation", add_days(now_datetime(), -2), update_modified=False)
+		frappe.set_user("Administrator")
+		chat_files.remove_unsent()
+		self.assertFalse(frappe.db.exists("File", old))
+		for name in (new, elsewhere, sent):
+			self.assertTrue(frappe.db.exists("File", name))
+
+	def test_the_send_tool_takes_files(self):
+		pdf = self.upload()
+		frappe.set_user(self.dispatcher)
+		result = registry.call_tool(
+			"vecto_chat_send", {"text": "Read it", "files": json.dumps([pdf]), "dry_run": True}
+		)
+		self.assertTrue(result["ok"], result["errors"])
+		result = registry.call_tool(
+			"vecto_chat_send", {"text": "Read it", "files": json.dumps(["nope"]), "dry_run": True}
+		)
+		self.assertEqual(result["errors"][0]["code"], "FILE_NOT_FOUND")
+		self.assertEqual(set(result["errors"][0]), {"code", "message", "hint", "field"})
