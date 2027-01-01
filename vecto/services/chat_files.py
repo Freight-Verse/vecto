@@ -139,16 +139,7 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 	rows = frappe.get_all(
 		"File",
 		filters={"name": ("in", names)},
-		fields=[
-			"name",
-			"owner",
-			"is_private",
-			"is_folder",
-			"folder",
-			"attached_to_doctype",
-			"attached_to_name",
-			"attached_to_field",
-		],
+		fields=WAITING_FIELDS,
 	)
 	found = {r.name: r for r in rows}
 	docs, errors = [], []
@@ -156,16 +147,7 @@ def check(names, *, model: str | None, conversation: str | None, user: str) -> t
 		row = found.get(name)
 		# Someone else's, sent already, public or from elsewhere: all read as not found, so nothing about others' files
 		# is told.
-		if (
-			not row
-			or row.owner != user
-			or not cint(row.is_private)
-			or cint(row.is_folder)
-			or row.folder != FOLDER
-			or row.attached_to_field != MARK
-			or row.attached_to_doctype
-			or row.attached_to_name
-		):
+		if not _waiting(row, user):
 			errors.append(
 				_error(
 					"FILE_NOT_FOUND",
@@ -229,18 +211,44 @@ def part(doc) -> dict:
 	}
 
 
-def lock(docs: list) -> list[dict]:
-	"""Locks the checked uploads (by name, sorted) for the send that attaches them, and refuses one another send took
-	meanwhile: the check above read without a lock."""
-	for name in sorted(d.name for d in docs):
-		row = frappe.db.get_value(
-			"File",
-			name,
-			["attached_to_doctype", "attached_to_name", "attached_to_field"],
-			as_dict=True,
-			for_update=True,
-		)
-		if not row or row.attached_to_doctype or row.attached_to_name or row.attached_to_field != MARK:
+WAITING_FIELDS = [
+	"name",
+	"owner",
+	"is_private",
+	"is_folder",
+	"folder",
+	"attached_to_doctype",
+	"attached_to_name",
+	"attached_to_field",
+	"file_name",
+	"file_url",
+]
+
+
+def _waiting(row, user: str) -> bool:
+	"""Whether a File is the person's own chat upload, private and not sent yet."""
+	return bool(
+		row
+		and row.owner == user
+		and cint(row.is_private)
+		and not cint(row.is_folder)
+		and row.folder == FOLDER
+		and row.attached_to_field == MARK
+		and not row.attached_to_doctype
+		and not row.attached_to_name
+	)
+
+
+def lock(docs: list, user: str) -> list[dict]:
+	"""Locks the checked uploads (by name, sorted) for the send that attaches them, and checks each again as it is now:
+	the check above read without a lock, so another send may have taken one, or it may have been moved or made public.
+	The question's parts then use the file as locked."""
+	by_name = {d.name: d for d in docs}
+	for name in sorted(by_name):
+		row = frappe.db.get_value("File", name, WAITING_FIELDS, as_dict=True, for_update=True)
+		if _waiting(row, user):
+			by_name[name].file_name, by_name[name].file_url = row.file_name, row.file_url
+		else:
 			return [
 				_error(
 					"FILE_NOT_FOUND",

@@ -835,7 +835,7 @@ def send(
 	if dry_run:
 		result["ok"] = True
 		return result
-	errors = chat_files.lock(uploads)  # another send may have taken one since the check
+	errors = chat_files.lock(uploads, frappe.session.user)  # another send may have taken one since the check
 	if errors:
 		result["errors"] = errors
 		return result

@@ -236,6 +236,23 @@ class TestChatFiles(FrappeTestCase):
 		self.assertEqual(self.codes(result), ["FILE_NOT_FOUND"])
 		self.assertEqual(frappe.db.count("Vecto AI Message"), before)  # no question saved without its files
 
+	def test_a_file_moved_or_made_public_meanwhile_is_refused_at_the_lock(self):
+		for change in ({"is_private": 0}, {"folder": "Home"}):
+			pdf = self.upload()
+			real = chat_files.check
+
+			def changed(*a, change=change, pdf=pdf, **kw):
+				docs, errors = real(*a, **kw)
+				frappe.db.set_value(
+					"File", pdf, change, update_modified=False
+				)  # between the check and the lock
+				return docs, errors
+
+			with patch("vecto.services.chat.chat_files.check", side_effect=changed):
+				result = self.send([pdf])
+			self.assertEqual(self.codes(result), ["FILE_NOT_FOUND"], change)
+			self.assertFalse(frappe.db.get_value("File", pdf, "attached_to_name"))
+
 	def test_only_models_marked_reads_files_take_them(self):
 		pdf = self.upload()
 		self.reads(ROLE_MODEL, 0)

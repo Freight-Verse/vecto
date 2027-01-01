@@ -327,7 +327,18 @@ function addFiles(list: File[]) {
 	}
 }
 
-async function start(id: string, file: File) {
+// One upload at a time: Frappe's upload keeps a file's bytes in a temporary file named after it, so two files with
+// the same name sent side by side could mix their bytes.
+let queue: Promise<unknown> = Promise.resolve()
+
+function start(id: string, file: File) {
+	const turn = queue.then(() => upload(id, file))
+	queue = turn.catch(() => undefined)
+	return turn
+}
+
+async function upload(id: string, file: File) {
+	if (!files.value.some((f) => f.id === id)) return // removed while it waited its turn
 	try {
 		const done = await uploadFile(file, limits.value)
 		update(id, { state: "ready", name: done.name, url: done.url })

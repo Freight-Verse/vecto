@@ -695,6 +695,24 @@ describe("files in chat (boards 130, 131)", () => {
 		w.unmount()
 	})
 
+	it("uploads one file at a time, so two with one name can't mix (Codex)", async () => {
+		const { w } = await panel(READS)
+		let running = 0
+		let most = 0
+		files.upload.mockImplementation(async (f: File) => {
+			most = Math.max(most, ++running)
+			await new Promise((r) => setTimeout(r, 5))
+			running--
+			return { name: `${f.name}-${f.size}`, file_url: "/private/files/invoice.pdf" }
+		})
+		await pick(w, [pdf("invoice.pdf", 10), pdf("invoice.pdf", 20)])
+		await new Promise((r) => setTimeout(r, 30))
+		await flushPromises()
+		expect(most).toBe(1)
+		expect(files.upload).toHaveBeenCalledTimes(2)
+		w.unmount()
+	})
+
 	it("a failed upload shows on its chip", async () => {
 		const { w } = await panel(READS)
 		files.upload.mockImplementation(async () => {
