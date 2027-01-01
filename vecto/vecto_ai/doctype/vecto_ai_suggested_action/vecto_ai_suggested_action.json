@@ -1,0 +1,138 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2026-12-31 18:00:00.000000",
+ "description": "A ready question or change for Vecto AI on a page (brief 0051): its button, what it asks, where and for whom it shows.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "label",
+  "prompt",
+  "page",
+  "only_when",
+  "column_break_main",
+  "kind",
+  "send",
+  "sort_order",
+  "active",
+  "roles",
+  "vecto_default"
+ ],
+ "fields": [
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Button Label",
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 80
+  },
+  {
+   "fieldname": "prompt",
+   "fieldtype": "Small Text",
+   "label": "What It Asks Vecto AI",
+   "reqd": 1,
+   "description": "{record}, {view} and {customer} are filled in from the page."
+  },
+  {
+   "fieldname": "page",
+   "fieldtype": "Data",
+   "label": "Shows On",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "A page id (loads, load, carriers, carrier, home\u2026) or any."
+  },
+  {
+   "fieldname": "only_when",
+   "fieldtype": "Select",
+   "label": "Only When (Load Status Category)",
+   "options": "\nDraft\nPlanning\nTendering\nCovered\nDispatched\nIn Transit\nDelivered\nBilling\nClosed\nCancelled",
+   "description": "On a load page: shown only while the load's status is in this category."
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Ask\nChange",
+   "default": "Ask",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Change actions still show a preview before anything is written."
+  },
+  {
+   "fieldname": "send",
+   "fieldtype": "Select",
+   "label": "When Clicked",
+   "options": "Send\nFill In",
+   "default": "Send",
+   "reqd": 1,
+   "description": "Send: the question is sent right away. Fill In: it goes in the message box for the person to finish."
+  },
+  {
+   "fieldname": "sort_order",
+   "fieldtype": "Int",
+   "label": "Order",
+   "default": "0"
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles",
+   "options": "Vecto AI Suggested Action Role",
+   "description": "Empty: everyone who can chat with Vecto AI."
+  },
+  {
+   "fieldname": "vecto_default",
+   "fieldtype": "Data",
+   "label": "Vecto Default",
+   "read_only": 1,
+   "search_index": 1,
+   "description": "Set for Vecto's own actions; Reset to Vecto Defaults restores them."
+  }
+ ],
+ "in_create": 0,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-31 23:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Suggested Action",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Desk User",
+   "read": 1
+  }
+ ],
+ "sort_field": "sort_order",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "label",
+ "track_changes": 1
+}

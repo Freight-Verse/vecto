@@ -2,15 +2,17 @@
 import { describe, expect, it, beforeEach, vi } from "vitest"
 import { mount, flushPromises } from "@vue/test-utils"
 import { createPinia, setActivePinia } from "pinia"
-import { createMemoryHistory, createRouter } from "vue-router"
+import { createMemoryHistory, createRouter, type Router } from "vue-router"
 import { defineComponent, h } from "vue"
 import AppSidebar from "./AppSidebar.vue"
 import AssistantPanel from "./AssistantPanel.vue"
-import { pagePrompts, promptPage } from "@/assistant"
+import { actionPageOf, fillPrompt } from "@/aiActions"
+import { promptPage, recordSubject } from "@/assistant"
 import ProfileMenu from "./ProfileMenu.vue"
 import IconButton from "@/components/IconButton.vue"
 import AppShell from "@/layouts/AppShell.vue"
 import { useLayout } from "@/stores/layout"
+import { useChat } from "@/stores/chat"
 import { useSession } from "@/stores/session"
 import { useSpace } from "@/stores/space"
 import type { Space } from "@/types"
@@ -192,6 +194,12 @@ describe("IconButton", () => {
 		expect(w.find("[data-tip]").attributes("data-tip")).toBe("Locked by Dispatcher Role Layout")
 		expect(w.findAll("button svg").length).toBe(1)
 	})
+
+	it("passes the click event on, as a menu trigger needs (it reads defaultPrevented)", async () => {
+		const w = mount(IconButton, { props: { label: "Suggested Actions" }, global })
+		await w.find("button").trigger("click")
+		expect(w.emitted("click")?.[0][0]).toBeInstanceOf(Event)
+	})
 })
 
 describe("ProfileMenu", () => {
@@ -243,27 +251,46 @@ describe("AssistantPanel", () => {
 })
 
 describe("assistant helpers", () => {
-	it("names the open record in a record page's prompts", () => {
-		expect(pagePrompts("load", { loadRef: "L-00042" })[0]).toBe("What's missing on load L-00042?")
-		expect(pagePrompts("carrier", { carrierId: "01a2" }, "Coastline Carriers")[0]).toBe(
+	it("names the open record in a suggested action's question", () => {
+		const load = { page: "load", record: "L-00042", label: "L-00042" }
+		expect(fillPrompt("What's missing on {record}?", load)).toBe("What's missing on load L-00042?")
+		expect(fillPrompt("Credit of {customer}", load)).toBe("Credit of the customer of load L-00042")
+		const carrier = { page: "carrier", record: "01a2", label: "Coastline Carriers" }
+		expect(fillPrompt("Why is {record} in review?", carrier)).toBe(
 			"Why is carrier Coastline Carriers (ID 01a2) in review?",
 		)
-		expect(pagePrompts("facility", { facilityId: "f9" })[0]).toBe("When is facility f9 open this week?")
-		expect(pagePrompts("load", {})).toEqual(pagePrompts("home"))
+		const customer = { page: "customer", record: "c1", label: "Acme" }
+		expect(fillPrompt("Open loads of { customer }.", customer)).toBe("Open loads of customer Acme (ID c1).")
+		expect(fillPrompt("Summarize {view}.", { page: "loads", record: null, label: "Loads" })).toBe(
+			"Summarize Loads.",
+		)
+		expect(fillPrompt("Summarize {view}.", { page: null, record: null, label: null })).toBe(
+			"Summarize this view.",
+		)
+	})
+
+	it("keeps a record's name literal, even with {customer} or $& in it", () => {
+		const carrier = { page: "carrier", record: "01a2", label: "Acme {customer} $& Co" }
+		expect(fillPrompt("Why is {record} in review? {view}", carrier)).toBe(
+			"Why is carrier Acme {customer} $& Co (ID 01a2) in review? this view",
+		)
+		expect(recordSubject("carrier", "01a2", "Rates $' Co")).toBe("carrier Rates $' Co (ID 01a2)")
 	})
 
 	it("gives a Space URL the prompts of its page (Codex, #249)", () => {
 		const pages = [{ id: "carriers", slug: "carriers" }]
 		expect(promptPage("space-page", { spaceId: "vecto", pageSlug: "carriers" }, pages)).toBe("carriers")
-		expect(pagePrompts(promptPage("space-page", { pageSlug: "carriers" }, pages))).toEqual(
-			pagePrompts("carriers"),
-		)
 		expect(promptPage("space-page", { pageSlug: "nope" }, pages)).toBeNull()
 		expect(promptPage("loads", {})).toBe("loads")
 	})
 
-	it("falls back to Home's prompts", () => {
-		expect(pagePrompts("not-found")).toEqual(pagePrompts("home"))
+	it("reads a chat's saved page context", () => {
+		expect(actionPageOf({ route: "load", record: "L-1", label: "L-1" })).toEqual({
+			page: "load",
+			record: "L-1",
+			label: "L-1",
+		})
+		expect(actionPageOf(null)).toEqual({ page: null, record: null, label: null })
 	})
 })
 
@@ -329,6 +356,24 @@ describe("AppShell keyboard", () => {
 			w.unmount()
 		},
 	)
+
+	it("Try in Chat opens the panel, or the Vecto AI page when a role locks the panel closed", async () => {
+		const w = await shell()
+		useChat().composerDraft = "Summarize the exceptions in Loads List."
+		await flushPromises()
+		expect(w.find("#chat").exists()).toBe(true)
+		w.unmount()
+
+		setActivePinia(createPinia())
+		const locked = await shell()
+		useLayout().$patch({ lockedPaths: ["chat.open"], chat: { open: false, fullScreen: false, width: 384 } })
+		await flushPromises()
+		const router = (locked.vm as unknown as { $router: Router }).$router
+		useChat().composerDraft = "Summarize the exceptions in Loads List."
+		await flushPromises()
+		expect(router.currentRoute.value.path).toBe("/ai")
+		locked.unmount()
+	})
 
 	it("Esc closes the profile menu before a panel, and never a role-locked panel", async () => {
 		const w = await shell()

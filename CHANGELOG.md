@@ -6,6 +6,11 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Suggested actions for Vecto AI: each page offers ready questions and changes in the chat's welcome, a Suggested
+  Actions menu next to the message box and chips on the Vecto AI page, filled in with the open load, customer or
+  view. TMS Admins edit them in Settings → Suggested Actions: what each asks, where and for whom it shows, the
+  order, and Reset to Vecto Defaults; Try in Chat puts one in the chat's box. A Change action still shows a preview
+  before anything changes.
 - AI usage and a daily limit: Settings → AI Usage shows TMS Admins everyone's Vecto AI tokens by period and key, per
   day, by model and by person, with Export; own-key tokens show as one total per person, never their models.
   Settings → My AI Usage shows each person today's company tokens against their daily limit, this month's company and

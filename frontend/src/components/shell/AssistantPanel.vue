@@ -84,19 +84,25 @@
 		<ChatThread v-else-if="screen === 'thread'" @retry="ask" @settings="openSettings" />
 		<ChatWelcome
 			v-else
-			:prompts="prompts"
+			:actions="actions"
 			:page-label="pageLabel"
-			@ask="ask"
+			@ask="(t) => composer?.send(t)"
 			@start="(t) => composer?.fill(t)"
 		/>
-		<ChatInput ref="composer" @send="ask" />
+		<ChatInput
+			ref="composer"
+			:actions="actions"
+			:can-manage="canManage"
+			@send="ask"
+			@manage="manageActions"
+		/>
 	</aside>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button } from "frappe-ui"
+import { Button, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
@@ -107,7 +113,8 @@ import ChatThread from "@/components/chat/ChatThread.vue"
 import ChatWelcome from "@/components/chat/ChatWelcome.vue"
 import { ApiError } from "@/api"
 import { PANEL_WIDTH } from "@/layoutSync"
-import { pagePrompts, promptPage } from "@/assistant"
+import { fillActions, takeDraft, useSuggestedActions, type ActionPage } from "@/aiActions"
+import { promptPage } from "@/assistant"
 import { pageContext } from "@/chat"
 import { navFor, navItems } from "@/navigation"
 import { useChat } from "@/stores/chat"
@@ -138,17 +145,27 @@ const screen = computed(() => {
 	if (chat.conversation || chat.loading) return "thread"
 	return "welcome"
 })
-// A record page's questions name the record: its ID from the address, its title from the breadcrumb.
-const prompts = computed(() =>
-	pagePrompts(
-		promptPage(route?.name ? String(route.name) : null, route?.params ?? {}, space.space?.pages),
-		route?.params ?? {},
-		recordTitle.value?.title ?? null,
-	),
-)
 const pageLabel = computed(() =>
 	route?.path ? (navFor(route.path, navItems(space.space))?.label ?? null) : null,
 )
+// This page's suggested actions (brief 0051). A record page's questions name the record: its ID from the address,
+// its title from the breadcrumb; a list's name its page.
+const where = computed<ActionPage>(() => {
+	const context = pageContext(route?.name ? String(route.name) : null, route?.params ?? {}, null)
+	const record = typeof context.record === "string" ? context.record : null
+	const title = recordTitle.value?.path === route?.path ? recordTitle.value?.title : null
+	return {
+		page: promptPage(route?.name ? String(route.name) : null, route?.params ?? {}, space.space?.pages),
+		record,
+		label: record ? (title ?? null) : pageLabel.value,
+	}
+})
+const suggested = useSuggestedActions(
+	where,
+	computed(() => !!chat.status?.ready),
+)
+const actions = computed(() => fillActions(suggested.actions.value, where.value, suggested.view.value))
+const canManage = suggested.canManage
 
 const loadError = computed(
 	() =>
@@ -172,14 +189,32 @@ function retryLoad() {
 
 async function ask(question: string) {
 	const record = recordTitle.value?.path === route?.path ? recordTitle.value.title : null
-	const context = pageContext(
-		route?.name ? String(route.name) : null,
-		route?.params ?? {},
-		record ?? pageLabel.value,
-	)
+	// The page as the actions read it: a Space address (`space-page`) is saved as its page, so the Vecto AI page
+	// offers that page's actions when the chat is opened there.
+	const context = {
+		...pageContext(
+			route?.name ? String(route.name) : null,
+			route?.params ?? {},
+			record ?? pageLabel.value,
+		),
+		route: where.value.page,
+	}
 	// Clear only the question sent: a draft typed while it was on its way stays.
 	if ((await chat.send(question, context)) && composer.value?.text().trim() === question.trim())
 		composer.value?.clear()
+}
+
+// Try in Chat (Settings → Suggested Actions): the question goes in the box, nothing is sent.
+watch(
+	() => [chat.composerDraft, composer.value] as const,
+	([text, box]) => {
+		if (text !== null && box) void takeDraft(chat, box, (m) => toast.error(m))
+	},
+	{ immediate: true },
+)
+
+function manageActions() {
+	void router.push("/settings/suggested-actions")
 }
 
 function openSettings() {

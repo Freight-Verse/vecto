@@ -59,7 +59,6 @@ vi.mock("@/realtime/socket", async () => {
 })
 
 import AssistantPanel from "@/components/shell/AssistantPanel.vue"
-import { pagePrompts } from "@/assistant"
 import { useChat } from "@/stores/chat"
 import { useSession } from "@/stores/session"
 import { useSpace } from "@/stores/space"
@@ -92,12 +91,26 @@ function makeRouter() {
 			{ path: "/loads", name: "loads", component: page },
 			{ path: "/settings/vecto", name: "settings-vecto", component: page },
 			{ path: "/ai-audit-log", name: "ai-audit-log", component: page },
+			{ path: "/s/:spaceId/p/:pageSlug", name: "space-page", component: page },
 		],
 	})
 }
 
 /** The panel with chat status `status`, chats `recent`, and (opened) one chat. */
-async function panel(status: ChatStatus, open: Conversation | null = null) {
+// Suggested actions (brief 0051): what the server returns for the Loads page.
+const ACTIONS = [
+	{
+		name: "a1",
+		label: "Summarize exceptions",
+		prompt: "Summarize the exceptions in {view}.",
+		kind: "Ask",
+		send: "Send",
+	},
+	{ name: "a2", label: "Price a lane", prompt: "Price a load from … to ….", kind: "Ask", send: "Fill In" },
+	{ name: "a3", label: "Tender", prompt: "Tender the best load.", kind: "Change", send: "Send" },
+]
+
+async function panel(status: ChatStatus, open: Conversation | null = null, path = "/loads") {
 	api.get.mockImplementation(async (method: string) => {
 		if (method === "vecto.api.chat.status") return status
 		if (method === "vecto.api.chat.conversations")
@@ -105,10 +118,11 @@ async function panel(status: ChatStatus, open: Conversation | null = null) {
 				items: [{ name: "c9", title: "Late carriers this month", last_message_at: null, model: "m1" }],
 			}
 		if (method === "vecto.api.chat.conversation") return open
+		if (method === "vecto.api.ai_actions.for_page") return { actions: ACTIONS, can_manage: false }
 		throw new Error(`unexpected ${method}`)
 	})
 	const router = makeRouter()
-	await router.push("/loads")
+	await router.push(path)
 	const w = mount(AssistantPanel, {
 		props: {
 			width: 384,
@@ -169,13 +183,39 @@ describe("Not Set Up", () => {
 })
 
 describe("the welcome", () => {
+	it("saves a Space address as its page, so the Vecto AI page offers that page's actions", async () => {
+		const { w } = await panel(READY, null, "/s/vecto/p/loads")
+		expect(api.get).toHaveBeenCalledWith("vecto.api.ai_actions.for_page", { page: "loads" })
+		api.post.mockResolvedValue({ ok: true, conversation: "c1", message: "a1" })
+		await w.findAll('[data-part="vecto.chat.welcome.prompt"]')[0].trigger("click")
+		await flushPromises()
+		expect(api.post).toHaveBeenCalledWith(
+			"vecto.api.chat.send",
+			expect.objectContaining({ page_context: expect.objectContaining({ route: "loads" }) }),
+		)
+		w.unmount()
+	})
+
+	it("holds a welcome question at the daily limit, as the message box does (Codex)", async () => {
+		const { w } = await panel({ ...READY, daily_limit: 100, company_tokens_today: 100 })
+		await w.findAll('[data-part="vecto.chat.welcome.prompt"]')[0].trigger("click")
+		await flushPromises()
+		expect(api.post).not.toHaveBeenCalled()
+		w.unmount()
+	})
+
 	it("greets, offers this page's questions and recent chats; a question asks in a new chat", async () => {
 		const { w } = await panel(READY)
 		const welcome = w.find('[data-part="vecto.chat.welcome"]')
 		expect(welcome.text()).toContain("Hi Anupam")
 		expect(welcome.text()).toContain("Try on Loads")
 		const prompts = w.findAll('[data-part="vecto.chat.welcome.prompt"]')
-		expect(prompts.map((p) => p.text())).toEqual(pagePrompts("loads"))
+		expect(prompts.map((p) => p.text())).toEqual([
+			"Summarize the exceptions in Loads.",
+			"Price a load from … to ….",
+			"Tender the best load.",
+		])
+		expect(api.get).toHaveBeenCalledWith("vecto.api.ai_actions.for_page", { page: "loads" })
 		expect(w.find('[data-part="vecto.chat.welcome.recent"]').text()).toContain("Late carriers this month")
 		expect(w.find('[data-part="vecto.chat.tokens"]').text()).toContain("12,400")
 
@@ -185,7 +225,7 @@ describe("the welcome", () => {
 		expect(api.post).toHaveBeenCalledWith(
 			"vecto.api.chat.send",
 			expect.objectContaining({
-				text: pagePrompts("loads")[0],
+				text: "Summarize the exceptions in Loads.",
 				conversation: null,
 				page_context: { route: "loads", label: "Loads" },
 			}),

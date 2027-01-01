@@ -672,6 +672,24 @@
    ]
   },
   {
+   "id": "settings-suggested-actions",
+   "slug": "settings-suggested-actions",
+   "title": "Suggested Actions",
+   "legacy_path": "/settings/suggested-actions",
+   "blocks": [
+    {
+     "instance": "191fa835-0399-4e4c-a5ab-36e0a4f6ca98",
+     "component": "vecto.settings.suggested_actions",
+     "version": "^1.0",
+     "layout": {
+      "x": 0,
+      "y": 0,
+      "w": 12
+     }
+    }
+   ]
+  },
+  {
    "id": "settings-ai-usage",
    "slug": "settings-ai-usage",
    "title": "AI Usage",

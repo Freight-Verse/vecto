@@ -129,12 +129,33 @@
 				<ChatThread v-else-if="screen === 'thread'" @retry="ask" @settings="openSettings" />
 				<ChatWelcome
 					v-else
-					:prompts="[]"
-					:page-label="null"
-					@ask="ask"
+					:actions="actions"
+					:page-label="where.page ? where.label : null"
+					@ask="(t) => composer?.send(t)"
 					@start="(t) => composer?.fill(t)"
 				/>
-				<ChatInput ref="composer" @send="ask" />
+				<!-- The chat's page's suggested actions as chips (board 130); the full list is in the composer's menu. -->
+				<div
+					v-if="screen === 'thread' && actions.length && !chat.loading && !chat.failedOpen"
+					class="flex flex-wrap gap-1.5 px-3.5 pt-2"
+					data-part="vecto.ai.actions"
+				>
+					<Button
+						v-for="a in actions.slice(0, 3)"
+						:key="a.name"
+						size="sm"
+						:label="a.label"
+						:title="a.text"
+						@click="a.send === 'Send' ? composer?.send(a.text) : composer?.fill(a.text)"
+					/>
+				</div>
+				<ChatInput
+					ref="composer"
+					:actions="actions"
+					:can-manage="suggested.canManage.value"
+					@send="ask"
+					@manage="router.push('/settings/suggested-actions')"
+				/>
 			</div>
 		</section>
 
@@ -248,10 +269,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
-import { Button, Dropdown, TextInput } from "frappe-ui"
+import { Button, Dropdown, TextInput, toast } from "frappe-ui"
 import ErrorState from "@/components/ErrorState.vue"
 import IconButton from "@/components/IconButton.vue"
 import VIcon from "@/components/VIcon.vue"
+import { actionPageOf, fillActions, takeDraft, useSuggestedActions, type ActionPage } from "@/aiActions"
 import ChatInput from "@/components/chat/ChatInput.vue"
 import ChatNotSetUp from "@/components/chat/ChatNotSetUp.vue"
 import ChatThread from "@/components/chat/ChatThread.vue"
@@ -267,6 +289,14 @@ const router = useRouter()
 const route = useRoute()
 const chat = useChat()
 const composer = ref<InstanceType<typeof ChatInput> | null>(null)
+// Try in Chat (Settings → Suggested Actions) when the panel is locked closed: the question goes in this box, unsent.
+watch(
+	() => [chat.composerDraft, composer.value] as const,
+	([text, box]) => {
+		if (text !== null && box) void takeDraft(chat, box, (m) => toast.error(m))
+	},
+	{ immediate: true },
+)
 
 const screen = computed(() => {
 	if (!chat.status) return chat.statusError ? "error" : "loading"
@@ -460,6 +490,21 @@ const working = computed(() => {
 	return { label, detail: typeof page.doctype === "string" ? page.doctype : "" }
 })
 const tools = computed(() => toolsUsed(chat.messages))
+// Suggested actions for the page the chat is about (brief 0051); a chat started here, or none open, gets Home's.
+const where = computed<ActionPage>(() => {
+	const page = actionPageOf(chat.conversation?.page_context)
+	return page.page ? page : { page: "home", record: null, label: null }
+})
+const suggested = useSuggestedActions(
+	where,
+	computed(() => !!chat.status?.ready),
+)
+// While another chat opens, the last one's record-specific actions would be offered for it: none until it opens.
+const actions = computed(() =>
+	chat.loading || chat.failedOpen
+		? []
+		: fillActions(suggested.actions.value, where.value, suggested.view.value),
+)
 
 onMounted(() => {
 	chat.start()

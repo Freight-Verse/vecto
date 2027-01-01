@@ -294,6 +294,7 @@ class TestSpaces(FrappeTestCase):
 				"settings-vecto": "no_access",
 				"settings-ai-models": "no_access",
 				"settings-my-ai-models": "ok",  # their own keys and the company models they may use
+				"settings-suggested-actions": "no_access",
 				"settings-ai-usage": "no_access",
 				"settings-my-ai-usage": "ok",  # their own use
 			},

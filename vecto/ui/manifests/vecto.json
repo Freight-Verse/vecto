@@ -519,6 +519,21 @@
    ]
   },
   {
+   "id": "vecto.settings.suggested_actions",
+   "version": "1.0.0",
+   "title": "Suggested Actions",
+   "description": "Vecto AI's ready questions and changes per page for TMS Admins: what each asks, where and for whom it shows, the order, and Reset to Vecto Defaults. Every change is previewed first.",
+   "kind": "page",
+   "refresh": ["realtime", "poll"],
+   "chat": false,
+   "capabilities": [
+    {
+     "doctype": "Vecto AI Suggested Action",
+     "ptype": "write"
+    }
+   ]
+  },
+  {
    "id": "vecto.settings.ai_usage",
    "version": "1.0.0",
    "title": "AI Usage",

@@ -1,6 +1,6 @@
 <template>
-	<!-- The welcome (board 176): the mark once, what Vecto AI can do, questions for this page, recent chats.
-	Picking a question asks it in a new chat; a capability starts the question in the composer. -->
+	<!-- The welcome (board 176): the mark once, what Vecto AI can do, this page's suggested actions (brief 0051),
+	recent chats. An action set to Send asks in a new chat; Fill In, and a capability, start it in the composer. -->
 	<div class="min-h-0 flex-1 overflow-auto px-3.5 py-6" data-part="vecto.chat.welcome">
 		<div class="flex flex-col items-center gap-2 pb-5 text-center">
 			<AiMark :size="84" animate />
@@ -23,17 +23,17 @@
 				</button>
 			</li>
 		</ul>
-		<section v-if="prompts.length" aria-labelledby="chat-try" class="flex flex-col gap-1.5 pb-5">
+		<section v-if="actions.length" aria-labelledby="chat-try" class="flex flex-col gap-1.5 pb-5">
 			<h3 id="chat-try" class="text-meta text-vecto-ink-muted">{{ tryHeading }}</h3>
 			<button
-				v-for="p in prompts"
-				:key="p"
+				v-for="a in actions"
+				:key="a.name"
 				type="button"
 				class="rounded-4 border border-vecto-line px-3 py-2 text-left hover:bg-vecto-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vecto-signal"
 				data-part="vecto.chat.welcome.prompt"
-				@click="emit('ask', p)"
+				@click="a.send === 'Send' ? emit('ask', a.text) : emit('start', a.text)"
 			>
-				{{ p }}
+				{{ a.text }}
 			</button>
 		</section>
 		<section v-if="chat.recent.length" aria-labelledby="chat-recent" class="flex flex-col gap-0.5">
@@ -59,13 +59,14 @@
 import { computed } from "vue"
 import AiMark from "./AiMark.vue"
 import VIcon from "@/components/VIcon.vue"
+import type { FilledAction } from "@/aiActions"
 import { recentDay } from "@/chat"
 import { useChat } from "@/stores/chat"
 import { useSession } from "@/stores/session"
 import type { IconName } from "@/icons"
 import { __ } from "@/translate"
 
-const props = defineProps<{ prompts: string[]; pageLabel: string | null }>()
+const props = defineProps<{ actions: FilledAction[]; pageLabel: string | null }>()
 const emit = defineEmits<{ ask: [question: string]; start: [text: string] }>()
 const chat = useChat()
 const session = useSession()
