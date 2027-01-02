@@ -1310,6 +1310,10 @@ class Answer:
 					if isinstance(part, dict) and part.get("type") == "preview":
 						outcome = part.get("outcome") or "not decided yet"
 						text += f"\n[Proposed {cstr(part.get('label'))[:60]} ({part.get('tool')}): {outcome}]"
+					elif isinstance(part, dict) and part.get("type") == "report":
+						# The question it answered, so "the same for 90 days" can build on it; not its rows.
+						spec = json.dumps(part.get("spec"), sort_keys=True)[:1500]
+						text += f"\n[Showed a report (vecto_ai_reports_run) with spec {spec}]"
 			attached = files.get(row.name) if row.role == "user" else None
 			if attached:
 				names = ", ".join(a.name for a in attached if a.name)

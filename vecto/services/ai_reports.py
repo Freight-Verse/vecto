@@ -99,7 +99,8 @@ def _field(doctype: str, fieldname: str):
 			fieldname=fieldname, fieldtype="Datetime", label=_(fieldname.title()), permlevel=0
 		)
 	df = frappe.get_meta(doctype).get_field(fieldname)
-	if not df or cint(df.permlevel) or df.fieldtype not in DATA_TYPES:
+	# A virtual field has no column for get_list to filter, group or add up.
+	if not df or cint(df.permlevel) or cint(df.get("is_virtual")) or df.fieldtype not in DATA_TYPES:
 		return None
 	return df
 
@@ -337,9 +338,14 @@ def _unit_field(doctype: str, fieldname: str) -> tuple[str | None, str | None]:
 	if df.fieldtype == "Currency":
 		# A currency field names its currency field in options ("currency"), else it is in the company's currency.
 		options = cstr(df.options)
-		return (options if options and meta.get_field(options) else None), "currency"
-	uom = meta.get_field(f"{fieldname}_uom")
-	return (uom.fieldname if uom and uom.fieldtype == "Link" else None), "unit"
+		field, kind = (options if options and meta.get_field(options) else None), "currency"
+	else:
+		uom = meta.get_field(f"{fieldname}_uom")
+		field, kind = (uom.fieldname if uom and uom.fieldtype == "Link" else None), "unit"
+	if field and not _field(doctype, field):
+		# Its unit is one the viewer mayn't read (a higher permission level): adding it up without would mix units.
+		raise _not_allowed(_("{0} can't be added up in a report here.").format(_(df.label)))
+	return field, kind
 
 
 def _bucket(value, date_group: str) -> str | None:

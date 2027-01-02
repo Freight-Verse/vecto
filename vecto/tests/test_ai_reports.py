@@ -553,6 +553,16 @@ class TestAiReports(FrappeTestCase):
 		rows = self.rows(group_by="po_number")
 		self.assertEqual([(r["label"], r["value"]) for r in rows], [("(None)", 2)])
 
+	def test_a_virtual_field_is_not_offered(self):
+		df = frappe.get_meta("Load Order").get_field("po_number")
+		with patch.object(df, "is_virtual", 1, create=True):
+			self.assertEqual(self.code(self.spec(group_by="po_number")), "NOT_ALLOWED")
+
+	def test_a_measure_whose_unit_is_restricted_is_refused(self):
+		df = frappe.get_meta("Load Order").get_field("weight_uom")
+		with patch.object(df, "permlevel", 1):
+			self.assertEqual(self.code(self.spec(measure="sum", measure_field="weight")), "NOT_ALLOWED")
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):
