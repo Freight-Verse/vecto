@@ -10,8 +10,10 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   adding up or averaging Loads, Tenders, Carriers, Quotes, Freight Bills or Claims, grouped by one field. It counts
   only the records you may read, keeps money per currency and weights per unit, and reads statuses by their category.
   An answer can be saved as a report: the question, not the numbers, run again for each person who opens it, with
-  their permissions; Only Me or shared with roles you hold. (The chat card and the Reports · From Vecto AI tab come
-  next.)
+  their permissions; Only Me or shared with roles you hold. The answer shows as a card in the chat with Save as
+  Report, which previews the report before saving it, with a rolling range or the days it counted. Saved reports
+  are in Reports · From Vecto AI: open one to run it now, look at another range without saving it, and, as its
+  owner, rename it, change who sees it or delete it.
 - Files in Vecto AI chat: attach PDFs and images (PNG, JPG) with the paperclip or drop them on the chat, up to 20 MB
   each, 5 a question and 10 a chat, and Vecto AI reads them, for example turning a rate confirmation into a load
   preview you confirm. Only models marked Reads Files take files. Only you can open the files you send; deleting the

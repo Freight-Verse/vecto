@@ -95,6 +95,18 @@ class TestAiReports(FrappeTestCase):
 
 	# --- running a report ---------------------------------------------------------------------------------------
 
+	def test_a_sum_of_a_total_field_reads_once(self):
+		spec = {
+			"doctype": "Load Order",
+			"filters": [],
+			"measure": "sum",
+			"measure_field": "total_sell",
+			"show_as": "table",
+		}
+		self.assertEqual(ai_reports.describe(ai_reports.check(spec))["measure"], "Total Sell")
+		spec["measure"] = "avg"
+		self.assertEqual(ai_reports.describe(ai_reports.check(spec))["measure"], "Average Total Sell")
+
 	def test_group_by_a_link_shows_the_records_title_largest_first(self):
 		self.loads({}, {}, {"shipper": self.other})
 		rows = self.rows(group_by="shipper")

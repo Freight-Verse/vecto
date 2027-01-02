@@ -430,7 +430,12 @@ def describe(spec: dict) -> dict:
 		measure = _("Number of {0}").format(_(PLURAL[doctype]))
 	else:
 		label = _(_field(doctype, spec["measure_field"]).label)
-		measure = (_("Total {0}") if spec["measure"] == "sum" else _("Average {0}")).format(label)
+		if spec["measure"] == "avg":
+			measure = _("Average {0}").format(label)
+		else:
+			# A field already called a total (Total Sell) isn't "Total Total Sell".
+			total = _("Total")
+			measure = label if label.lower().startswith(total.lower()) else _("Total {0}").format(label)
 	return {"data": data, "period": period, "grouped_by": grouped, "measure": measure}
 
 
