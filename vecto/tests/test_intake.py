@@ -68,11 +68,12 @@ def received(
 	for name in files:
 		# A name gets a PDF; (name, bytes) gets those bytes.
 		name, content = name if isinstance(name, tuple) else (name, _pdf(name))
+		where = {"file_url": content} if isinstance(content, str) else {"content": content}  # a str is a link
 		frappe.get_doc(
 			{
 				"doctype": "File",
 				"file_name": name,
-				"content": content,
+				**where,
 				"is_private": 1,
 				"attached_to_doctype": "Communication",
 				"attached_to_name": comm.name,
@@ -195,6 +196,10 @@ class TestIntake(FrappeTestCase):
 					"pod.pdf",
 					("notes.txt", b"Call the driver."),
 					("scan.bin", PDF),  # a PDF by its content, whatever its name
+					(
+						"shared-folder",
+						"https://files.example.com/shared-folder",
+					),  # a link: never read (Codex)
 				],
 			)
 		text, files = read.call_args.args

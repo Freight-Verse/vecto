@@ -320,9 +320,12 @@ def _read(doc, text: str) -> None:
 		if len(attachments) >= ai_extract.MAX_FILES:
 			break
 		file = frappe.get_doc("File", row.file)
-		if cint(file.file_size) > ai_extract.MAX_FILE_BYTES:
-			continue  # too large to read: the person files it by hand
-		data = file.get_content()
+		if file.is_remote_file or cint(file.file_size) > ai_extract.MAX_FILE_BYTES:
+			continue  # a link, or too large to read: the person files it by hand
+		try:
+			data = file.get_content()
+		except Exception:
+			continue  # gone from disk: the rest are still read
 		if isinstance(data, str):
 			data = data.encode()
 		if len(data) > ai_extract.MAX_FILE_BYTES:
