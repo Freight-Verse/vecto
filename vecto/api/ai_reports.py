@@ -46,7 +46,7 @@ def run(spec: dict | str) -> dict:
 
 	Returns:
 		{spec (as checked), rows: [{key, label, value, count, currency, unit}], left_out (groups past the first 50),
-		total (records read), show_as, description: {data, period, grouped_by, measure}, columns, currencies, units}.
+		total (records read), show_as, description: {data, period, grouped_by, measure}, columns, currencies, units, range ({from, to, field}: the days counted and the date field's label, or null without a date_field)}.
 		Codes:
 		INVALID_VALUE, NOT_ALLOWED (a record type or field reports can't use), NOT_PERMITTED, TOO_MANY_RECORDS.
 	"""
@@ -83,25 +83,27 @@ def search(cursor: str | None = None, limit: int = 20, search: str | None = None
 		search: Part of a report's name.
 
 	Returns:
-		{items: [{name, number, title, record_type, show_as, owner, owner_name, mine, only_me, roles, modified,
-		conversation}], next_cursor, can_save, shareable_roles}.
+		{items: [{name, number, title, record_type, show_as, owner, owner_name, mine, can_edit, can_delete, only_me,
+		roles, modified, conversation}], next_cursor, can_save, shareable_roles}.
 	"""
 	return ai_reports.list_reports(cursor, limit, search)
 
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
-def get(report: str) -> dict:
+def get(report: str, period: str | None = None) -> dict:
 	"""READ: run a saved report now, with the caller's permissions.
 
 	Args:
 		report: The report's ID from vecto.api.ai_reports.search.
+		period: Optional: run it for 30d, 90d or year instead of its own range, for this call only; nothing is saved.
+			INVALID_VALUE for another value or a report with no date range.
 
 	Returns:
 		{report: {name, number, title, …}, result: the same shape as vecto.api.ai_reports.run}. Codes: NOT_FOUND
 		(also for a report the caller can't see), and run's codes.
 	"""
-	return ai_reports.open_report(report)
+	return ai_reports.open_report(report, period=period)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -69,6 +69,13 @@
 							@confirm="chat.confirmCard(row.message, block.index)"
 							@cancel="chat.cancelCard(row.message, block.index)"
 						/>
+						<ReportCard
+							v-else-if="block.kind === 'report'"
+							:part="block.part"
+							:conversation="chat.conversation?.name ?? null"
+							:message="row.message.name"
+							:chat-title="chat.conversation?.title ?? null"
+						/>
 						<p
 							v-else-if="block.kind === 'notice'"
 							class="text-meta text-vecto-ink-muted"
@@ -123,6 +130,7 @@ import { toast } from "frappe-ui"
 import AiMark from "./AiMark.vue"
 import ChatText from "./ChatText.vue"
 import ChatProblem from "./ChatProblem.vue"
+import ReportCard from "./ReportCard.vue"
 import PreviewCard from "./PreviewCard.vue"
 import ToolSteps from "./ToolSteps.vue"
 import IconButton from "@/components/IconButton.vue"

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import type { ReportPart } from "@/modules/aiReports"
 import {
 	applyEvent,
 	changesByRecord,
@@ -98,6 +99,25 @@ describe("how an answer reads", () => {
 		expect(out.map((b) => b.kind)).toEqual(["steps", "text", "preview", "problem"])
 		expect(out[0].kind === "steps" && out[0].steps.map((s) => s.tool)).toEqual(["a", "b"])
 		expect(out[2].kind === "preview" && out[2].index).toBe(4)
+	})
+
+	it("shows a table or chart answer as a report card after its step", () => {
+		const report = {
+			type: "report",
+			spec: { doctype: "Load Order", filters: [], measure: "count", show_as: "bar" },
+			rows: [],
+			left_out: 0,
+			total: 0,
+			show_as: "bar",
+			description: { data: "Loads", period: "All time", grouped_by: "—", measure: "Count of loads" },
+			columns: [],
+			currencies: [],
+			units: [],
+			range: null,
+		} satisfies ReportPart
+		const out = blocks([{ type: "step", tool: "vecto_ai_reports_run", ok: true, code: null }, report])
+		expect(out.map((b) => b.kind)).toEqual(["steps", "report"])
+		expect(out[1].kind === "report" && out[1].index).toBe(1)
 	})
 
 	it("notes a change of model once, before the question that used it, and gives each answer its question", () => {

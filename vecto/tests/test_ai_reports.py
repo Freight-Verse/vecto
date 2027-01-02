@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from vecto.exceptions import VectoError
 from vecto.services import ai_reports
@@ -95,6 +95,18 @@ class TestAiReports(FrappeTestCase):
 
 	# --- running a report ---------------------------------------------------------------------------------------
 
+	def test_a_sum_of_a_total_field_reads_once(self):
+		spec = {
+			"doctype": "Load Order",
+			"filters": [],
+			"measure": "sum",
+			"measure_field": "total_sell",
+			"show_as": "table",
+		}
+		self.assertEqual(ai_reports.describe(ai_reports.check(spec))["measure"], "Total Sell")
+		spec["measure"] = "avg"
+		self.assertEqual(ai_reports.describe(ai_reports.check(spec))["measure"], "Average Total Sell")
+
 	def test_group_by_a_link_shows_the_records_title_largest_first(self):
 		self.loads({}, {}, {"shipper": self.other})
 		rows = self.rows(group_by="shipper")
@@ -134,6 +146,9 @@ class TestAiReports(FrappeTestCase):
 		self.loads({"delivery_date": today}, {"delivery_date": add_days(today, -60)})
 		rolling = self.rows(date_field="delivery_date", period="30d")
 		self.assertEqual(rolling[0]["value"], 1)
+		ran = ai_reports.run(self.spec(date_field="delivery_date", period="30d"))
+		self.assertEqual(ran["range"], {"from": add_days(today, -29), "to": today, "field": "Delivery Date"})
+		self.assertIsNone(ai_reports.run(self.spec())["range"])
 		self.assertEqual(self.rows(date_field="delivery_date", period="90d")[0]["value"], 2)
 		fixed = self.rows(
 			date_field="delivery_date",
@@ -141,6 +156,49 @@ class TestAiReports(FrappeTestCase):
 			**{"from": add_days(today, -61), "to": add_days(today, -59)},
 		)
 		self.assertEqual(fixed[0]["value"], 1)
+
+	def test_the_range_it_says_is_the_one_it_counted(self):
+		# A run across midnight: each read of the range moves a day. The days it returns are the days it counted.
+		today = nowdate()
+		days = [-31, -30, -29, -2, -1, 0, 1]
+		self.loads(*[{"delivery_date": add_days(today, d)} for d in days])
+		reads = iter(range(100))
+
+		def moving(*_args):
+			shift = next(reads)
+			return getdate(add_days(today, shift - 30)), getdate(add_days(today, shift - 1))
+
+		with patch("vecto.services.ai_reports.reports.date_range", side_effect=moving):
+			ran = ai_reports.run(
+				self.spec(
+					date_field="delivery_date", period="30d", group_by="delivery_date", date_group="day"
+				)
+			)
+		first, last = ran["range"]["from"], ran["range"]["to"]
+		counted = sorted(r["key"] for r in ran["rows"])
+		expected = sorted(add_days(today, d) for d in days if first <= add_days(today, d) <= last)
+		self.assertEqual(counted, expected)
+
+	def test_a_saved_report_opens_for_another_rolling_range_without_saving_it(self):
+		today = nowdate()
+		self.loads({"delivery_date": today}, {"delivery_date": add_days(today, -60)})
+		name = self.saved(
+			spec=self.spec(date_field="delivery_date", period="custom", **{"from": today, "to": today})
+		)
+		before = frappe.db.get_value("Vecto AI Saved Report", name, ["spec", "modified"])
+		frappe.set_user(self.dispatcher)
+		opened = ai_reports.open_report(name, period="90d")
+		self.assertEqual(opened["result"]["rows"][0]["value"], 2)
+		self.assertEqual(opened["result"]["spec"]["period"], "90d")
+		self.assertNotIn("from", opened["result"]["spec"])
+		self.assertEqual(frappe.db.get_value("Vecto AI Saved Report", name, ["spec", "modified"]), before)
+		with self.assertRaises(VectoError) as e:
+			ai_reports.open_report(name, period="custom")
+		self.assertEqual(e.exception.code, "INVALID_VALUE")
+		undated = self.saved(spec=self.spec())
+		frappe.set_user(self.dispatcher)
+		with self.assertRaises(VectoError):
+			ai_reports.open_report(undated, period="30d")
 
 	def test_dates_group_by_month_in_order(self):
 		self.loads(
@@ -279,7 +337,8 @@ class TestAiReports(FrappeTestCase):
 		).insert(ignore_permissions=True)
 		self.addCleanup(frappe.delete_doc, "User Permission", permission.name, force=True)
 		frappe.set_user(self.dispatcher)
-		self.assertIn(name, [r["name"] for r in ai_reports.list_reports()["items"]])
+		row = next(r for r in ai_reports.list_reports()["items"] if r["name"] == name)
+		self.assertEqual((row["mine"], row["can_edit"], row["can_delete"]), (False, False, False))
 		rows = ai_reports.open_report(name)["result"]["rows"]
 		self.assertEqual([(r["label"], r["value"]) for r in rows], [("_Test Shipper AIR 2", 1)])
 		frappe.set_user(self.finance)
@@ -355,6 +414,10 @@ class TestAiReports(FrappeTestCase):
 		self.assertEqual(ai_reports.delete(name)["errors"][0]["code"], "NOT_PERMITTED")
 		frappe.set_user(self.admin)
 		self.assertEqual(ai_reports.update(name, {"title": "x"})["errors"][0]["code"], "NOT_FOUND")
+		frappe.set_user(self.dispatcher)
+		mine = next(r for r in ai_reports.list_reports()["items"] if r["name"] == name)
+		self.assertEqual((mine["can_edit"], mine["can_delete"]), (True, True))
+		frappe.set_user(self.admin)
 		self.assertTrue(ai_reports.delete(name, dry_run=True)["ok"])
 		frappe.set_user(self.dispatcher)
 		self.assertTrue(ai_reports.delete(name, dry_run=False)["ok"])

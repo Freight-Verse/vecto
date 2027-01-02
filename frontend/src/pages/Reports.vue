@@ -8,48 +8,51 @@
 			class="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-vecto-line bg-vecto-raised px-3 py-1.5"
 		>
 			<TabButtons
-				v-model="tab"
+				v-model="pageTab"
 				:options="tabOptions"
 				:aria-label="__('Report')"
 				data-part="vecto.reports.tabs"
 			/>
 			<span class="flex-1" />
-			<template v-if="period === 'custom'">
-				<DatePicker
-					v-model="dateFrom"
-					:placeholder="__('From')"
-					:aria-label="__('From')"
-					class="w-32"
-					data-part="vecto.reports.from"
+			<template v-if="pageTab !== AI_TAB">
+				<template v-if="period === 'custom'">
+					<DatePicker
+						v-model="dateFrom"
+						:placeholder="__('From')"
+						:aria-label="__('From')"
+						class="w-32"
+						data-part="vecto.reports.from"
+					/>
+					<DatePicker
+						v-model="dateTo"
+						:placeholder="__('To')"
+						:aria-label="__('To')"
+						class="w-32"
+						data-part="vecto.reports.to"
+					/>
+				</template>
+				<TabButtons
+					v-model="period"
+					:options="periodOptions"
+					:aria-label="__('Date Range')"
+					data-part="vecto.reports.range"
 				/>
-				<DatePicker
-					v-model="dateTo"
-					:placeholder="__('To')"
-					:aria-label="__('To')"
-					class="w-32"
-					data-part="vecto.reports.to"
+				<Select
+					v-if="currencies.length > 1"
+					v-model="pickedCurrency"
+					:options="currencies.map((c) => ({ label: c, value: c }))"
+					:aria-label="__('Currency')"
+					class="w-24"
+					data-part="vecto.reports.currency"
 				/>
+				<Button :disabled="!current" data-part="vecto.reports.export" @click="exportCsv">
+					{{ __("Export") }}
+				</Button>
 			</template>
-			<TabButtons
-				v-model="period"
-				:options="periodOptions"
-				:aria-label="__('Date Range')"
-				data-part="vecto.reports.range"
-			/>
-			<Select
-				v-if="currencies.length > 1"
-				v-model="pickedCurrency"
-				:options="currencies.map((c) => ({ label: c, value: c }))"
-				:aria-label="__('Currency')"
-				class="w-24"
-				data-part="vecto.reports.currency"
-			/>
-			<Button :disabled="!current" data-part="vecto.reports.export" @click="exportCsv">
-				{{ __("Export") }}
-			</Button>
 		</div>
 
-		<div class="min-h-0 flex-1 overflow-auto p-4" :aria-busy="loading">
+		<AiSavedReports v-if="pageTab === AI_TAB" v-model:report="openReport" class="min-h-0 flex-1" />
+		<div v-else class="min-h-0 flex-1 overflow-auto p-4" :aria-busy="loading">
 			<p v-if="customIncomplete" class="text-meta text-vecto-ink-muted">
 				{{ __("Pick a From and a To date, From first, to see the report.") }}
 			</p>
@@ -450,6 +453,7 @@ import { computed, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Button, DatePicker, Select, TabButtons } from "frappe-ui"
 import { BarChart } from "frappe-ui/charts"
+import AiSavedReports from "@/components/reports/AiSavedReports.vue"
 import BarList from "@/components/reports/BarList.vue"
 import EmptyState from "@/components/EmptyState.vue"
 import ErrorState from "@/components/ErrorState.vue"
@@ -458,6 +462,7 @@ import { ApiError, get } from "@/api"
 import { downloadCsv } from "@/list/csv"
 import { formatAmount, formatDate, formatPercent } from "@/list/format"
 import {
+	AI_TAB,
 	GRADE_TONE,
 	METHODS,
 	PERIODS,
@@ -488,10 +493,12 @@ import {
 	type CarriersReport,
 	type MarginReport,
 	type OnTimeReport,
+	type PageTab,
 	type Period,
 	type ReportTab,
 	type Share,
 } from "@/modules/reports"
+import { SEARCH as AI_SEARCH, type SavedReportList } from "@/modules/aiReports"
 import { useLive } from "@/realtime"
 import { __ } from "@/translate"
 
@@ -500,13 +507,37 @@ const router = useRouter()
 
 const picked = picksFromQuery(route.query)
 const tab = ref<ReportTab>(picked.tab)
+// The tab on screen: one of the four reports (`tab`), or From Vecto AI with the saved report it has open.
+const pageTab = ref<PageTab>(picked.ai ? AI_TAB : picked.tab)
+const openReport = ref<string | null>(picked.report ?? null)
+watch(pageTab, (t) => {
+	if (t !== AI_TAB) tab.value = t
+})
 const period = ref<Period>(picked.period)
 const dateFrom = ref<string | undefined>(picked.from)
 const dateTo = ref<string | undefined>(picked.to)
 const currency = ref<string | null>(picked.currency)
 const seriesView = ref<"chart" | "table">("chart")
 
-const tabOptions = REPORT_TABS.map((t) => ({ label: tabLabel(t), value: t }))
+// From Vecto AI shows for someone who can save a report or open one (or who has a link to one).
+const aiShown = ref(picked.ai)
+function checkAiTab() {
+	get<SavedReportList>(AI_SEARCH, { limit: 1 })
+		.then((list) => {
+			if (list.can_save || list.items.length) aiShown.value = true
+		})
+		.catch(() => {}) // the four reports still work
+}
+checkAiTab()
+// A report shared with them while the page is open: the tab appears without a reload.
+useLive(
+	() => checkAiTab(),
+	() => (aiShown.value ? null : { doctypes: ["Vecto AI Saved Report"] }),
+)
+const tabOptions = computed(() => [
+	...REPORT_TABS.map((t) => ({ label: tabLabel(t), value: t })),
+	...(aiShown.value ? [{ label: __("From Vecto AI"), value: AI_TAB }] : []),
+])
 const periodOptions = PERIODS.map((p) => ({ label: periodLabel(p), value: p }))
 const viewOptions = [
 	{ label: __("Chart"), value: "chart" },
@@ -551,6 +582,7 @@ function nText(share: Share): string {
 }
 
 async function load() {
+	if (pageTab.value === AI_TAB) return // From Vecto AI loads its own list
 	if (!gate.start(wantedKey.value)) return
 	const mine = ++ticket
 	const wanted = args.value
@@ -589,6 +621,11 @@ watch(
 	() => route.query,
 	(query) => {
 		const p = picksFromQuery(query)
+		const page: PageTab = p.ai ? AI_TAB : p.tab
+		if (page !== pageTab.value) pageTab.value = page
+		if ((p.report ?? null) !== openReport.value) openReport.value = p.report ?? null
+		// From Vecto AI's URL carries no range or currency: the four reports keep theirs for when the person goes back.
+		if (p.ai) return
 		if (p.tab !== tab.value) tab.value = p.tab
 		if (p.period !== period.value) period.value = p.period
 		if (p.period === "custom") {
@@ -600,8 +637,14 @@ watch(
 )
 
 watch(
-	[tab, period, dateFrom, dateTo, currency],
+	[tab, pageTab, openReport, period, dateFrom, dateTo, currency],
 	() => {
+		if (pageTab.value === AI_TAB) {
+			router.replace({
+				query: openReport.value ? { tab: AI_TAB, report: openReport.value } : { tab: AI_TAB },
+			})
+			return
+		}
 		const query: Record<string, string> = { tab: tab.value, period: period.value }
 		if (period.value === "custom") {
 			if (dateFrom.value) query.from = dateFrom.value

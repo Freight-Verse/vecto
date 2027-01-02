@@ -305,7 +305,7 @@ def _categories(doctype: str) -> dict[str, str]:
 	return {r.name: r.category for r in frappe.get_all(STATUS_DOCTYPES[doctype], fields=["name", "category"])}
 
 
-def _filters(spec: dict) -> list:
+def _filters(spec: dict, counted: dict | None = None) -> list:
 	out = []
 	categories = _categories(spec["doctype"]) if spec["doctype"] in STATUS_DOCTYPES else {}
 	for field, op, value in spec["filters"]:
@@ -319,8 +319,8 @@ def _filters(spec: dict) -> list:
 			out.append([field, "is", "not set"])
 		else:
 			out.append([field, op, value])
-	if spec.get("date_field"):
-		first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
+	if counted:
+		first, last = getdate(counted["from"]), getdate(counted["to"])
 		df = _field(spec["doctype"], spec["date_field"])
 		if df.fieldtype == "Date":
 			out.append([spec["date_field"], "between", [str(first), str(last)]])
@@ -389,6 +389,15 @@ def _labels(spec: dict, keys: set) -> dict:
 	return {k: cstr(k) for k in keys if k}
 
 
+def _counted(spec: dict) -> dict | None:
+	"""The days a run counts, worked out once: a rolling range read again later could have moved past midnight."""
+	if not spec.get("date_field"):
+		return None
+	first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
+	label = _(_field(spec["doctype"], spec["date_field"]).label)
+	return {"from": str(first), "to": str(last), "field": label}
+
+
 def describe(spec: dict) -> dict:
 	"""The spec in words, as board 185 shows it: Data, Period, Grouped By, Measure."""
 	doctype = spec["doctype"]
@@ -423,7 +432,12 @@ def describe(spec: dict) -> dict:
 		measure = _("Number of {0}").format(_(PLURAL[doctype]))
 	else:
 		label = _(_field(doctype, spec["measure_field"]).label)
-		measure = (_("Total {0}") if spec["measure"] == "sum" else _("Average {0}")).format(label)
+		if spec["measure"] == "avg":
+			measure = _("Average {0}").format(label)
+		else:
+			# A field already called a total (Total Sell) isn't "Total Total Sell".
+			total = _("Total")
+			measure = label if label.lower().startswith(total.lower()) else _("Total {0}").format(label)
 	return {"data": data, "period": period, "grouped_by": grouped, "measure": measure}
 
 
@@ -446,9 +460,10 @@ def run(spec) -> dict:
 	measure_field = spec.get("measure_field")
 	unit_field, unit_kind = _unit_field(doctype, measure_field) if measure_field else (None, None)
 	fields = ["name", *{f for f in (read_group, measure_field, unit_field) if f}]
+	counted = _counted(spec)
 	rows = frappe.get_list(
 		doctype,
-		filters=_filters(spec),
+		filters=_filters(spec, counted),
 		fields=fields,
 		limit_page_length=MAX_RECORDS + 1,
 		order_by="name asc",
@@ -529,6 +544,8 @@ def run(spec) -> dict:
 			{"key": "label", "label": desc["grouped_by"] if group else _("Records")},
 			{"key": "value", "label": desc["measure"]},
 		],
+		# The days it counted, for a rolling range too, so a screen can offer to keep them fixed (board 185).
+		"range": counted,
 		"currencies": sorted({r["currency"] for r in shown if r["currency"]}),
 		"units": sorted({r["unit"] for r in shown if r["unit"]}),
 	}
@@ -996,6 +1013,10 @@ def _row(r, shared: dict) -> dict:
 		"owner": r.owner,
 		"owner_name": frappe.utils.get_fullname(r.owner),
 		"mine": r.owner == frappe.session.user,
+		# What the person may do with it, as update and delete decide (only its owner changes it; its owner or a
+		# TMS Admin deletes it), so a screen doesn't work the rule out itself.
+		"can_edit": r.owner == frappe.session.user,
+		"can_delete": r.owner == frappe.session.user or settings.can_manage(),
 		"only_me": bool(cint(r.only_me)),
 		"roles": [] if cint(r.only_me) else roles,
 		"modified": cstr(r.modified),
@@ -1039,16 +1060,21 @@ def list_reports(cursor: str | None = None, limit: int = 20, search: str | None 
 	}
 
 
-def open_report(report: str) -> dict:
+def open_report(report: str, period: str | None = None) -> dict:
 	"""A saved report run now for the person opening it: {report: row, result}. Raises NOT_FOUND for one they can't
-	see."""
+	see. `period` (30d, 90d, year) runs it for another rolling range without saving it; INVALID_VALUE otherwise."""
 	if not report or not frappe.db.exists(DOCTYPE, report):
 		raise VectoError("NOT_FOUND", _("Report not found."))
 	doc = frappe.get_doc(DOCTYPE, report)
 	if not frappe.has_permission(DOCTYPE, "read", doc):
 		raise VectoError("NOT_FOUND", _("Report not found."))
 	row = frappe._dict(doc.as_dict())
-	return {"report": _row(row, {doc.name: [r.role for r in doc.roles]}), "result": run(doc.spec)}
+	spec = json.loads(doc.spec)
+	if period:
+		if period not in ("30d", "90d", "year") or not spec.get("date_field"):
+			raise VectoError("INVALID_VALUE", _("Pick 30d, 90d or year for a report with a date range."))
+		spec = {k: v for k, v in spec.items() if k not in ("from", "to")} | {"period": period}
+	return {"report": _row(row, {doc.name: [r.role for r in doc.roles]}), "result": run(spec)}
 
 
 def check_share(doc, method=None) -> None:

@@ -11,6 +11,9 @@ export type ReportTab = "margin" | "carriers" | "on_time" | "aging"
 export type Period = "30d" | "90d" | "year" | "custom"
 
 export const REPORT_TABS: ReportTab[] = ["margin", "carriers", "on_time", "aging"]
+// Reports · From Vecto AI (brief 0052): saved chat answers, beside the four fixed reports.
+export type PageTab = ReportTab | "ai"
+export const AI_TAB = "ai"
 export const PERIODS: Period[] = ["30d", "90d", "year", "custom"]
 export const DEFAULT_PERIOD: Period = "90d"
 
@@ -390,6 +393,8 @@ export function picksFromQuery(query: Record<string, unknown>) {
 	const text = (key: string) => (typeof query[key] === "string" ? (query[key] as string) : undefined)
 	return {
 		tab: isTab(query.tab) ? query.tab : ("margin" as ReportTab),
+		ai: query.tab === AI_TAB,
+		report: text("report"),
 		period: isPeriod(query.period) ? query.period : DEFAULT_PERIOD,
 		from: text("from"),
 		to: text("to"),
