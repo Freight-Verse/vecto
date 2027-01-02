@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, now_datetime
+from frappe.utils import add_days, get_datetime, now_datetime
 
 from vecto.mcp import registry
 from vecto.mcp.registry import vecto_tool
@@ -758,3 +758,50 @@ class TestAIJobs(FrappeTestCase):
 		with patch("vecto.services.ai_jobs.frappe.get_all", return_value=[run]):
 			ai_jobs.fail_stale()
 		self.assertEqual(frappe.db.get_value(ai_jobs.RUN, run, "status"), "Done")
+
+	# --- review fixes (local Codex, round 3) -----------------------------------------------------------------------
+	def test_deleting_a_job_doesnt_give_back_todays_runs(self):
+		job = self.job()
+		before = ai_jobs.runs_today()
+		self.start(job)
+		self.assertEqual(ai_jobs.runs_today(), before + 1)
+		ai_jobs.delete(job.name, dry_run=False)
+		self.assertEqual(ai_jobs.runs_today(), before + 1)
+
+	def test_a_plain_settings_save_keeps_the_days_run_count(self):
+		self.start(self.job())
+		counted = frappe.db.get_single_value("TMS Settings", ai_jobs.COUNTER, cache=False)
+		settings = frappe.get_doc("TMS Settings")
+		settings.set(ai_jobs.COUNTER, "")
+		settings.save()
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", ai_jobs.COUNTER, cache=False), counted)
+
+	def test_a_job_at_midnight_starts_after_it_is_read_back(self):
+		job = self.job(at_time="00:00")
+		job = frappe.get_doc(ai_jobs.DOCTYPE, job.name)  # the database gives midnight back as timedelta(0)
+		self.assertEqual(get_datetime(job.next_run).time(), datetime.min.time())
+		run, queued = self.start(job)
+		self.assertEqual(frappe.db.get_value(ai_jobs.RUN, run, "status"), "Running")
+		queued.assert_called_once()
+		self.assertEqual(ai_jobs.get(job.name)["job"]["at_time"], "00:00")
+
+	def test_a_late_worker_leaves_a_run_failed_as_stale(self):
+		job = self.job()
+		run, _q = self.start(job)
+		turns = iter([uses(self.flag_call()), says("Finished late.")])
+
+		def slow(**kwargs):
+			# While the model thinks, the stale check fails the run (the worker looked dead).
+			frappe.db.set_value(ai_jobs.RUN, run, {"status": "Failed", "error_code": "STALE"})
+			return iter(next(turns))
+
+		with (
+			patch("litellm.completion", side_effect=slow) as model,
+			patch("vecto.mcp.registry.frappe.enqueue"),
+		):
+			ai_jobs.execute(run)
+		frappe.set_user("Administrator")
+		done = frappe.get_doc(ai_jobs.RUN, run)
+		self.assertEqual((done.status, done.error_code), ("Failed", "STALE"))
+		self.assertEqual(done.items, [])
+		self.assertEqual(model.call_count, 1)  # nothing more went to the provider

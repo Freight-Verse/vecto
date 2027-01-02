@@ -56,6 +56,7 @@ KEEP_DAYS = 90  # decision 9
 STALE_HOURS = 2  # a run still Running after this never finished (a worker that died)
 MAX_LIMIT = 50
 ITEM_PAGE = 500
+COUNTER = "ai_job_runs_counted"
 FIELDS = ("title", "prompt", "schedule", "at_time", "weekday", "run_as", "model", "recipients", "active")
 JOBS_LINK = "/vecto/settings/ai-jobs"
 SAVEPOINT = "vecto_ai_jobs"
@@ -91,7 +92,7 @@ def _receives(job, user: str) -> bool:
 
 # --- when it runs ---------------------------------------------------------------------------------------------------
 def _at(job) -> time:
-	return get_time(job.at_time) if job.at_time else time(0, 0)
+	return time(0, 0) if _blank(job.at_time) else get_time(job.at_time)
 
 
 def next_after(job, after: datetime) -> datetime:
@@ -154,11 +155,11 @@ def _problems(doc) -> list[dict]:
 				"INVALID_VALUE", _("Schedule is one of {0}.").format(", ".join(SCHEDULES)), field="schedule"
 			)
 		)
-	elif doc.schedule in AT_TIME and not doc.at_time:
+	elif doc.schedule in AT_TIME and _blank(doc.at_time):
 		errors.append(_error("INVALID_VALUE", _("Pick the time it runs."), field="at_time"))
 	if doc.schedule == "Weekly" and doc.weekday not in WEEKDAYS:
 		errors.append(_error("INVALID_VALUE", _("Pick the day it runs."), field="weekday"))
-	if doc.at_time:
+	if not _blank(doc.at_time):
 		try:
 			get_time(doc.at_time)
 		except Exception:
@@ -185,6 +186,11 @@ def _problems(doc) -> list[dict]:
 			_error("INVALID_VALUE", _("A role in Send Results To doesn't exist."), field="recipients")
 		)
 	return errors
+
+
+def _blank(value) -> bool:
+	"""No time set. Midnight is a time: the database gives it back as timedelta(0), which is falsy."""
+	return value is None or value == ""
 
 
 def _problems_for(doc, before) -> list[dict]:
@@ -311,9 +317,17 @@ def access_problem(job, *, person: str | None = None, model: str | None = None) 
 	return None
 
 
-def runs_today() -> int:
-	"""Runs that started today, in site time, all jobs together (Max Job Runs per Day)."""
-	return frappe.db.count(RUN, {"started": (">=", getdate()), "status": ("!=", "Skipped")})
+def validate_settings(doc) -> None:
+	"""TMS Settings, on every save: the day's run count is Vecto's (set directly when a run starts); a save through
+	Desk, REST or the settings screen keeps it as stored."""
+	doc.set(COUNTER, frappe.db.get_single_value("TMS Settings", COUNTER, cache=False))
+
+
+def runs_today(*, lock: bool = False) -> int:
+	"""Runs started today, in site time, all jobs together (Max Job Runs per Day). Kept in TMS Settings as
+	"<day> <count>", not counted from runs: deleting a job deletes its runs, and the day's runs must still count."""
+	value = cstr(frappe.db.get_single_value("TMS Settings", COUNTER, cache=False, for_update=lock)).split()
+	return cint(value[1]) if len(value) == 2 and value[0] == str(getdate()) else 0
 
 
 def run_due() -> None:
@@ -355,11 +369,13 @@ def start(name: str, *, by_hand: bool) -> str | None:
 	values = frappe.db.get_singles_dict("TMS Settings")
 	problem = access_problem(job)
 	if not problem:
-		# One site-wide lock (TMS Settings' row for the cap), taken after the job's, so two jobs starting at once
-		# can't both take the day's last run.
-		frappe.db.get_single_value("TMS Settings", "ai_job_runs_per_day", cache=False, for_update=True)
-	if not problem and runs_today() >= chat._int(values, "ai_job_runs_per_day"):
-		problem = _("Today's Max Job Runs per Day is reached. It runs again tomorrow.")
+		# The count is read under a lock on its row, taken after the job's, so two jobs starting at once can't
+		# both take the day's last run.
+		used = runs_today(lock=True)
+		if used >= chat._int(values, "ai_job_runs_per_day"):
+			problem = _("Today's Max Job Runs per Day is reached. It runs again tomorrow.")
+		else:
+			frappe.db.set_single_value("TMS Settings", COUNTER, f"{getdate()} {used + 1}")
 	run = frappe.get_doc(
 		{
 			"doctype": RUN,
@@ -617,14 +633,26 @@ class JobAnswer(chat.Answer):
 			"note": "Kept as a draft for a person to confirm. Nothing was changed.",
 		}, False
 
+	def _stopped(self) -> bool:
+		"""A run no longer Running (failed as stale while this worker was slow) stops: nothing more goes to the
+		provider. A locking read sees what another worker committed."""
+		return frappe.db.get_value(RUN, self.run_name, "status", for_update=True) != "Running"
+
 	def _save_progress(self) -> None:
 		run = frappe.get_doc(RUN, self.run_name, for_update=True)
+		if run.status != "Running":
+			return
 		run.answer, run.parts, run.tool_calls = self.text, json.dumps(self.parts), self.steps
 		_save_run(run)
 		chat._commit()
 
 	def finish(self, status: str, code: str | None = None) -> None:
 		run = frappe.get_doc(RUN, self.run_name, for_update=True)
+		if run.status != "Running":
+			# Already failed as stale (and maybe another run started): keep that; the tokens still count.
+			self._record_usage()
+			chat._commit()
+			return
 		if code and code not in {p.get("code") for p in self.parts if p["type"] == "problem"}:
 			self.parts.append({"type": "problem", "code": code, "message": chat._problem_text(code)})
 		problem = next((p for p in self.parts if p["type"] == "problem"), None)
@@ -674,7 +702,7 @@ class JobAnswer(chat.Answer):
 def add_item(run_name: str, values: dict) -> bool:
 	"""Adds a Flag or Draft to a run. False when the run already keeps MAX_ITEMS."""
 	run = frappe.get_doc(RUN, run_name, for_update=True)
-	if len(run.items) >= MAX_ITEMS:
+	if run.status != "Running" or len(run.items) >= MAX_ITEMS:
 		return False
 	run.append("items", {**values, "state": "Open"})
 	_save_run(run)
@@ -981,7 +1009,7 @@ def _shaped(job, last: dict | None, titles: dict) -> dict:
 		"title": job.title,
 		"prompt": job.prompt,
 		"schedule": job.schedule,
-		"at_time": str(job.at_time) if job.at_time else None,
+		"at_time": None if _blank(job.at_time) else str(get_time(job.at_time))[:5],
 		"weekday": job.weekday or None,
 		"schedule_text": schedule_text(job),
 		"run_as": job.run_as,

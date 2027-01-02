@@ -70,6 +70,7 @@
   "chat_max_tokens",
   "chat_daily_tokens",
   "ai_job_runs_per_day",
+  "ai_job_runs_counted",
   "chat_on_failure",
   "chat_let_choose",
   "personal_keys_on",
@@ -516,6 +517,14 @@
    "description": "How many scheduled AI job runs may start in a day (site time), all jobs together. Job runs don't count against Daily Tokens per User."
   },
   {
+   "fieldname": "ai_job_runs_counted",
+   "fieldtype": "Data",
+   "label": "Job Runs Counted",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "Set by Vecto: the day and how many scheduled AI job runs started that day."
+  },
+  {
    "fieldname": "chat_on_failure",
    "fieldtype": "Select",
    "label": "If a Provider Fails",
@@ -644,7 +653,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2027-01-02 18:00:00.000000",
+ "modified": "2027-01-02 15:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",
