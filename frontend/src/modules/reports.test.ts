@@ -222,6 +222,8 @@ describe("reports", () => {
 			from: "2026-01-01",
 			to: "2026-02-01",
 			currency: "EUR",
+			ai: false,
+			report: undefined,
 		})
 		expect(picksFromQuery({ tab: "nope" })).toEqual({
 			tab: "margin",
@@ -229,7 +231,11 @@ describe("reports", () => {
 			from: undefined,
 			to: undefined,
 			currency: null,
+			ai: false,
+			report: undefined,
 		})
+		// From Vecto AI, with the saved report it has open.
+		expect(picksFromQuery({ tab: "ai", report: "r1" })).toMatchObject({ ai: true, report: "r1" })
 	})
 
 	it("shows the on-time chart only when some period has a measured delivery, 0% included", () => {

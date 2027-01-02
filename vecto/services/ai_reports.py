@@ -1005,6 +1005,10 @@ def _row(r, shared: dict) -> dict:
 		"owner": r.owner,
 		"owner_name": frappe.utils.get_fullname(r.owner),
 		"mine": r.owner == frappe.session.user,
+		# What the person may do with it, as update and delete decide (only its owner changes it; its owner or a
+		# TMS Admin deletes it), so a screen doesn't work the rule out itself.
+		"can_edit": r.owner == frappe.session.user,
+		"can_delete": r.owner == frappe.session.user or settings.can_manage(),
 		"only_me": bool(cint(r.only_me)),
 		"roles": [] if cint(r.only_me) else roles,
 		"modified": cstr(r.modified),

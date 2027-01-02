@@ -3,6 +3,7 @@
 import type { PreviewChange } from "@/writeFlow"
 import { __ } from "@/translate"
 import type { FileLimits, FilePart } from "@/chatFiles"
+import type { ReportPart } from "@/modules/aiReports"
 
 export const CHAT_EVENT = "vecto_chat"
 
@@ -85,7 +86,7 @@ export function moneyLines(
 		.filter(([, v]) => v != null && v !== 0)
 		.map(([label, v]) => ({ label, value: `${v! > 0 ? "+" : "−"}${format(Math.abs(v!), money.currency)}` }))
 }
-export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart | FilePart
+export type Part = TextPart | StepPart | PreviewPart | ProblemPart | NoticePart | FilePart | ReportPart
 
 export type ChatMessage = {
 	name: string
@@ -173,6 +174,8 @@ export type Block =
 	| { kind: "preview"; part: PreviewPart; index: number; key: string }
 	| { kind: "problem"; part: ProblemPart; key: string }
 	| { kind: "notice"; text: string; key: string }
+	// A table or chart answer (brief 0052, board 185).
+	| { kind: "report"; part: ReportPart; index: number; key: string }
 
 export function blocks(parts: Part[]): Block[] {
 	const out: Block[] = []
@@ -187,6 +190,7 @@ export function blocks(parts: Part[]): Block[] {
 		} else if (part.type === "preview") out.push({ kind: "preview", part, index, key })
 		else if (part.type === "problem") out.push({ kind: "problem", part, key })
 		else if (part.type === "notice") out.push({ kind: "notice", text: part.text, key })
+		else if (part.type === "report") out.push({ kind: "report", part, index, key })
 	})
 	return out
 }

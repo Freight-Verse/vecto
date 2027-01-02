@@ -83,8 +83,8 @@ def search(cursor: str | None = None, limit: int = 20, search: str | None = None
 		search: Part of a report's name.
 
 	Returns:
-		{items: [{name, number, title, record_type, show_as, owner, owner_name, mine, only_me, roles, modified,
-		conversation}], next_cursor, can_save, shareable_roles}.
+		{items: [{name, number, title, record_type, show_as, owner, owner_name, mine, can_edit, can_delete, only_me,
+		roles, modified, conversation}], next_cursor, can_save, shareable_roles}.
 	"""
 	return ai_reports.list_reports(cursor, limit, search)
 
