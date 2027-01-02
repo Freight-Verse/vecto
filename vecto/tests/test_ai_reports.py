@@ -450,6 +450,22 @@ class TestAiReports(FrappeTestCase):
 		out = ai_reports.run(self.spec(filters=[["pieces", "=", 0]]))
 		self.assertIn("= 0", out["description"]["data"])
 
+	def test_from_and_to_without_a_period_are_a_fixed_range(self):
+		today = nowdate()
+		self.loads({"delivery_date": add_days(today, -60)})
+		window = {"from": add_days(today, -61), "to": add_days(today, -59)}
+		out = ai_reports.run(self.spec(date_field="delivery_date", **window))
+		self.assertEqual((out["spec"]["period"], out["rows"][0]["value"]), ("custom", 1))
+		self.assertEqual(
+			self.code(self.spec(date_field="delivery_date", period="30d", **window)), "INVALID_VALUE"
+		)
+
+	def test_people_group_by_their_full_names_in_one_query(self):
+		self.loads({"dispatcher": self.dispatcher}, {"dispatcher": self.finance})
+		with patch("frappe.utils.get_fullname", side_effect=AssertionError("one query per person")):
+			rows = self.rows(group_by="dispatcher")
+		self.assertEqual(sorted(r["label"] for r in rows), ["Dispatcher", "TMS Finance"])
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):

@@ -213,7 +213,13 @@ def check(spec) -> dict:
 		df = _name(doctype, date_field, allow_status=False)
 		if df.fieldtype not in DATE_TYPES:
 			raise _bad(_("{0} isn't a date.").format(_(df.label)), "date_field")
-		period = cstr(spec.get("period") or "30d")
+		bounds = spec.get("from") or spec.get("to")
+		# From and To without a period are a fixed range; with a rolling period they would be dropped unseen.
+		period = cstr(spec.get("period") or ("custom" if bounds else "30d"))
+		if bounds and period != "custom":
+			raise _bad(
+				_("From and To go with the custom period; a rolling period counts from today."), "period"
+			)
 		if period not in PERIODS:
 			raise _bad(_("The period is 30d, 90d, year or custom."), "period")
 		try:
@@ -358,7 +364,12 @@ def _labels(spec: dict, keys: set) -> dict:
 	df = _field(spec["doctype"], field)
 	if df.fieldtype == "Link" and df.options == "User":
 		# A person's full name, as Vecto shows it everywhere (a dispatcher, an owner), not their login.
-		return {k: frappe.utils.get_fullname(k) for k in keys if k}
+		# In one query, not one per person. Full names are what Vecto shows for a person everywhere (as get_fullname).
+		names = frappe.get_all(
+			"User", filters={"name": ["in", [k for k in keys if k] or [""]]}, fields=["name", "full_name"]
+		)
+		full = {u.name: u.full_name for u in names}
+		return {k: full.get(k) or k for k in keys if k}
 	if df.fieldtype == "Link":
 		meta = frappe.get_meta(df.options)
 		title = meta.title_field or "name"
