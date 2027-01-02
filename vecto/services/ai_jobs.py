@@ -13,6 +13,7 @@ the job's roles see its items about records they may read; the run's answer only
 job's person may. So runs are read here, at the service level, and only TMS Admins read them in Desk and REST.
 """
 
+import hashlib
 import json
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta
@@ -54,6 +55,7 @@ MAX_ITEMS = 50  # items one run may add
 KEEP_DAYS = 90  # decision 9
 STALE_HOURS = 2  # a run still Running after this never finished (a worker that died)
 MAX_LIMIT = 50
+ITEM_PAGE = 500
 FIELDS = ("title", "prompt", "schedule", "at_time", "weekday", "run_as", "model", "recipients", "active")
 JOBS_LINK = "/vecto/settings/ai-jobs"
 SAVEPOINT = "vecto_ai_jobs"
@@ -285,15 +287,17 @@ def run_permission_query_conditions(user: str | None = None) -> str:
 
 
 # --- starting runs --------------------------------------------------------------------------------------------------
-def access_problem(job) -> str | None:
-	"""Why the job can't run as its person now (decision 8), else None."""
-	person = _person_problem(job.run_as)
-	if person:
-		return person
+def access_problem(job, *, person: str | None = None, model: str | None = None) -> str | None:
+	"""Why the job can't run as its person now (decision 8), else None. A run passes the person and model it
+	started with."""
+	person, model = person or job.run_as, model or job.model
+	problem = _person_problem(person)
+	if problem:
+		return problem
 	if not cint(frappe.db.get_single_value("TMS Settings", "chat_sends_data")):
 		return _("Vecto AI is off: a TMS Admin turns on Chat Sends Data to the Provider.")
-	if not _may_use(job.run_as, job.model):
-		return _("{0} may no longer use {1}.").format(get_fullname(job.run_as), job.model)
+	if not _may_use(person, model):
+		return _("{0} may no longer use {1}.").format(get_fullname(person), model)
 	if not _recipient_roles(job):
 		return _("No role gets its results.")
 	return None
@@ -340,6 +344,10 @@ def start(name: str, *, by_hand: bool) -> str | None:
 		)  # past the times missed while the site was down: one run for them all
 	values = frappe.db.get_singles_dict("TMS Settings")
 	problem = access_problem(job)
+	if not problem:
+		# One site-wide lock (TMS Settings' row for the cap), taken after the job's, so two jobs starting at once
+		# can't both take the day's last run.
+		frappe.db.get_value("TMS Settings", None, "ai_job_runs_per_day", for_update=True)
 	if not problem and runs_today() >= chat._int(values, "ai_job_runs_per_day"):
 		problem = _("Today's Max Job Runs per Day is reached. It runs again tomorrow.")
 	run = frappe.get_doc(
@@ -352,6 +360,7 @@ def start(name: str, *, by_hand: bool) -> str | None:
 			"finished": now if problem else None,
 			"run_as": job.run_as,
 			"model": job.model,
+			"prompt": job.prompt,
 			"by_hand": 1 if by_hand else 0,
 		}
 	)
@@ -365,7 +374,8 @@ def start(name: str, *, by_hand: bool) -> str | None:
 		job.last_run = now
 		job.alerted = 0
 	_save_job(job)
-	chat._commit()
+	if not by_hand:
+		chat._commit()  # the scheduler's own transaction; Run Now commits with the request and its idempotency key
 	if not problem:
 		frappe.enqueue(
 			"vecto.services.ai_jobs.execute",
@@ -373,7 +383,7 @@ def start(name: str, *, by_hand: bool) -> str | None:
 			run=run.name,
 			job_id=f"vecto_ai_job_run:{run.name}",
 			deduplicate=True,
-			enqueue_after_commit=False,
+			enqueue_after_commit=by_hand,
 		)
 	return run.name
 
@@ -484,7 +494,7 @@ class JobAnswer(chat.Answer):
 			person=run.run_as,
 			conversation=None,
 			creation=run.started,
-			model=job.model,
+			model=run.model,
 			own_model=None,
 		)
 		self.conversation = None
@@ -496,7 +506,10 @@ class JobAnswer(chat.Answer):
 		self.input_tokens = self.output_tokens = 0
 		self.usage: dict[str, list[int]] = {}
 		self.loaded: list[str] = []
-		self.model = job.model
+		# What was checked when the run started, not the job as it is now: an edit to the job's person, model or
+		# question while the run waits applies from the next run.
+		self.model = run.model
+		self.prompt = run.prompt
 		self.files: dict = {}
 
 	def write(self) -> None:
@@ -508,7 +521,7 @@ class JobAnswer(chat.Answer):
 
 	def _now(self) -> dict:
 		self.job.reload()
-		problem = access_problem(self.job)
+		problem = access_problem(self.job, person=self.doc.person, model=self.model)
 		return {
 			"ready": problem is None,
 			"reason": problem,
@@ -535,7 +548,7 @@ class JobAnswer(chat.Answer):
 		)
 
 	def _history(self) -> list[dict]:
-		return [{"role": "user", "content": cstr(self.job.prompt)}]
+		return [{"role": "user", "content": cstr(self.prompt)}]
 
 	def _key_of(self, model: str) -> str:
 		return "Job"
@@ -685,20 +698,11 @@ def flag(doctype: str, record: str, note: str, *, dry_run: bool = True) -> dict:
 
 
 def _sees_everything(viewer: str, person: str) -> bool:
-	"""Whether the viewer may read at least what the job's person may: an admin, the person, or someone holding all
-	their roles with no User Permission limits the person lacks. Then the run's answer shows (decision 7)."""
-	if viewer == person or can_manage(viewer):
-		return True
-	if not (_roles(person) - {"All", "Guest", "Desk User"}) <= _roles(viewer):
-		return False
-
-	def limits(user):
-		return {
-			(r.allow, r.for_value)
-			for r in frappe.get_all("User Permission", filters={"user": user}, fields=["allow", "for_value"])
-		}
-
-	return limits(viewer) <= limits(person)
+	"""Whether the run's answer shows (decision 7: to people who may read every record it used). A tool's result
+	doesn't name every record it read, and roles or User Permissions don't prove access (shares, owner-only reads,
+	limits to other values), so only the job's person and TMS Admins see it; others see the items about records
+	they may read."""
+	return viewer == person or can_manage(viewer)
 
 
 def _item_visible(item, viewer: str) -> bool:
@@ -761,29 +765,41 @@ def items(limit: int = 20) -> dict:
 	jobs = _received_jobs(user)
 	if not jobs:
 		return {"items": [], "total": 0}
-	# Read at the service level: who sees an item is decision 7, checked item by item below.
-	rows = frappe.get_all(
-		ITEM,
-		filters={"parenttype": RUN, "state": "Open", "parent": ("in", _runs_of(list(jobs)))},
-		fields=["name", "parent", "kind", "state", "record_doctype", "record", "note", "tool", "preview"],
-		order_by="creation desc",
-		limit_page_length=1000,
-	)
 	runs = {
 		r.name: r
 		for r in frappe.get_all(
-			RUN,
-			filters={"name": ("in", list({r.parent for r in rows}) or [""])},
-			fields=["name", "job", "started", "run_as"],
+			RUN, filters={"job": ("in", list(jobs))}, fields=["name", "job", "started", "run_as"]
 		)
 	}
-	shown = [
-		_shaped_item(r, runs[r.parent], jobs[runs[r.parent].job], user)
-		for r in rows
-		if r.parent in runs and _item_visible(r, user)
-	]
+	if not runs:
+		return {"items": [], "total": 0}
+	# Read at the service level: who sees an item is decision 7, checked item by item below. Every open item is
+	# checked before the limit, so the total counts what the person sees.
+	shown, start = [], 0
+	while True:
+		rows = frappe.get_all(
+			ITEM,
+			filters={"parenttype": RUN, "state": "Open", "parent": ("in", list(runs))},
+			fields=["name", "parent", "kind", "state", "record_doctype", "record", "note", "tool", "preview"],
+			order_by="creation desc, name desc",
+			limit_start=start,
+			limit=ITEM_PAGE,
+		)
+		shown += [
+			_shaped_item(r, runs[r.parent], jobs[runs[r.parent].job], user)
+			for r in rows
+			if _item_visible(r, user)
+		]
+		if len(rows) < ITEM_PAGE:
+			break
+		start += ITEM_PAGE
 	shown.sort(key=lambda i: i["found"], reverse=True)
 	return {"items": shown[:limit], "total": len(shown)}
+
+
+def _inner_key(key: str, item: str) -> str:
+	"""The write tool's key for one confirmed item: the same for a retry of the same Confirm, within the key length."""
+	return "job:" + hashlib.sha256(f"{key}:{item}".encode()).hexdigest()[:64]
 
 
 def _runs_of(jobs: list[str]) -> list[str]:
@@ -839,7 +855,7 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 			result["ok"] = True
 			return result
 		done = registry.call_tool(
-			row.tool, {**args, "dry_run": False, "idempotency_key": f"{idempotency_key}:{row.name}"}
+			row.tool, {**args, "dry_run": False, "idempotency_key": _inner_key(idempotency_key, row.name)}
 		)
 		if not (isinstance(done, dict) and done.get("ok") is True):
 			rollback_quietly(SAVEPOINT, mark)

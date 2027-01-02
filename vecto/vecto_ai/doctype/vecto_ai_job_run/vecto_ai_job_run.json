@@ -13,6 +13,7 @@
   "finished",
   "run_as",
   "model",
+  "prompt",
   "by_hand",
   "section_break_answer",
   "answer",
@@ -78,6 +79,13 @@
    "label": "Model"
   },
   {
+   "fieldname": "prompt",
+   "fieldtype": "Small Text",
+   "label": "Prompt",
+   "read_only": 1,
+   "description": "The job's question when this run started."
+  },
+  {
    "fieldname": "by_hand",
    "fieldtype": "Check",
    "label": "Run Now",
@@ -126,7 +134,7 @@
   }
  ],
  "links": [],
- "modified": "2027-01-02 18:00:00.000000",
+ "modified": "2027-01-02 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto AI",
  "name": "Vecto AI Job Run",

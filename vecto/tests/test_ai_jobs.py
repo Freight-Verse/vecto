@@ -437,7 +437,8 @@ class TestAIJobs(FrappeTestCase):
 			{(i["kind"], i["record"]) for i in seen["items"]},
 			{("Flag", self.carrier), ("Flag", self.other), ("Draft", self.carrier)},
 		)
-		self.assertTrue(all(i["answer_visible"] for i in seen["items"]))
+		# Same roles, no limits, still not the answer: roles don't prove what the job's person read (review).
+		self.assertFalse(any(i["answer_visible"] for i in seen["items"]))
 		frappe.set_user(self.finance)  # not a recipient
 		self.assertEqual(ai_jobs.items()["items"], [])
 		# A recipient limited to one carrier sees only that carrier's items, and not the run's answer.
@@ -510,7 +511,11 @@ class TestAIJobs(FrappeTestCase):
 		self.assertIn(job.name, {i["name"] for i in ai_jobs.search()["items"]})
 		got = ai_jobs.get(job.name)
 		self.assertEqual(got["run"]["name"], run)
-		self.assertEqual(got["run"]["answer"], "Done.")
+		self.assertIsNone(got["run"]["answer"])  # only the job's person and TMS Admins read the answer
+		frappe.set_user(self.ops)
+		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
+		frappe.set_user(self.admin)
+		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
 		frappe.set_user(self.finance)
 		self.assertNotIn(job.name, {i["name"] for i in ai_jobs.search()["items"]})
 		with self.assertRaises(Exception) as e:
@@ -547,3 +552,95 @@ class TestAIJobs(FrappeTestCase):
 		frappe.set_user(self.ops)
 		mine = ai_usage.summary("today")
 		self.assertFalse(any(m["key_kind"] == "Job" for m in mine["by_model"]))
+
+	# --- review fixes (local Codex, round 1) -----------------------------------------------------------------------
+	def test_a_queued_run_uses_the_person_model_and_question_it_started_with(self):
+		other = person("other", "Dispatcher")
+		job = self.job()
+		run, _q = self.start(job)
+		ai_jobs.save(job.name, {"run_as": other, "prompt": "Something else entirely."}, dry_run=False)
+		self.execute(
+			run,
+			uses(("load_tools", {"names": ["vecto_testjobs_lookup"]})),
+			uses(("vecto_testjobs_lookup", {"number": "C-1"})),
+			says("ok"),
+		)
+		self.assertEqual(READERS, [self.ops])
+		sent = self.model.call_args_list[0].kwargs["messages"][1]["content"]
+		self.assertEqual(sent, job.prompt)
+
+	def test_run_now_waits_for_the_requests_commit(self):
+		job = self.job()
+		with (
+			patch("vecto.services.ai_jobs.frappe.enqueue") as queued,
+			patch("vecto.services.ai_jobs.chat._commit") as committed,
+		):
+			ai_jobs.run_now(job.name, dry_run=False)
+		committed.assert_not_called()
+		self.assertIs(queued.call_args.kwargs["enqueue_after_commit"], True)
+
+	def test_starting_a_run_locks_the_days_cap_for_the_whole_site(self):
+		job = self.job()
+		real = frappe.db.get_value
+		locked = []
+
+		def spy(doctype, *args, **kwargs):
+			if doctype == "TMS Settings" and kwargs.get("for_update"):
+				locked.append(args)
+			return real(doctype, *args, **kwargs)
+
+		with patch("vecto.services.ai_jobs.frappe.db.get_value", side_effect=spy):
+			self.start(job)
+		self.assertTrue(locked)
+
+	def test_needs_attention_finds_readable_items_behind_many_unreadable_ones(self):
+		_job, run = self.flagged_run(self.carrier)
+		frappe.set_user(self.peer)
+		before = ai_jobs.items(limit=50)  # earlier tests' items may still be open
+		frappe.set_user("Administrator")
+		rows = [
+			(
+				frappe.generate_hash(length=12),
+				run,
+				ai_jobs.RUN,
+				"items",
+				"Flag",
+				"Open",
+				"Carrier",
+				f"_gone_{n}",
+				"x",
+				now_datetime(),
+				now_datetime(),
+			)
+			for n in range(1001)
+		]
+		frappe.db.bulk_insert(
+			ai_jobs.ITEM,
+			[
+				"name",
+				"parent",
+				"parenttype",
+				"parentfield",
+				"kind",
+				"state",
+				"record_doctype",
+				"record",
+				"note",
+				"creation",
+				"modified",
+			],
+			rows,
+		)
+		frappe.set_user(self.peer)
+		seen = ai_jobs.items(limit=50)
+		self.assertEqual(seen["total"], before["total"])  # none of the 1,001 unreadable items, all the others
+		self.assertIn(run, {i["run"] for i in seen["items"]})
+
+	def test_confirm_takes_a_full_length_key(self):
+		_job, _run = self.flagged_run(self.carrier)
+		frappe.set_user(self.peer)
+		draft = next(i for i in ai_jobs.items()["items"] if i["kind"] == "Draft")
+		key = "k" * 140
+		done = ai_jobs.confirm(draft["run"], draft["item"], dry_run=False, idempotency_key=key)
+		self.assertTrue(done["ok"], done["errors"])
+		self.assertLessEqual(len(COMMITS[0]["key"]), 140)
