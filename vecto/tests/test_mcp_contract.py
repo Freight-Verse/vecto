@@ -1198,7 +1198,12 @@ class TestVectoToolsOverMcp(McpTestCase):
 		for error in saved["errors"]:
 			self.assertEqual(set(error), {"code", "message", "hint", "field"})
 		outside = self.call(
-			"vecto.api.ai_jobs.flag", doctype="Carrier", record="x", note="y", dry_run=False, idempotency_key="k"
+			"vecto.api.ai_jobs.flag",
+			doctype="Carrier",
+			record="x",
+			note="y",
+			dry_run=False,
+			idempotency_key="k",
 		)
 		self.assertEqual(outside["errors"][0]["code"], "NOT_IN_JOB")
 		for method, args in (
