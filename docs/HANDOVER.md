@@ -1,7 +1,7 @@
 # Handover
 
 What's happening now. Keep it short and current; Git history is the record of the past.
-**Updated:** 2026-12-31 · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) is done (#294, #295, #296); brief 0049 (Vecto AI chat) parts 1 and 2 are merged (#297, #298), part 3, the Vecto AI page, is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
+**Updated:** 2027-01-02 · brief 0052 part 1 (saved reports backend) in review · brief 0047 (EDI) is done (#292, #293); brief 0048 (AI Audit Log) is done (#294, #295, #296); brief 0049 (Vecto AI chat) parts 1 and 2 are merged (#297, #298), part 3, the Vecto AI page, is in review · v0.1.1 is released (tag `v0.1.1`, `main` at `9c1262f`) · CI green
 
 ## Status
 M0 Foundation: complete. v0.1.0 Public Preview released on 2026-12-17 and checked on a new bench; v0.1.1, with
@@ -103,8 +103,12 @@ three fixes, released on 2026-12-19.
 
 ## In progress
 - Brief 0050 (AI models, personal keys, usage) is merged (#300–#303).
-- Brief 0051 (suggested actions and files in chat): part 1 (suggested actions, boards 122 and 126) is merged (#304);
-  part 2 (files in chat, boards 130 and 131) is in review on `feat/0051-chat-files`.
+- Brief 0051 (suggested actions and files in chat) is merged (#304, #305); Intake reads a file's type from its
+  content (#306).
+- Brief 0052 (table and chart answers, saved as reports, board 185): part 1 (backend) is in review on
+  `feat/0052-report-backend`; part 2 (the chat card, Save as Report and Reports · From Vecto AI) follows.
+  Brief 0053 (scheduled AI jobs, board 135) comes after: a job runs as a chosen person, results wait in Needs
+  Attention (maintainer, 2027-01-02).
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending

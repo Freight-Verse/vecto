@@ -76,6 +76,7 @@ vecto_ui_spaces = ["ui/spaces/vecto.json"]
 permission_query_conditions = {
 	"Intake Item": "vecto.services.intake.get_permission_query_conditions",
 	"Vecto AI Suggested Action": "vecto.services.ai_actions.get_permission_query_conditions",
+	"Vecto AI Saved Report": "vecto.services.ai_reports.get_permission_query_conditions",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.get_permission_query_conditions",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.get_permission_query_conditions",
@@ -87,6 +88,7 @@ permission_query_conditions = {
 has_permission = {
 	"Intake Item": "vecto.services.intake.has_permission",
 	"Vecto AI Suggested Action": "vecto.services.ai_actions.has_permission",
+	"Vecto AI Saved Report": "vecto.services.ai_reports.has_permission",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.has_permission",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.has_permission",
@@ -98,8 +100,8 @@ has_permission = {
 
 doc_events = {
 	# Frappe grants a share's access without a role and after permission hooks: a claim is never shared with a Website
-	# User or with everyone (brief 0044).
-	"DocShare": {"validate": "vecto.services.claims.check_share"},
+	# User or with everyone (brief 0044). A saved report is shared only through its roles (brief 0052).
+	"DocShare": {"validate": ["vecto.services.claims.check_share", "vecto.services.ai_reports.check_share"]},
 	# A received email on an Email Account marked Vecto Intake becomes an Intake Item (brief 0046).
 	"Communication": {"after_insert": "vecto.services.intake.on_communication"},
 	"File": {"after_insert": "vecto.services.intake.on_file"},

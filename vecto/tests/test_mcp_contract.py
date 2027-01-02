@@ -1144,6 +1144,33 @@ class TestVectoToolsOverMcp(McpTestCase):
 		reset = self.call("vecto.api.ai_actions.reset_defaults", dry_run=True)
 		self.assertEqual(set(reset), shape | {"changed", "version"})
 
+	def test_ai_report_tools(self):
+		"""Table and chart answers, saved as reports (brief 0052): run, fields, the list, and save's dry run."""
+		ran = self.call(
+			"vecto.api.ai_reports.run",
+			spec={"doctype": "Load Order", "group_by": "status_category", "show_as": "bar"},
+		)
+		self.assertLessEqual(
+			{"spec", "rows", "left_out", "total", "show_as", "description", "columns", "currencies", "units"},
+			set(ran),
+		)
+		self.assertEqual(set(ran["description"]), {"data", "period", "grouped_by", "measure"})
+		self.assertEqual(set(ran["rows"][0]), {"key", "label", "value", "count", "currency", "unit"})
+		fields = self.call("vecto.api.ai_reports.fields", doctype="Load Order")
+		self.assertIn("status_category", [f["field"] for f in fields["fields"]])
+		listed = self.call("vecto.api.ai_reports.search", limit=5)
+		self.assertEqual(set(listed), {"items", "next_cursor", "can_save", "shareable_roles"})
+		saved = self.call(
+			"vecto.api.ai_reports.save",
+			values={"title": "_T contract", "spec": {"doctype": "Load Order"}},
+			dry_run=True,
+		)
+		self.assertEqual(set(saved), {"ok", "dry_run", "replayed", "preview", "errors", "report", "number"})
+		for error in saved["errors"]:  # NOT_PERMITTED where chat isn't set up on this site
+			self.assertEqual(set(error), {"code", "message", "hint", "field"})
+		missing = self.call("vecto.api.ai_reports.delete", report="nope", dry_run=True)
+		self.assertEqual(missing["errors"][0]["code"], "NOT_FOUND")
+
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
 		name = registry.write_audit(
