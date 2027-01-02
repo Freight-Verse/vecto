@@ -532,14 +532,22 @@ class TestAIJobs(FrappeTestCase):
 		self.assertIsNone(detail["answer"])
 		self.assertEqual({i["record"] for i in detail["items"]}, {self.carrier})
 
-	def test_runs_are_read_only_by_tms_admins_in_desk_and_rest(self):
+	def test_runs_arent_read_in_desk_or_rest_not_even_by_tms_admins(self):
 		_job, run = self.flagged_run(self.carrier)
+		for user in (
+			self.peer,
+			self.ops,
+			self.admin,
+		):  # the answer and previews are filtered by the service only
+			frappe.set_user(user)
+			self.assertFalse(frappe.has_permission(ai_jobs.RUN, "read", run), user)
+			self.assertEqual(
+				frappe.get_list(ai_jobs.RUN, filters={"name": run}) if user == self.admin else [], []
+			)
 		frappe.set_user(self.peer)
-		self.assertFalse(frappe.has_permission(ai_jobs.RUN, "read", run))
 		with self.assertRaises(frappe.PermissionError):
 			frappe.get_list(ai_jobs.RUN, filters={"name": run})
 		frappe.set_user(self.admin)
-		self.assertTrue(frappe.has_permission(ai_jobs.RUN, "read", run))
 		doc = frappe.get_doc(ai_jobs.RUN, run)
 		doc.answer = "changed"
 		with self.assertRaises(frappe.PermissionError):

@@ -310,12 +310,14 @@ def has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 
 
 def run_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
-	"""Runs in Desk and REST: TMS Admins only (decision 7 is applied here, in the service, for everyone else)."""
-	return can_manage(user) and ptype in ("read", "select", "print", "export")
+	"""Runs aren't read in Desk or REST, not even by TMS Admins: a run holds its answer, its report rows and every
+	item's preview, which decision 7 shows person by person. Everyone reads them through the service (get, items),
+	which filters them."""
+	return False
 
 
 def run_permission_query_conditions(user: str | None = None) -> str:
-	return "" if can_manage(user) else "1=0"
+	return "1=0"
 
 
 # --- starting runs --------------------------------------------------------------------------------------------------
