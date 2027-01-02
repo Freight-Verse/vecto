@@ -1060,16 +1060,21 @@ def list_reports(cursor: str | None = None, limit: int = 20, search: str | None 
 	}
 
 
-def open_report(report: str) -> dict:
+def open_report(report: str, period: str | None = None) -> dict:
 	"""A saved report run now for the person opening it: {report: row, result}. Raises NOT_FOUND for one they can't
-	see."""
+	see. `period` (30d, 90d, year) runs it for another rolling range without saving it; INVALID_VALUE otherwise."""
 	if not report or not frappe.db.exists(DOCTYPE, report):
 		raise VectoError("NOT_FOUND", _("Report not found."))
 	doc = frappe.get_doc(DOCTYPE, report)
 	if not frappe.has_permission(DOCTYPE, "read", doc):
 		raise VectoError("NOT_FOUND", _("Report not found."))
 	row = frappe._dict(doc.as_dict())
-	return {"report": _row(row, {doc.name: [r.role for r in doc.roles]}), "result": run(doc.spec)}
+	spec = json.loads(doc.spec)
+	if period:
+		if period not in ("30d", "90d", "year") or not spec.get("date_field"):
+			raise VectoError("INVALID_VALUE", _("Pick 30d, 90d or year for a report with a date range."))
+		spec = {k: v for k, v in spec.items() if k not in ("from", "to")} | {"period": period}
+	return {"report": _row(row, {doc.name: [r.role for r in doc.roles]}), "result": run(spec)}
 
 
 def check_share(doc, method=None) -> None:

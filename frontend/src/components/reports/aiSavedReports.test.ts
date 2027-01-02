@@ -498,15 +498,16 @@ describe("Reports · From Vecto AI", () => {
 		const w = mount(AiSavedReports, { props: { report: "r1" }, ...STUBS })
 		await flushPromises()
 		let answer90!: (r: ReportResult) => void
-		get.mockImplementationOnce(() => new Promise((r) => (answer90 = r)))
-		get.mockResolvedValueOnce(
-			result({ total: 99, description: { ...result().description, measure: "Year count" } }),
+		get.mockImplementationOnce(
+			() => new Promise((r) => (answer90 = (x: ReportResult) => r({ report: saved(), result: x }))),
 		)
+		get.mockResolvedValueOnce({
+			report: saved(),
+			result: result({ total: 99, description: { ...result().description, measure: "Year count" } }),
+		})
 		await button(w, "Last 90 Days, Rolling").trigger("click")
 		await flushPromises()
-		const [method, args] = get.mock.calls.at(-1)!
-		expect(method).toBe("vecto.api.ai_reports.run")
-		expect(JSON.parse(args.spec)).toMatchObject({ period: "90d" })
+		expect(get.mock.calls.at(-1)).toEqual(["vecto.api.ai_reports.get", { report: "r1", period: "90d" }])
 		expect(w.text()).toContain("Only for this view")
 		await button(w, "This Year, Rolling").trigger("click")
 		await flushPromises()

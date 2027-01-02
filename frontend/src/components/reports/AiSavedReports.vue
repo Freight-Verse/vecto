@@ -211,7 +211,6 @@ import {
 	DELETE,
 	GET,
 	ROLLING,
-	RUN,
 	SEARCH,
 	UPDATE,
 	isRolling,
@@ -346,19 +345,17 @@ watch(range, async (picked) => {
 	const mine = ++runTicket
 	runError.value = null
 	viewed.value = null
-	const base = opened.value?.result.spec
-	if (picked === SAVED || !base) {
+	const name = opened.value?.report.name
+	if (picked === SAVED || !name) {
 		running.value = false
 		return
 	}
 	running.value = true
-	const spec = { ...base, period: picked }
-	delete spec.from
-	delete spec.to
 	try {
-		const got = await get<ReportResult>(RUN, { spec: JSON.stringify(spec) })
+		// By the report's name and the range, not its whole spec: a spec with long filter lists wouldn't fit a URL.
+		const got = await get<Opened>(GET, { report: name, period: picked })
 		if (mine !== runTicket) return
-		viewed.value = got
+		viewed.value = got.result
 	} catch (e) {
 		if (mine !== runTicket) return
 		runError.value = apiError(e)

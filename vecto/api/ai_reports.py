@@ -91,17 +91,19 @@ def search(cursor: str | None = None, limit: int = 20, search: str | None = None
 
 @frappe.whitelist(methods=["GET"])
 @vecto_tool(read_only=True)
-def get(report: str) -> dict:
+def get(report: str, period: str | None = None) -> dict:
 	"""READ: run a saved report now, with the caller's permissions.
 
 	Args:
 		report: The report's ID from vecto.api.ai_reports.search.
+		period: Optional: run it for 30d, 90d or year instead of its own range, for this call only; nothing is saved.
+			INVALID_VALUE for another value or a report with no date range.
 
 	Returns:
 		{report: {name, number, title, …}, result: the same shape as vecto.api.ai_reports.run}. Codes: NOT_FOUND
 		(also for a report the caller can't see), and run's codes.
 	"""
-	return ai_reports.open_report(report)
+	return ai_reports.open_report(report, period=period)
 
 
 @frappe.whitelist(methods=["POST"])

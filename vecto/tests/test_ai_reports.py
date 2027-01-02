@@ -179,6 +179,27 @@ class TestAiReports(FrappeTestCase):
 		expected = sorted(add_days(today, d) for d in days if first <= add_days(today, d) <= last)
 		self.assertEqual(counted, expected)
 
+	def test_a_saved_report_opens_for_another_rolling_range_without_saving_it(self):
+		today = nowdate()
+		self.loads({"delivery_date": today}, {"delivery_date": add_days(today, -60)})
+		name = self.saved(
+			spec=self.spec(date_field="delivery_date", period="custom", **{"from": today, "to": today})
+		)
+		before = frappe.db.get_value("Vecto AI Saved Report", name, ["spec", "modified"])
+		frappe.set_user(self.dispatcher)
+		opened = ai_reports.open_report(name, period="90d")
+		self.assertEqual(opened["result"]["rows"][0]["value"], 2)
+		self.assertEqual(opened["result"]["spec"]["period"], "90d")
+		self.assertNotIn("from", opened["result"]["spec"])
+		self.assertEqual(frappe.db.get_value("Vecto AI Saved Report", name, ["spec", "modified"]), before)
+		with self.assertRaises(VectoError) as e:
+			ai_reports.open_report(name, period="custom")
+		self.assertEqual(e.exception.code, "INVALID_VALUE")
+		undated = self.saved(spec=self.spec())
+		frappe.set_user(self.dispatcher)
+		with self.assertRaises(VectoError):
+			ai_reports.open_report(undated, period="30d")
+
 	def test_dates_group_by_month_in_order(self):
 		self.loads(
 			{"pickup_date": "2026-11-05"}, {"pickup_date": "2026-12-20"}, {"pickup_date": "2026-12-21"}

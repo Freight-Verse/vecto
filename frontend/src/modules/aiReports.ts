@@ -70,7 +70,6 @@ export type SavedReportList = {
 	shareable_roles: string[]
 }
 
-export const RUN = "vecto.api.ai_reports.run"
 export const SEARCH = "vecto.api.ai_reports.search"
 export const GET = "vecto.api.ai_reports.get"
 export const SAVE = "vecto.api.ai_reports.save"
