@@ -201,6 +201,8 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
   the result for each load. New tools `vecto_billing_queue` and `vecto_billing_create_invoices`.
 
 ### Changed
+- Intake decides whether Vecto AI can read an attached file from its content, as the chat does, not from its name:
+  a PDF or image with another file ending is read now.
 - TMS Finance can read ERPNext's Sales Invoices and Payment Entries (read only), so the role alone opens Receivables
   Aging. Set once on install and on upgrade; an admin who removes it keeps that choice.
 - A load whose customer invoice was cancelled by someone who may not change loads stays in Billing, shows Invoice

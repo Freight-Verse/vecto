@@ -53,9 +53,6 @@ def _find_tokens(text: str) -> list[str]:
 	return [t for t in (m.strip(".-/#") for m in RUN.findall(text)) if t and any(c.isdigit() for c in t)]
 
 
-READABLE = (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif")
-
-
 # --- who may -------------------------------------------------------------------------------------------------------
 
 
@@ -322,15 +319,20 @@ def _read(doc, text: str) -> None:
 	for row in doc.files:
 		if len(attachments) >= ai_extract.MAX_FILES:
 			break
-		if not cstr(row.file_name).lower().endswith(READABLE):
-			continue
 		file = frappe.get_doc("File", row.file)
+		if cint(file.file_size) > ai_extract.MAX_FILE_BYTES:
+			continue  # too large to read: the person files it by hand
 		data = file.get_content()
 		if isinstance(data, str):
 			data = data.encode()
 		if len(data) > ai_extract.MAX_FILE_BYTES:
-			continue  # too large to read: the person files it by hand
-		attachments.append(llm.Attachment(_content_type(row.file_name), data, row.file_name))
+			continue
+		# Its type from its content, not its name (as the chat's files): a PDF named .bin is read, a .pdf that isn't
+		# one is not.
+		kind = llm.sniff_type(data)
+		if not kind:
+			continue
+		attachments.append(llm.Attachment(kind, data, row.file_name))
 	try:
 		got = ai_extract.extract(text, attachments, reference=doc.name)
 	except (VectoError, frappe.PermissionError) as e:
@@ -341,11 +343,6 @@ def _read(doc, text: str) -> None:
 	doc.fields = json.dumps(got["fields"])
 	doc.read_truncated = 1 if got.get("truncated") else 0
 	doc.read_error = None
-
-
-def _content_type(file_name: str) -> str:
-	ext = cstr(file_name).lower().rsplit(".", 1)[-1]
-	return {"pdf": "application/pdf", "jpg": "image/jpeg"}.get(ext, f"image/{ext}")
 
 
 def read_fields(doc) -> list[dict]:
