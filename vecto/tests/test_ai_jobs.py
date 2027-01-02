@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_datetime, now_datetime
+from frappe.utils import add_days, get_datetime, getdate, now_datetime
 
 from vecto.mcp import registry
 from vecto.mcp.registry import vecto_tool
@@ -805,3 +805,59 @@ class TestAIJobs(FrappeTestCase):
 		self.assertEqual((done.status, done.error_code), ("Failed", "STALE"))
 		self.assertEqual(done.items, [])
 		self.assertEqual(model.call_count, 1)  # nothing more went to the provider
+
+	# --- review fixes (local Codex, round 4) -----------------------------------------------------------------------
+	def test_confirm_refuses_a_change_that_differs_from_the_draft(self):
+		_job, run = self.flagged_run(self.carrier)
+		frappe.set_user(self.peer)
+		draft = next(i for i in ai_jobs.items(limit=50)["items"] if i["kind"] == "Draft" and i["run"] == run)
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc(ai_jobs.RUN, run)
+		row = next(r for r in doc.items if r.name == draft["item"])
+		shown = json.loads(row.preview)
+		shown["changes"][0]["to"] = "Blocked"  # what the job saw; today it would be "Do Not Use"
+		frappe.db.set_value(ai_jobs.ITEM, row.name, "preview", json.dumps(shown))
+		frappe.set_user(self.peer)
+		self.assertTrue(ai_jobs.confirm(run, row.name, dry_run=True)["changed"])
+		refused = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="c1")
+		self.assertEqual(refused["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(COMMITS, [])
+		again = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="c2")  # now it shows today's
+		self.assertTrue(again["ok"], again["errors"])
+		self.assertEqual(len(COMMITS), 1)
+
+	def test_a_draft_changing_a_record_the_viewer_cant_read_is_hidden(self):
+		_job, run = self.flagged_run(self.carrier)
+		frappe.set_user("Administrator")
+		doc = frappe.get_doc(ai_jobs.RUN, run)
+		row = next(r for r in doc.items if r.kind == "Draft")
+		shown = json.loads(row.preview)
+		shown["changes"].append(
+			{"doctype": "Carrier", "name": self.other, "field": "status", "from": "A", "to": "B"}
+		)
+		frappe.db.set_value(ai_jobs.ITEM, row.name, "preview", json.dumps(shown))
+		limited = person("limited3", "Dispatcher")
+		if not frappe.db.exists("User Permission", {"user": limited, "allow": "Carrier"}):
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": limited, "allow": "Carrier", "for_value": self.carrier}
+			).insert()
+		frappe.set_user(limited)
+		mine = {i["item"] for i in ai_jobs.items(limit=50)["items"] if i["run"] == run}
+		self.assertNotIn(row.name, mine)
+		self.assertTrue(mine)  # the flag about the carrier they read still shows
+
+	def test_a_run_doesnt_change_the_settings_revision(self):
+		modified = frappe.db.get_single_value("TMS Settings", "modified", cache=False)
+		self.start(self.job())
+		self.assertEqual(frappe.db.get_single_value("TMS Settings", "modified", cache=False), modified)
+
+	def test_run_now_says_when_the_day_is_used_up(self):
+		job = self.job()
+		frappe.db.set_single_value("TMS Settings", "ai_job_runs_per_day", max(ai_jobs.runs_today(), 1))
+		frappe.db.set_single_value(
+			"TMS Settings", ai_jobs.COUNTER, f"{getdate()} {max(ai_jobs.runs_today(), 1)}"
+		)
+		try:
+			self.assertEqual(ai_jobs.run_now(job.name, dry_run=True)["errors"][0]["code"], "DAILY_LIMIT")
+		finally:
+			frappe.db.set_single_value("TMS Settings", "ai_job_runs_per_day", 200)

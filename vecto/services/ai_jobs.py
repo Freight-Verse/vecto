@@ -375,7 +375,10 @@ def start(name: str, *, by_hand: bool) -> str | None:
 		if used >= chat._int(values, "ai_job_runs_per_day"):
 			problem = _("Today's Max Job Runs per Day is reached. It runs again tomorrow.")
 		else:
-			frappe.db.set_single_value("TMS Settings", COUNTER, f"{getdate()} {used + 1}")
+			# Bookkeeping, not a settings change: an admin's open settings edit stays current.
+			frappe.db.set_single_value(
+				"TMS Settings", COUNTER, f"{getdate()} {used + 1}", update_modified=False
+			)
 	run = frappe.get_doc(
 		{
 			"doctype": RUN,
@@ -762,14 +765,35 @@ def _sees_everything(viewer: str, person: str) -> bool:
 
 def _item_visible(item, viewer: str) -> bool:
 	"""An item about a record shows only to people who may read it; a draft that makes a new record, to people who
-	may read that type."""
+	may read that type. A draft's preview shows values of every record it changes, so the viewer must read each."""
 	if not item.record_doctype or not frappe.db.exists("DocType", item.record_doctype):
 		return False
 	if item.record:
-		return bool(frappe.db.exists(item.record_doctype, item.record)) and frappe.has_permission(
-			item.record_doctype, "read", item.record, user=viewer
-		)
-	return frappe.has_permission(item.record_doctype, "read", user=viewer)
+		if not (
+			frappe.db.exists(item.record_doctype, item.record)
+			and frappe.has_permission(item.record_doctype, "read", item.record, user=viewer)
+		):
+			return False
+	elif not frappe.has_permission(item.record_doctype, "read", user=viewer):
+		return False
+	return item.kind != "Draft" or _reads_preview(chat._json(item.preview, None), viewer)
+
+
+def _reads_preview(draft: dict | None, viewer: str) -> bool:
+	"""Whether the viewer may read every existing record a preview names. A child row (a stop) belongs to its
+	record, checked with it; a new record has no name yet, and its type is checked."""
+	from vecto.mcp.registry import _named
+
+	for change in (draft or {}).get("changes") or []:
+		doctype = change.get("doctype")
+		if not doctype or not frappe.db.exists("DocType", doctype) or frappe.get_meta(doctype).istable:
+			continue
+		if _named(change):
+			if not frappe.has_permission(doctype, "read", change["name"], user=viewer):
+				return False
+		elif not frappe.has_permission(doctype, "read", user=viewer):
+			return False
+	return True
 
 
 def _received_jobs(user: str) -> dict:
@@ -906,8 +930,27 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 			]
 			return result
 		result["preview"] = fresh.get("preview")
+		# The change made is the one the item shows: a record changed since (a counter offer, a new rate) is refused,
+		# and the item then shows today's preview to confirm again.
+		same = chat._same_change(chat._json(row.preview, None), fresh.get("preview"), made=doc.started)
+		result["changed"] = not same
 		if dry_run:
 			result["ok"] = True
+			return result
+		if not same:
+			rollback_quietly(SAVEPOINT, mark)
+			row.preview = json.dumps(
+				{**fresh["preview"], "changes": chat._titled(fresh["preview"].get("changes") or [])},
+				default=str,
+			)
+			_save_run(doc)
+			result["errors"] = [
+				_error(
+					"RECORD_CHANGED",
+					_("This changed since the job drafted it, so nothing was changed."),
+					_("Check today's preview and confirm again."),
+				)
+			]
 			return result
 		done = registry.call_tool(
 			row.tool, {**args, "dry_run": False, "idempotency_key": _inner_key(idempotency_key, row.name)}
@@ -1268,14 +1311,29 @@ def run_now(job: str, *, dry_run: bool = True) -> dict:
 	if problem:
 		result["errors"] = [_error("NOT_SET_UP", problem)]
 		return result
+	if runs_today() >= chat._int(frappe.db.get_singles_dict("TMS Settings"), "ai_job_runs_per_day"):
+		result["errors"] = [_daily_limit()]
+		return result
 	result["preview"] = preview(
 		changes=[field_change(RUN, None, "job", None, doc.title)],
 		notifications=[_("Runs now as {0}. Its schedule doesn't change.").format(get_fullname(doc.run_as))],
 	)
 	if not dry_run:
 		result["run"] = start(doc.name, by_hand=True)
+		ran = frappe.db.get_value(RUN, result["run"], ["status", "reason"], as_dict=True)
+		if ran.status == "Skipped":  # something changed since the preview: the day's last run went, say
+			result["errors"] = [_error("SKIPPED", ran.reason, _("Nothing ran."))]
+			return result
 	result["ok"] = True
 	return result
+
+
+def _daily_limit() -> dict:
+	return _error(
+		"DAILY_LIMIT",
+		_("Today's Max Job Runs per Day is reached."),
+		_("It runs again tomorrow, or a TMS Admin raises Max Job Runs per Day in Settings → Vecto AI."),
+	)
 
 
 def clean_up() -> None:
