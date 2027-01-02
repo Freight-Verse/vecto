@@ -333,8 +333,19 @@ class TestAiReports(FrappeTestCase):
 
 	def test_only_the_owner_changes_it_and_the_owner_or_an_admin_deletes_it(self):
 		name = self.saved(only_me=0, roles=["Dispatcher"])
-		other = user_with("Tracking Rep")
-		frappe.get_doc("User", other).add_roles("Dispatcher")
+		other = (
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": "_test-reports-dispatcher-2@example.com",
+					"first_name": "Second Dispatcher",
+					"send_welcome_email": 0,
+					"roles": [{"role": "Dispatcher"}],
+				}
+			)
+			.insert(ignore_if_duplicate=True, ignore_permissions=True)
+			.name
+		)
 		frappe.set_user(other)
 		self.assertEqual(ai_reports.update(name, {"title": "x"})["errors"][0]["code"], "NOT_PERMITTED")
 		self.assertEqual(ai_reports.delete(name)["errors"][0]["code"], "NOT_PERMITTED")
