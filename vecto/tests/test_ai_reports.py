@@ -517,6 +517,25 @@ class TestAiReports(FrappeTestCase):
 			out = registry.get_spec("vecto_ai_reports_save").wrapper(values="{not json", dry_run=True)
 		self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE")
 
+	def test_a_sum_keeps_the_fields_own_precision(self):
+		self.loads({"weight": 1.234, "weight_uom": "Kg"})
+		with patch("frappe.get_precision", return_value=3):
+			rows = self.rows(measure="sum", measure_field="weight")
+		self.assertEqual(rows[0]["value"], 1.234)
+
+	def test_update_and_delete_lock_the_report_before_checking_it(self):
+		name = self.saved()
+		frappe.set_user(self.dispatcher)
+		real = frappe.get_doc
+		for act in (
+			lambda: ai_reports.delete(name, dry_run=True),
+			lambda: ai_reports.update(name, {"title": f"{TITLE} x"}, dry_run=True),
+		):
+			with patch("frappe.get_doc", side_effect=real) as got:
+				act()
+			first = next(c for c in got.call_args_list if c.args[:2] == (ai_reports.DOCTYPE, name))
+			self.assertTrue(first.kwargs.get("for_update"))  # locked before `modified` is compared
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):

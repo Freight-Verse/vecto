@@ -456,7 +456,15 @@ def run(spec) -> dict:
 		)
 	categories = _categories(doctype) if group == STATUS_CATEGORY else {}
 	company = reports._company_currency() if unit_kind == "currency" and not unit_field else None
-	precision = 2
+	precisions: dict = {}
+
+	def precision(unit):
+		# The measure field's own precision; money's follows its currency (AGENTS.md §4), so 1.234 KWD stays 1.234.
+		if unit not in precisions:
+			currency = unit if unit_kind == "currency" else None
+			precisions[unit] = frappe.get_precision(doctype, measure_field, currency=currency) or 2
+		return precisions[unit]
+
 	buckets: dict[tuple, dict] = {}
 	for r in rows:
 		if group == STATUS_CATEGORY:
@@ -479,9 +487,9 @@ def run(spec) -> dict:
 		if spec["measure"] == "count":
 			value = b["count"]
 		elif spec["measure"] == "sum":
-			value = flt(b["sum"], precision)
+			value = flt(b["sum"], precision(unit))
 		else:
-			value = flt(b["sum"] / b["n"], precision) if b["n"] else None
+			value = flt(b["sum"] / b["n"], precision(unit)) if b["n"] else None
 		label = (labels.get(key) or _("(None)")) if group else _("All")
 		out.append(
 			{
@@ -808,7 +816,9 @@ def save(values: dict, *, dry_run: bool = True) -> dict:
 def _own(report: str, ptype: str):
 	if not report or not frappe.db.exists(DOCTYPE, report):
 		return None, _error("NOT_FOUND", _("Report not found."))
-	doc = frappe.get_doc(DOCTYPE, report)
+	# Locked before `modified` is compared, and held through the save or delete: an edit committed in between would
+	# otherwise be overwritten or deleted unseen.
+	doc = frappe.get_doc(DOCTYPE, report, for_update=True)
 	# One you can't see reads as missing. A TMS Admin may delete any report by its ID (decision 5) without being able to
 	# open it: its numbers stay theirs to see only through a role it is shared with.
 	admin_delete = ptype == "delete" and settings.can_manage()
