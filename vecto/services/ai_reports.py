@@ -188,6 +188,12 @@ def check(spec) -> dict:
 				raise _bad(_("A filter's values are plain values."), "filters")
 		elif op in ("is set", "is not set"):
 			value = None
+		elif value is None or len(f) == 2:
+			# ["status_category", "="] would read as "= nothing": say is set or is not set instead.
+			raise _bad(
+				_("A filter with {0} needs a value; use is set or is not set for an empty one.").format(op),
+				"filters",
+			)
 		elif isinstance(value, dict | list):
 			raise _bad(_("A filter's value is a plain value."), "filters")
 		if df.fieldname == STATUS_CATEGORY:
@@ -200,6 +206,9 @@ def check(spec) -> dict:
 		out["filters"].append([df.fieldname, op, value])
 
 	date_field = spec.get("date_field")
+	if not date_field and any(spec.get(k) for k in ("period", "from", "to")):
+		# A range with no date to apply it to would run as all time, a different answer from the one asked.
+		raise _bad(_("A date range needs date_field, the date it counts by."), "date_field")
 	if date_field:
 		df = _name(doctype, date_field, allow_status=False)
 		if df.fieldtype not in DATE_TYPES:
@@ -555,7 +564,8 @@ def has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	user = user or frappe.session.user
 	if user == "Administrator":
 		return True
-	mine = doc.owner == user or doc.is_new()
+	# The stored owner, never the one sent with a save (Frappe checks write on the document as sent).
+	mine = doc.is_new() or frappe.db.get_value(DOCTYPE, doc.name, "owner") == user
 	if ptype in ("read", "select", "print", "export"):
 		if mine:
 			return True
@@ -583,6 +593,11 @@ def validate_report(doc) -> None:
 	changes it; roles are ones the owner may share with; the chat it came from is the owner's."""
 	owner = doc.owner if not doc.is_new() else frappe.session.user
 	before = doc.get_doc_before_save()
+	if before and before.owner != doc.owner:
+		# Frappe checks write permission on the document as sent: a viewer naming themselves owner would pass it.
+		frappe.throw(_("A report's owner doesn't change."), frappe.PermissionError)
+	if doc.is_new() and not can_save(owner):
+		frappe.throw(_("Saving reports is for people who use Vecto AI."), frappe.PermissionError)
 	if before and not frappe.flags.vecto_ai_reports_save:
 		for field in ("spec", "conversation", "message"):
 			if cstr(before.get(field)) != cstr(doc.get(field)):
@@ -608,6 +623,10 @@ def validate_report(doc) -> None:
 		)
 	if not cint(doc.only_me) and not roles:
 		frappe.throw(_("Pick the roles that may see it, or Only Me."), frappe.ValidationError)
+	# The chat it came from is checked when it is set, not on later saves: a deleted chat keeps its reports editable.
+	source_set = not before or (before.conversation, before.message) != (doc.conversation, doc.message)
+	if not source_set:
+		return
 	if doc.conversation and frappe.db.get_value("Vecto AI Conversation", doc.conversation, "person") != owner:
 		frappe.throw(_("A report comes from one of your own chats."), frappe.ValidationError)
 	if doc.message and (

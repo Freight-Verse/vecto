@@ -331,9 +331,8 @@ class TestAiReports(FrappeTestCase):
 		stale = ai_reports.update(name, {"title": "x"}, modified="2020-01-01 00:00:00")
 		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
 
-	def test_only_the_owner_changes_it_and_the_owner_or_an_admin_deletes_it(self):
-		name = self.saved(only_me=0, roles=["Dispatcher"])
-		other = (
+	def second_dispatcher(self):
+		return (
 			frappe.get_doc(
 				{
 					"doctype": "User",
@@ -346,6 +345,10 @@ class TestAiReports(FrappeTestCase):
 			.insert(ignore_if_duplicate=True, ignore_permissions=True)
 			.name
 		)
+
+	def test_only_the_owner_changes_it_and_the_owner_or_an_admin_deletes_it(self):
+		name = self.saved(only_me=0, roles=["Dispatcher"])
+		other = self.second_dispatcher()
 		frappe.set_user(other)
 		self.assertEqual(ai_reports.update(name, {"title": "x"})["errors"][0]["code"], "NOT_PERMITTED")
 		self.assertEqual(ai_reports.delete(name)["errors"][0]["code"], "NOT_PERMITTED")
@@ -375,6 +378,47 @@ class TestAiReports(FrappeTestCase):
 		doc.set("roles", [{"role": "TMS Finance"}])
 		with self.assertRaises(frappe.ValidationError):
 			doc.save()
+
+	def test_a_shared_viewer_cant_take_a_report_over_by_naming_themselves_owner(self):
+		name = self.saved(only_me=0, roles=["Dispatcher"])
+		viewer = self.second_dispatcher()
+		frappe.set_user(viewer)
+		doc = frappe.get_doc(ai_reports.DOCTYPE, name)
+		doc.owner = viewer
+		doc.title = f"{TITLE} mine now"
+		with self.assertRaises(frappe.PermissionError):
+			doc.save()
+		self.assertEqual(frappe.db.get_value(ai_reports.DOCTYPE, name, "owner"), self.dispatcher)
+
+	def test_a_plain_insert_needs_chat_too(self):
+		frappe.set_user(self.dispatcher)
+		doc = frappe.get_doc(
+			{"doctype": ai_reports.DOCTYPE, "title": TITLE, "spec": json.dumps(self.spec()), "only_me": 1}
+		)
+		with patch("vecto.services.chat.state", return_value={"ready": False}):
+			with self.assertRaises(frappe.PermissionError):
+				doc.insert()
+
+	def test_a_report_stays_editable_after_its_chat_is_deleted(self):
+		chat = frappe.get_doc({"doctype": "Vecto AI Conversation", "title": TITLE, "person": self.dispatcher})
+		chat.flags.vecto_chat = True
+		chat.insert(ignore_permissions=True)
+		name = self.saved(conversation=chat.name)
+		frappe.db.delete("Vecto AI Conversation", chat.name)
+		frappe.set_user(self.dispatcher)
+		out = ai_reports.update(name, {"title": f"{TITLE} after"}, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+
+	def test_a_date_range_needs_a_date_field(self):
+		self.assertEqual(self.code(self.spec(period="30d")), "INVALID_VALUE")
+		self.assertEqual(self.code(self.spec(**{"from": "2026-01-01", "to": "2026-02-01"})), "INVALID_VALUE")
+
+	def test_a_filter_needs_its_value_unless_it_asks_for_empty(self):
+		self.assertEqual(self.code(self.spec(filters=[["status_category", "="]])), "INVALID_VALUE")
+		self.assertEqual(self.code(self.spec(filters=[["po_number", "=", None]])), "INVALID_VALUE")
+		self.assertEqual(
+			ai_reports.run(self.spec(filters=[["po_number", "is not set"]]))["spec"]["filters"][0][2], None
+		)
 
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
