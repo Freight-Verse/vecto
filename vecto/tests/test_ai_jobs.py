@@ -59,6 +59,46 @@ def block(carrier: str, dry_run: bool = True, idempotency_key: str | None = None
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testjobs_note")
+def note(carrier_id: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: add a note on a carrier (a new Comment, unnamed in the preview).
+
+	Args:
+		carrier_id: The carrier.
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	change = {"doctype": "Comment", "name": None, "field": "content", "from": None, "to": "Call them."}
+	return {
+		"ok": True,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"preview": {"changes": [change]},
+		"errors": [],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testjobs_open")
+def open_case(title: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: open a new carrier record (the preview's placeholder name is "new").
+
+	Args:
+		title: Its title.
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	change = {"doctype": "Carrier", "name": "new", "field": "carrier_name", "from": None, "to": title}
+	return {
+		"ok": True,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"preview": {"changes": [change]},
+		"errors": [],
+	}
+
+
 def person(name: str, *roles: str) -> str:
 	"""A user of this test module only (AGENTS tests never change the shared test users)."""
 	email = f"_test_aijobs_{name}@example.com"
@@ -106,7 +146,12 @@ class TestAIJobs(FrappeTestCase):
 
 	@classmethod
 	def tearDownClass(cls):
-		for name in ("vecto_testjobs_lookup", "vecto_testjobs_block"):
+		for name in (
+			"vecto_testjobs_lookup",
+			"vecto_testjobs_block",
+			"vecto_testjobs_note",
+			"vecto_testjobs_open",
+		):
 			registry._REGISTRY.pop(name, None)
 		super().tearDownClass()
 
@@ -141,6 +186,9 @@ class TestAIJobs(FrappeTestCase):
 		return frappe.get_doc(ai_jobs.DOCTYPE, result["job"])
 
 	def start(self, job, by_hand=False):
+		"""Start a run as the scheduler does once the job is due (or by hand)."""
+		if not by_hand:
+			frappe.db.set_value(ai_jobs.DOCTYPE, job.name, "next_run", add_days(now_datetime(), -1))
 		with patch("vecto.services.ai_jobs.frappe.enqueue") as queued:
 			run = ai_jobs.start(job.name, by_hand=by_hand)
 		return run, queued
@@ -417,8 +465,8 @@ class TestAIJobs(FrappeTestCase):
 		self.model.assert_not_called()
 
 	# --- results -------------------------------------------------------------------------------------------------
-	def flagged_run(self, *records):
-		job = self.job()
+	def flagged_run(self, *records, title="Insurance expiring soon"):
+		job = self.job(title=title)
 		run, _q = self.start(job)
 		self.execute(
 			run,
@@ -430,9 +478,12 @@ class TestAIJobs(FrappeTestCase):
 		return job, run
 
 	def test_recipients_see_items_for_records_they_may_read_and_others_nothing(self):
-		job, _run = self.flagged_run(self.carrier, self.other)
+		job, run = self.flagged_run(self.carrier, self.other)
 		frappe.set_user(self.peer)
-		seen = ai_jobs.items()
+		seen = ai_jobs.items(limit=50)
+		seen["items"] = [
+			i for i in seen["items"] if i["run"] == run
+		]  # earlier tests' items may still be open
 		self.assertEqual(
 			{(i["kind"], i["record"]) for i in seen["items"]},
 			{("Flag", self.carrier), ("Flag", self.other), ("Draft", self.carrier)},
@@ -440,7 +491,7 @@ class TestAIJobs(FrappeTestCase):
 		# Same roles, no limits, still not the answer: roles don't prove what the job's person read (review).
 		self.assertFalse(any(i["answer_visible"] for i in seen["items"]))
 		frappe.set_user(self.finance)  # not a recipient
-		self.assertEqual(ai_jobs.items()["items"], [])
+		self.assertNotIn(run, {i["run"] for i in ai_jobs.items(limit=50)["items"]})
 		# A recipient limited to one carrier sees only that carrier's items, and not the run's answer.
 		frappe.set_user("Administrator")
 		limited = person("limited", "Dispatcher")
@@ -448,7 +499,7 @@ class TestAIJobs(FrappeTestCase):
 			{"doctype": "User Permission", "user": limited, "allow": "Carrier", "for_value": self.carrier}
 		).insert()
 		frappe.set_user(limited)
-		mine = ai_jobs.items()["items"]
+		mine = [i for i in ai_jobs.items(limit=50)["items"] if i["run"] == run]
 		self.assertEqual({i["record"] for i in mine}, {self.carrier})
 		self.assertFalse(any(i["answer_visible"] for i in mine))
 		detail = ai_jobs.get(job.name)["run"]
@@ -500,15 +551,17 @@ class TestAIJobs(FrappeTestCase):
 		self.assertEqual(ai_jobs.confirm(flag["run"], flag["item"])["errors"][0]["code"], "ALREADY_SETTLED")
 
 	def test_search_and_get_show_jobs_to_admins_and_recipients(self):
-		job, run = self.flagged_run(self.carrier)
+		job, run = self.flagged_run(self.carrier, title="Search finds me")
 		frappe.set_user(self.admin)
-		row = next(i for i in ai_jobs.search(query="Insurance")["items"] if i["name"] == job.name)
+		row = next(i for i in ai_jobs.search(query="Search finds me")["items"] if i["name"] == job.name)
 		self.assertEqual(row["schedule_text"], "Daily at 06:00")
 		self.assertEqual(row["last_run"]["flags"], 1)
 		self.assertEqual(row["last_run"]["drafts"], 1)
 		self.assertTrue(ai_jobs.search()["can_manage"])
 		frappe.set_user(self.peer)
-		self.assertIn(job.name, {i["name"] for i in ai_jobs.search()["items"]})
+		self.assertIn(
+			job.name, {i["name"] for i in ai_jobs.search(query="Search finds me", limit=50)["items"]}
+		)
 		got = ai_jobs.get(job.name)
 		self.assertEqual(got["run"]["name"], run)
 		self.assertIsNone(got["run"]["answer"])  # only the job's person and TMS Admins read the answer
@@ -517,7 +570,9 @@ class TestAIJobs(FrappeTestCase):
 		frappe.set_user(self.admin)
 		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
 		frappe.set_user(self.finance)
-		self.assertNotIn(job.name, {i["name"] for i in ai_jobs.search()["items"]})
+		self.assertNotIn(
+			job.name, {i["name"] for i in ai_jobs.search(query="Search finds me", limit=50)["items"]}
+		)
 		with self.assertRaises(Exception) as e:
 			ai_jobs.get(job.name)
 		self.assertEqual(e.exception.code, "NOT_FOUND")
@@ -589,7 +644,8 @@ class TestAIJobs(FrappeTestCase):
 				locked.append(args)
 			return real(doctype, *args, **kwargs)
 
-		with patch("vecto.services.ai_jobs.frappe.db.get_value", side_effect=spy):
+		real = frappe.db.get_single_value  # get_value doesn't lock a Single's row (review, round 2)
+		with patch("vecto.services.ai_jobs.frappe.db.get_single_value", side_effect=spy):
 			self.start(job)
 		self.assertTrue(locked)
 
@@ -644,3 +700,61 @@ class TestAIJobs(FrappeTestCase):
 		done = ai_jobs.confirm(draft["run"], draft["item"], dry_run=False, idempotency_key=key)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertLessEqual(len(COMMITS[0]["key"]), 140)
+
+	# --- review fixes (local Codex, round 2) -----------------------------------------------------------------------
+	def drafted(self, *calls):
+		job = self.job()
+		run, _q = self.start(job)
+		names = sorted({c[0] for c in calls})
+		self.execute(run, uses(("load_tools", {"names": names})), uses(*calls), says("Drafted."))
+		return run
+
+	def test_a_drafted_note_is_about_its_carrier_not_any_comment(self):
+		run = self.drafted(("vecto_testjobs_note", {"carrier_id": self.other}))
+		[draft] = frappe.get_doc(ai_jobs.RUN, run).items
+		self.assertEqual((draft.record_doctype, draft.record), ("Carrier", self.other))
+		limited = person("limited2", "Dispatcher")
+		if not frappe.db.exists("User Permission", {"user": limited, "allow": "Carrier"}):
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": limited, "allow": "Carrier", "for_value": self.carrier}
+			).insert()
+		frappe.set_user(limited)
+		self.assertNotIn(run, {i["run"] for i in ai_jobs.items(limit=50)["items"]})
+
+	def test_a_draft_making_a_new_record_shows_to_people_who_read_its_type(self):
+		run = self.drafted(("vecto_testjobs_open", {"title": "New one"}))
+		[draft] = frappe.get_doc(ai_jobs.RUN, run).items
+		self.assertEqual((draft.record_doctype, draft.record), ("Carrier", None))
+		frappe.set_user(self.peer)
+		self.assertIn(run, {i["run"] for i in ai_jobs.items(limit=50)["items"]})
+
+	def test_a_job_paused_after_the_scheduler_picked_it_doesnt_start(self):
+		job = self.job()
+		frappe.db.set_value(
+			ai_jobs.DOCTYPE, job.name, {"active": 0, "next_run": add_days(now_datetime(), -1)}
+		)
+		run, queued = self.start(job)
+		self.assertIsNone(run)
+		queued.assert_not_called()
+		self.assertEqual(frappe.db.count(ai_jobs.RUN, {"job": job.name}), 0)
+
+	def test_an_admin_can_pause_a_job_whose_person_lost_access(self):
+		gone = person("gone2", "Dispatcher")
+		job = self.job(run_as=gone)
+		frappe.db.set_value("User", gone, "enabled", 0)
+		try:
+			paused = ai_jobs.save(job.name, {"active": 0}, dry_run=False)
+			self.assertTrue(paused["ok"], paused["errors"])
+			self.assertEqual(
+				ai_jobs.save(job.name, {"run_as": gone}, dry_run=True)["errors"][0]["code"], "NO_CHANGE"
+			)
+		finally:
+			frappe.db.set_value("User", gone, "enabled", 1)
+
+	def test_a_run_that_finished_while_the_stale_check_looked_stays_done(self):
+		job = self.job()
+		run, _q = self.start(job)
+		frappe.db.set_value(ai_jobs.RUN, run, {"status": "Done", "started": add_days(now_datetime(), -1)})
+		with patch("vecto.services.ai_jobs.frappe.get_all", return_value=[run]):
+			ai_jobs.fail_stale()
+		self.assertEqual(frappe.db.get_value(ai_jobs.RUN, run, "status"), "Done")

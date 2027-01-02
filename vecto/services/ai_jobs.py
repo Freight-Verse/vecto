@@ -187,6 +187,26 @@ def _problems(doc) -> list[dict]:
 	return errors
 
 
+def _problems_for(doc, before) -> list[dict]:
+	"""The problems a save must fix. A job whose person later lost access is kept: its runs are skipped (decision 8),
+	so saving another field (pausing it, say) doesn't need that fixed first; changing who or what it runs as does.
+	`before` is the job as it was (a document or a dict), None for a new one."""
+
+	def roles(value):
+		return sorted(cstr(r.get("role")) for r in value or [])
+
+	errors = _problems(doc)
+	if before is None:
+		return errors
+	if all(
+		cstr(before.get(f)) == cstr(doc.get(f)) for f in ("run_as", "model", "schedule", "at_time", "weekday")
+	):
+		errors = [e for e in errors if e["field"] not in ("run_as", "model")]
+	if roles(before.get("recipients")) == roles(doc.get("recipients")):
+		errors = [e for e in errors if e["field"] != "recipients"]
+	return errors
+
+
 def _person_problem(user: str | None) -> str | None:
 	if not user:
 		return _("Pick the person it runs as.")
@@ -229,19 +249,7 @@ def validate_job(doc) -> None:
 				frappe.throw(
 					_("{0} is set by Vecto.").format(_(doc.meta.get_label(field))), frappe.ValidationError
 				)
-	checked = not before or any(
-		cstr(before.get(f)) != cstr(doc.get(f)) for f in ("run_as", "model", "schedule", "at_time", "weekday")
-	)
-	roles_changed = not before or sorted(r.role for r in before.get("recipients") or []) != sorted(
-		r.role for r in doc.get("recipients") or []
-	)
-	errors = _problems(doc)
-	# A job whose person later lost access is kept: its runs are skipped (decision 8). Saving another field doesn't
-	# need that fixed first; changing who or what it runs as does.
-	if not checked:
-		errors = [e for e in errors if e["field"] not in ("run_as", "model")]
-	if not roles_changed:
-		errors = [e for e in errors if e["field"] != "recipients"]
+	errors = _problems_for(doc, before)
 	if errors:
 		frappe.throw(errors[0]["message"], frappe.ValidationError)
 	timing = not before or any(
@@ -330,6 +338,8 @@ def start(name: str, *, by_hand: bool) -> str | None:
 	"""Starts one run of a job, or records it Skipped. Returns the run, or None when it was still running."""
 	job = frappe.get_doc(DOCTYPE, name, for_update=True)
 	now = now_datetime()
+	if not by_hand and not (cint(job.active) and job.next_run and get_datetime(job.next_run) <= now):
+		return None  # paused or moved since run_due picked it
 	if job.running and frappe.db.get_value(RUN, job.running, "status") == "Running":
 		if by_hand:
 			raise VectoError("RUNNING", _("This job is running now."), _("Wait for it to finish."))
@@ -347,7 +357,7 @@ def start(name: str, *, by_hand: bool) -> str | None:
 	if not problem:
 		# One site-wide lock (TMS Settings' row for the cap), taken after the job's, so two jobs starting at once
 		# can't both take the day's last run.
-		frappe.db.get_value("TMS Settings", None, "ai_job_runs_per_day", for_update=True)
+		frappe.db.get_single_value("TMS Settings", "ai_job_runs_per_day", cache=False, for_update=True)
 	if not problem and runs_today() >= chat._int(values, "ai_job_runs_per_day"):
 		problem = _("Today's Max Job Runs per Day is reached. It runs again tomorrow.")
 	run = frappe.get_doc(
@@ -437,6 +447,8 @@ def fail_stale(now: datetime | None = None) -> None:
 	cutoff = add_to_date(now or now_datetime(), hours=-STALE_HOURS)
 	for name in frappe.get_all(RUN, filters={"status": "Running", "started": ("<", cutoff)}, pluck="name"):
 		run = frappe.get_doc(RUN, name, for_update=True)
+		if run.status != "Running":
+			continue  # it finished while we looked
 		run.status, run.error_code = "Failed", "STALE"
 		run.reason = _("It didn't finish.")
 		run.finished = now_datetime()
@@ -477,6 +489,24 @@ JOB_RULES = (
 	"call the write tool: it is kept as a draft that a person confirms later. Nothing you do changes a record: never "
 	"say a change was made.\n"
 )
+
+
+def _draft_record(spec, args: dict, changes: list) -> tuple[str | None, str | None]:
+	"""The record a draft is about, so only people who may read it see it: an existing record a change names, else
+	the tool's record argument (a comment's load), else the type a new record is made of (record None)."""
+	from vecto.mcp.registry import _named
+	from vecto.services.tool_audit import RECORD_ARGS, resolve_record
+
+	named = next((c for c in changes if c.get("doctype") and _named(c)), None)
+	if named:
+		return named["doctype"], named["name"]
+	doctype, arg = spec.record or next(((dt, a) for a, dt in RECORD_ARGS.items() if a in args), (None, None))
+	value = args.get(arg) if arg else None
+	if doctype and isinstance(value, str) and value.strip():
+		# A record it names but that isn't found is kept under its type with the value itself, so it shows to nobody.
+		return doctype, resolve_record(doctype, value.strip()) or value.strip()
+	created = next((c["doctype"] for c in changes if c.get("doctype")), None)
+	return created or doctype or (spec.record or (None,))[0], None
 
 
 class JobAnswer(chat.Answer):
@@ -566,10 +596,7 @@ class JobAnswer(chat.Answer):
 		"""A write tool's preview becomes a Draft item; the run goes on (decision 5)."""
 		changes = chat._titled(result["preview"].get("changes") or [])
 		draft_args = {k: v for k, v in args.items() if k not in ("dry_run", "idempotency_key")}
-		about = chat._about(spec, draft_args, changes)
-		first = next((c for c in changes if c.get("doctype") and c.get("name")), None)
-		doctype = (about or {}).get("doctype") or (first or {}).get("doctype") or (spec.record or (None,))[0]
-		record = (about or {}).get("name") or (first or {}).get("name")
+		doctype, record = _draft_record(spec, draft_args, changes)
 		added = add_item(
 			self.run_name,
 			{
@@ -1122,7 +1149,7 @@ def save(job: str | None, values: dict, *, modified: str | None = None, dry_run:
 		f: (doc.get(f) if f != "recipients" else [{"role": r.role} for r in doc.recipients]) for f in FIELDS
 	}
 	doc.update(values)
-	errors = _problems(doc)
+	errors = _problems_for(doc, before if job else None)
 	if errors:
 		result["errors"] = errors
 		return result
