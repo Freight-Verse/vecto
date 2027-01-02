@@ -62,16 +62,29 @@ describe("Vecto AI reports", () => {
 	})
 
 	it("names the currency on each row only when the result has more than one", () => {
-		expect(rowLabel(row({ currency: "USD" }), { currencies: ["USD"], units: [] })).toBe("Northwind")
-		expect(rowLabel(row({ currency: "CAD" }), { currencies: ["CAD", "USD"], units: [] })).toBe(
-			"Northwind · CAD",
-		)
+		const usd = row({ currency: "USD" })
+		expect(rowLabel(usd, { rows: [usd, row({ currency: "USD" })] })).toBe("Northwind")
+		const cad = row({ currency: "CAD" })
+		expect(rowLabel(cad, { rows: [cad, usd] })).toBe("Northwind · CAD")
+		// A weight with no unit is a group of its own, and says so.
+		const none = row({ unit: null })
+		expect(rowLabel(none, { rows: [none, row({ unit: "kg" })] })).toBe("Northwind · No Unit")
 	})
 
 	it("compares bars only within one currency and one unit", () => {
 		expect(comparable(result())).toBe(true)
-		expect(comparable(result({ currencies: ["CAD", "USD"] }))).toBe(false)
-		expect(comparable(result({ units: ["kg", "lb"] }))).toBe(false)
+		expect(
+			comparable(
+				result({ currencies: ["CAD", "USD"], rows: [row({ currency: "CAD" }), row({ currency: "USD" })] }),
+			),
+		).toBe(false)
+		expect(
+			comparable(result({ units: ["kg", "lb"], rows: [row({ unit: "kg" }), row({ unit: "lb" })] })),
+		).toBe(false)
+		// `units` lists only units that are set: kilograms beside weights with no unit still aren't one scale.
+		expect(comparable(result({ units: ["kg"], rows: [row({ unit: "kg" }), row({ unit: null })] }))).toBe(
+			false,
+		)
 		// A bar can't show a loss: a negative value makes it a table.
 		expect(comparable(result({ rows: [row({ value: -5 }), row({ value: 2 })] }))).toBe(false)
 		expect(barRows(result())).toEqual([

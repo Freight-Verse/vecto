@@ -47,7 +47,7 @@
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="text-meta text-vecto-ink-muted">
 							{{ shown?.description.data }} · {{ shown?.description.period }} ·
-							{{ shown?.description.measure }}
+							{{ shown ? reportHeading(shown) : "" }}
 						</span>
 						<span class="flex-1" />
 						<TabButtons
@@ -218,6 +218,7 @@ import {
 	previewLabel,
 	previewValue,
 	rangeText,
+	reportHeading,
 	reportsUrl,
 	whoText,
 	type ReportResult,

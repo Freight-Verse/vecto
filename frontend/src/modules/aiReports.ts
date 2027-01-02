@@ -88,10 +88,16 @@ export function valueText(row: ReportRow, measure: ReportSpec["measure"]): strin
 	return row.unit ? `${number} ${row.unit}` : number
 }
 
-/** A row's label, with its currency or unit when the result has more than one: "Northwind · CAD". */
-export function rowLabel(row: ReportRow, result: Pick<ReportResult, "currencies" | "units">): string {
-	const unit = result.currencies.length > 1 ? row.currency : result.units.length > 1 ? row.unit : null
-	return unit ? `${row.label} · ${unit}` : row.label
+// How many currencies and units the rows carry, a row without one counted too: `currencies` and `units` list only the
+// ones that are set, but a row with none is a group of its own.
+const kinds = (rows: ReportRow[], key: "currency" | "unit") => new Set(rows.map((r) => r[key] ?? "")).size
+
+/** A row's label, with its currency or unit when the rows have more than one: "Northwind · CAD". */
+export function rowLabel(row: ReportRow, result: Pick<ReportResult, "rows">): string {
+	const key = kinds(result.rows, "currency") > 1 ? "currency" : kinds(result.rows, "unit") > 1 ? "unit" : null
+	if (!key) return row.label
+	const unit = row[key] || (key === "currency" ? __("No Currency") : __("No Unit"))
+	return `${row.label} · ${unit}`
 }
 
 /** The bar list's rows (BarList): the label, the value the bar is scaled by, and the value as text. Bars of different
@@ -108,7 +114,9 @@ export function barRows(result: ReportResult): { label: string; value: number; t
  * loss). Otherwise the card shows the table. */
 export function comparable(result: ReportResult): boolean {
 	return (
-		result.currencies.length <= 1 && result.units.length <= 1 && result.rows.every((r) => (r.value ?? 0) >= 0)
+		kinds(result.rows, "currency") <= 1 &&
+		kinds(result.rows, "unit") <= 1 &&
+		result.rows.every((r) => (r.value ?? 0) >= 0)
 	)
 }
 

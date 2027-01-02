@@ -277,6 +277,6 @@ async function confirm() {
 		toast.success(__("Saved to Reports · From Vecto AI."))
 		emit("saved", String(result.report))
 		open.value = false
-	}
+	} else if (previewed.value !== wanted.value) void preview() // edited while it was saving: preview that now
 }
 </script>

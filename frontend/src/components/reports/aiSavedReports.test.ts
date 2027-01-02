@@ -315,6 +315,27 @@ describe("Save as Report", () => {
 		expect(button(w, "Save Report").attributes("disabled")).toBeDefined()
 	})
 
+	it("previews again after an edit made while a save that failed was being sent", async () => {
+		post.mockResolvedValueOnce(PREVIEW)
+		const w = open()
+		await flushPromises()
+		let fail!: (e: unknown) => void
+		post.mockImplementationOnce(() => new Promise((_r, reject) => (fail = reject)))
+		await button(w, "Save Report").trigger("click")
+		await button(w, "Table").trigger("click") // while it saves
+		await wait(350) // the debounced preview finds the save still running
+		post.mockResolvedValue(PREVIEW)
+		fail(new ApiError([{ code: "VALIDATION", message: "Could not save." }], { ok: false }))
+		await flushPromises()
+		await wait(50)
+		await flushPromises()
+		expect(post.mock.calls.at(-1)![1]).toMatchObject({
+			dry_run: true,
+			values: { spec: { show_as: "table" } },
+		})
+		expect(button(w, "Save Report").attributes("disabled")).toBeUndefined()
+	})
+
 	it("offers no rolling range for an answer asked for fixed days", async () => {
 		post.mockResolvedValue(PREVIEW)
 		const fixed = result({
@@ -387,7 +408,8 @@ describe("Reports · From Vecto AI", () => {
 		expect(get).toHaveBeenCalledWith("vecto.api.ai_reports.get", { report: "r1" })
 		expect(w.text()).toContain("AIR-00001")
 		// Which dates it counts by, so two reports on the same records by different dates don't look the same.
-		expect(w.text()).toContain("Loads · Last 30 days · Count of loads")
+		// and what it's grouped by, which bars have no column heading for.
+		expect(w.text()).toContain("Loads · Last 30 days · Count of loads by Assigned Carrier")
 		expect(w.find('[data-test="menu"]').text()).toBe("RenameWho Can See ItDelete")
 
 		get.mockResolvedValueOnce({
