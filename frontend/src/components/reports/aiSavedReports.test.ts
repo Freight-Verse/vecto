@@ -85,7 +85,8 @@ vi.mock("frappe-ui", async () => {
 		toast: { success: vi.fn() },
 	}
 })
-vi.mock("@/realtime", () => ({ useLive: vi.fn() }))
+const useLive = vi.fn()
+vi.mock("@/realtime", () => ({ useLive: (...a: unknown[]) => useLive(...a) }))
 const get = vi.fn()
 const post = vi.fn()
 vi.mock("@/api", async (orig) => ({
@@ -411,6 +412,34 @@ describe("Reports · From Vecto AI", () => {
 		const [method, args] = post.mock.calls[0]
 		expect(method).toBe("vecto.api.ai_reports.delete")
 		expect(args).toMatchObject({ report: "r1", modified: "2027-01-02 10:00:00.000000", dry_run: true })
+	})
+
+	it("keeps the pages loaded with Load More when a live update reads the list again", async () => {
+		const page = (from: number) =>
+			Array.from({ length: 20 }, (_, i) => saved({ name: `r${from + i}`, title: `Report ${from + i}` }))
+		get.mockResolvedValueOnce({ ...list(page(0)), next_cursor: "20" })
+		const w = mount(AiSavedReports, STUBS)
+		await flushPromises()
+		get.mockResolvedValueOnce({ ...list(page(20)), next_cursor: null })
+		await button(w, "Load More").trigger("click")
+		await flushPromises()
+		expect(w.text()).toContain("Report 39")
+		const refresh = useLive.mock.calls.at(-1)![0] as () => void
+		get.mockResolvedValueOnce({
+			...list([saved({ name: "new", title: "Brand New" }), ...page(0), ...page(20)].slice(0, 40)),
+			next_cursor: "40",
+		})
+		refresh()
+		await flushPromises()
+		expect(get.mock.calls.at(-1)![1]).toMatchObject({ limit: 40 })
+		expect(w.text()).toContain("Brand New")
+		expect(w.text()).toContain("Report 38")
+		// A refresh that fails keeps what's shown.
+		get.mockRejectedValueOnce(new ApiError([{ code: "ERROR", message: "Gateway timeout" }], undefined, 504))
+		refresh()
+		await flushPromises()
+		expect(w.text()).toContain("Brand New")
+		expect(w.text()).not.toContain("Gateway timeout")
 	})
 
 	it("shows why the list couldn't be read", async () => {

@@ -145,7 +145,7 @@
 					</tbody>
 				</table>
 				<div v-if="nextCursor" class="flex justify-center">
-					<Button :label="__('Load More')" :loading="loading" @click="loadList(true)" />
+					<Button :label="__('Load More')" :loading="loading" @click="loadList('more')" />
 				</div>
 			</div>
 		</div>
@@ -246,21 +246,36 @@ function apiError(e: unknown): ApiError {
 	return e instanceof ApiError ? e : new ApiError([{ code: "ERROR", message: String(e) }])
 }
 
-async function loadList(more = false) {
+const PAGE = 20
+const MAX_PAGE = 50 // the most the list tool returns at once
+
+// "more": the next page. "refresh": the pages already loaded read again, quietly (a live update or a change made
+// here), so Load More's rows stay; a failed refresh keeps what's shown.
+async function loadList(mode: "first" | "more" | "refresh" = "first") {
 	const mine = ++listTicket
-	loading.value = true
-	listError.value = null
+	const loaded = items.value.length
+	if (mode !== "refresh") loading.value = true
+	if (mode !== "refresh") listError.value = null
 	try {
 		const got = await get<SavedReportList>(SEARCH, {
-			cursor: more ? nextCursor.value : undefined,
-			limit: 20,
+			cursor: mode === "more" ? nextCursor.value : undefined,
+			limit: mode === "refresh" ? Math.min(Math.max(loaded, PAGE), MAX_PAGE) : PAGE,
 		})
 		if (mine !== listTicket) return
-		items.value = more ? [...items.value, ...got.items] : got.items
-		nextCursor.value = got.next_cursor
 		shareable.value = got.shareable_roles
+		if (mode === "more") {
+			items.value = [...items.value, ...got.items]
+			nextCursor.value = got.next_cursor
+		} else if (mode === "refresh" && loaded > MAX_PAGE) {
+			// More loaded than one read returns: the first rows fresh, the rest as they were.
+			const fresh = new Set(got.items.map((r) => r.name))
+			items.value = [...got.items, ...items.value.slice(MAX_PAGE).filter((r) => !fresh.has(r.name))]
+		} else {
+			items.value = got.items
+			nextCursor.value = got.next_cursor
+		}
 	} catch (e) {
-		if (mine !== listTicket) return
+		if (mine !== listTicket || mode === "refresh") return
 		listError.value = apiError(e)
 	} finally {
 		if (mine === listTicket) loading.value = false
@@ -356,7 +371,7 @@ watch(
 // Another person saved, changed or deleted a report: the list reads again. An open report stays as counted.
 useLive(
 	() => {
-		if (!report.value) void loadList()
+		if (!report.value) void loadList("refresh")
 	},
 	() => ({ doctypes: ["Vecto AI Saved Report"] }),
 )
@@ -376,7 +391,7 @@ function start(row: SavedReport, what: "rename" | "share" | "delete") {
 	newOnlyMe.value = row.only_me
 	newRoles.value = [...row.roles]
 	dialogOpen.value = true
-	if (what === "share" && !shareable.value.length) void loadList() // the roles they may share with
+	if (what === "share" && !shareable.value.length) void loadList("refresh") // the roles they may share with
 }
 
 function actions(row: SavedReport) {
@@ -395,12 +410,12 @@ function actions(row: SavedReport) {
 
 function changed() {
 	if (report.value) void open(report.value)
-	void loadList()
+	void loadList("refresh")
 }
 
 function deleted() {
 	if (report.value)
 		report.value = null // back to the list, which reads again
-	else void loadList()
+	else void loadList("refresh")
 }
 </script>
