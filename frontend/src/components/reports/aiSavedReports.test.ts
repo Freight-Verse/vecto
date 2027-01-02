@@ -235,6 +235,31 @@ describe("the chat's report card", () => {
 		const [, args] = post.mock.calls[0]
 		expect(args.values).toMatchObject({ conversation: "c1", message: "m1" })
 	})
+	it("sends the same key after a save whose answer was lost, even once the dialog was closed", async () => {
+		get.mockResolvedValue({ items: [], next_cursor: null, can_save: true, shareable_roles: [] })
+		post.mockResolvedValueOnce(PREVIEW)
+		const part = { type: "report", ...result() } as ReportPart
+		const w = mount(ReportCard, { props: { part, conversation: "c1", message: "m1" }, ...STUBS })
+		await button(w, "Save as Report").trigger("click")
+		await flushPromises()
+		post.mockRejectedValueOnce(new Error("Gateway Timeout")) // it may have been saved
+		await button(w, "Save Report").trigger("click")
+		await flushPromises()
+		const key = post.mock.calls[1][1].idempotency_key
+		expect(w.text()).toContain("it may have been saved")
+		await button(w, "Cancel").trigger("click")
+		await flushPromises()
+		expect(w.find('[role="dialog"]').exists()).toBe(false)
+
+		post.mockResolvedValueOnce(PREVIEW)
+		await button(w, "Save as Report").trigger("click")
+		await flushPromises()
+		post.mockResolvedValueOnce({ ok: true, dry_run: false, replayed: true, report: "r9" })
+		await button(w, "Save Report").trigger("click")
+		await flushPromises()
+		expect(post.mock.calls[3][1]).toMatchObject({ dry_run: false, idempotency_key: key })
+		expect(w.text()).toContain("Open in Reports")
+	})
 })
 
 describe("Save as Report", () => {

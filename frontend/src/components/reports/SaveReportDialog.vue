@@ -257,7 +257,8 @@ watch(
 	open,
 	async (isOpen) => {
 		if (!isOpen) return
-		flow.value = createWriteFlow(SAVE)
+		// A save whose answer was lost keeps its flow, so the next try sends the same key and can't save it twice.
+		if (!flow.value.state.uncertain) flow.value = createWriteFlow(SAVE)
 		void preview()
 		try {
 			const list = await get<SavedReportList>(SEARCH, { limit: 1 })

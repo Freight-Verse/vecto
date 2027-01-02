@@ -34,11 +34,13 @@
 				v-else
 				:label="__('Save as Report')"
 				data-part="vecto.chat.report.save"
-				@click="saving = true"
+				@click="((saving = true), (dialogMade = true))"
 			/>
 		</footer>
+		<!-- Made on the first Save as Report and kept: after a save whose answer was lost, reopening must send the same
+		     key, or the report could be saved twice. -->
 		<SaveReportDialog
-			v-if="saving"
+			v-if="dialogMade"
 			v-model:open="saving"
 			:result="part"
 			:conversation="conversation"
@@ -60,5 +62,6 @@ import { __ } from "@/translate"
 
 defineProps<{ part: ReportPart; conversation: string | null; message: string; chatTitle?: string | null }>()
 const saving = ref(false)
+const dialogMade = ref(false)
 const savedAs = ref<string | null>(null) // once saved, the card links to it instead of saving again
 </script>
