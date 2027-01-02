@@ -1,0 +1,99 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "state",
+  "record_doctype",
+  "record",
+  "note",
+  "tool",
+  "args",
+  "preview",
+  "previewed_at",
+  "settled_by",
+  "settled_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Flag\nDraft",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "Open\nConfirmed\nDismissed",
+   "default": "Open",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "record_doctype",
+   "fieldtype": "Data",
+   "label": "Record Type",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "record",
+   "fieldtype": "Data",
+   "label": "Record",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  },
+  {
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "label": "Tool"
+  },
+  {
+   "fieldname": "args",
+   "fieldtype": "JSON",
+   "label": "Arguments"
+  },
+  {
+   "fieldname": "preview",
+   "fieldtype": "JSON",
+   "label": "Preview"
+  },
+  {
+   "fieldname": "previewed_at",
+   "fieldtype": "Datetime",
+   "label": "Previewed At",
+   "read_only": 1,
+   "description": "When the preview was made: a time that defaults to now counts from here."
+  },
+  {
+   "fieldname": "settled_by",
+   "fieldtype": "Link",
+   "label": "Settled By",
+   "options": "User"
+  },
+  {
+   "fieldname": "settled_at",
+   "fieldtype": "Datetime",
+   "label": "Settled At"
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 16:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Job Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "description": "What a scheduled AI job run found (brief 0053): a flagged record with a note, or a drafted change that waits for someone's Confirm."
+}

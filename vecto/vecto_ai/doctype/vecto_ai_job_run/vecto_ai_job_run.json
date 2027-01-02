@@ -1,0 +1,169 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "job",
+  "status",
+  "reason",
+  "error_code",
+  "column_break_times",
+  "started",
+  "finished",
+  "run_as",
+  "access_key",
+  "model",
+  "prompt",
+  "by_hand",
+  "section_break_answer",
+  "answer",
+  "parts",
+  "input_tokens",
+  "output_tokens",
+  "tool_calls",
+  "section_break_items",
+  "items"
+ ],
+ "fields": [
+  {
+   "fieldname": "job",
+   "fieldtype": "Link",
+   "label": "Job",
+   "options": "Vecto AI Job",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Running\nDone\nFailed\nSkipped",
+   "default": "Running",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Small Text",
+   "label": "Reason"
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code"
+  },
+  {
+   "fieldname": "column_break_times",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "finished",
+   "fieldtype": "Datetime",
+   "label": "Finished"
+  },
+  {
+   "fieldname": "run_as",
+   "fieldtype": "Link",
+   "label": "Ran As",
+   "options": "User"
+  },
+  {
+   "fieldname": "access_key",
+   "fieldtype": "Data",
+   "label": "Access Key",
+   "hidden": 1,
+   "read_only": 1,
+   "description": "The person's roles and User Permissions when it ran: who may read its answer."
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Data",
+   "label": "Model"
+  },
+  {
+   "fieldname": "prompt",
+   "fieldtype": "Small Text",
+   "label": "Prompt",
+   "read_only": 1,
+   "description": "The job's question when this run started."
+  },
+  {
+   "fieldname": "by_hand",
+   "fieldtype": "Check",
+   "label": "Run Now",
+   "description": "Started with Run Now, outside the schedule."
+  },
+  {
+   "fieldname": "section_break_answer",
+   "fieldtype": "Section Break",
+   "label": "Answer"
+  },
+  {
+   "fieldname": "answer",
+   "fieldtype": "Long Text",
+   "label": "Answer"
+  },
+  {
+   "fieldname": "parts",
+   "fieldtype": "JSON",
+   "label": "Steps"
+  },
+  {
+   "fieldname": "input_tokens",
+   "fieldtype": "Int",
+   "label": "Input Tokens"
+  },
+  {
+   "fieldname": "output_tokens",
+   "fieldtype": "Int",
+   "label": "Output Tokens"
+  },
+  {
+   "fieldname": "tool_calls",
+   "fieldtype": "Int",
+   "label": "Tool Calls"
+  },
+  {
+   "fieldname": "section_break_items",
+   "fieldtype": "Section Break",
+   "label": "Items"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Vecto AI Job Item"
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 17:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Job Run",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "TMS Admin",
+   "read": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "",
+ "naming_rule": "By script",
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "description": "One run of a scheduled AI job (brief 0053), with its answer and the items it found. Written only by Vecto. Its statuses are fixed states of a run, not configurable vocabulary. Only TMS Admins read runs in Desk and REST: the people who get its results see them in Needs Attention, limited to the records they may read."
+}

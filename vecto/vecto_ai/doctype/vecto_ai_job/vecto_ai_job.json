@@ -1,0 +1,183 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "job_number",
+  "title",
+  "prompt",
+  "active",
+  "column_break_schedule",
+  "schedule",
+  "at_time",
+  "weekday",
+  "section_break_who",
+  "run_as",
+  "model",
+  "recipients",
+  "section_break_state",
+  "next_run",
+  "last_run",
+  "running",
+  "alerted"
+ ],
+ "fields": [
+  {
+   "fieldname": "job_number",
+   "fieldtype": "Data",
+   "label": "Job Number",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Job",
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 140
+  },
+  {
+   "fieldname": "prompt",
+   "fieldtype": "Small Text",
+   "label": "What It Asks Vecto AI",
+   "reqd": 1,
+   "description": "Up to 4,000 characters."
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_schedule",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "schedule",
+   "fieldtype": "Select",
+   "label": "Schedule",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "Every 15 Minutes\nEvery 30 Minutes\nHourly\nDaily\nWeekdays\nWeekly",
+   "default": "Daily"
+  },
+  {
+   "fieldname": "at_time",
+   "fieldtype": "Time",
+   "label": "At",
+   "depends_on": "eval:['Daily','Weekdays','Weekly'].includes(doc.schedule)",
+   "description": "Site time."
+  },
+  {
+   "fieldname": "weekday",
+   "fieldtype": "Select",
+   "label": "On",
+   "options": "\nMonday\nTuesday\nWednesday\nThursday\nFriday\nSaturday\nSunday",
+   "depends_on": "eval:doc.schedule=='Weekly'"
+  },
+  {
+   "fieldname": "section_break_who",
+   "fieldtype": "Section Break",
+   "label": "Who"
+  },
+  {
+   "fieldname": "run_as",
+   "fieldtype": "Link",
+   "label": "Runs As",
+   "options": "User",
+   "reqd": 1,
+   "description": "The job reads with exactly this person's permissions."
+  },
+  {
+   "fieldname": "model",
+   "fieldtype": "Link",
+   "label": "Model",
+   "options": "Flow Model",
+   "reqd": 1,
+   "description": "A company model the person may use."
+  },
+  {
+   "fieldname": "recipients",
+   "fieldtype": "Table MultiSelect",
+   "label": "Send Results To",
+   "options": "Vecto AI Job Role",
+   "description": "People with one of these roles see its results in Needs Attention, for the records they may read."
+  },
+  {
+   "fieldname": "section_break_state",
+   "fieldtype": "Section Break",
+   "label": "Runs",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "next_run",
+   "fieldtype": "Datetime",
+   "label": "Next Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_run",
+   "fieldtype": "Datetime",
+   "label": "Last Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "running",
+   "fieldtype": "Data",
+   "label": "Running",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "alerted",
+   "fieldtype": "Check",
+   "label": "Admins Told",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "TMS Admins were told a run was skipped; cleared when a run goes ahead."
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Job",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "TMS Admin",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Desk User",
+   "read": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "",
+ "naming_rule": "By script",
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "track_changes": 1,
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "description": "A question Vecto AI asks on a schedule, as a chosen person (brief 0053). It reads, flags records and drafts changes; nothing is written until someone who gets its results confirms."
+}

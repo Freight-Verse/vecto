@@ -1,0 +1,32 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 18:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "role"
+ ],
+ "fields": [
+  {
+   "fieldname": "role",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Role",
+   "options": "Role",
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "modified": "2027-01-02 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Job Role",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "description": "A role that gets a scheduled AI job's results (brief 0053). Its own table, not Has Role: disabling a role deletes that role's Has Role rows everywhere, which would show a job's results to everyone."
+}

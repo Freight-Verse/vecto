@@ -77,6 +77,8 @@ permission_query_conditions = {
 	"Intake Item": "vecto.services.intake.get_permission_query_conditions",
 	"Vecto AI Suggested Action": "vecto.services.ai_actions.get_permission_query_conditions",
 	"Vecto AI Saved Report": "vecto.services.ai_reports.get_permission_query_conditions",
+	"Vecto AI Job": "vecto.services.ai_jobs.get_permission_query_conditions",
+	"Vecto AI Job Run": "vecto.services.ai_jobs.run_permission_query_conditions",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.get_permission_query_conditions",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.get_permission_query_conditions",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.get_permission_query_conditions",
@@ -89,6 +91,8 @@ has_permission = {
 	"Intake Item": "vecto.services.intake.has_permission",
 	"Vecto AI Suggested Action": "vecto.services.ai_actions.has_permission",
 	"Vecto AI Saved Report": "vecto.services.ai_reports.has_permission",
+	"Vecto AI Job": "vecto.services.ai_jobs.has_permission",
+	"Vecto AI Job Run": "vecto.services.ai_jobs.run_has_permission",
 	"Vecto Tool Call": "vecto.vecto_agent.doctype.vecto_tool_call.vecto_tool_call.has_permission",
 	"Vecto AI Conversation": "vecto.vecto_ai.doctype.vecto_ai_conversation.vecto_ai_conversation.has_permission",
 	"Vecto AI Message": "vecto.vecto_ai.doctype.vecto_ai_message.vecto_ai_message.has_permission",
@@ -157,9 +161,10 @@ scheduler_events = {
 		"vecto.services.idempotency.delete_expired",
 		"vecto.tasks.expire_quotes",
 		"vecto.services.chat_files.remove_unsent",
+		"vecto.services.ai_jobs.clean_up",
 	],
 	"daily_long": ["vecto.tasks.recheck_carriers"],
-	"cron": {"*/5 * * * *": ["vecto.tasks.run_exception_rules"]},
+	"cron": {"*/5 * * * *": ["vecto.tasks.run_exception_rules", "vecto.services.ai_jobs.run_due"]},
 }
 
 # scheduler_events_template = {
