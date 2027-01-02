@@ -1,0 +1,131 @@
+{
+ "actions": [],
+ "autoname": "",
+ "creation": "2027-01-02 12:00:00.000000",
+ "description": "A Vecto AI table or chart answer saved as a report (brief 0052): the question, not the numbers. It runs again each time someone opens it, with their permissions.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "report_number",
+  "title",
+  "record_type",
+  "show_as",
+  "column_break_main",
+  "only_me",
+  "roles",
+  "section_break_spec",
+  "spec",
+  "conversation",
+  "message"
+ ],
+ "fields": [
+  {
+   "fieldname": "report_number",
+   "fieldtype": "Data",
+   "label": "Report Number",
+   "read_only": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Report Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 140
+  },
+  {
+   "fieldname": "record_type",
+   "fieldtype": "Data",
+   "label": "Data",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Set from the report's question."
+  },
+  {
+   "fieldname": "show_as",
+   "fieldtype": "Select",
+   "label": "Show As",
+   "options": "table\nbar",
+   "default": "table",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "only_me",
+   "fieldtype": "Check",
+   "label": "Only Me",
+   "default": "1"
+  },
+  {
+   "fieldname": "roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Who Can See It",
+   "options": "Vecto AI Saved Report Role",
+   "description": "Roles you hold. Each viewer still sees only the records they may read.",
+   "depends_on": "eval:!doc.only_me"
+  },
+  {
+   "fieldname": "section_break_spec",
+   "fieldtype": "Section Break",
+   "label": "What It Shows"
+  },
+  {
+   "fieldname": "spec",
+   "fieldtype": "JSON",
+   "label": "Report",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "Set by Vecto AI when the report is saved."
+  },
+  {
+   "fieldname": "conversation",
+   "fieldtype": "Data",
+   "label": "From Chat",
+   "read_only": 1,
+   "description": "The chat it came from. Not a link, so deleting the chat keeps the report."
+  },
+  {
+   "fieldname": "message",
+   "fieldtype": "Data",
+   "label": "From Answer",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2027-01-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Saved Report",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Desk User",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "track_changes": 1
+}

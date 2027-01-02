@@ -1271,6 +1271,21 @@ class TestChat(FrappeTestCase):
 		frappe.set_user(self.finance)
 		self.assertIn(ROLE_MODEL, [m["name"] for m in chat.state()["models"]])
 
+	def test_a_report_answer_becomes_a_table_or_chart_part(self):
+		"""Brief 0052: the report tools are offered in every chat, and a report's result is a card with its spec."""
+		message = self.ask()["message"]
+		spec = {"doctype": "Load Order", "group_by": "status_category", "show_as": "bar"}
+		doc = self.answer(message, uses(("vecto_ai_reports_run", {"spec": spec})), says("Here it is."))
+		offered = [t["function"]["name"] for t in self.model.call_args_list[0].kwargs["tools"]]
+		self.assertLessEqual({"vecto_ai_reports_run", "vecto_ai_reports_fields"}, set(offered))
+		parts = json.loads(doc.parts)
+		report = next(p for p in parts if p["type"] == "report")
+		self.assertEqual((report["show_as"], report["spec"]["group_by"]), ("bar", "status_category"))
+		self.assertIn("rows", report)
+		bad = self.ask()["message"]
+		doc = self.answer(bad, uses(("vecto_ai_reports_run", {"spec": {"doctype": "User"}})), says("Sorry."))
+		self.assertNotIn("report", [p["type"] for p in json.loads(doc.parts)])
+
 	def test_a_read_tools_own_error_keeps_its_code(self):
 		message = self.ask()["message"]
 		doc = self.answer(message, uses(("vecto_testchat_missing", {"number": "L-9"})), says("Not found."))

@@ -1,0 +1,32 @@
+{
+ "actions": [],
+ "creation": "2027-01-02 12:00:00.000000",
+ "description": "A role a saved report is shared with (brief 0052). Its own table, not Has Role: disabling a role deletes that role's Has Role rows everywhere, which would open a shared report to everyone.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "role"
+ ],
+ "fields": [
+  {
+   "fieldname": "role",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Role",
+   "options": "Role",
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2027-01-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vecto AI",
+ "name": "Vecto AI Saved Report Role",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

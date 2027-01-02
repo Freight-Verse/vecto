@@ -6,6 +6,12 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Vecto AI can answer with a table or a bar chart, such as late deliveries by carrier in the last 30 days, counting,
+  adding up or averaging Loads, Tenders, Carriers, Quotes, Freight Bills or Claims, grouped by one field. It counts
+  only the records you may read, keeps money per currency and weights per unit, and reads statuses by their category.
+  An answer can be saved as a report: the question, not the numbers, run again for each person who opens it, with
+  their permissions; Only Me or shared with roles you hold. (The chat card and the Reports · From Vecto AI tab come
+  next.)
 - Files in Vecto AI chat: attach PDFs and images (PNG, JPG) with the paperclip or drop them on the chat, up to 20 MB
   each, 5 a question and 10 a chat, and Vecto AI reads them, for example turning a rate confirmation into a load
   preview you confirm. Only models marked Reads Files take files. Only you can open the files you send; deleting the

@@ -38,6 +38,9 @@ STOP_KEEP = 7 * 24 * 3600  # seconds a Stop is kept for an answer whose job hasn
 ENQUEUE_GRACE = 120  # seconds after the answer was last saved before its job state is trusted
 EVENT = "vecto_chat"
 LOAD_TOOLS = "load_tools"
+# Table and chart answers (brief 0052): offered in every chat, like load_tools; its result becomes a report part.
+REPORT_TOOL = "vecto_ai_reports_run"
+REPORT_TOOLS = ("vecto_ai_reports_fields", REPORT_TOOL)
 TOOL_SAVEPOINT = "vecto_chat_tool"
 CONFIRM_SAVEPOINT = "vecto_chat_confirm"
 MAX_EXTRA_TURNS = 3  # model requests beyond Max Tool Calls: load_tools, refused calls and the last reply
@@ -1136,7 +1139,7 @@ class Answer:
 		max_steps, max_tokens = now["max_tool_calls"], now["max_tokens"]
 		agreed = _consent(self.values)
 		tried = {model}
-		self.loaded = _page_tools(_page(self.conversation))
+		self.loaded = [*_page_tools(_page(self.conversation)), *REPORT_TOOLS]
 		try:
 			self.files = chat_files.attachments(self.doc.conversation)
 		except VectoError as e:
@@ -1467,6 +1470,10 @@ class Answer:
 				"error": "NO_PREVIEW: this change can't be shown in chat; the person does it on its own page."
 			}, False
 		self._add_part({"type": "step", "tool": call.name, "ok": ok, "code": code})
+		if call.name == REPORT_TOOL and ok and isinstance(result, dict) and "rows" in result:
+			# The table or chart card (board 185). It keeps the spec, so Save as Report saves the question, and the
+			# rows as they were for this person now; a saved report runs again for each viewer.
+			self._add_part({"type": "report", **result})
 		if proposed:
 			card_args = {k: v for k, v in args.items() if k != "dry_run"}
 			# Saved before it is shown: the person may act on it at once, and settle_preview reads the saved card.
