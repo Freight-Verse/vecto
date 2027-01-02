@@ -7,12 +7,11 @@ clean-up. No network: litellm.completion streams recorded chunks, as in test_cha
 
 import json
 from datetime import datetime
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, add_to_date, get_datetime, getdate, now_datetime
+from frappe.utils import CallbackManager, add_days, add_to_date, get_datetime, getdate, now_datetime
 
 from vecto.mcp import registry
 from vecto.mcp.registry import vecto_tool
@@ -664,16 +663,16 @@ class TestAIJobs(FrappeTestCase):
 
 	def test_run_now_waits_for_the_requests_commit(self):
 		job = self.job()
-		later = []
+		later = CallbackManager()  # a real one: Frappe's own code adds to it too
 		with (
 			patch("vecto.services.ai_jobs.frappe.enqueue") as queued,
 			patch("vecto.services.ai_jobs.chat._commit") as committed,
-			patch.object(frappe.db, "after_commit", SimpleNamespace(add=later.append)),
+			patch.object(frappe.db, "after_commit", later),
 		):
 			ai_jobs.run_now(job.name, dry_run=False)
 			committed.assert_not_called()
 			queued.assert_not_called()  # not before the request commits
-			[callback] = [c for c in later if getattr(c, "func", None) is ai_jobs._queue]
+			[callback] = [c for c in later._functions if getattr(c, "func", None) is ai_jobs._queue]
 			callback()
 		queued.assert_called_once()
 
@@ -1101,14 +1100,14 @@ class TestAIJobs(FrappeTestCase):
 
 	def test_run_now_that_cant_be_queued_after_commit_fails_and_frees_its_job(self):
 		job = self.job()
-		later = []
-		with patch.object(frappe.db, "after_commit", SimpleNamespace(add=later.append)):
+		later = CallbackManager()  # a real one: Frappe's own code adds to it too
+		with patch.object(frappe.db, "after_commit", later):
 			result = ai_jobs.run_now(job.name, dry_run=False)
 		with (
 			patch("vecto.services.ai_jobs.frappe.enqueue", side_effect=RuntimeError("queue down")),
 			self.assertRaises(RuntimeError),
 		):
-			next(c for c in later if getattr(c, "func", None) is ai_jobs._queue)()
+			next(c for c in later._functions if getattr(c, "func", None) is ai_jobs._queue)()
 		self.assertEqual(
 			frappe.db.get_value(ai_jobs.RUN, result["run"], ["status", "error_code"]),
 			("Failed", "NOT_QUEUED"),
