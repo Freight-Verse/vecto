@@ -7,6 +7,7 @@ clean-up. No network: litellm.completion streams recorded chunks, as in test_cha
 
 import json
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -655,13 +656,18 @@ class TestAIJobs(FrappeTestCase):
 
 	def test_run_now_waits_for_the_requests_commit(self):
 		job = self.job()
+		later = []
 		with (
 			patch("vecto.services.ai_jobs.frappe.enqueue") as queued,
 			patch("vecto.services.ai_jobs.chat._commit") as committed,
+			patch.object(frappe.db, "after_commit", SimpleNamespace(add=later.append)),
 		):
 			ai_jobs.run_now(job.name, dry_run=False)
-		committed.assert_not_called()
-		self.assertIs(queued.call_args.kwargs["enqueue_after_commit"], True)
+			committed.assert_not_called()
+			queued.assert_not_called()  # not before the request commits
+			[callback] = [c for c in later if getattr(c, "func", None) is ai_jobs._queue]
+			callback()
+		queued.assert_called_once()
 
 	def test_starting_a_run_locks_the_days_cap_for_the_whole_site(self):
 		job = self.job()
@@ -1025,3 +1031,78 @@ class TestAIJobs(FrappeTestCase):
 		frappe.set_user(self.ops)
 		largest = ai_usage.summary("today")["me"]["largest_conversations"]
 		self.assertEqual([c for c in largest if not c.get("conversation")], [])
+
+	# --- review fixes (local Codex, round 8) -----------------------------------------------------------------------
+	def test_the_access_key_tells_apart_hidden_descendants(self):
+		wide, narrow = person("wide", "Dispatcher"), person("narrow", "Dispatcher")
+		for user, hide in ((wide, 0), (narrow, 1)):
+			if not frappe.db.exists("User Permission", {"user": user}):
+				frappe.get_doc(
+					{
+						"doctype": "User Permission",
+						"user": user,
+						"allow": "Carrier",
+						"for_value": self.carrier,
+						"hide_descendants": hide,
+					}
+				).insert()
+		self.assertNotEqual(ai_jobs.access_key(wide), ai_jobs.access_key(narrow))
+
+	def test_a_run_uses_the_access_its_person_has_when_it_runs(self):
+		later = person("later", "Dispatcher")
+		job = self.job(run_as=later)
+		run, _q = self.start(job)
+		queued_key = frappe.db.get_value(ai_jobs.RUN, run, "access_key")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": later, "allow": "Carrier", "for_value": self.carrier}
+		).insert()
+		self.execute(run, says("ok"))
+		now_key = frappe.db.get_value(ai_jobs.RUN, run, "access_key")
+		self.assertNotEqual(now_key, queued_key)
+		self.assertEqual(now_key, ai_jobs.access_key(later))
+
+	def test_access_changed_during_a_run_shows_its_answer_to_nobody_but_admins(self):
+		during = person("during", "Dispatcher")
+		job = self.job(run_as=during)
+		run, _q = self.start(job)
+		turns = iter([says("Read a lot.")])
+
+		def slow(**kwargs):
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": during, "allow": "Carrier", "for_value": self.other}
+			).insert(ignore_permissions=True)
+			return iter(next(turns))
+
+		with patch("litellm.completion", side_effect=slow), patch("vecto.mcp.registry.frappe.enqueue"):
+			ai_jobs.execute(run)
+		frappe.set_user("Administrator")
+		self.assertFalse(frappe.db.get_value(ai_jobs.RUN, run, "access_key"))
+
+	def test_a_settings_save_waits_for_the_run_counter(self):
+		real = frappe.db.get_single_value
+		locked = []
+
+		def spy(doctype, field, *args, **kwargs):
+			if field == ai_jobs.COUNTER and kwargs.get("for_update"):
+				locked.append(field)
+			return real(doctype, field, *args, **kwargs)
+
+		with patch("vecto.services.ai_jobs.frappe.db.get_single_value", side_effect=spy):
+			frappe.get_doc("TMS Settings").save()
+		self.assertTrue(locked)
+
+	def test_run_now_that_cant_be_queued_after_commit_fails_and_frees_its_job(self):
+		job = self.job()
+		later = []
+		with patch.object(frappe.db, "after_commit", SimpleNamespace(add=later.append)):
+			result = ai_jobs.run_now(job.name, dry_run=False)
+		with (
+			patch("vecto.services.ai_jobs.frappe.enqueue", side_effect=RuntimeError("queue down")),
+			self.assertRaises(RuntimeError),
+		):
+			next(c for c in later if getattr(c, "func", None) is ai_jobs._queue)()
+		self.assertEqual(
+			frappe.db.get_value(ai_jobs.RUN, result["run"], ["status", "error_code"]),
+			("Failed", "NOT_QUEUED"),
+		)
+		self.assertFalse(frappe.db.get_value(ai_jobs.DOCTYPE, job.name, "running"))

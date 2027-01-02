@@ -17,6 +17,7 @@ import hashlib
 import json
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta
+from functools import partial
 
 import frappe
 from frappe import _
@@ -337,7 +338,8 @@ def access_problem(job, *, person: str | None = None, model: str | None = None) 
 def validate_settings(doc) -> None:
 	"""TMS Settings, on every save: the day's run count is Vecto's (set directly when a run starts); a save through
 	Desk, REST or the settings screen keeps it as stored."""
-	doc.set(COUNTER, frappe.db.get_single_value("TMS Settings", COUNTER, cache=False))
+	# Under the counter's lock, so a run starting meanwhile isn't lost when the save rewrites the Single.
+	doc.set(COUNTER, frappe.db.get_single_value("TMS Settings", COUNTER, cache=False, for_update=True))
 
 
 def runs_today(*, lock: bool = False) -> int:
@@ -433,23 +435,30 @@ def start(name: str, *, by_hand: bool) -> str | None:
 	if not by_hand:
 		chat._commit()  # the scheduler's own transaction; Run Now commits with the request and its idempotency key
 	if not problem:
-		try:
-			frappe.enqueue(
-				"vecto.services.ai_jobs.execute",
-				queue="long",
-				run=run.name,
-				job_id=f"vecto_ai_job_run:{run.name}",
-				deduplicate=True,
-				enqueue_after_commit=by_hand,
-			)
-		except Exception:
-			if by_hand:
-				raise  # nothing is committed yet: the request fails whole
-			# Committed, but no worker will run it: failed now, so the job isn't held until the stale check.
-			_end_run(run.name, "Failed", _("It couldn't be queued."), code="NOT_QUEUED")
-			chat._commit()
-			raise
+		if by_hand:
+			# Queued once the request commits the run (with its idempotency key).
+			frappe.db.after_commit.add(partial(_queue, run.name))
+		else:
+			_queue(run.name)
 	return run.name
+
+
+def _queue(run: str) -> None:
+	"""Hands a committed run to a worker. If that fails, the run fails now, so its job isn't held until the stale
+	check; the error is logged and raised."""
+	try:
+		frappe.enqueue(
+			"vecto.services.ai_jobs.execute",
+			queue="long",
+			run=run,
+			job_id=f"vecto_ai_job_run:{run}",
+			deduplicate=True,
+			enqueue_after_commit=False,
+		)
+	except Exception:
+		_end_run(run, "Failed", _("It couldn't be queued."), code="NOT_QUEUED")
+		chat._commit()
+		raise
 
 
 def _end_run(name: str, status: str, reason: str, *, code: str | None = None) -> None:
@@ -543,6 +552,10 @@ def execute(run: str) -> None:
 			_save_job(job)
 		chat._commit()
 		return
+	# What the person may read as it runs, not when it was queued: their access may have changed meanwhile.
+	doc.access_key = access_key(doc.run_as)
+	_save_run(doc)
+	chat._commit()
 	frappe.set_user(doc.run_as)
 	answer = JobAnswer(doc, job)
 	try:
@@ -715,6 +728,8 @@ class JobAnswer(chat.Answer):
 		if code and code not in {p.get("code") for p in self.parts if p["type"] == "problem"}:
 			self.parts.append({"type": "problem", "code": code, "message": chat._problem_text(code)})
 		problem = next((p for p in self.parts if p["type"] == "problem"), None)
+		if run.access_key and access_key(self.doc.person) != run.access_key:
+			run.access_key = None  # their access changed while it ran: nobody can be matched to what it read
 		run.update(
 			{
 				"status": "Done" if status == "done" else "Failed",
@@ -816,11 +831,17 @@ def access_key(user: str) -> str:
 	"""What a person may read, as far as Vecto can tell: their roles and User Permissions."""
 	roles = sorted(_roles(user) - {"All", "Guest", "Desk User"})
 	limits = sorted(
-		(r.allow, r.for_value, cstr(r.applicable_for), cint(r.apply_to_all_doctypes))
+		(
+			r.allow,
+			r.for_value,
+			cstr(r.applicable_for),
+			cint(r.apply_to_all_doctypes),
+			cint(r.hide_descendants),
+		)
 		for r in frappe.get_all(
 			"User Permission",
 			filters={"user": user},
-			fields=["allow", "for_value", "applicable_for", "apply_to_all_doctypes"],
+			fields=["allow", "for_value", "applicable_for", "apply_to_all_doctypes", "hide_descendants"],
 		)
 	)
 	return hashlib.sha256(json.dumps([roles, limits], default=str).encode()).hexdigest()[:32]
