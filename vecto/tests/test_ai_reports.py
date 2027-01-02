@@ -499,6 +499,24 @@ class TestAiReports(FrappeTestCase):
 		self.assertTrue(out["ok"], out["errors"])
 		self.assertNotIn("secret", json.dumps(out["preview"]))
 
+	def test_an_admins_stale_delete_doesnt_show_a_private_name(self):
+		name = self.saved(title=f"{TITLE} secret")
+		frappe.set_user(self.admin)
+		out = ai_reports.delete(name, modified="2020-01-01 00:00:00", dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertNotIn("secret", json.dumps(out))
+
+	def test_text_that_isnt_json_is_refused_with_a_code(self):
+		from vecto.mcp import registry
+
+		frappe.set_user(self.dispatcher)
+		with self.assertRaises(VectoError) as e:
+			ai_reports.run("{not json")
+		self.assertEqual(e.exception.code, "INVALID_VALUE")
+		with READY:
+			out = registry.get_spec("vecto_ai_reports_save").wrapper(values="{not json", dry_run=True)
+		self.assertEqual(out["errors"][0]["code"], "INVALID_VALUE")
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):

@@ -12,7 +12,13 @@ from vecto.services import ai_reports
 
 
 def _json(value):
-	return frappe.parse_json(value) if isinstance(value, str) else value
+	"""JSON text as an object; text that isn't JSON goes on as it is, for the service to refuse with INVALID_VALUE."""
+	if not isinstance(value, str):
+		return value
+	try:
+		return frappe.parse_json(value)
+	except ValueError:
+		return value
 
 
 @frappe.whitelist(methods=["GET"])

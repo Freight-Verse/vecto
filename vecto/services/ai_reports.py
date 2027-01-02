@@ -364,7 +364,8 @@ def _labels(spec: dict, keys: set) -> dict:
 	df = _field(spec["doctype"], field)
 	if df.fieldtype == "Link" and df.options == "User":
 		# A person's full name, as Vecto shows it everywhere (a dispatcher, an owner), not their login.
-		# In one query, not one per person. Full names are what Vecto shows for a person everywhere (as get_fullname).
+		# In one query, not one per person. A person's full name isn't private to desk users: Frappe sends every
+		# user's name to each of them at sign-in (boot user_info, for avatars and Assigned To).
 		names = frappe.get_all(
 			"User", filters={"name": ["in", [k for k in keys if k] or [""]]}, fields=["name", "full_name"]
 		)
@@ -725,6 +726,9 @@ def save(values: dict, *, dry_run: bool = True) -> dict:
 			)
 		]
 		return result
+	if values is not None and not isinstance(values, dict):
+		result["errors"] = [_error("INVALID_VALUE", _("values is an object."), field="values")]
+		return result
 	values = dict(values or {})
 	errors = [
 		_error("FIELD_NOT_EDITABLE", _("{0} can't be set here.").format(k), field=k)
@@ -820,11 +824,16 @@ def _own(report: str, ptype: str):
 	return doc, None
 
 
+def _shown_name(doc) -> str:
+	"""The report's name for someone who may open it, else its number (a TMS Admin deleting one by ID)."""
+	return doc.title if frappe.has_permission(DOCTYPE, "read", doc) else doc.report_number
+
+
 def _stale(doc, modified: str | None) -> dict | None:
 	if modified and get_datetime(modified) != get_datetime(doc.modified):
 		return _error(
 			"RECORD_CHANGED",
-			_("{0} was changed after you opened it.").format(doc.title),
+			_("{0} was changed after you opened it.").format(_shown_name(doc)),
 			_("Open it again, then make your change."),
 		)
 	return None
@@ -841,6 +850,9 @@ def update(report: str, values: dict, *, modified: str | None = None, dry_run: b
 	result["modified"] = cstr(doc.modified)
 	if stale := _stale(doc, modified):
 		result["errors"] = [stale]
+		return result
+	if values is not None and not isinstance(values, dict):
+		result["errors"] = [_error("INVALID_VALUE", _("values is an object."), field="values")]
 		return result
 	values = dict(values or {})
 	errors = [
@@ -932,7 +944,7 @@ def delete(report: str, *, modified: str | None = None, dry_run: bool = True) ->
 				DOCTYPE,
 				doc.name,
 				"title",
-				doc.title if frappe.has_permission(DOCTYPE, "read", doc) else doc.report_number,
+				_shown_name(doc),
 				None,
 			)
 		],
