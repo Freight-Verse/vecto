@@ -514,8 +514,8 @@ class TestAIJobs(FrappeTestCase):
 			{(i["kind"], i["record"]) for i in seen["items"]},
 			{("Flag", self.carrier), ("Flag", self.other), ("Draft", self.carrier)},
 		)
-		# Set up as the job's person is (the same roles, no limits): they read what it read, so the answer shows.
-		self.assertTrue(all(i["answer_visible"] for i in seen["items"]))
+		# The same roles and no limits still don't prove they read what the job's person read (an Only Me report).
+		self.assertFalse(any(i["answer_visible"] for i in seen["items"]))
 		frappe.set_user(self.finance)  # not a recipient
 		self.assertNotIn(run, {i["run"] for i in ai_jobs.items(limit=50)["items"]})
 		# A recipient limited to one carrier sees only that carrier's items, and not the run's answer.
@@ -594,11 +594,11 @@ class TestAIJobs(FrappeTestCase):
 		)
 		got = ai_jobs.get(job.name)
 		self.assertEqual(got["run"]["name"], run)
-		self.assertEqual(got["run"]["answer"], "Done.")  # set up as the job's person is
+		self.assertIsNone(got["run"]["answer"])  # only the job's own person reads the answer (review, #309)
 		frappe.set_user(self.ops)
 		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
 		frappe.set_user(self.admin)
-		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
+		self.assertIsNone(ai_jobs.get(job.name)["run"]["answer"])
 		frappe.set_user(self.finance)
 		self.assertNotIn(
 			job.name, {i["name"] for i in ai_jobs.search(query="Search finds me", limit=50)["items"]}

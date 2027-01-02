@@ -849,12 +849,11 @@ def access_key(user: str) -> str:
 
 def _sees_everything(viewer: str, run) -> bool:
 	"""Whether the run's answer shows (decision 7: to people who may read every record it used). A tool's result
-	doesn't name every record it read, so Vecto shows it only to someone who reads as the job's person did when it
-	ran (the same roles and User Permissions: the person while theirs are unchanged, or a recipient set up the
-	same), and to TMS Admins with no User Permissions. Others see the items about records they may read."""
-	if can_manage(viewer) and not frappe.db.exists("User Permission", {"user": viewer}):
-		return True
-	return bool(run.access_key) and access_key(viewer) == run.access_key
+	doesn't name every record it read, and no role check proves another person reads the same: records can be
+	shared, owner-only (a saved report for Only Me) or limited by value. So only the job's person sees it, while
+	their roles and User Permissions are as they were when it ran; everyone else, TMS Admins too, sees the items
+	about records they may read."""
+	return viewer == run.run_as and bool(run.access_key) and access_key(viewer) == run.access_key
 
 
 def _item_visible(item, viewer: str) -> bool:
