@@ -1151,7 +1151,18 @@ class TestVectoToolsOverMcp(McpTestCase):
 			spec={"doctype": "Load Order", "group_by": "status_category", "show_as": "bar"},
 		)
 		self.assertLessEqual(
-			{"spec", "rows", "left_out", "total", "show_as", "description", "columns", "currencies", "units"},
+			{
+				"spec",
+				"rows",
+				"left_out",
+				"total",
+				"show_as",
+				"description",
+				"columns",
+				"currencies",
+				"units",
+				"range",
+			},
 			set(ran),
 		)
 		self.assertEqual(set(ran["description"]), {"data", "period", "grouped_by", "measure"})

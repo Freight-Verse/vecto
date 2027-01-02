@@ -389,6 +389,13 @@ def _labels(spec: dict, keys: set) -> dict:
 	return {k: cstr(k) for k in keys if k}
 
 
+def _counted(spec: dict) -> dict | None:
+	if not spec.get("date_field"):
+		return None
+	first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
+	return {"from": str(first), "to": str(last)}
+
+
 def describe(spec: dict) -> dict:
 	"""The spec in words, as board 185 shows it: Data, Period, Grouped By, Measure."""
 	doctype = spec["doctype"]
@@ -529,6 +536,8 @@ def run(spec) -> dict:
 			{"key": "label", "label": desc["grouped_by"] if group else _("Records")},
 			{"key": "value", "label": desc["measure"]},
 		],
+		# The days it counted, for a rolling range too, so a screen can offer to keep them fixed (board 185).
+		"range": _counted(spec),
 		"currencies": sorted({r["currency"] for r in shown if r["currency"]}),
 		"units": sorted({r["unit"] for r in shown if r["unit"]}),
 	}
