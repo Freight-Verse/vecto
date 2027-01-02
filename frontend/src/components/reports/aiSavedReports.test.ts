@@ -8,7 +8,9 @@ vi.mock("frappe-ui", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	const Dialog = Object.assign(
 		dc({
+			name: "Dialog",
 			props: { open: Boolean },
+			emits: ["update:open"],
 			setup:
 				(p, { slots }) =>
 				() =>
@@ -354,6 +356,22 @@ describe("Save as Report", () => {
 			values: { spec: { show_as: "table" } },
 		})
 		expect(button(w, "Save Report").attributes("disabled")).toBeUndefined()
+	})
+
+	it("stays open while Save Report is being sent", async () => {
+		post.mockResolvedValueOnce(PREVIEW)
+		const w = open()
+		await flushPromises()
+		let done!: (r: unknown) => void
+		post.mockImplementationOnce(() => new Promise((r) => (done = r)))
+		await button(w, "Save Report").trigger("click")
+		expect(button(w, "Cancel").attributes("disabled")).toBeDefined()
+		w.findComponent({ name: "Dialog" }).vm.$emit("update:open", false) // Esc or the backdrop
+		await flushPromises()
+		expect(w.emitted("update:open")).toBeUndefined()
+		done({ ok: true, dry_run: false, report: "r9" })
+		await flushPromises()
+		expect(w.emitted("saved")?.[0]).toEqual(["r9"])
 	})
 
 	it("offers no rolling range for an answer asked for fixed days", async () => {

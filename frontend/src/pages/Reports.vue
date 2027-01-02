@@ -521,11 +521,19 @@ const seriesView = ref<"chart" | "table">("chart")
 
 // From Vecto AI shows for someone who can save a report or open one (or who has a link to one).
 const aiShown = ref(picked.ai)
-get<SavedReportList>(AI_SEARCH, { limit: 1 })
-	.then((list) => {
-		if (list.can_save || list.items.length) aiShown.value = true
-	})
-	.catch(() => {}) // the four reports still work
+function checkAiTab() {
+	get<SavedReportList>(AI_SEARCH, { limit: 1 })
+		.then((list) => {
+			if (list.can_save || list.items.length) aiShown.value = true
+		})
+		.catch(() => {}) // the four reports still work
+}
+checkAiTab()
+// A report shared with them while the page is open: the tab appears without a reload.
+useLive(
+	() => checkAiTab(),
+	() => (aiShown.value ? null : { doctypes: ["Vecto AI Saved Report"] }),
+)
 const tabOptions = computed(() => [
 	...REPORT_TABS.map((t) => ({ label: tabLabel(t), value: t })),
 	...(aiShown.value ? [{ label: __("From Vecto AI"), value: AI_TAB }] : []),

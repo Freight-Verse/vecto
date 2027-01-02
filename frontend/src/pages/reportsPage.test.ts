@@ -60,7 +60,8 @@ vi.mock("@/components/reports/AiSavedReports.vue", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	return { default: dc({ setup: () => () => h("div", { "data-part": "vecto.reports.ai" }) }) }
 })
-vi.mock("@/realtime", () => ({ useLive: vi.fn() }))
+const useLive = vi.fn()
+vi.mock("@/realtime", () => ({ useLive: (...a: unknown[]) => useLive(...a) }))
 // The report the page shows; the From Vecto AI list is answered on its own (`saved`).
 const get = vi.fn()
 const saved = vi.fn()
@@ -101,6 +102,25 @@ describe("Reports page", () => {
 			shareable_roles: [],
 		})
 		expect(await tabs()).toContain("From Vecto AI")
+	})
+
+	it("shows From Vecto AI once a report is shared with them while the page is open", async () => {
+		get.mockReturnValue(new Promise(() => {}))
+		const w = mount(Reports)
+		await flushPromises()
+		expect(w.find('[data-test="tabs"]').text()).not.toContain("From Vecto AI")
+		const watcher = useLive.mock.calls.find(([, options]) =>
+			JSON.stringify((options as () => unknown)()).includes("Vecto AI Saved Report"),
+		)!
+		saved.mockResolvedValue({
+			items: [{ name: "r1" }],
+			next_cursor: null,
+			can_save: false,
+			shareable_roles: [],
+		})
+		;(watcher[0] as () => void)()
+		await flushPromises()
+		expect(w.find('[data-test="tabs"]').text()).toContain("From Vecto AI")
 	})
 
 	it("opens From Vecto AI from its link without reading one of the four reports", async () => {

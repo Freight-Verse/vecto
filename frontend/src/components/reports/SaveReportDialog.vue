@@ -2,7 +2,9 @@
 	<!-- Save as Report (brief 0052, board 185): name it, bar chart or table, rolling or the days it counted, who can
 	     see it. The preview below follows every change (a dry run); Save Report sends the previewed values with the
 	     preview's key, so a double click saves once. -->
-	<Dialog v-model:open="open" size="2xl" bare>
+	<!-- While Save Report is being sent the dialog stays open (Esc, the backdrop, Close and Cancel do nothing), so its
+	     key isn't lost and a second save can't make the report twice. -->
+	<Dialog :open="open" size="2xl" bare @update:open="(v: boolean) => !saving && (open = v)">
 		<div class="flex max-h-[calc(100vh-48px)] flex-col text-shell" data-part="vecto.reports.ai.save">
 			<div class="flex items-start gap-2.5 border-b border-vecto-line px-4 pb-3 pt-3.5">
 				<div class="min-w-0 flex-1">
@@ -22,6 +24,7 @@
 					icon="lucide-x"
 					:aria-label="__('Close')"
 					:tooltip="__('Close (Esc)')"
+					:disabled="saving"
 					@click="open = false"
 				/>
 			</div>
@@ -118,7 +121,7 @@
 
 			<div class="flex items-center gap-2 border-t border-vecto-line bg-vecto-surface px-4 py-2.5">
 				<span class="flex-1" />
-				<Button :label="__('Cancel')" @click="open = false" />
+				<Button :label="__('Cancel')" :disabled="saving" @click="open = false" />
 				<Button
 					variant="solid"
 					:label="__('Save Report')"
