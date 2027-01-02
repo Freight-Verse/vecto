@@ -513,8 +513,8 @@ class TestAIJobs(FrappeTestCase):
 			{(i["kind"], i["record"]) for i in seen["items"]},
 			{("Flag", self.carrier), ("Flag", self.other), ("Draft", self.carrier)},
 		)
-		# Same roles, no limits, still not the answer: roles don't prove what the job's person read (review).
-		self.assertFalse(any(i["answer_visible"] for i in seen["items"]))
+		# Set up as the job's person is (the same roles, no limits): they read what it read, so the answer shows.
+		self.assertTrue(all(i["answer_visible"] for i in seen["items"]))
 		frappe.set_user(self.finance)  # not a recipient
 		self.assertNotIn(run, {i["run"] for i in ai_jobs.items(limit=50)["items"]})
 		# A recipient limited to one carrier sees only that carrier's items, and not the run's answer.
@@ -593,7 +593,7 @@ class TestAIJobs(FrappeTestCase):
 		)
 		got = ai_jobs.get(job.name)
 		self.assertEqual(got["run"]["name"], run)
-		self.assertIsNone(got["run"]["answer"])  # only the job's person and TMS Admins read the answer
+		self.assertEqual(got["run"]["answer"], "Done.")  # set up as the job's person is
 		frappe.set_user(self.ops)
 		self.assertEqual(ai_jobs.get(job.name)["run"]["answer"], "Done.")
 		frappe.set_user(self.admin)
@@ -983,3 +983,45 @@ class TestAIJobs(FrappeTestCase):
 			self.assertFalse(frappe.db.get_value(ai_jobs.DOCTYPE, job.name, "running"))
 		finally:
 			frappe.db.set_value("User", gone, "enabled", 1)
+
+	# --- review fixes (local Codex, round 7) -----------------------------------------------------------------------
+	def test_the_answer_hides_once_the_person_reads_less_than_when_it_ran(self):
+		narrowed = person("narrowed", "Dispatcher")
+		job, _run = self.flagged_run(self.carrier, title="Narrowed later")
+		ai_jobs.save(job.name, {"run_as": narrowed}, dry_run=False)
+		job, _run = self.flagged_run(self.carrier, title="Narrowed later")  # a run as them
+		ai_jobs.save(job.name, {"run_as": narrowed}, dry_run=False)
+		run, _q = self.start(frappe.get_doc(ai_jobs.DOCTYPE, job.name))
+		self.execute(run, says("Their answer."))
+		frappe.set_user(narrowed)
+		self.assertEqual(ai_jobs.get(job.name, run=run)["run"]["answer"], "Their answer.")
+		frappe.set_user("Administrator")
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": narrowed, "allow": "Carrier", "for_value": self.carrier}
+		).insert()
+		frappe.set_user(narrowed)
+		self.assertIsNone(ai_jobs.get(job.name, run=run)["run"]["answer"])
+
+	def test_a_limited_admin_doesnt_see_the_answer(self):
+		job, _run = self.flagged_run(self.carrier, title="Limited admin")
+		boss = person("boss", "TMS Admin")
+		if not frappe.db.exists("User Permission", {"user": boss}):
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": boss, "allow": "Carrier", "for_value": self.other}
+			).insert()
+		frappe.set_user(boss)
+		self.assertIsNone(ai_jobs.get(job.name)["run"]["answer"])
+
+	def test_a_time_with_seconds_is_kept_to_the_minute(self):
+		job = self.job(at_time="06:00:30")
+		self.assertEqual(str(frappe.db.get_value(ai_jobs.DOCTYPE, job.name, "at_time")), "6:00:00")
+
+	def test_my_largest_chats_leave_out_scheduled_jobs(self):
+		from vecto.services import ai_usage
+
+		job = self.job(title="Not a chat")
+		run, _q = self.start(job)
+		self.execute(run, says("Nothing to flag."))
+		frappe.set_user(self.ops)
+		largest = ai_usage.summary("today")["me"]["largest_conversations"]
+		self.assertEqual([c for c in largest if not c.get("conversation")], [])

@@ -310,7 +310,8 @@ def _largest(user: str, start, keys: str = "all") -> list:
 			SUM(COALESCE(u.input_tokens, 0) + COALESCE(u.output_tokens, 0)) AS tokens
 		FROM `tabVecto AI Usage` u
 		LEFT JOIN `tabVecto AI Conversation` c ON c.name = u.conversation AND c.person = u.person
-		WHERE u.person = %(user)s AND u.day >= %(start)s AND (%(kind)s IS NULL OR u.key_kind = %(kind)s)
+		WHERE u.person = %(user)s AND u.day >= %(start)s AND u.key_kind != 'Job'
+			AND (%(kind)s IS NULL OR u.key_kind = %(kind)s)
 		GROUP BY u.conversation, c.name, c.title, u.model, u.own_model
 		""",
 		{

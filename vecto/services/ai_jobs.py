@@ -193,6 +193,16 @@ def _blank(value) -> bool:
 	return value is None or value == ""
 
 
+def _same(field: str, was, now) -> bool:
+	"""A field unchanged by a save: a time read back from the database (a timedelta) equals the same time as text."""
+	if field == "at_time" and not (_blank(was) or _blank(now)):
+		try:
+			return get_time(was) == get_time(now)
+		except Exception:
+			return False
+	return cstr(was) == cstr(now)
+
+
 def _problems_for(doc, before) -> list[dict]:
 	"""The problems a save must fix. A job whose person later lost access is kept: its runs are skipped (decision 8),
 	so saving another field (pausing it, say) doesn't need that fixed first; changing who or what it runs as does.
@@ -205,7 +215,7 @@ def _problems_for(doc, before) -> list[dict]:
 	if before is None:
 		return errors
 	if all(
-		cstr(before.get(f)) == cstr(doc.get(f)) for f in ("run_as", "model", "schedule", "at_time", "weekday")
+		_same(f, before.get(f), doc.get(f)) for f in ("run_as", "model", "schedule", "at_time", "weekday")
 	):
 		errors = [e for e in errors if e["field"] not in ("run_as", "model")]
 	if roles(before.get("recipients")) == roles(doc.get("recipients")):
@@ -247,6 +257,13 @@ def validate_job(doc) -> None:
 	if not (frappe.flags.vecto_ai_jobs_save or can_manage()):
 		frappe.throw(_("Only a TMS Admin changes scheduled AI jobs."), frappe.PermissionError)
 	before = doc.get_doc_before_save()
+	if not _blank(doc.at_time):
+		try:  # to the minute: the scheduler runs on minutes, and seconds would make a time already past count as next
+			at = get_time(doc.at_time)
+			if at.second or at.microsecond:
+				doc.at_time = at.replace(second=0, microsecond=0).strftime("%H:%M:%S")
+		except Exception:
+			pass  # _problems says so
 	if not frappe.flags.vecto_ai_jobs_save:
 		# Next Run is worked out below; the rest only Vecto sets while it runs the job.
 		doc.next_run = before.next_run if before else None
@@ -258,8 +275,8 @@ def validate_job(doc) -> None:
 	errors = _problems_for(doc, before)
 	if errors:
 		frappe.throw(errors[0]["message"], frappe.ValidationError)
-	timing = not before or any(
-		cstr(before.get(f)) != cstr(doc.get(f)) for f in ("schedule", "at_time", "weekday", "active")
+	timing = not before or not all(
+		_same(f, before.get(f), doc.get(f)) for f in ("schedule", "at_time", "weekday", "active")
 	)
 	if not cint(doc.active):
 		doc.next_run = None
@@ -397,6 +414,7 @@ def start(name: str, *, by_hand: bool) -> str | None:
 			"started": now,
 			"finished": now if problem else None,
 			"run_as": job.run_as,
+			"access_key": access_key(job.run_as),
 			"model": job.model,
 			"prompt": job.prompt,
 			"by_hand": 1 if by_hand else 0,
@@ -794,12 +812,28 @@ def flag(doctype: str, record: str, note: str, *, dry_run: bool = True) -> dict:
 	return result
 
 
-def _sees_everything(viewer: str, person: str) -> bool:
+def access_key(user: str) -> str:
+	"""What a person may read, as far as Vecto can tell: their roles and User Permissions."""
+	roles = sorted(_roles(user) - {"All", "Guest", "Desk User"})
+	limits = sorted(
+		(r.allow, r.for_value, cstr(r.applicable_for), cint(r.apply_to_all_doctypes))
+		for r in frappe.get_all(
+			"User Permission",
+			filters={"user": user},
+			fields=["allow", "for_value", "applicable_for", "apply_to_all_doctypes"],
+		)
+	)
+	return hashlib.sha256(json.dumps([roles, limits], default=str).encode()).hexdigest()[:32]
+
+
+def _sees_everything(viewer: str, run) -> bool:
 	"""Whether the run's answer shows (decision 7: to people who may read every record it used). A tool's result
-	doesn't name every record it read, and roles or User Permissions don't prove access (shares, owner-only reads,
-	limits to other values), so only the job's person and TMS Admins see it; others see the items about records
-	they may read."""
-	return viewer == person or can_manage(viewer)
+	doesn't name every record it read, so Vecto shows it only to someone who reads as the job's person did when it
+	ran (the same roles and User Permissions: the person while theirs are unchanged, or a recipient set up the
+	same), and to TMS Admins with no User Permissions. Others see the items about records they may read."""
+	if can_manage(viewer) and not frappe.db.exists("User Permission", {"user": viewer}):
+		return True
+	return bool(run.access_key) and access_key(viewer) == run.access_key
 
 
 def _item_visible(item, viewer: str) -> bool:
@@ -871,7 +905,7 @@ def _shaped_item(item, run, job, viewer: str) -> dict:
 		"preview": chat._json(item.preview, None) if item.kind == "Draft" else None,
 		"digest": preview_digest(item.preview) if item.kind == "Draft" else None,
 		"found": str(run.started),
-		"answer_visible": _sees_everything(viewer, run.run_as),
+		"answer_visible": _sees_everything(viewer, run),
 	}
 
 
@@ -887,7 +921,9 @@ def items(limit: int = 20) -> dict:
 	runs = {
 		r.name: r
 		for r in frappe.get_all(
-			RUN, filters={"job": ("in", list(jobs))}, fields=["name", "job", "started", "run_as"]
+			RUN,
+			filters={"job": ("in", list(jobs))},
+			fields=["name", "job", "started", "run_as", "access_key"],
 		)
 	}
 	if not runs:
@@ -1105,6 +1141,8 @@ RUN_FIELDS = [
 	"name",
 	"job",
 	"status",
+	"run_as",
+	"access_key",
 	"reason",
 	"started",
 	"finished",
@@ -1219,7 +1257,7 @@ def get(job: str, run: str | None = None, cursor: str | None = None, limit: int 
 
 def _run_detail(run, job) -> dict:
 	user = frappe.session.user
-	sees = _sees_everything(user, run.run_as)
+	sees = _sees_everything(user, run)
 	counts = _counts([run.name])
 	return {
 		**_shaped_run(run, counts),
