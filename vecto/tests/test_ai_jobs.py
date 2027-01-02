@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, get_datetime, getdate, now_datetime
+from frappe.utils import add_days, add_to_date, get_datetime, getdate, now_datetime
 
 from vecto.mcp import registry
 from vecto.mcp.registry import vecto_tool
@@ -99,6 +99,29 @@ def open_case(title: str, dry_run: bool = True, idempotency_key: str | None = No
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+@vecto_tool(read_only=False, idempotent=True, name="vecto_testjobs_call")
+def check_call(carrier_id: str, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+	"""WRITE: Test tool: log a call on a carrier, at now unless a time is given (like a check call).
+
+	Args:
+		carrier_id: The carrier.
+		dry_run: Preview only.
+		idempotency_key: Required for a commit.
+	"""
+	if not dry_run:
+		COMMITS.append({"carrier": carrier_id, "user": frappe.session.user, "key": idempotency_key})
+	at = str(now_datetime().replace(microsecond=0))
+	change = {"doctype": "Carrier", "name": carrier_id, "field": "last_call", "from": None, "to": at}
+	return {
+		"ok": True,
+		"dry_run": bool(dry_run),
+		"replayed": False,
+		"preview": {"changes": [change]},
+		"errors": [],
+	}
+
+
 def person(name: str, *roles: str) -> str:
 	"""A user of this test module only (AGENTS tests never change the shared test users)."""
 	email = f"_test_aijobs_{name}@example.com"
@@ -151,6 +174,7 @@ class TestAIJobs(FrappeTestCase):
 			"vecto_testjobs_block",
 			"vecto_testjobs_note",
 			"vecto_testjobs_open",
+			"vecto_testjobs_call",
 		):
 			registry._REGISTRY.pop(name, None)
 		super().tearDownClass()
@@ -861,3 +885,36 @@ class TestAIJobs(FrappeTestCase):
 			self.assertEqual(ai_jobs.run_now(job.name, dry_run=True)["errors"][0]["code"], "DAILY_LIMIT")
 		finally:
 			frappe.db.set_single_value("TMS Settings", "ai_job_runs_per_day", 200)
+
+	# --- review fixes (local Codex, round 5) -----------------------------------------------------------------------
+	def test_a_run_started_by_another_request_counts_as_running(self):
+		job = self.job()
+		# The other request's run isn't in this transaction's snapshot yet; the job's pointer already is.
+		frappe.db.set_value(ai_jobs.DOCTYPE, job.name, "running", "run-started-elsewhere")
+		self.assertEqual(ai_jobs.run_now(job.name, dry_run=True)["errors"][0]["code"], "RUNNING")
+		with self.assertRaises(Exception) as e, patch("vecto.services.ai_jobs.frappe.enqueue"):
+			ai_jobs.start(job.name, by_hand=True)
+		self.assertEqual(e.exception.code, "RUNNING")
+
+	def test_a_default_time_counts_from_when_the_draft_was_made(self):
+		run = self.drafted(("vecto_testjobs_call", {"carrier_id": self.carrier}))
+		# The run started well before the model proposed the call; the call's time is "now" when it was drafted.
+		frappe.db.set_value(ai_jobs.RUN, run, "started", add_to_date(now_datetime(), minutes=-10))
+		[draft] = frappe.get_doc(ai_jobs.RUN, run).items
+		# Drafted three minutes ago: its time was "now" then, and is later now.
+		drafted = add_to_date(now_datetime(), minutes=-3).replace(microsecond=0)
+		shown = json.loads(draft.preview)
+		shown["changes"][0]["to"] = str(drafted)
+		frappe.db.set_value(ai_jobs.ITEM, draft.name, {"preview": json.dumps(shown), "previewed_at": drafted})
+		frappe.set_user(self.peer)
+		done = ai_jobs.confirm(run, draft.name, dry_run=False, idempotency_key="call-1")
+		self.assertTrue(done["ok"], done["errors"])
+
+	def test_job_usage_keeps_its_job_number_after_the_run_goes(self):
+		job = self.job()
+		run, _q = self.start(job)
+		self.execute(run, says("Nothing to flag."))
+		ai_jobs.delete(job.name, dry_run=False)
+		self.assertEqual(
+			frappe.get_all("Vecto AI Usage", filters={"answer": run}, pluck="job"), [job.job_number]
+		)

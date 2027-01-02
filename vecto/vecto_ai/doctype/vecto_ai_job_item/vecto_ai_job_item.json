@@ -12,6 +12,7 @@
   "tool",
   "args",
   "preview",
+  "previewed_at",
   "settled_by",
   "settled_at"
  ],
@@ -65,6 +66,13 @@
    "label": "Preview"
   },
   {
+   "fieldname": "previewed_at",
+   "fieldtype": "Datetime",
+   "label": "Previewed At",
+   "read_only": 1,
+   "description": "When the preview was made: a time that defaults to now counts from here."
+  },
+  {
    "fieldname": "settled_by",
    "fieldtype": "Link",
    "label": "Settled By",
@@ -77,7 +85,7 @@
   }
  ],
  "links": [],
- "modified": "2027-01-02 18:00:00.000000",
+ "modified": "2027-01-02 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto AI",
  "name": "Vecto AI Job Item",

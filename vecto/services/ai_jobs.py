@@ -348,13 +348,22 @@ def run_due() -> None:
 			frappe.log_error(title="Vecto AI job didn't start", message=frappe.get_traceback())
 
 
+def _is_running(job) -> bool:
+	"""A run is going: the job points at it. Only finishing or failing a run clears the pointer, in the same save;
+	the run itself may be missing from this transaction's snapshot when another request just started it, so it
+	counts as running unless it is found finished."""
+	if not job.running:
+		return False
+	return frappe.db.get_value(RUN, job.running, "status") in (None, "Running")
+
+
 def start(name: str, *, by_hand: bool) -> str | None:
 	"""Starts one run of a job, or records it Skipped. Returns the run, or None when it was still running."""
 	job = frappe.get_doc(DOCTYPE, name, for_update=True)
 	now = now_datetime()
 	if not by_hand and not (cint(job.active) and job.next_run and get_datetime(job.next_run) <= now):
 		return None  # paused or moved since run_due picked it
-	if job.running and frappe.db.get_value(RUN, job.running, "status") == "Running":
+	if _is_running(job):
 		if by_hand:
 			raise VectoError("RUNNING", _("This job is running now."), _("Wait for it to finish."))
 		# Still running: this time is skipped, not queued (decision 4); it's due again next time.
@@ -690,6 +699,7 @@ class JobAnswer(chat.Answer):
 					"person": self.doc.person,
 					"day": getdate(self.doc.creation),
 					"answer": self.run_name,
+					"job": self.job.job_number,  # kept when the run goes (after 90 days, or with its job)
 					"conversation": None,
 					"model": model,
 					"own_model": None,
@@ -707,7 +717,7 @@ def add_item(run_name: str, values: dict) -> bool:
 	run = frappe.get_doc(RUN, run_name, for_update=True)
 	if run.status != "Running" or len(run.items) >= MAX_ITEMS:
 		return False
-	run.append("items", {**values, "state": "Open"})
+	run.append("items", {**values, "state": "Open", "previewed_at": now_datetime()})
 	_save_run(run)
 	return True
 
@@ -932,7 +942,9 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 		result["preview"] = fresh.get("preview")
 		# The change made is the one the item shows: a record changed since (a counter offer, a new rate) is refused,
 		# and the item then shows today's preview to confirm again.
-		same = chat._same_change(chat._json(row.preview, None), fresh.get("preview"), made=doc.started)
+		same = chat._same_change(
+			chat._json(row.preview, None), fresh.get("preview"), made=row.previewed_at or doc.started
+		)
 		result["changed"] = not same
 		if dry_run:
 			result["ok"] = True
@@ -943,6 +955,7 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 				{**fresh["preview"], "changes": chat._titled(fresh["preview"].get("changes") or [])},
 				default=str,
 			)
+			row.previewed_at = now_datetime()
 			_save_run(doc)
 			result["errors"] = [
 				_error(
@@ -1304,7 +1317,7 @@ def run_now(job: str, *, dry_run: bool = True) -> dict:
 		result["errors"] = [_error("NOT_FOUND", _("That job wasn't found."))]
 		return result
 	doc = frappe.get_doc(DOCTYPE, job)
-	if doc.running and frappe.db.get_value(RUN, doc.running, "status") == "Running":
+	if _is_running(doc):
 		result["errors"] = [_error("RUNNING", _("This job is running now."), _("Wait for it to finish."))]
 		return result
 	problem = access_problem(doc)

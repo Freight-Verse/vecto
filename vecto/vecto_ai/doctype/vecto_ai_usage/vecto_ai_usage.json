@@ -11,6 +11,7 @@
   "day",
   "answer",
   "conversation",
+  "job",
   "key_kind",
   "model",
   "own_model",
@@ -52,6 +53,13 @@
    "description": "The chat's ID; kept after the chat is deleted."
   },
   {
+   "fieldname": "job",
+   "fieldtype": "Data",
+   "label": "Scheduled Job",
+   "read_only": 1,
+   "description": "The scheduled AI job's number, for a job's run."
+  },
+  {
    "fieldname": "key_kind",
    "fieldtype": "Select",
    "label": "Key",
@@ -91,7 +99,7 @@
  "istable": 0,
  "issingle": 0,
  "links": [],
- "modified": "2027-01-02 18:00:00.000000",
+ "modified": "2027-01-02 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto AI",
  "name": "Vecto AI Usage",
