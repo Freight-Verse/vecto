@@ -466,6 +466,39 @@ class TestAiReports(FrappeTestCase):
 			rows = self.rows(group_by="dispatcher")
 		self.assertEqual(sorted(r["label"] for r in rows), ["Dispatcher", "TMS Finance"])
 
+	def test_only_me_takes_a_clear_yes_or_no(self):
+		frappe.set_user(self.dispatcher)
+		with READY:
+			odd = ai_reports.save(
+				{"title": TITLE, "spec": self.spec(), "only_me": "maybe", "roles": ["Dispatcher"]},
+				dry_run=True,
+			)
+			yes = ai_reports.save(
+				{"title": TITLE, "spec": self.spec(), "only_me": "true", "roles": ["Dispatcher"]},
+				dry_run=False,
+			)
+		self.assertEqual(odd["errors"][0]["code"], "INVALID_OPTION")
+		self.assertEqual(frappe.db.get_value(ai_reports.DOCTYPE, yes["report"], "only_me"), 1)
+
+	def test_an_update_with_from_and_to_makes_the_range_fixed(self):
+		today = nowdate()
+		name = self.saved(spec=self.spec(date_field="delivery_date", period="30d"))
+		frappe.set_user(self.dispatcher)
+		window = {"from": add_days(today, -61), "to": add_days(today, -59)}
+		out = ai_reports.update(name, window, dry_run=False)
+		self.assertTrue(out["ok"], out["errors"])
+		spec = json.loads(frappe.db.get_value(ai_reports.DOCTYPE, name, "spec"))
+		self.assertEqual((spec["period"], spec["from"]), ("custom", window["from"]))
+		refused = ai_reports.update(name, {"period": "90d", **window})
+		self.assertEqual(refused["errors"][0]["code"], "INVALID_VALUE")
+
+	def test_an_admin_deleting_a_private_report_doesnt_see_its_name(self):
+		name = self.saved(title=f"{TITLE} secret")
+		frappe.set_user(self.admin)
+		out = ai_reports.delete(name, dry_run=True)
+		self.assertTrue(out["ok"], out["errors"])
+		self.assertNotIn("secret", json.dumps(out["preview"]))
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):

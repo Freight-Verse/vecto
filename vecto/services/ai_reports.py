@@ -683,7 +683,17 @@ def _commit(doc, result: dict, savepoint: str, dry_run: bool) -> bool:
 
 
 def _sharing(values: dict, errors: list) -> tuple[int | None, list[str] | None]:
-	only_me = cint(values["only_me"]) if "only_me" in values else None
+	only_me = None
+	if "only_me" in values:
+		# Only a clear yes or no: cint("true") is 0, which would share a report meant to be private.
+		flag = values["only_me"]
+		flag = flag.strip().lower() if isinstance(flag, str) else flag
+		if flag in (True, 1, "1", "true", "yes"):
+			only_me = 1
+		elif flag in (False, 0, "0", "false", "no"):
+			only_me = 0
+		else:
+			errors.append(_error("INVALID_OPTION", _("Only Me is true or false."), field="only_me"))
 	roles = None
 	if "roles" in values:
 		v = values["roles"]
@@ -846,10 +856,15 @@ def update(report: str, values: dict, *, modified: str | None = None, dry_run: b
 		if not spec.get("date_field"):
 			errors.append(_error("INVALID_VALUE", _("This report has no date range."), field="period"))
 		else:
-			new_spec["period"] = cstr(values.get("period") or spec.get("period"))
+			bounds = {k: values[k] for k in ("from", "to") if values.get(k)}
+			# From and To without a period make a fixed range, as in check(); with a rolling period, check() refuses.
+			period = values.get("period") or ("custom" if bounds else spec.get("period"))
+			new_spec["period"] = cstr(period)
 			new_spec.pop("from", None), new_spec.pop("to", None)
 			if new_spec["period"] == "custom":
-				new_spec.update({"from": values.get("from"), "to": values.get("to")})
+				new_spec.update({"from": spec.get("from"), "to": spec.get("to"), **bounds})
+			else:
+				new_spec.update(bounds)
 	try:
 		new_spec = check(new_spec)
 	except VectoError as e:
@@ -911,7 +926,16 @@ def delete(report: str, *, modified: str | None = None, dry_run: bool = True) ->
 		result["errors"] = [stale]
 		return result
 	result["preview"] = preview(
-		changes=[field_change(DOCTYPE, doc.name, "title", doc.title, None)],
+		# A TMS Admin deletes by ID a report they may not open: its name stays unseen, the number says which.
+		changes=[
+			field_change(
+				DOCTYPE,
+				doc.name,
+				"title",
+				doc.title if frappe.has_permission(DOCTYPE, "read", doc) else doc.report_number,
+				None,
+			)
+		],
 		notifications=[_("Nobody can open it after this. The chat it came from keeps its answer.")],
 	)
 	mark = realtime_mark()
