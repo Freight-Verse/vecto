@@ -3,6 +3,7 @@
 
 """Vecto AI table and chart answers, saved as reports (brief 0052 part 1, board 185)."""
 
+import inspect
 import json
 from unittest.mock import patch
 
@@ -419,6 +420,35 @@ class TestAiReports(FrappeTestCase):
 		self.assertEqual(
 			ai_reports.run(self.spec(filters=[["po_number", "is not set"]]))["spec"]["filters"][0][2], None
 		)
+
+	def test_the_largest_date_groups_are_kept_then_read_in_order(self):
+		self.loads(
+			{"pickup_date": "2026-11-05"}, {"pickup_date": "2026-12-20"}, {"pickup_date": "2026-12-20"}
+		)
+		frappe.set_user("Administrator")
+		with patch.object(ai_reports, "MAX_GROUPS", 1):
+			out = ai_reports.run(self.spec(group_by="pickup_date", date_group="month"))
+		self.assertEqual([(r["key"], r["value"]) for r in out["rows"]], [("2026-12", 2)])
+
+	def test_a_report_always_runs_as_the_person_asking(self):
+		# No other viewer may be named: linked titles are read with the asker's permissions as well.
+		self.assertEqual(list(inspect.signature(ai_reports.run).parameters), ["spec"])
+
+	def test_a_private_report_keeps_no_roles_to_share_with_later(self):
+		name = self.saved()
+		frappe.set_user(self.dispatcher)
+		doc = frappe.get_doc(ai_reports.DOCTYPE, name)
+		doc.set("roles", [{"role": "Dispatcher"}])
+		doc.save()
+		self.assertEqual(frappe.get_doc(ai_reports.DOCTYPE, name).roles, [])
+		doc = frappe.get_doc(ai_reports.DOCTYPE, name)
+		doc.only_me = 0
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()  # shared again: the roles are picked, and checked, then
+
+	def test_a_zero_in_a_filter_shows_in_the_description(self):
+		out = ai_reports.run(self.spec(filters=[["pieces", "=", 0]]))
+		self.assertIn("= 0", out["description"]["data"])
 
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)

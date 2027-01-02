@@ -377,7 +377,11 @@ def describe(spec: dict) -> dict:
 	data = _(PLURAL[doctype])
 	for field, op, value in spec["filters"]:
 		df = _name(doctype, field)
-		shown = ", ".join(_(cstr(v)) for v in value) if isinstance(value, list) else _(cstr(value or ""))
+		shown = (
+			", ".join(_(cstr(v)) for v in value)
+			if isinstance(value, list)
+			else ("" if value is None else _(cstr(value)))
+		)
 		data += ", " + f"{_(df.label)} {op} {shown}".strip()
 	if spec.get("date_field"):
 		label = _(_field(doctype, spec["date_field"]).label)
@@ -405,12 +409,13 @@ def describe(spec: dict) -> dict:
 	return {"data": data, "period": period, "grouped_by": grouped, "measure": measure}
 
 
-def run(spec, user: str | None = None) -> dict:
+def run(spec) -> dict:
 	"""Runs a report as the person asking: {spec, rows: [{key, label, value, count, currency}], columns, total,
 	left_out, show_as, description}. Raises VectoError INVALID_VALUE, NOT_ALLOWED, NOT_PERMITTED or
 	TOO_MANY_RECORDS."""
 	spec = check(spec)
-	user = user or frappe.session.user
+	# Always the person asking: the titles of linked records are read as them too (reports._titles).
+	user = frappe.session.user
 	doctype = spec["doctype"]
 	if not frappe.has_permission(doctype, "read", user=user):
 		raise VectoError(
@@ -476,13 +481,12 @@ def run(spec, user: str | None = None) -> dict:
 				"unit": unit if unit_kind == "unit" else None,
 			}
 		)
-	# Largest first; ties by label, so the same data always reads the same way. Dates read in order instead.
-	if spec.get("date_group"):
-		out.sort(key=lambda r: (r["key"] is None, r["key"] or "", r["currency"] or r["unit"] or ""))
-	else:
-		out.sort(key=lambda r: (-(r["value"] or 0), r["label"], r["currency"] or r["unit"] or ""))
+	# The largest groups are kept; ties by label, so the same data always reads the same way. Dates then read in order.
+	out.sort(key=lambda r: (-(r["value"] or 0), r["label"], r["currency"] or r["unit"] or ""))
 	left_out = max(0, len(out) - MAX_GROUPS)
 	shown = out[:MAX_GROUPS]
+	if spec.get("date_group"):
+		shown.sort(key=lambda r: (r["key"] is None, r["key"] or "", r["currency"] or r["unit"] or ""))
 	desc = describe(spec)
 	return {
 		"spec": spec,
@@ -612,6 +616,9 @@ def validate_report(doc) -> None:
 	doc.spec = json.dumps(spec, sort_keys=True)
 	doc.show_as = spec["show_as"]
 	doc.record_type = spec["doctype"]
+	if cint(doc.only_me):
+		# A private report keeps no roles: sharing it later picks them again, and they are checked then.
+		doc.set("roles", [])
 	roles = [r.role for r in doc.get("roles") or []]
 	allowed = set(shareable_roles(owner))
 	refused = [r for r in roles if r not in allowed]
