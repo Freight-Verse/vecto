@@ -39,7 +39,8 @@ export type ReportResult = {
 	columns: { key: string; label: string }[]
 	currencies: string[]
 	units: string[]
-	range: { from: string; to: string } | null
+	// The days counted, and by which date field (its label); null without a date range.
+	range: { from: string; to: string; field?: string } | null
 }
 
 // The chat's card: a report result, as the answer stored it.
@@ -125,6 +126,14 @@ export function rangeText(range: { from: string; to: string } | null): string {
 	let from = formatDate(range.from)
 	if (range.from.slice(0, 4) === range.to.slice(0, 4)) from = from.replace(/ \d{4}$/, "")
 	return `${from} – ${to}`
+}
+
+/** When an answer's rows were counted, as the card shows them later: "4 Dec 2026 – 2 Jan 2027 by Creation". A
+ * rolling range's words ("the last 30 days") would describe other days once the chat is reopened. */
+export function countedText(result: Pick<ReportResult, "range" | "description">): string {
+	if (!result.range) return result.description.period
+	const days = rangeText(result.range)
+	return result.range.field ? __("{0} by {1}", [days, result.range.field]) : days
 }
 
 /** The spec Save sends: the answer's own, or, with Fixed Dates picked, the days it counted. */

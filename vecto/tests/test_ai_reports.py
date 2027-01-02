@@ -147,7 +147,7 @@ class TestAiReports(FrappeTestCase):
 		rolling = self.rows(date_field="delivery_date", period="30d")
 		self.assertEqual(rolling[0]["value"], 1)
 		ran = ai_reports.run(self.spec(date_field="delivery_date", period="30d"))
-		self.assertEqual(ran["range"], {"from": add_days(today, -29), "to": today})
+		self.assertEqual(ran["range"], {"from": add_days(today, -29), "to": today, "field": "Delivery Date"})
 		self.assertIsNone(ai_reports.run(self.spec())["range"])
 		self.assertEqual(self.rows(date_field="delivery_date", period="90d")[0]["value"], 2)
 		fixed = self.rows(

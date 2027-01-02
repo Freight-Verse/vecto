@@ -616,7 +616,9 @@ watch(
 		const page: PageTab = p.ai ? AI_TAB : p.tab
 		if (page !== pageTab.value) pageTab.value = page
 		if ((p.report ?? null) !== openReport.value) openReport.value = p.report ?? null
-		if (p.tab !== tab.value && !p.ai) tab.value = p.tab
+		// From Vecto AI's URL carries no range or currency: the four reports keep theirs for when the person goes back.
+		if (p.ai) return
+		if (p.tab !== tab.value) tab.value = p.tab
 		if (p.period !== period.value) period.value = p.period
 		if (p.period === "custom") {
 			if (p.from !== dateFrom.value) dateFrom.value = p.from

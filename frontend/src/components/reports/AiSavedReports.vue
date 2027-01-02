@@ -46,7 +46,8 @@
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						<span class="text-meta text-vecto-ink-muted">
-							{{ shown?.description.data }} · {{ shown?.description.measure }}
+							{{ shown?.description.data }} · {{ shown?.description.period }} ·
+							{{ shown?.description.measure }}
 						</span>
 						<span class="flex-1" />
 						<TabButtons

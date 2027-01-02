@@ -394,7 +394,8 @@ def _counted(spec: dict) -> dict | None:
 	if not spec.get("date_field"):
 		return None
 	first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
-	return {"from": str(first), "to": str(last)}
+	label = _(_field(spec["doctype"], spec["date_field"]).label)
+	return {"from": str(first), "to": str(last), "field": label}
 
 
 def describe(spec: dict) -> dict:

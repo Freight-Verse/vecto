@@ -14,7 +14,7 @@
 		</header>
 		<div class="px-3 py-2">
 			<p class="mb-2 text-label text-vecto-ink-muted" data-part="vecto.chat.report.about">
-				{{ part.description.data }} · {{ part.description.period }}
+				{{ part.description.data }} · {{ countedText(part) }}
 			</p>
 			<ReportView :result="part" :show-as="part.show_as" />
 		</div>
@@ -55,7 +55,7 @@ import { RouterLink } from "vue-router"
 import { Button } from "frappe-ui"
 import ReportView from "@/components/reports/ReportView.vue"
 import SaveReportDialog from "@/components/reports/SaveReportDialog.vue"
-import { reportHeading, reportsUrl, type ReportPart } from "@/modules/aiReports"
+import { countedText, reportHeading, reportsUrl, type ReportPart } from "@/modules/aiReports"
 import { __ } from "@/translate"
 
 defineProps<{ part: ReportPart; conversation: string | null; message: string; chatTitle?: string | null }>()

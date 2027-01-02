@@ -132,7 +132,7 @@ function result(over: Partial<ReportResult> = {}): ReportResult {
 		],
 		currencies: [],
 		units: [],
-		range: { from: "2026-11-20", to: "2026-12-19" },
+		range: { from: "2026-11-20", to: "2026-12-19", field: "Delivery Date" },
 		...over,
 	}
 }
@@ -199,7 +199,8 @@ describe("the chat's report card", () => {
 		const part = { type: "report", ...result() } as ReportPart
 		const w = mount(ReportCard, { props: { part, conversation: "c1", message: "m1" }, ...STUBS })
 		expect(w.text()).toContain("Count of loads by Assigned Carrier")
-		expect(w.text()).toContain("Loads · Last 30 days")
+		// The days it counted, not "the last 30 days", which would be other days when the chat is reopened.
+		expect(w.text()).toContain("Loads · 20 Nov – 19 Dec 2026 by Delivery Date")
 		expect(w.find("table").exists()).toBe(false) // bars
 		expect(w.text()).toContain("Northwind")
 
@@ -385,6 +386,8 @@ describe("Reports · From Vecto AI", () => {
 		await flushPromises()
 		expect(get).toHaveBeenCalledWith("vecto.api.ai_reports.get", { report: "r1" })
 		expect(w.text()).toContain("AIR-00001")
+		// Which dates it counts by, so two reports on the same records by different dates don't look the same.
+		expect(w.text()).toContain("Loads · Last 30 days · Count of loads")
 		expect(w.find('[data-test="menu"]').text()).toBe("RenameWho Can See ItDelete")
 
 		get.mockResolvedValueOnce({

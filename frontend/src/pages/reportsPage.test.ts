@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { flushPromises, mount } from "@vue/test-utils"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils"
 
 // Stand-ins: Frappe UI parts, the router, live updates and the API, so the page mounts on its own.
 vi.mock("frappe-ui", async () => {
@@ -19,12 +19,17 @@ vi.mock("frappe-ui", async () => {
 		Select: stub,
 		TabButtons: dc({
 			props: { options: Array },
-			setup: (p) => () =>
-				h(
-					"div",
-					{ "data-test": "tabs" },
-					(p.options as { label: string }[]).map((o) => h("span", o.label)),
-				),
+			emits: ["update:modelValue"],
+			setup:
+				(p, { emit }) =>
+				() =>
+					h(
+						"div",
+						{ "data-test": "tabs" },
+						(p.options as { label: string; value: string }[]).map((o) =>
+							h("span", { onClick: () => emit("update:modelValue", o.value) }, o.label),
+						),
+					),
 		}),
 		Tooltip: dc({
 			setup:
@@ -38,11 +43,19 @@ vi.mock("frappe-ui/charts", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	return { BarChart: dc({ setup: () => () => h("div") }) }
 })
-const query = vi.hoisted(() => ({ value: { tab: "aging", period: "90d" } as Record<string, string> }))
-vi.mock("vue-router", () => ({
-	useRoute: () => ({ query: query.value }),
-	useRouter: () => ({ replace: vi.fn() }),
-}))
+// The route, reactive as the router's, so a test can move to another URL while the page is open.
+vi.mock("vue-router", async () => {
+	const { reactive } = await import("vue")
+	const route = reactive({ query: { tab: "aging", period: "90d" } as Record<string, string> })
+	return { useRoute: () => route, useRouter: () => ({ replace: vi.fn() }), __route: route }
+})
+// @ts-expect-error the stand-in's handle on its route
+import { __route as route } from "vue-router"
+const query = {
+	set value(q: Record<string, string>) {
+		route.query = q
+	},
+}
 vi.mock("@/components/reports/AiSavedReports.vue", async () => {
 	const { defineComponent: dc, h } = await import("vue")
 	return { default: dc({ setup: () => () => h("div", { "data-part": "vecto.reports.ai" }) }) }
@@ -59,6 +72,8 @@ vi.mock("@/api", async (orig) => ({
 
 import Reports from "./Reports.vue"
 import { ApiError } from "@/api"
+
+enableAutoUnmount(afterEach) // a page left mounted would follow the next test's route
 
 describe("Reports page", () => {
 	beforeEach(() => {
@@ -95,6 +110,29 @@ describe("Reports page", () => {
 		expect(w.find('[data-part="vecto.reports.ai"]').exists()).toBe(true)
 		expect(w.find('[data-test="tabs"]').text()).toContain("From Vecto AI")
 		expect(get).not.toHaveBeenCalled()
+	})
+
+	it("keeps the other reports' range and currency after a visit to From Vecto AI", async () => {
+		query.value = { tab: "margin", period: "custom", from: "2026-01-01", to: "2026-02-01", currency: "CAD" }
+		get.mockRejectedValue(new ApiError([{ code: "ERROR", message: "Gateway timeout" }], undefined, 504))
+		const w = mount(Reports)
+		await flushPromises()
+		query.value = { tab: "ai" } // its URL carries no range or currency
+		await flushPromises()
+		expect(w.find('[data-part="vecto.reports.ai"]').exists()).toBe(true)
+		const reads = get.mock.calls.length
+		await w
+			.findAll('[data-test="tabs"] span')
+			.find((s) => s.text() === "Margin")!
+			.trigger("click")
+		await flushPromises()
+		const args = get.mock.calls.slice(reads).at(-1)![1]
+		expect(args).toMatchObject({
+			period: "custom",
+			date_from: "2026-01-01",
+			date_to: "2026-02-01",
+			currency: "CAD",
+		})
 	})
 
 	it("offers Retry after a failed read, and Retry reads the report again", async () => {

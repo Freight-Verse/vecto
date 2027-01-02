@@ -46,7 +46,7 @@ def run(spec: dict | str) -> dict:
 
 	Returns:
 		{spec (as checked), rows: [{key, label, value, count, currency, unit}], left_out (groups past the first 50),
-		total (records read), show_as, description: {data, period, grouped_by, measure}, columns, currencies, units, range ({from, to}: the days counted, or null without a date_field)}.
+		total (records read), show_as, description: {data, period, grouped_by, measure}, columns, currencies, units, range ({from, to, field}: the days counted and the date field's label, or null without a date_field)}.
 		Codes:
 		INVALID_VALUE, NOT_ALLOWED (a record type or field reports can't use), NOT_PERMITTED, TOO_MANY_RECORDS.
 	"""
