@@ -108,6 +108,9 @@
 							<th scope="col" :class="TH">{{ __("Made By") }}</th>
 							<th scope="col" :class="TH">{{ __("Who Can See It") }}</th>
 							<th scope="col" :class="[TH, 'w-32']">{{ __("Last Changed") }}</th>
+							<th scope="col" :class="[TH, 'w-12']">
+								<span class="sr-only">{{ __("Actions") }}</span>
+							</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -125,6 +128,18 @@
 							<td :class="TD" class="truncate text-vecto-ink-secondary">{{ r.owner_name }}</td>
 							<td :class="TD" class="truncate text-vecto-ink-secondary">{{ whoText(r) }}</td>
 							<td :class="TD" class="text-vecto-ink-secondary">{{ formatDate(r.modified) }}</td>
+							<!-- From the list too, so a report that no longer runs (too many records, a type the owner
+							     can't read now) can still be renamed, unshared or deleted. -->
+							<td :class="TD" class="text-right">
+								<Dropdown v-if="r.can_edit || r.can_delete" :options="actions(r)">
+									<Button
+										variant="ghost"
+										icon="lucide-more-horizontal"
+										:aria-label="__('Actions for {0}', [r.title])"
+										:tooltip="__('Actions')"
+									/>
+								</Dropdown>
+							</td>
 						</tr>
 					</tbody>
 				</table>
@@ -382,6 +397,8 @@ function changed() {
 }
 
 function deleted() {
-	report.value = null // back to the list, which reads again
+	if (report.value)
+		report.value = null // back to the list, which reads again
+	else void loadList()
 }
 </script>

@@ -72,6 +72,8 @@ describe("Vecto AI reports", () => {
 		expect(comparable(result())).toBe(true)
 		expect(comparable(result({ currencies: ["CAD", "USD"] }))).toBe(false)
 		expect(comparable(result({ units: ["kg", "lb"] }))).toBe(false)
+		// A bar can't show a loss: a negative value makes it a table.
+		expect(comparable(result({ rows: [row({ value: -5 }), row({ value: 2 })] }))).toBe(false)
 		expect(barRows(result())).toEqual([
 			{ label: "Northwind", value: 3, text: "3" },
 			{ label: "Acme", value: 1, text: "1" },

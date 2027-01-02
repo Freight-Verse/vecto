@@ -305,7 +305,7 @@ def _categories(doctype: str) -> dict[str, str]:
 	return {r.name: r.category for r in frappe.get_all(STATUS_DOCTYPES[doctype], fields=["name", "category"])}
 
 
-def _filters(spec: dict) -> list:
+def _filters(spec: dict, counted: dict | None = None) -> list:
 	out = []
 	categories = _categories(spec["doctype"]) if spec["doctype"] in STATUS_DOCTYPES else {}
 	for field, op, value in spec["filters"]:
@@ -319,8 +319,8 @@ def _filters(spec: dict) -> list:
 			out.append([field, "is", "not set"])
 		else:
 			out.append([field, op, value])
-	if spec.get("date_field"):
-		first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
+	if counted:
+		first, last = getdate(counted["from"]), getdate(counted["to"])
 		df = _field(spec["doctype"], spec["date_field"])
 		if df.fieldtype == "Date":
 			out.append([spec["date_field"], "between", [str(first), str(last)]])
@@ -390,6 +390,7 @@ def _labels(spec: dict, keys: set) -> dict:
 
 
 def _counted(spec: dict) -> dict | None:
+	"""The days a run counts, worked out once: a rolling range read again later could have moved past midnight."""
 	if not spec.get("date_field"):
 		return None
 	first, last = reports.date_range(spec["period"], spec.get("from"), spec.get("to"))
@@ -458,9 +459,10 @@ def run(spec) -> dict:
 	measure_field = spec.get("measure_field")
 	unit_field, unit_kind = _unit_field(doctype, measure_field) if measure_field else (None, None)
 	fields = ["name", *{f for f in (read_group, measure_field, unit_field) if f}]
+	counted = _counted(spec)
 	rows = frappe.get_list(
 		doctype,
-		filters=_filters(spec),
+		filters=_filters(spec, counted),
 		fields=fields,
 		limit_page_length=MAX_RECORDS + 1,
 		order_by="name asc",
@@ -542,7 +544,7 @@ def run(spec) -> dict:
 			{"key": "value", "label": desc["measure"]},
 		],
 		# The days it counted, for a rolling range too, so a screen can offer to keep them fixed (board 185).
-		"range": _counted(spec),
+		"range": counted,
 		"currencies": sorted({r["currency"] for r in shown if r["currency"]}),
 		"units": sorted({r["unit"] for r in shown if r["unit"]}),
 	}

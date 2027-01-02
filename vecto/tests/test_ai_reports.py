@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests.utils import FrappeTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, getdate, nowdate
 
 from vecto.exceptions import VectoError
 from vecto.services import ai_reports
@@ -156,6 +156,28 @@ class TestAiReports(FrappeTestCase):
 			**{"from": add_days(today, -61), "to": add_days(today, -59)},
 		)
 		self.assertEqual(fixed[0]["value"], 1)
+
+	def test_the_range_it_says_is_the_one_it_counted(self):
+		# A run across midnight: each read of the range moves a day. The days it returns are the days it counted.
+		today = nowdate()
+		days = [-31, -30, -29, -2, -1, 0, 1]
+		self.loads(*[{"delivery_date": add_days(today, d)} for d in days])
+		reads = iter(range(100))
+
+		def moving(*_args):
+			shift = next(reads)
+			return getdate(add_days(today, shift - 30)), getdate(add_days(today, shift - 1))
+
+		with patch("vecto.services.ai_reports.reports.date_range", side_effect=moving):
+			ran = ai_reports.run(
+				self.spec(
+					date_field="delivery_date", period="30d", group_by="delivery_date", date_group="day"
+				)
+			)
+		first, last = ran["range"]["from"], ran["range"]["to"]
+		counted = sorted(r["key"] for r in ran["rows"])
+		expected = sorted(add_days(today, d) for d in days if first <= add_days(today, d) <= last)
+		self.assertEqual(counted, expected)
 
 	def test_dates_group_by_month_in_order(self):
 		self.loads(

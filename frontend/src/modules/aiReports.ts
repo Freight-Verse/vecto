@@ -103,9 +103,12 @@ export function barRows(result: ReportResult): { label: string; value: number; t
 	}))
 }
 
-/** Whether bars can be compared: one currency and one unit at most. Otherwise the card shows the table. */
+/** Whether bars can be compared: one currency and one unit at most, and no value below zero (a bar can't show a
+ * loss). Otherwise the card shows the table. */
 export function comparable(result: ReportResult): boolean {
-	return result.currencies.length <= 1 && result.units.length <= 1
+	return (
+		result.currencies.length <= 1 && result.units.length <= 1 && result.rows.every((r) => (r.value ?? 0) >= 0)
+	)
 }
 
 export function periodLabel(period: string | undefined): string {

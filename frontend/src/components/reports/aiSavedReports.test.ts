@@ -349,6 +349,29 @@ describe("Reports · From Vecto AI", () => {
 		expect(w.text()).toContain("Dispatcher")
 	})
 
+	it("renames, reshares and deletes from the list, for a report that no longer runs", async () => {
+		get.mockResolvedValueOnce(
+			list([
+				saved(),
+				saved({ name: "r2", title: "Theirs", mine: false, can_edit: false, can_delete: false }),
+			]),
+		)
+		post.mockResolvedValueOnce({
+			ok: true,
+			preview: { changes: [{ doctype: "x", name: "r1", field: "title", from: "Late carriers", to: null }] },
+		})
+		const w = mount(AiSavedReports, STUBS)
+		await flushPromises()
+		const menus = w.findAll('[data-test="menu"]')
+		expect(menus.length).toBe(1) // not for the report shared with them
+		expect(menus[0].text()).toBe("RenameWho Can See ItDelete")
+		await button(w, "Delete").trigger("click")
+		await flushPromises()
+		const [method, args] = post.mock.calls[0]
+		expect(method).toBe("vecto.api.ai_reports.delete")
+		expect(args).toMatchObject({ report: "r1", modified: "2027-01-02 10:00:00.000000", dry_run: true })
+	})
+
 	it("shows why the list couldn't be read", async () => {
 		get.mockRejectedValueOnce(new ApiError([{ code: "ERROR", message: "Gateway timeout" }], undefined, 504))
 		const w = mount(AiSavedReports, STUBS)
