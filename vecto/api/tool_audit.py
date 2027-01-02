@@ -22,7 +22,7 @@ def search(
 	query: str | None = None,
 	tool: str | None = None,
 	user: str | None = None,
-	source: Literal["chat", "mcp", "api", "app", "ai"] | None = None,
+	source: Literal["chat", "job", "mcp", "api", "app", "ai"] | None = None,
 	mode: Literal["Read", "Preview", "Confirmed", "Denied", "Error", "Cancelled"] | None = None,
 	date_from: str | None = None,
 	date_to: str | None = None,

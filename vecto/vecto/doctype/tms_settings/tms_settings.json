@@ -69,6 +69,7 @@
   "chat_max_tool_calls",
   "chat_max_tokens",
   "chat_daily_tokens",
+  "ai_job_runs_per_day",
   "chat_on_failure",
   "chat_let_choose",
   "personal_keys_on",
@@ -508,6 +509,13 @@
    "description": "Company-key tokens one person may use in a day (site time). Own keys aren't counted."
   },
   {
+   "fieldname": "ai_job_runs_per_day",
+   "fieldtype": "Int",
+   "label": "Max Job Runs per Day",
+   "default": "200",
+   "description": "How many scheduled AI job runs may start in a day (site time), all jobs together. Job runs don't count against Daily Tokens per User."
+  },
+  {
    "fieldname": "chat_on_failure",
    "fieldtype": "Select",
    "label": "If a Provider Fails",
@@ -636,7 +644,7 @@
  "links": [],
  "states": [],
  "creation": "2026-09-15 12:00:00.000000",
- "modified": "2027-01-01 12:00:00.000000",
+ "modified": "2027-01-02 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "module": "Vecto",

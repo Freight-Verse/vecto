@@ -64,9 +64,11 @@ def _rows(start, *, person: str | None, keys: str) -> list:
 	if person:
 		conditions.append("person = %(person)s")
 		values["person"] = person
+		# A scheduled job's tokens are the company's, not its person's (brief 0053): only the admin page shows them.
+		conditions.append("key_kind != 'Job'")
 	if keys != "all":
-		conditions.append("key_kind = %(kind)s")
-		values["kind"] = "Personal" if keys == "personal" else "Company"
+		conditions.append("key_kind IN %(kinds)s")
+		values["kinds"] = ("Personal",) if keys == "personal" else ("Company", "Job")
 	return frappe.db.sql(
 		f"""
 		SELECT person, model, own_model, key_kind, day,
@@ -85,9 +87,9 @@ def _answers(start, *, person: str | None, keys: str) -> int:
 	usage = frappe.qb.DocType("Vecto AI Usage")
 	where = usage.day >= start
 	if person:
-		where &= usage.person == person
+		where &= (usage.person == person) & (usage.key_kind != "Job")
 	if keys != "all":
-		where &= usage.key_kind == ("Personal" if keys == "personal" else "Company")
+		where &= usage.key_kind.isin(["Personal"] if keys == "personal" else ["Company", "Job"])
 	got = frappe.qb.from_(usage).select(Count(usage.answer).distinct()).where(where).run()
 	return cint(got[0][0]) if got else 0
 
@@ -143,8 +145,9 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		raise frappe.PermissionError(_("Only a TMS Admin sees everyone's AI usage."))
 	start = _start(period)
 	rows = _rows(start, person=None if everyone else user, keys=keys)
-	company = [r for r in rows if r.key_kind == "Company"]
+	company = [r for r in rows if r.key_kind in ("Company", "Job")]
 	personal = [r for r in rows if r.key_kind == "Personal"]
+	jobs = [r for r in rows if r.key_kind == "Job"]
 	tokens = sum(cint(r.tokens) for r in rows)
 	titles = _company_titles({r.model for r in company})
 
@@ -160,6 +163,9 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 	for r in rows:
 		if r.key_kind == "Company":
 			key, title = ("Company", r.model), titles.get(r.model) or r.model or _("Unknown")
+		elif r.key_kind == "Job":
+			model = titles.get(r.model) or r.model or _("Unknown")
+			key, title = ("Job", r.model), _("{0} · Scheduled Job").format(model)
 		elif everyone:
 			key, title = ("Personal", None), _("Own keys")  # whose provider and models stay theirs
 		else:
@@ -179,7 +185,8 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		"tiles": {
 			"tokens": tokens,
 			"answers": _answers(start, person=None if everyone else user, keys=keys),
-			"people": len({r.person for r in rows}),
+			"people": len({r.person for r in rows if r.key_kind != "Job"}),
+			"job_tokens": sum(cint(r.tokens) for r in jobs),
 			"people_own_key": len({r.person for r in personal}),
 			"personal_tokens": sum(cint(r.tokens) for r in personal),
 		},
@@ -187,7 +194,7 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 		"by_model": models,
 	}
 	if everyone:
-		out["tiles"]["people_total"] = _people_total({r.person for r in rows})
+		out["tiles"]["people_total"] = _people_total({r.person for r in rows if r.key_kind != "Job"})
 		out["by_person"] = _by_person(rows, titles)
 	else:
 		out["me"] = _mine(user, start, keys)
@@ -196,6 +203,8 @@ def summary(period: str = "this_month", keys: str = "all", everyone: bool = Fals
 
 def _by_person(rows: list, titles: dict) -> list:
 	people: dict = {}
+	jobs = [r for r in rows if r.key_kind == "Job"]
+	rows = [r for r in rows if r.key_kind != "Job"]
 	for r in rows:
 		p = people.setdefault(
 			r.person, {"user": r.person, "company_tokens": 0, "own_tokens": 0, "models": {}}
@@ -227,6 +236,23 @@ def _by_person(rows: list, titles: dict) -> list:
 				"most_used": (titles.get(most) or most)
 				if most
 				else (_("Own key") if p["own_tokens"] else None),
+			}
+		)
+	if jobs:
+		# Scheduled jobs' tokens in one row: they are the company's, not their person's (brief 0053, decision 6).
+		by = {}
+		for r in jobs:
+			by[r.model] = by.get(r.model, 0) + cint(r.tokens)
+		most = max(by, key=by.get)
+		out.append(
+			{
+				"user": None,
+				"full_name": _("Scheduled Jobs"),
+				"role": None,
+				"company_tokens": sum(by.values()),
+				"own_tokens": 0,
+				"most_used": titles.get(most) or most,
+				"jobs": True,
 			}
 		)
 	rest = ranked[MAX_PEOPLE:]

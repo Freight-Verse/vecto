@@ -229,6 +229,7 @@ class TestAiUsage(FrappeTestCase):
 				"people_own_key": 1,
 				"personal_tokens": 200,
 				"people_total": 0,
+				"job_tokens": 0,  # scheduled jobs' tokens (brief 0053): none here
 			},
 		)
 		self.assertGreaterEqual(usage["tiles"]["people_total"], 2)

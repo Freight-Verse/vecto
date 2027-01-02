@@ -105,10 +105,10 @@ three fixes, released on 2026-12-19.
 - Brief 0050 (AI models, personal keys, usage) is merged (#300–#303).
 - Brief 0051 (suggested actions and files in chat) is merged (#304, #305); Intake reads a file's type from its
   content (#306).
-- Brief 0052 (table and chart answers, saved as reports, board 185): part 1 (backend) is merged (#307); part 2
-  (the chat card, Save as Report and Reports · From Vecto AI) is in review on `feat/0052-report-screens`.
-  Brief 0053 (scheduled AI jobs, board 135) comes after: a job runs as a chosen person, results wait in Needs
-  Attention (maintainer, 2027-01-02).
+- Brief 0052 (table and chart answers, saved as reports, board 185) is merged (#307, #308).
+- Brief 0053 (scheduled AI jobs, board 135): part 1 (backend) is in review on `feat/0053-ai-jobs-backend`; part 2
+  (Settings › Scheduled AI Jobs and the job items in Home › Needs Attention) follows once it is merged. Q14 is
+  answered: a job runs as the person it names.
 - ADR-0009 made Load Order non-submittable; dev sites with submitted loads need their docstatus set to 0 or a reset.
 
 ## Pending

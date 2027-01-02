@@ -6,6 +6,14 @@ All notable changes to Vecto. Format: [Keep a Changelog](https://keepachangelog.
 ## [Unreleased]
 
 ### Added
+- Scheduled AI jobs (backend; the screens come next): a TMS Admin sets a question for Vecto AI to answer on a
+  schedule, every 15 or 30 minutes, hourly, daily, on weekdays or weekly, in the site's time. Each job runs as a
+  person the admin picks, never with more access than that person has now, on a company model they may use. It can
+  look things up, flag records with a note and draft changes; it never changes a record itself. Its results go to
+  Home › Needs Attention for the roles the job names, each item only to people who may read its record; a drafted
+  change is previewed again as the person who confirms it. A job whose person lost access is skipped and TMS Admins
+  are told once. Max Job Runs per Day (default 200) caps all jobs together, their tokens show in AI Usage as
+  Scheduled Jobs and don't count against anyone's daily limit, and runs are kept 90 days unless an item is open.
 - Vecto AI can answer with a table or a bar chart, such as late deliveries by carrier in the last 30 days, counting,
   adding up or averaging Loads, Tenders, Carriers, Quotes, Freight Bills or Claims, grouped by one field. It counts
   only the records you may read, keeps money per currency and weights per unit, and reads statuses by their category.

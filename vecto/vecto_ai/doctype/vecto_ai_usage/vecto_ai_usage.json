@@ -41,7 +41,7 @@
    "fieldtype": "Data",
    "label": "Answer",
    "read_only": 1,
-   "description": "The Vecto AI Message's ID; kept after the chat is deleted.",
+   "description": "The chat answer, or the job run (key Job).",
    "search_index": 1
   },
   {
@@ -55,7 +55,7 @@
    "fieldname": "key_kind",
    "fieldtype": "Select",
    "label": "Key",
-   "options": "Company\nPersonal",
+   "options": "Company\nPersonal\nJob",
    "default": "Company",
    "read_only": 1
   },
@@ -91,7 +91,7 @@
  "istable": 0,
  "issingle": 0,
  "links": [],
- "modified": "2026-12-31 23:50:00.000000",
+ "modified": "2027-01-02 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Vecto AI",
  "name": "Vecto AI Usage",

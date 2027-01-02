@@ -1182,6 +1182,34 @@ class TestVectoToolsOverMcp(McpTestCase):
 		missing = self.call("vecto.api.ai_reports.delete", report="nope", dry_run=True)
 		self.assertEqual(missing["errors"][0]["code"], "NOT_FOUND")
 
+	def test_ai_job_tools(self):
+		"""Scheduled AI jobs (brief 0053): the list, Needs Attention's items, save's dry run, and the writes' errors."""
+		listed = self.call("vecto.api.ai_jobs.search", limit=5)
+		self.assertEqual(set(listed), {"items", "next_cursor", "can_manage"})
+		found = self.call("vecto.api.ai_jobs.items", limit=5)
+		self.assertEqual(set(found), {"items", "total"})
+		saved = self.call(
+			"vecto.api.ai_jobs.save",
+			values={"title": "_T contract", "prompt": "x", "schedule": "Weekly", "recipients": []},
+			dry_run=True,
+		)
+		self.assertEqual(set(saved), {"ok", "dry_run", "replayed", "preview", "errors"})
+		self.assertFalse(saved["ok"])
+		for error in saved["errors"]:
+			self.assertEqual(set(error), {"code", "message", "hint", "field"})
+		outside = self.call(
+			"vecto.api.ai_jobs.flag", doctype="Carrier", record="x", note="y", dry_run=False, idempotency_key="k"
+		)
+		self.assertEqual(outside["errors"][0]["code"], "NOT_IN_JOB")
+		for method, args in (
+			("vecto.api.ai_jobs.confirm", {"run": "nope", "item": "nope"}),
+			("vecto.api.ai_jobs.dismiss", {"run": "nope", "item": "nope"}),
+			("vecto.api.ai_jobs.run_now", {"job": "nope"}),
+			("vecto.api.ai_jobs.delete", {"job": "nope"}),
+		):
+			missing = self.call(method, dry_run=True, **args)
+			self.assertIn(missing["errors"][0]["code"], {"NOT_FOUND", "NOT_PERMITTED"}, method)
+
 	def test_tool_audit_tools(self):
 		# The MCP request runs as self.user on another connection: the row is theirs, and committed.
 		name = registry.write_audit(

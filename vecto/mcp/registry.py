@@ -35,9 +35,11 @@ from vecto.exceptions import VectoError
 from vecto.services import idempotency
 
 MCP_PATH = "/api/v2/mcp"
-SOURCES = ("chat", "mcp", "api")
+SOURCES = ("chat", "job", "mcp", "api")
 # Load Status Log / service `source` values for each tool source. Vecto's own screens ("app") keep "API", as before.
-SERVICE_SOURCE = {"chat": "Assistant", "mcp": "MCP", "api": "API", "app": "API"}
+SERVICE_SOURCE = {"chat": "Assistant", "job": "Assistant", "mcp": "MCP", "api": "API", "app": "API"}
+# The only write a scheduled AI job commits itself (brief 0053): adding an item to its own run.
+JOB_FLAG_TOOL = "vecto_ai_jobs_flag"
 # Vecto's SPA sends this header so the audit can tell its calls from other REST callers. A label, never a permission.
 APP_HEADER = "X-Vecto-Source"
 SECRET_KEY = re.compile(r"password|secret|token|api_key|web_key|authorization", re.IGNORECASE)
@@ -196,14 +198,14 @@ def _decorator_name(decorator: ast.expr) -> str:
 	return ast.unparse(target)
 
 
-def call_tool(name: str, args: dict | None = None) -> Any:
-	"""Run a tool in-process as the current user, audited with source `chat`."""
+def call_tool(name: str, args: dict | None = None, *, source: str = "chat") -> Any:
+	"""Run a tool in-process as the current user, audited with source `chat` (or `job`, for a scheduled AI job)."""
 	_load_api_modules()
 	spec = _REGISTRY.get(name)
 	if not spec:
 		raise VectoError("UNKNOWN_TOOL", f"No Vecto tool named {name}")
 	previous = frappe.flags.get("vecto_tool_source")
-	frappe.flags.vecto_tool_source = "chat"
+	frappe.flags.vecto_tool_source = source if source in ("chat", "job") else "chat"
 	try:
 		return frappe.get_attr(spec.method)(**frappe.get_newargs(spec.fn, args or {}))
 	finally:
@@ -259,7 +261,7 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 		status, error_code = "Error", e.code
 		if spec.read_only:
 			summary = e.message
-			if frappe.flags.get("vecto_tool_source") == "chat":
+			if frappe.flags.get("vecto_tool_source") in ("chat", "job"):
 				raise  # Vecto AI's loop reads the code (brief 0049); REST and MCP get a plain validation error
 			raise frappe.ValidationError(_error_text(e)) from None
 		summary = {"ok": False, "errors": [e.as_dict()]}
@@ -289,7 +291,7 @@ def _run(spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
 				**{
 					k: v
 					for k, v in (frappe.flags.get("vecto_chat") or {}).items()
-					if k in ("conversation", "chat_message", "key_kind")
+					if k in ("conversation", "chat_message", "key_kind", "job_run")
 				},
 			}
 		)
@@ -466,6 +468,20 @@ def _call(spec: ToolSpec, args: tuple, kwargs: dict, bound: dict) -> Any:
 	"""Reads and dry runs call through; commits need a key and run once per (user, tool, key)."""
 	if spec.read_only or sbool(bound.get("dry_run", True)):
 		return spec.fn(*args, **kwargs)
+	if frappe.flags.get("vecto_job_run") and spec.name != JOB_FLAG_TOOL:
+		# A scheduled AI job never commits a change (brief 0053, decision 5): whatever asks, inside its run every write
+		# stays a preview until a person confirms it.
+		return {
+			"ok": False,
+			"dry_run": False,
+			"errors": [
+				{
+					"code": "NOT_IN_JOB",
+					"message": "A scheduled AI job only drafts changes; a person confirms them.",
+					"hint": None,
+				}
+			],
+		}
 	key = (bound.get("idempotency_key") or _header_key() or "").strip()
 	if not key:
 		return {
