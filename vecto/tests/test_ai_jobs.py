@@ -479,12 +479,13 @@ class TestAIJobs(FrappeTestCase):
 		answer.loaded = []
 		self.assertEqual(answer._load([ai_jobs.FLAG_TOOL])["unknown"], [ai_jobs.FLAG_TOOL])
 
-	def test_a_model_the_person_lost_mid_run_fails_the_run(self):
+	def test_vecto_ai_turned_off_while_a_run_waits_skips_it(self):
 		job = self.job()
 		run, _q = self.start(job)
 		frappe.db.set_single_value("TMS Settings", "chat_sends_data", 0)
-		done = self.execute(run, says("never asked"))
-		self.assertEqual(done.status, "Failed")
+		with patch("vecto.services.ai_jobs.make_notification_logs"):
+			done = self.execute(run, says("never asked"))
+		self.assertEqual(done.status, "Skipped")
 		self.assertIn("off", done.reason)
 		self.model.assert_not_called()
 
@@ -551,10 +552,14 @@ class TestAIJobs(FrappeTestCase):
 		self.assertTrue(dry["ok"], dry["errors"])
 		self.assertEqual(dry["preview"]["changes"][0]["to"], "Do Not Use")
 		self.assertEqual(COMMITS, [])
-		done = ai_jobs.confirm(draft["run"], draft["item"], dry_run=False, idempotency_key="k1")
+		done = ai_jobs.confirm(
+			draft["run"], draft["item"], dry_run=False, idempotency_key="k1", expected=draft["digest"]
+		)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertEqual([(c["carrier"], c["user"]) for c in COMMITS], [(self.carrier, self.peer)])
-		again = ai_jobs.confirm(draft["run"], draft["item"], dry_run=False, idempotency_key="k2")
+		again = ai_jobs.confirm(
+			draft["run"], draft["item"], dry_run=False, idempotency_key="k2", expected=draft["digest"]
+		)
 		self.assertEqual(again["errors"][0]["code"], "ALREADY_SETTLED")
 		self.assertEqual(len(COMMITS), 1)
 		self.assertNotIn(draft["item"], {i["item"] for i in ai_jobs.items()["items"]})
@@ -721,7 +726,9 @@ class TestAIJobs(FrappeTestCase):
 		frappe.set_user(self.peer)
 		draft = next(i for i in ai_jobs.items()["items"] if i["kind"] == "Draft")
 		key = "k" * 140
-		done = ai_jobs.confirm(draft["run"], draft["item"], dry_run=False, idempotency_key=key)
+		done = ai_jobs.confirm(
+			draft["run"], draft["item"], dry_run=False, idempotency_key=key, expected=draft["digest"]
+		)
 		self.assertTrue(done["ok"], done["errors"])
 		self.assertLessEqual(len(COMMITS[0]["key"]), 140)
 
@@ -842,11 +849,14 @@ class TestAIJobs(FrappeTestCase):
 		shown["changes"][0]["to"] = "Blocked"  # what the job saw; today it would be "Do Not Use"
 		frappe.db.set_value(ai_jobs.ITEM, row.name, "preview", json.dumps(shown))
 		frappe.set_user(self.peer)
-		self.assertTrue(ai_jobs.confirm(run, row.name, dry_run=True)["changed"])
-		refused = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="c1")
+		dry = ai_jobs.confirm(run, row.name, dry_run=True)
+		self.assertTrue(dry["changed"])
+		refused = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="c1", expected=dry["digest"])
 		self.assertEqual(refused["errors"][0]["code"], "RECORD_CHANGED")
 		self.assertEqual(COMMITS, [])
-		again = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="c2")  # now it shows today's
+		again = ai_jobs.confirm(  # now it shows today's
+			run, row.name, dry_run=False, idempotency_key="c2", expected=refused["digest"]
+		)
 		self.assertTrue(again["ok"], again["errors"])
 		self.assertEqual(len(COMMITS), 1)
 
@@ -907,7 +917,8 @@ class TestAIJobs(FrappeTestCase):
 		shown["changes"][0]["to"] = str(drafted)
 		frappe.db.set_value(ai_jobs.ITEM, draft.name, {"preview": json.dumps(shown), "previewed_at": drafted})
 		frappe.set_user(self.peer)
-		done = ai_jobs.confirm(run, draft.name, dry_run=False, idempotency_key="call-1")
+		seen = ai_jobs.confirm(run, draft.name, dry_run=True)["digest"]
+		done = ai_jobs.confirm(run, draft.name, dry_run=False, idempotency_key="call-1", expected=seen)
 		self.assertTrue(done["ok"], done["errors"])
 
 	def test_job_usage_keeps_its_job_number_after_the_run_goes(self):
@@ -918,3 +929,57 @@ class TestAIJobs(FrappeTestCase):
 		self.assertEqual(
 			frappe.get_all("Vecto AI Usage", filters={"answer": run}, pluck="job"), [job.job_number]
 		)
+
+	# --- review fixes (local Codex, round 6) -----------------------------------------------------------------------
+	def test_confirm_makes_only_the_change_this_person_saw(self):
+		_job, run = self.flagged_run(self.carrier)
+		frappe.set_user("Administrator")
+		row = next(r for r in frappe.get_doc(ai_jobs.RUN, run).items if r.kind == "Draft")
+		shown = json.loads(row.preview)
+		shown["changes"][0]["to"] = "Blocked"  # the record changed after the job drafted it
+		frappe.db.set_value(ai_jobs.ITEM, row.name, "preview", json.dumps(shown))
+		other = person("peer2", "Dispatcher")
+		frappe.set_user(self.peer)
+		first_saw = next(i for i in ai_jobs.items(limit=50)["items"] if i["item"] == row.name)["digest"]
+		frappe.set_user(other)  # another recipient's Confirm shows today's preview to everyone
+		refused = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="o1", expected=first_saw)
+		self.assertEqual(refused["errors"][0]["code"], "RECORD_CHANGED")
+		frappe.set_user(self.peer)  # still looking at the job's draft
+		stale = ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="p1", expected=first_saw)
+		self.assertEqual(stale["errors"][0]["code"], "RECORD_CHANGED")
+		self.assertEqual(
+			ai_jobs.confirm(run, row.name, dry_run=False, idempotency_key="p2")["errors"][0]["code"],
+			"RECORD_CHANGED",
+		)
+		self.assertEqual(COMMITS, [])
+
+	def test_a_scheduled_run_that_cant_be_queued_fails_and_frees_its_job(self):
+		job = self.job()
+		frappe.db.set_value(ai_jobs.DOCTYPE, job.name, "next_run", add_days(now_datetime(), -1))
+		with (
+			patch("vecto.services.ai_jobs.frappe.enqueue", side_effect=RuntimeError("queue down")),
+			self.assertRaises(RuntimeError),
+		):
+			ai_jobs.start(job.name, by_hand=False)
+		[run] = frappe.get_all(ai_jobs.RUN, filters={"job": job.name}, fields=["status", "error_code"])
+		self.assertEqual((run.status, run.error_code), ("Failed", "NOT_QUEUED"))
+		self.assertFalse(frappe.db.get_value(ai_jobs.DOCTYPE, job.name, "running"))
+
+	def test_access_lost_while_queued_skips_the_run_and_tells_admins(self):
+		gone = person("gone3", "Dispatcher")
+		job = self.job(run_as=gone)
+		run, _q = self.start(job)
+		frappe.db.set_value("User", gone, "enabled", 0)
+		try:
+			with (
+				patch("vecto.services.ai_jobs.make_notification_logs") as told,
+				patch("litellm.completion") as model,
+			):
+				ai_jobs.execute(run)
+			frappe.set_user("Administrator")
+			self.assertEqual(frappe.db.get_value(ai_jobs.RUN, run, "status"), "Skipped")
+			self.assertEqual(told.call_count, 1)
+			model.assert_not_called()
+			self.assertFalse(frappe.db.get_value(ai_jobs.DOCTYPE, job.name, "running"))
+		finally:
+			frappe.db.set_value("User", gone, "enabled", 1)

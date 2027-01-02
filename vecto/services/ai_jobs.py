@@ -415,15 +415,33 @@ def start(name: str, *, by_hand: bool) -> str | None:
 	if not by_hand:
 		chat._commit()  # the scheduler's own transaction; Run Now commits with the request and its idempotency key
 	if not problem:
-		frappe.enqueue(
-			"vecto.services.ai_jobs.execute",
-			queue="long",
-			run=run.name,
-			job_id=f"vecto_ai_job_run:{run.name}",
-			deduplicate=True,
-			enqueue_after_commit=by_hand,
-		)
+		try:
+			frappe.enqueue(
+				"vecto.services.ai_jobs.execute",
+				queue="long",
+				run=run.name,
+				job_id=f"vecto_ai_job_run:{run.name}",
+				deduplicate=True,
+				enqueue_after_commit=by_hand,
+			)
+		except Exception:
+			if by_hand:
+				raise  # nothing is committed yet: the request fails whole
+			# Committed, but no worker will run it: failed now, so the job isn't held until the stale check.
+			_end_run(run.name, "Failed", _("It couldn't be queued."), code="NOT_QUEUED")
+			chat._commit()
+			raise
 	return run.name
+
+
+def _end_run(name: str, status: str, reason: str, *, code: str | None = None) -> None:
+	"""Vecto ends a run that never answered (not queued, or its person lost access while it waited)."""
+	run = frappe.get_doc(RUN, name, for_update=True)
+	if run.status != "Running":
+		return
+	run.status, run.reason, run.error_code, run.finished = status, reason, code, now_datetime()
+	_save_run(run)
+	_release(run.job, run.name)
 
 
 def _save_run(run, *, insert: bool = False) -> None:
@@ -496,6 +514,17 @@ def execute(run: str) -> None:
 	if doc.status != "Running":
 		return
 	job = frappe.get_doc(DOCTYPE, doc.job)
+	problem = access_problem(job, person=doc.run_as, model=doc.model)
+	if problem:
+		# Lost access while it waited in the queue: the same as when it starts (decision 8).
+		_end_run(doc.name, "Skipped", problem)
+		job.reload()
+		if not cint(job.alerted):
+			_tell_admins(job, problem)
+			job.alerted = 1
+			_save_job(job)
+		chat._commit()
+		return
 	frappe.set_user(doc.run_as)
 	answer = JobAnswer(doc, job)
 	try:
@@ -840,6 +869,7 @@ def _shaped_item(item, run, job, viewer: str) -> dict:
 		"tool": item.tool,
 		"label": chat._action_label(item.tool) if item.tool else None,
 		"preview": chat._json(item.preview, None) if item.kind == "Draft" else None,
+		"digest": preview_digest(item.preview) if item.kind == "Draft" else None,
 		"found": str(run.started),
 		"answer_visible": _sees_everything(viewer, run.run_as),
 	}
@@ -913,7 +943,19 @@ def _settle(doc, row, state: str) -> None:
 	_save_run(doc)  # who settled it; the person's right is checked in _item
 
 
-def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str | None = None) -> dict:
+def preview_digest(preview_json: str | None) -> str:
+	"""Names the preview a person saw, so Confirm makes only that change (items, get and Confirm's dry run give it)."""
+	return hashlib.sha256(cstr(preview_json).encode()).hexdigest()[:16]
+
+
+def confirm(
+	run: str,
+	item: str,
+	*,
+	dry_run: bool = True,
+	idempotency_key: str | None = None,
+	expected: str | None = None,
+) -> dict:
 	"""A recipient confirms a draft, as themselves (decision 3): the dry run runs its tool's preview now, with today's
 	data; the commit runs the tool and records the draft Confirmed."""
 	from vecto.mcp import registry
@@ -927,6 +969,19 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 		return result
 	if row.kind != "Draft":
 		result["errors"] = [_error("INVALID_VALUE", _("Only a drafted change is confirmed."))]
+		return result
+	result["digest"] = preview_digest(row.preview)
+	if not dry_run and expected != result["digest"]:
+		# Not the preview this person saw: someone else's Confirm showed a newer one, or none was sent.
+		result["errors"] = [
+			_error(
+				"RECORD_CHANGED",
+				_("This changed since you looked, so nothing was changed."),
+				_("Check today's preview and confirm again."),
+				field="expected",
+			)
+		]
+		result["preview"] = chat._json(row.preview, None)
 		return result
 	args = chat._json(row.args, {}) or {}
 	frappe.flags.vecto_chat = {"job_run": doc.name}
@@ -957,6 +1012,7 @@ def confirm(run: str, item: str, *, dry_run: bool = True, idempotency_key: str |
 			)
 			row.previewed_at = now_datetime()
 			_save_run(doc)
+			result["digest"] = preview_digest(row.preview)
 			result["errors"] = [
 				_error(
 					"RECORD_CHANGED",

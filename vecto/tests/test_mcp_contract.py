@@ -1207,7 +1207,7 @@ class TestVectoToolsOverMcp(McpTestCase):
 		)
 		self.assertEqual(outside["errors"][0]["code"], "NOT_IN_JOB")
 		for method, args in (
-			("vecto.api.ai_jobs.confirm", {"run": "nope", "item": "nope"}),
+			("vecto.api.ai_jobs.confirm", {"run": "nope", "item": "nope", "expected": "x"}),
 			("vecto.api.ai_jobs.dismiss", {"run": "nope", "item": "nope"}),
 			("vecto.api.ai_jobs.run_now", {"job": "nope"}),
 			("vecto.api.ai_jobs.delete", {"job": "nope"}),

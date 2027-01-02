@@ -174,24 +174,35 @@ def run_now(job: str, dry_run: bool | str = True, idempotency_key: str | None = 
 
 @frappe.whitelist(methods=["POST"])
 @vecto_tool(read_only=False, idempotent=True)
-def confirm(run: str, item: str, dry_run: bool | str = True, idempotency_key: str | None = None) -> dict:
+def confirm(
+	run: str,
+	item: str,
+	expected: str | None = None,
+	dry_run: bool | str = True,
+	idempotency_key: str | None = None,
+) -> dict:
 	"""WRITE: confirm a change a scheduled AI job drafted, as yourself.
 
-	The dry run previews the draft again now, with today's data and your permissions; show that preview. After the
-	user confirms, call again with dry_run=false and an idempotency_key: the change is made and the draft leaves
-	Needs Attention.
+	The dry run previews the draft again now, with today's data and your permissions; show that preview, and whether
+	it `changed` from the draft. After the user confirms, call again with dry_run=false, an idempotency_key and
+	`expected`, the draft's `digest`: the change is made only if it is still the one shown, and the draft leaves
+	Needs Attention. If the record changed, nothing is made: the draft then shows today's preview and its new
+	digest, to confirm again.
 
 	Args:
 		run: The run's ID (from items).
 		item: The draft's ID (from items).
+		expected: The draft's digest, from items, get or this tool's dry run. Required when dry_run is false.
 		dry_run: Preview only; nothing changes. Defaults to true.
 		idempotency_key: Required when dry_run is false.
 
 	Returns:
-		{ok, dry_run, replayed, preview, errors}. Codes: NOT_FOUND, INVALID_VALUE (not a draft), ALREADY_SETTLED,
-		NOT_PERMITTED, and the drafted tool's own codes.
+		{ok, dry_run, replayed, preview, changed, digest, errors}. Codes: NOT_FOUND, INVALID_VALUE (not a draft),
+		ALREADY_SETTLED, RECORD_CHANGED, NOT_PERMITTED, and the drafted tool's own codes.
 	"""
-	return ai_jobs.confirm(run, item, dry_run=sbool(dry_run), idempotency_key=idempotency_key)
+	return ai_jobs.confirm(
+		run, item, dry_run=sbool(dry_run), idempotency_key=idempotency_key, expected=expected
+	)
 
 
 @frappe.whitelist(methods=["POST"])
