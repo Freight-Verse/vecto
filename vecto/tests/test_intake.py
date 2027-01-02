@@ -66,11 +66,14 @@ def received(
 		}
 	).insert(ignore_permissions=True)
 	for name in files:
+		# A name gets a PDF; (name, bytes) gets those bytes.
+		name, content = name if isinstance(name, tuple) else (name, _pdf(name))
+		where = {"file_url": content} if isinstance(content, str) else {"content": content}  # a str is a link
 		frappe.get_doc(
 			{
 				"doctype": "File",
 				"file_name": name,
-				"content": _pdf(name),
+				**where,
 				"is_private": 1,
 				"attached_to_doctype": "Communication",
 				"attached_to_name": comm.name,
@@ -186,10 +189,26 @@ class TestIntake(FrappeTestCase):
 			),
 			patch("vecto.services.ai_extract.extract", return_value=answer) as read,
 		):
-			name = received("Delivery paperwork", "See attached.", files=["pod.pdf", "notes.txt"])
+			name = received(
+				"Delivery paperwork",
+				"See attached.",
+				files=[
+					"pod.pdf",
+					("notes.txt", b"Call the driver."),
+					("scan.bin", PDF),  # a PDF by its content, whatever its name
+					(
+						"shared-folder",
+						"https://files.example.com/shared-folder",
+					),  # a link: never read (Codex)
+				],
+			)
 		text, files = read.call_args.args
 		self.assertIn("Delivery paperwork", text)
-		self.assertEqual([f.name for f in files], ["pod.pdf"])  # only PDFs and images go to the model
+		# Only PDFs and images go to the model, judged by their content, not their names.
+		self.assertEqual(
+			[(f.name, f.content_type) for f in files],
+			[("pod.pdf", "application/pdf"), ("scan.bin", "application/pdf")],
+		)
 		self.assertEqual(read.call_args.kwargs["reference"], name)
 		doc = item(name)
 		self.assertEqual((doc.document_type, doc.state, doc.match_name), ("POD", "Matched", load.name))
