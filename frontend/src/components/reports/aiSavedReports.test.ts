@@ -414,32 +414,38 @@ describe("Reports · From Vecto AI", () => {
 		expect(args).toMatchObject({ report: "r1", modified: "2027-01-02 10:00:00.000000", dry_run: true })
 	})
 
-	it("keeps the pages loaded with Load More when a live update reads the list again", async () => {
-		const page = (from: number) =>
-			Array.from({ length: 20 }, (_, i) => saved({ name: `r${from + i}`, title: `Report ${from + i}` }))
-		get.mockResolvedValueOnce({ ...list(page(0)), next_cursor: "20" })
+	it("reads every loaded page again on a live update, and keeps the rows when Load More fails", async () => {
+		const reports = (from: number, n: number) =>
+			Array.from({ length: n }, (_, i) => saved({ name: `r${from + i}`, title: `Report ${from + i}` }))
+		get.mockResolvedValueOnce({ ...list(reports(0, 20)), next_cursor: "20" })
 		const w = mount(AiSavedReports, STUBS)
 		await flushPromises()
-		get.mockResolvedValueOnce({ ...list(page(20)), next_cursor: null })
+		for (const from of [20, 40]) {
+			get.mockResolvedValueOnce({ ...list(reports(from, 20)), next_cursor: String(from + 20) })
+			await button(w, "Load More").trigger("click")
+			await flushPromises()
+		}
+		// Load More fails: the 60 rows stay, with the error, and Load More tries again.
+		get.mockRejectedValueOnce(new ApiError([{ code: "ERROR", message: "Gateway timeout" }], undefined, 504))
 		await button(w, "Load More").trigger("click")
 		await flushPromises()
-		expect(w.text()).toContain("Report 39")
+		expect(w.text()).toContain("Gateway timeout")
+		expect(w.text()).toContain("Report 59")
+		expect(w.findAll("button").some((b) => b.text() === "Load More")).toBe(true)
+		// A live update: Report 55 was deleted, so every loaded page is read again, 50 at a time.
+		const left = reports(0, 61).filter((r) => r.name !== "r55")
+		get.mockResolvedValueOnce({ ...list(left.slice(0, 50)), next_cursor: "50" })
+		get.mockResolvedValueOnce({ ...list(left.slice(50, 60)), next_cursor: "60" })
 		const refresh = useLive.mock.calls.at(-1)![0] as () => void
-		get.mockResolvedValueOnce({
-			...list([saved({ name: "new", title: "Brand New" }), ...page(0), ...page(20)].slice(0, 40)),
-			next_cursor: "40",
-		})
 		refresh()
 		await flushPromises()
-		expect(get.mock.calls.at(-1)![1]).toMatchObject({ limit: 40 })
-		expect(w.text()).toContain("Brand New")
-		expect(w.text()).toContain("Report 38")
-		// A refresh that fails keeps what's shown.
-		get.mockRejectedValueOnce(new ApiError([{ code: "ERROR", message: "Gateway timeout" }], undefined, 504))
-		refresh()
-		await flushPromises()
-		expect(w.text()).toContain("Brand New")
-		expect(w.text()).not.toContain("Gateway timeout")
+		const calls = get.mock.calls.slice(-2).map((c) => c[1])
+		expect(calls).toEqual([
+			{ cursor: undefined, limit: 50 },
+			{ cursor: "50", limit: 10 },
+		])
+		expect(w.text()).not.toContain("Report 55")
+		expect(w.text()).toContain("Report 60")
 	})
 
 	it("shows why the list couldn't be read", async () => {

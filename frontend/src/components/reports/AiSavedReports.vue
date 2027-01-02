@@ -84,7 +84,7 @@
 		<!-- The list -->
 		<div v-else class="min-h-0 flex-1 overflow-auto p-4" :aria-busy="loading">
 			<div class="mx-auto flex max-w-4xl flex-col gap-3">
-				<ErrorState v-if="listError" :error="listError" />
+				<ErrorState v-if="listError && !items.length" :error="listError" />
 				<div
 					v-else-if="loading && !items.length"
 					class="h-40 animate-pulse rounded-4 bg-vecto-line motion-reduce:animate-none"
@@ -144,6 +144,7 @@
 						</tr>
 					</tbody>
 				</table>
+				<ErrorState v-if="moreError" :error="moreError" />
 				<div v-if="nextCursor" class="flex justify-center">
 					<Button :label="__('Load More')" :loading="loading" @click="loadList('more')" />
 				</div>
@@ -248,35 +249,46 @@ function apiError(e: unknown): ApiError {
 
 const PAGE = 20
 const MAX_PAGE = 50 // the most the list tool returns at once
+const moreError = ref<ApiError | null>(null) // Load More failed: the rows stay, and Load More tries again
 
-// "more": the next page. "refresh": the pages already loaded read again, quietly (a live update or a change made
-// here), so Load More's rows stay; a failed refresh keeps what's shown.
+// "more": the next page. "refresh": every page already loaded read again, quietly (a live update, or a change made
+// here), so rows loaded with Load More stay and a renamed or deleted report moves or goes. A failed refresh keeps
+// what's shown.
 async function loadList(mode: "first" | "more" | "refresh" = "first") {
 	const mine = ++listTicket
-	const loaded = items.value.length
 	if (mode !== "refresh") loading.value = true
-	if (mode !== "refresh") listError.value = null
+	if (mode === "first") listError.value = null
+	if (mode === "more") moreError.value = null
 	try {
-		const got = await get<SavedReportList>(SEARCH, {
-			cursor: mode === "more" ? nextCursor.value : undefined,
-			limit: mode === "refresh" ? Math.min(Math.max(loaded, PAGE), MAX_PAGE) : PAGE,
-		})
-		if (mine !== listTicket) return
-		shareable.value = got.shareable_roles
 		if (mode === "more") {
+			const got = await get<SavedReportList>(SEARCH, { cursor: nextCursor.value, limit: PAGE })
+			if (mine !== listTicket) return
 			items.value = [...items.value, ...got.items]
 			nextCursor.value = got.next_cursor
-		} else if (mode === "refresh" && loaded > MAX_PAGE) {
-			// More loaded than one read returns: the first rows fresh, the rest as they were.
-			const fresh = new Set(got.items.map((r) => r.name))
-			items.value = [...got.items, ...items.value.slice(MAX_PAGE).filter((r) => !fresh.has(r.name))]
-		} else {
-			items.value = got.items
-			nextCursor.value = got.next_cursor
+			shareable.value = got.shareable_roles
+			return
 		}
+		const wanted = mode === "refresh" ? Math.max(items.value.length, PAGE) : PAGE
+		const rows: SavedReport[] = []
+		let cursor: string | null | undefined
+		let got: SavedReportList
+		do {
+			got = await get<SavedReportList>(SEARCH, {
+				cursor,
+				limit: Math.min(wanted - rows.length, MAX_PAGE),
+			})
+			if (mine !== listTicket) return
+			rows.push(...got.items)
+			cursor = got.next_cursor
+		} while (cursor && rows.length < wanted)
+		items.value = rows
+		nextCursor.value = cursor ?? null
+		shareable.value = got.shareable_roles
+		listError.value = null
 	} catch (e) {
 		if (mine !== listTicket || mode === "refresh") return
-		listError.value = apiError(e)
+		if (mode === "more") moreError.value = apiError(e)
+		else listError.value = apiError(e)
 	} finally {
 		if (mine === listTicket) loading.value = false
 	}
