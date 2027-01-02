@@ -109,7 +109,7 @@
 						</table>
 					</div>
 					<div
-						v-else-if="flow.state.busy"
+						v-else-if="title.trim() && !flow.state.error"
 						class="h-24 animate-pulse rounded-4 bg-vecto-line motion-reduce:animate-none"
 					/>
 				</section>
@@ -141,6 +141,7 @@ import { get } from "@/api"
 import {
 	SAVE,
 	SEARCH,
+	countedText,
 	descriptionRows,
 	isRolling,
 	periodLabel,
@@ -190,7 +191,7 @@ const spec = computed(() => specToSave(props.result, range.value === "rolling", 
 const shows = computed(() => {
 	const rows = descriptionRows(props.result.description)
 	if (range.value === "fixed" && rollingAsked)
-		rows[1] = { label: __("Period"), value: rangeText(props.result.range) }
+		rows[1] = { label: __("Period"), value: countedText(props.result) }
 	return rows
 })
 
@@ -210,8 +211,9 @@ const flow = ref(createWriteFlow(SAVE))
 const previewed = ref<string | null>(null) // the values the preview on screen answers
 const saving = ref(false)
 
+// Only the preview of what is picked now: after a change, the old one would show the wrong name or audience.
 const rows = computed(() =>
-	(flow.value.state.preview?.preview?.changes ?? []).map((c) => ({
+	(previewed.value === wanted.value ? (flow.value.state.preview?.preview?.changes ?? []) : []).map((c) => ({
 		label: previewLabel(c.field),
 		value: previewValue(c.field, c.to),
 	})),

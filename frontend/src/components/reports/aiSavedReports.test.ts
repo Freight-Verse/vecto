@@ -305,6 +305,25 @@ describe("Save as Report", () => {
 		expect(button(w, "Save Report").attributes("disabled")).toBeUndefined()
 	})
 
+	it("hides a preview once a change makes it out of date, and names the date field for fixed dates", async () => {
+		post.mockResolvedValueOnce(PREVIEW)
+		const w = open()
+		await flushPromises()
+		expect(w.text()).toContain("Only you")
+		post.mockRejectedValue(
+			new ApiError([{ code: "ROLE_NOT_ALLOWED", message: "Not that role." }], { ok: false }),
+		)
+		await button(w, "Dispatcher").trigger("click")
+		expect(w.text()).not.toContain("Only you") // the old audience is gone at once
+		await wait(350)
+		await flushPromises()
+		expect(w.text()).not.toContain("Only you") // and stays gone when the new preview is refused
+		await button(w, "20 Nov – 19 Dec 2026").trigger("click")
+		expect(w.find('[data-part="vecto.reports.ai.save.shows"]').text()).toContain(
+			"20 Nov – 19 Dec 2026 by Delivery Date",
+		)
+	})
+
 	it("shows the server's refusal and saves nothing", async () => {
 		post.mockRejectedValueOnce(
 			new ApiError([{ code: "ROLE_NOT_ALLOWED", message: "You may not share with Sales." }], { ok: false }),
