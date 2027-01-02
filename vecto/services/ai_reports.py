@@ -462,7 +462,10 @@ def run(spec) -> dict:
 		# The measure field's own precision; money's follows its currency (AGENTS.md §4), so 1.234 KWD stays 1.234.
 		if unit not in precisions:
 			currency = unit if unit_kind == "currency" else None
-			precisions[unit] = frappe.get_precision(doctype, measure_field, currency=currency) or 2
+			found = frappe.get_precision(doctype, measure_field, currency=currency)
+			precisions[unit] = (
+				2 if found is None else cint(found)
+			)  # 0 is a real precision (a currency with no cents)
 		return precisions[unit]
 
 	buckets: dict[tuple, dict] = {}
@@ -472,7 +475,8 @@ def run(spec) -> dict:
 		elif group and spec.get("date_group"):
 			key = _bucket(r.get(group), spec["date_group"])
 		elif group:
-			key = cstr(r.get(group)) if r.get(group) is not None else None
+			# Empty and never set read the same: one "(None)" group, not two.
+			key = cstr(r.get(group)) or None
 		else:
 			key = ""
 		unit = (cstr(r.get(unit_field)) or None) if unit_field else company

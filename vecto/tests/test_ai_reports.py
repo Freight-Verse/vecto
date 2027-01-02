@@ -536,6 +536,23 @@ class TestAiReports(FrappeTestCase):
 			first = next(c for c in got.call_args_list if c.args[:2] == (ai_reports.DOCTYPE, name))
 			self.assertTrue(first.kwargs.get("for_update"))  # locked before `modified` is compared
 
+	def test_a_currency_with_no_decimals_rounds_to_whole_units(self):
+		self.loads({"weight": 100, "weight_uom": "Kg"}, {"weight": 101, "weight_uom": "Kg"})
+		with patch("frappe.get_precision", return_value=0):
+			rows = self.rows(measure="avg", measure_field="weight")
+		self.assertEqual(rows[0]["value"], 100.0)  # 100.5 rounded to 0 places
+
+	def test_empty_and_missing_values_are_one_group(self):
+		self.loads({"po_number": ""}, {})
+		frappe.db.set_value(
+			"Load Order",
+			frappe.get_all("Load Order", filters={"shipper": self.shipper}, pluck="name")[0],
+			"po_number",
+			None,
+		)
+		rows = self.rows(group_by="po_number")
+		self.assertEqual([(r["label"], r["value"]) for r in rows], [("(None)", 2)])
+
 	def test_a_website_user_cant_list_reports(self):
 		frappe.set_user(self.website)
 		with self.assertRaises(frappe.PermissionError):
